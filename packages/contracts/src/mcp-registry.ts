@@ -1,5 +1,124 @@
 import { externalAgentNames } from './external-agents.js';
 import type { PluginCatalogTags } from './plugin-capability-declaration.js';
+import { z } from 'zod';
+
+const mcpRegistrationServer = z.union([
+  z.strictObject({
+    type: z.literal('stdio').optional(),
+    command: z.string().min(1).max(200),
+    args: z
+      .array(
+        z
+          .string()
+          .max(1024)
+          .refine((value) => !value.includes('\0'))
+      )
+      .max(64)
+      .optional(),
+    env: z
+      .record(
+        z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,255}$/),
+        z
+          .string()
+          .min(1)
+          .max(8192)
+          .refine((value) => !/[\r\n\0]/.test(value))
+      )
+      .refine((entries) => Object.keys(entries).length <= 64)
+      .optional()
+  }),
+  z.strictObject({
+    type: z.enum(['streamable-http', 'streamableHttp', 'http', 'sse']).optional(),
+    url: z.string().trim().url().max(2048),
+    headers: z
+      .record(
+        z
+          .string()
+          .max(200)
+          .regex(/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/),
+        z
+          .string()
+          .min(1)
+          .max(8192)
+          .refine((value) => !/[\r\n\0]/.test(value))
+      )
+      .refine(
+        (headers) =>
+          Object.keys(headers).length ===
+          new Set(Object.keys(headers).map((key) => key.toLowerCase())).size
+      )
+      .optional()
+  })
+]);
+
+export const mcpRegistrationDocumentSchema = z.strictObject({
+  $schema: z.literal('https://agent-plugins.org/schemas/1.0.0/mcp.schema.json').optional(),
+  mcpServers: z
+    .record(
+      z
+        .string()
+        .min(1)
+        .max(100)
+        .refine((name) => name === name.trim() && !/[\p{Cc}#]/u.test(name)),
+      mcpRegistrationServer
+    )
+    .refine((servers) => Object.keys(servers).length > 0)
+});
+export type McpRegistrationDocument = z.infer<typeof mcpRegistrationDocumentSchema>;
+export type McpRegistrationServer = z.infer<typeof mcpRegistrationServer>;
+
+export interface McpRegisteredConnection {
+  installationId: string;
+  packageId: string;
+  packageKey: string;
+  name: string;
+  status: string;
+}
+
+export interface McpRegistrationResult {
+  plugins: McpRegisteredConnection[];
+}
+
+export interface McpRegistrationCredentialDraft {
+  packageId: string;
+  name: string;
+  server: McpRegistrationServer;
+}
+
+export function parseMcpRegistrationDocument(text: string): McpRegistrationDocument | undefined {
+  try {
+    const parsed = mcpRegistrationDocumentSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function mcpRegistrationWithoutCredentials(
+  document: McpRegistrationDocument
+): McpRegistrationDocument {
+  return {
+    ...document,
+    mcpServers: Object.fromEntries(
+      Object.entries(document.mcpServers).map(([name, server]) => {
+        if ('command' in server) {
+          const { env: _env, ...program } = server;
+          return [name, program];
+        }
+        const { headers: _headers, ...endpoint } = server;
+        return [name, endpoint];
+      })
+    )
+  };
+}
+
+export function mcpRegistrationCredentialDraft(
+  document: McpRegistrationDocument,
+  connection: McpRegisteredConnection
+): McpRegistrationCredentialDraft | undefined {
+  const server = document.mcpServers[connection.name];
+  if (server) return { packageId: connection.packageId, name: connection.name, server };
+}
 
 /** Directory of connection targets and host contributions visible to the current actor. */
 export interface DiscoveredMcpService {

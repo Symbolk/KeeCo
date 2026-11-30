@@ -13,11 +13,15 @@ vi.mock('@keeco/shared/api/client', async () => ({
   apiRequest: vi.fn()
 }));
 
-const { createUserMutate, deliveryMutate, loginEventsHook } = vi.hoisted(() => ({
-  createUserMutate: vi.fn(),
-  deliveryMutate: vi.fn(),
-  loginEventsHook: vi.fn()
-}));
+const { createUserMutate, deliveryMutate, loginEventsHook, member, restoreMember, moveMember } =
+  vi.hoisted(() => ({
+    createUserMutate: vi.fn(),
+    deliveryMutate: vi.fn(),
+    loginEventsHook: vi.fn(),
+    member: { status: 'active', teamId: 'leaf' as string | null },
+    moveMember: vi.fn(),
+    restoreMember: vi.fn()
+  }));
 
 vi.mock('@keeco/shared/auth', async () => ({
   ...(await vi.importActual('@keeco/shared/auth')),
@@ -26,6 +30,7 @@ vi.mock('@keeco/shared/auth', async () => ({
 }));
 
 vi.mock('@keeco/shared/hooks', () => ({
+  useMoveTeamMembers: () => ({ mutateAsync: moveMember, isPending: false }),
   useRoleGovernance: () => ({ data: { roles: [] } }),
   useUpdateUserRoles: () => ({ mutateAsync: vi.fn() }),
   useUsersTable: () => ({
@@ -36,8 +41,8 @@ vi.mock('@keeco/shared/hooks', () => ({
           tenantId: 'Tenant123456',
           email: 'user@example.com',
           displayName: '测试用户',
-          status: 'active',
-          teamId: 'leaf',
+          status: member.status,
+          teamId: member.teamId,
           teamName: '后端团队',
           roles: ['member'],
           teamPath: '研发中心 / 平台组 / 后端团队',
@@ -65,7 +70,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   },
   useTeams: () => ({
     data: [
-      { id: 'root', name: '研发中心' },
+      { id: 'root', name: '研发中心', status: 'active' },
       { id: 'mid', name: '平台组', parentTeamId: 'root' },
       { id: 'leaf', name: '后端团队', parentTeamId: 'mid' }
     ],
@@ -86,7 +91,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useResetUserPassword: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useClearUserLoginFailures: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSuspendUser: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useRestoreUser: () => ({ mutateAsync: vi.fn(), isPending: false })
+  useRestoreUser: () => ({ mutateAsync: restoreMember, isPending: false })
 }));
 
 describe('UserManagementPage', () => {
@@ -97,6 +102,8 @@ describe('UserManagementPage', () => {
   beforeEach(() => {
     cleanup();
     vi.clearAllMocks();
+    member.status = 'active';
+    member.teamId = 'leaf';
     vi.mocked(apiGet).mockResolvedValue({ accountId: '01a1b3ec-a610-76c1-b261-a32a67281d0c' });
     vi.stubGlobal(
       'matchMedia',
@@ -257,6 +264,42 @@ describe('UserManagementPage', () => {
     expect(await screen.findByText('读取失败')).toBeTruthy();
     expect(screen.queryByText(memberId)).toBeNull();
     expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
+  });
+
+  it('assigns an active unassigned member to the selected team', async () => {
+    member.teamId = null;
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByText('测试用户'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '分配团队' }));
+    fireEvent.click(
+      await screen.findByText('研发中心', { selector: '.ant-select-item-option-content' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '分配团队' }));
+    await waitFor(() =>
+      expect(moveMember).toHaveBeenCalledWith({ teamId: 'root', body: { userIds: ['user-1'] } })
+    );
+  });
+
+  it('approves an invited member through the existing activation operation', async () => {
+    member.status = 'invited';
+    render(
+      <AntdApp>
+        <MemoryRouter initialEntries={['/console/users?tid=Tenant123456']}>
+          <UserManagementPage />
+        </MemoryRouter>
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByText('测试用户'));
+    fireEvent.click(screen.getByRole('button', { name: '批准加入' }));
+    expect(restoreMember).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: /确\s*认/ }));
+    await waitFor(() => expect(restoreMember).toHaveBeenCalledWith('user-1'));
   });
 
   it('keeps unavailable credential actions out of member administration', async () => {

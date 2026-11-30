@@ -304,7 +304,7 @@ export class PgFileCatalog {
       version: found.version === null ? null : Number(found.version),
       updatedAt: found.updated_at.toISOString(),
       parentId: found.parent_id,
-      preview
+      ...(preview !== undefined ? { preview } : {})
     };
   }
 

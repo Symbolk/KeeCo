@@ -20,7 +20,7 @@ import {
 } from './helpers/browser-site.js';
 
 /**
- * WP09 attach invalidation (§10.3 step 3) — when the user closes the tab an
+ * WP09 attach invalidation — when the user closes the tab an
  * attached resource owns, or the whole host browser goes away, every
  * reference into that session must die HONESTLY: the provider reports the
  * session stopped (frame source detaches), observe/act refuse as

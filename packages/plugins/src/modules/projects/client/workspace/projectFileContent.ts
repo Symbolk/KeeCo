@@ -3,7 +3,7 @@ import { readProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import type { ProjectFileRead, ProjectFileView } from '@keeco/contracts';
 import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 
-type RevisionRead = ProjectFileRevision & { signal: AbortSignal };
+type ReadOptions = { signal: AbortSignal; revision?: ProjectFileRevision };
 
 function isValidNextOffset(
   currentOffset: number,
@@ -18,27 +18,30 @@ function isValidNextOffset(
 }
 
 /** Full-file saves are allowed only after every page has been read at one version. */
-export function readProjectFileContent(projectId: string, path: string): Promise<ProjectFileRead>;
 export function readProjectFileContent(
   projectId: string,
   path: string,
-  baseline: undefined,
-  revision: RevisionRead
+  baseline?: undefined,
+  options?: ReadOptions
 ): Promise<ProjectFileRead>;
 export function readProjectFileContent(
   projectId: string,
   path: string,
-  baseline: ProjectFileView
+  baseline: ProjectFileView,
+  options?: ReadOptions
 ): Promise<ProjectFileRead | null>;
 export async function readProjectFileContent(
   projectId: string,
   path: string,
   baseline?: ProjectFileView,
-  revision?: RevisionRead
+  options?: ReadOptions
 ): Promise<ProjectFileRead | null> {
-  const first = revision
-    ? await readProjectFile(projectId, path, 0, revision.version, revision.signal)
+  const { signal, revision } = options ?? {};
+  signal?.throwIfAborted();
+  const first = signal
+    ? await readProjectFile(projectId, path, 0, revision?.version, signal)
     : await readProjectFile(projectId, path);
+  signal?.throwIfAborted();
   if (
     revision &&
     (first.file.path !== path ||
@@ -58,9 +61,10 @@ export async function readProjectFileContent(
   if (first.offset !== 0 || !isValidNextOffset(0, text.length, offset, first.totalCharacters))
     throw new Error(interfaceCopy('文件分页无效，未启用编辑。'));
   while (offset !== null) {
-    const page = revision
-      ? await readProjectFile(projectId, path, offset, revision.version, revision.signal)
+    const page = signal
+      ? await readProjectFile(projectId, path, offset, first.file.version, signal)
       : await readProjectFile(projectId, path, offset, first.file.version);
+    signal?.throwIfAborted();
     if (
       page.formatClass !== 'text' ||
       page.file.version !== first.file.version ||

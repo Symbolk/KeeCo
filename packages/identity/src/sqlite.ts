@@ -23,7 +23,7 @@ import type {
 import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
 
 /**
- * SQLite-backed IdentityStore for the local (no-PostgreSQL) authority (T04).
+ * SQLite-backed IdentityStore for the local (no-PostgreSQL) authority.
  * Same use cases as PgIdentityStore, expressed as single atomic batches on the
  * one owner database: PG's callback transactions become `transaction([...])`
  * batches, its advisory locks become `coordinate()` keys, and its

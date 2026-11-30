@@ -172,7 +172,7 @@ beforeEach(() => {
   command.mockResolvedValue({ ok: true });
   query.mockImplementation(
     async (path: string, options: { query?: Record<string, string> } = {}) => {
-      if (path.endsWith('/capability-authorizations')) return access;
+      if (path.endsWith('/permission-activity')) return access;
       const sessionId = options.query?.sessionId;
       return {
         rows: sessionId ? decisions.filter((row) => row.sessionId === sessionId) : decisions,
@@ -249,7 +249,7 @@ it('groups only active permissions under their conversation with explicit action
 it('offers operation records when all task authorizations have lapsed', async () => {
   const resolveQuery = query.getMockImplementation()!;
   query.mockImplementation(async (path: string, options?: unknown) =>
-    path.endsWith('/capability-authorizations')
+    path.endsWith('/permission-activity')
       ? {
           ...access,
           taskDelegations: access.taskDelegations.map((grant) => ({
@@ -272,7 +272,7 @@ it('releases one held operation only after the reader confirms it', async () => 
   const resolveQuery = query.getMockImplementation()!;
   command.mockImplementationOnce(async () => {
     query.mockImplementation(async (path: string, options?: unknown) =>
-      path.endsWith('/capability-authorizations')
+      path.endsWith('/permission-activity')
         ? {
             ...access,
             taskDelegations: access.taskDelegations.map((grant) =>
@@ -383,7 +383,7 @@ it('shows one conversation with each call, the human decision and its result', a
 it('names a capability the account snapshot leaves out by the host, after the snapshot', async () => {
   // Application capabilities are managed by their application and absent from the snapshot.
   query.mockImplementation(async (path: string) => {
-    if (path.endsWith('/capability-authorizations'))
+    if (path.endsWith('/permission-activity'))
       return {
         ...access,
         records: [
@@ -422,7 +422,7 @@ it('shows one row for a call that was asked about and later allowed', async () =
     createdAt: '2026-11-24T13:28:34.000Z'
   };
   query.mockImplementation(async (path: string) =>
-    path.endsWith('/capability-authorizations')
+    path.endsWith('/permission-activity')
       ? { ...access, records: [] }
       : { rows: [allowed, asked, decisions[0]], nextCursor: null }
   );
@@ -456,7 +456,7 @@ it('shows one row for a call that was asked about and later allowed', async () =
     outcome: { status: 'succeeded' }
   };
   query.mockImplementation(async (path: string) =>
-    path.endsWith('/capability-authorizations')
+    path.endsWith('/permission-activity')
       ? { ...access, records: [] }
       : { rows: [allowed, asked], nextCursor: null }
   );

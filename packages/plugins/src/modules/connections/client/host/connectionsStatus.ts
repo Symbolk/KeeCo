@@ -16,7 +16,7 @@
  * - `degraded` is a composition-layer freshness policy the identity authority
  *   never emits today; if it appears the row shows it, the helper does not
  *   upgrade it;
- * - an expired/revoked connection is that source's business only (U03): the
+ * - an expired/revoked connection is that source's business only: the
  *   banner names the affected sources and states the scope, never a global
  *   "signed out".
  */

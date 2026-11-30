@@ -14,6 +14,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   SidebarLink,
   SidebarIconButton,
+  SidebarItemButton,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -502,12 +503,13 @@ export function SidebarProjects({
             </StatusNotice>
           ) : null}
           {otherProjects.length > limit ? (
-            <ControlButton
+            <SidebarItemButton
+              kind="pagination"
               className="sess-text-button sess-history-pagination"
               onClick={() => setLimit((value) => value + 8)}
             >
               {interfaceCopy('显示更多项目')}
-            </ControlButton>
+            </SidebarItemButton>
           ) : null}
         </div>
         <CreateProjectDialog
@@ -777,7 +779,8 @@ function ProjectTreeRow({
                 }
               }}
             >
-              <ControlButton
+              <SidebarItemButton
+                kind="disclosure"
                 className="sess-project-tree-name"
                 aria-labelledby={titleId}
                 aria-describedby={collapsedActivity ? activityId : undefined}
@@ -802,7 +805,7 @@ function ProjectTreeRow({
                 {collapsedActivity && (
                   <ActivityIndicator id={activityId} activity={collapsedActivity} />
                 )}
-              </ControlButton>
+              </SidebarItemButton>
               <BrowserActivityIndicator projectIds={project.members.map((member) => member.id)} />
               <div className="sess-project-hover-actions">
                 {project.lifecycle === 'active' ? (
@@ -846,6 +849,7 @@ function ProjectTreeRow({
             <SessionProjectMenu key={session.id} session={session}>
               <BrowserActivityRow sessionId={session.id}>
                 <SidebarLink
+                  nested
                   draggable={false}
                   className="sess-history-entry"
                   to={'/session/' + encodeURIComponent(session.id)}
@@ -865,7 +869,8 @@ function ProjectTreeRow({
             </SessionProjectMenu>
           ))}
           {showMore ? (
-            <ControlButton
+            <SidebarItemButton
+              kind="pagination"
               className="sess-text-button sess-history-pagination"
               disabled={loading}
               onClick={() =>
@@ -873,7 +878,7 @@ function ProjectTreeRow({
               }
             >
               {interfaceCopy(loading ? '正在读取会话…' : '显示更多会话')}
-            </ControlButton>
+            </SidebarItemButton>
           ) : null}
         </div>
       ) : null}

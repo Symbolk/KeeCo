@@ -6,6 +6,7 @@ import {
   workflowExecutionRecord,
   type WorkflowExecutionStore,
   type WorkflowExecutionListFilter,
+  type WorkflowExecutionUsage,
   type CreateWorkflowExecution,
   type WorkflowExecutionClaim,
   type WorkflowExecutionOutcome
@@ -154,6 +155,29 @@ export class SqliteWorkflowExecutionStore implements WorkflowExecutionStore {
       )
     ).rows[0];
     return Number(row?.count ?? 0);
+  }
+  async usageByWorkflow(tenantId: string, workflowIds: readonly string[]) {
+    const usage = new Map<string, WorkflowExecutionUsage>();
+    const ids = [...new Set(workflowIds)].filter((id) => id.length > 0);
+    if (ids.length === 0) return usage;
+    const placeholders = ids.map(() => '?').join(',');
+    const result = await this.db.query(
+      `SELECT workflow_id,
+         count(*) AS total,
+         sum(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+         sum(CASE WHEN status IN ('pending','running') THEN 1 ELSE 0 END) AS active
+       FROM workflow_executions WHERE tenant_id=? AND workflow_id IN (${placeholders})
+       GROUP BY workflow_id`,
+      [tenantId, ...ids]
+    );
+    for (const row of result.rows) {
+      usage.set(String(row.workflow_id), {
+        total: Number(row.total ?? 0),
+        failed: Number(row.failed ?? 0),
+        active: Number(row.active ?? 0)
+      });
+    }
+    return usage;
   }
   async claimPending(input: { workerId: string; now?: Date; staleClaimMs: number; limit: number }) {
     assertWorkflowClaimOptions(input);

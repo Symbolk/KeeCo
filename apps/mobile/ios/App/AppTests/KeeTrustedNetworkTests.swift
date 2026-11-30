@@ -394,11 +394,12 @@ final class KeeTrustedChatTests: XCTestCase {
     var input: [String: Any] = ["sessionId": sessionId]
     if let cursor = realCursors[sessionId] { input["cursor"] = cursor }
     if let seq = realPreviewSeq[sessionId] { input["previewSeq"] = seq }
-    let page = try await invoke(engine, "session.events.poll", input)
+    var page = try await invoke(engine, "session.events.poll", input)
     realCursors[sessionId] = page["cursor"] as? String
     realPreviewSeq[sessionId] = page["nextPreviewSeq"] as? Int
     realEvents[sessionId, default: []].append(contentsOf: page["events"] as? [[String: Any]] ?? [])
-    return ["events": realEvents[sessionId] ?? []]
+    page["events"] = realEvents[sessionId] ?? []
+    return page
   }
 
   func testAuthorizedRealAudioMeeting() async throws {
@@ -500,9 +501,11 @@ final class KeeTrustedChatTests: XCTestCase {
       _ = try await invoke(engine, "meeting.command", ["sessionId": id, "command": ["action": "append", "position": index + 1, "elapsedMs": index * 10000, "captureId": capture, "text": text]])
     }
     _ = try await invoke(engine, "meeting.command", ["sessionId": id, "command": ["action": "state", "status": "ended", "durationMs": 30000, "captureId": capture]])
-    let capabilities = try await invoke(engine, "capability.authorizations.list", [:])["capabilities"] as? [[String: Any]] ?? []
+    let capabilities = try await invoke(engine, "permission.activity.list", [:])["capabilities"] as? [[String: Any]] ?? []
     let cap = try XCTUnwrap(capabilities.first { $0["id"] as? String == "meeting.notes.update" })
-    _ = try await invoke(engine, "capability.mode.set", ["capability": cap["id"]!, "definitionDigest": cap["definitionDigest"]!, "revision": cap["settingsRevision"]!, "mode": "ask"])
+    let retired = try await invoke(engine, "capability.mode.set", ["capability": cap["id"]!, "definitionDigest": cap["definitionDigest"]!, "revision": cap["settingsRevision"]!, "mode": "ask"])
+    XCTAssertEqual(retired["status"] as? Int, 410)
+    XCTAssertEqual(retired["code"] as? String, "capability_settings_retired")
     let analyzed = try await invoke(engine, "meeting.command", ["sessionId": id, "command": ["action": "analyze", "modelId": config["modelId"]!]])
     XCTAssertNil(analyzed["ok"] as? Bool == false ? analyzed["message"] : nil)
     var meeting: [String: Any] = [:]

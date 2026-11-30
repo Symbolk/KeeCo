@@ -148,10 +148,6 @@
 .sess-new-session > svg {
   flex-shrink: 0;
 }
-.sess-companion-session {
-  flex: 0 0 auto;
-  margin-bottom: 6px;
-}
 .sess-history-search {
   display: flex;
   align-items: center;
@@ -1609,8 +1605,30 @@
   gap: 16px;
   min-width: 0;
 }
-.sess-turn > .sess-process:empty {
+.sess-turn > .sess-process:empty,
+.sess-turn[data-reply-pending] > .sess-process:not(:has(> :not([hidden], :empty))) {
   display: none;
+}
+.sess-turn[data-reply-pending]:not(
+    :has(> :not(.sess-process, [hidden], :empty), > .sess-process > :not([hidden], :empty))
+  )::before {
+  content: '';
+  display: block;
+  inline-size: min(40%, 10rem);
+  block-size: var(--keeco-space-2);
+  margin-block: calc((var(--keeco-leading-content) - var(--keeco-space-2)) / 2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--sess-border);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sess-turn[data-reply-pending]::before {
+    animation: sess-reply-breathe 1.8s ease-in-out infinite;
+  }
+}
+@keyframes sess-reply-breathe {
+  50% {
+    opacity: 0.5;
+  }
 }
 .sess-turn-files {
   display: flex;

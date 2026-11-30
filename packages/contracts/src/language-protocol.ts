@@ -21,3 +21,8 @@ export function isDeviceSetupProtocol(
 ): value is LanguageProtocol | 'dashscope.asr.realtime' {
   return isSetupLanguageProtocol(value) || value === 'dashscope.asr.realtime';
 }
+
+/** Upstream model lists often mix chat IDs with dedicated media and retrieval models. */
+export function isChatModelCandidate(id: string): boolean {
+  return !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id);
+}

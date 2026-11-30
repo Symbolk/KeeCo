@@ -45,12 +45,10 @@ it('retains the caller transaction and identity while ignoring legacy per-operat
       list: async () => []
     };
     permissions.attachApplications(applications);
-    const setting = (await permissions.snapshot(auth, key)).capabilities.find(
-      (entry) => entry.id === capability
-    )!;
-    const definitionDigest = setting.definitionDigest;
-    // Real setting writer must retain the application authority in its transaction view.
-    await permissions.setMode(auth, { capability, revision: 0, definitionDigest }, 'allow', key);
+    await world.pool.query(
+      "INSERT INTO account_capability_settings(account_id,executor_key,capability,revision,enabled,mode) VALUES ($1,$2,$3,1,true,'allow')",
+      [accountId, key, capability]
+    );
     const client = await world.pool.connect();
     try {
       await client.query('CREATE TEMP TABLE application_policy_business (value TEXT)');
@@ -76,7 +74,10 @@ it('retains the caller transaction and identity while ignoring legacy per-operat
       expect((await client.query('SELECT * FROM application_policy_business')).rows).toHaveLength(
         1
       );
-      await permissions.setMode(auth, { capability, revision: 1, definitionDigest }, 'deny', key);
+      await world.pool.query(
+        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE account_id=$1 AND executor_key=$2 AND capability=$3",
+        [accountId, key, capability]
+      );
       await client.query('BEGIN');
       await permissions.withApplicationPolicyOn(auth, capability, client, async (sameClient) => {
         await sameClient.query(

@@ -515,7 +515,7 @@ export const NODE_FORM_PROFILES: Record<WorkflowNativeNodeKind, NodeFormProfile>
   },
   AuthorizationProbe: {
     signature: 'authorization-probe',
-    summary: '验证全局授权边界',
+    summary: '验证工具权限',
     configTitle: '选择验证场景',
     configMeta: '真实授权裁决',
     outputTitle: '验证结果',

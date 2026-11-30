@@ -2,7 +2,7 @@ import type { Principal } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
- * Plugin tool invocation surface (P14 batch 3), ported from the legacy Go
+ * Plugin tool invocation surface, ported from the legacy Go
  * `bootstrap/apihttp/plugin_tools.go`. The handler owns session identity,
  * path/input validation and the legacy error envelope; real execution stays
  * behind the PluginToolInvoker port.
@@ -11,7 +11,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
  * pluginruntime catalog/binding resolution → Cordis runtime InvokeTool) has no
  * counterpart in this profile yet — P10 delivered installation lifecycle and
  * trusted Cordis assembly, but per-tool dispatch is unmigrated except for
- * first-party Office (P14-5b production wiring). Unwired installations stay
+ * first-party Office. Unwired installations stay
  * 404; without Document+artifacts the port is null and the route answers the
  * legacy bounded 503 plugin_tool_unavailable. No tool result is ever fabricated.
  *

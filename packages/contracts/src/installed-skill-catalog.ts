@@ -30,6 +30,13 @@ export type InstalledSkillSource =
       framework?: string;
     }
   | {
+      kind: 'builtin';
+      packageKey: string;
+      memberKey: string;
+      slug: string;
+      publisher: AssetLocalization;
+    }
+  | {
       kind: 'published';
       installationId: string;
       itemId: string;
@@ -50,7 +57,7 @@ export interface InstalledSkillEntry extends AssetLocalization {
   invocation?: { model: boolean; user: boolean };
   invocationName?: string;
   /** Preferred usable version first. A composed installation keeps its complete pinned selection. */
-  versions: { label: string; selections: CatalogSkillPin[] }[];
+  versions: { label: string; selections: CatalogSkillPin[]; acquisitionId?: string }[];
 }
 export interface InstalledSkillCatalog {
   data: InstalledSkillEntry[];
@@ -61,6 +68,7 @@ export interface InstalledSkillCatalog {
 export function installedSkillId(entry: InstalledSkillEntry): string {
   const source = entry.source;
   if (source.kind === 'published') return source.installationId;
+  if (source.kind === 'builtin') return entry.skillId ?? source.packageKey + '/' + source.memberKey;
   return (
     entry.skillId ??
     (source.kind === 'standard'
@@ -82,7 +90,7 @@ export function lookupInstalledSkill(
       entry.invocationName,
       entry.name,
       ...Object.values(entry.i18n?.translations ?? {}).map((t) => t.name),
-      ...(entry.source.kind === 'standard' ? [entry.source.slug, entry.source.memberKey] : [])
+      ...('slug' in entry.source ? [entry.source.slug, entry.source.memberKey] : [])
     ].some((key) => key?.toLowerCase() === reference)
   );
   const usable = matches.filter(

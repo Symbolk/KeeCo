@@ -559,7 +559,7 @@ export interface MessageSourceMap {
   decision: { kind: 'decision'; decisionId: string };
   /**
    * User-originated input. `inputId` is the durable run-input identity
-   * (agent_run_inputs) recorded before delivery (P05): the accept
+   * (agent_run_inputs) recorded before delivery: the accept
    * transaction appends the user event carrying it, so recovery can join a
    * session event back to its ledger input. Legacy events predate the field.
    */

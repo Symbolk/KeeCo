@@ -25,9 +25,10 @@ import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeCont
 import { ManagementList } from '@keeco/components/advanced/ManagementList';
 import { tableShowSizeChanger } from '@keeco/components/advanced/DataTable';
 import { ProPageContainer } from '@keeco/components/advanced';
-import { type UserDTO } from '@keeco/shared/api';
+import { type TeamGovernanceNode, type UserDTO } from '@keeco/shared/api';
 import { formatFullDateTime, formatTeamPath } from '@keeco/shared/domain';
 import {
+  useMoveTeamMembers,
   useRestoreUser,
   useSuspendUser,
   useTeams,
@@ -183,7 +184,7 @@ export default function UserManagementPage() {
       <UserDetailPage
         key={selected.id}
         user={selected}
-        teamPath={teamPathForUser(selected, teams)}
+        teams={teams}
         canManage={canManage}
         onUpdated={() => void usersQuery.refetch()}
         onClose={() => setSelectedId(undefined)}
@@ -311,13 +312,13 @@ function UserDetailPage({
   user,
   canManage,
   onUpdated,
-  teamPath,
+  teams,
   onClose
 }: {
   user: UserDTO;
   canManage: boolean;
   onUpdated: () => void;
-  teamPath: string;
+  teams: TeamGovernanceNode[];
   onClose: () => void;
 }) {
   const { message } = App.useApp();
@@ -327,6 +328,20 @@ function UserDetailPage({
   const { pathname } = useLocation();
   const { tid } = useAdminRouteQuery();
   const [roleDraft, setRoleDraft] = useState<UserDTO['roles']>();
+  const canAssign = useCan('team.manage');
+  const [newTeam, setNewTeam] = useState<string>();
+  const assign = useMoveTeamMembers();
+  const assignTeam = async () => {
+    if (!newTeam) return;
+    try {
+      await assign.mutateAsync({ teamId: newTeam, body: { userIds: [user.id] } });
+      setNewTeam(undefined);
+      onUpdated();
+      message.success('团队已分配');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '分配团队失败');
+    }
+  };
   const [accountRefresh, setAccountRefresh] = useState(0);
   const [securityOpen, setSecurityOpen] = useState(false);
   const refreshDetail = () => {
@@ -351,14 +366,23 @@ function UserDetailPage({
   const suspendUser = useSuspendUser();
   const restoreUser = useRestoreUser();
   const memberStatus = user.status;
-  const canChangeStatus =
-    canSuspend &&
-    operator?.id !== user.id &&
-    (memberStatus === 'active' || memberStatus === 'suspended');
+  const statusAction = {
+    active: {
+      label: '停用成员',
+      detail: '该成员将失去本企业资源的访问权限，其个人账号和个人资源保留。'
+    },
+    suspended: { label: '恢复成员', detail: '该成员将恢复对本企业资源的访问。' },
+    invited: {
+      label: '批准加入',
+      detail: '该成员将以当前企业角色加入，并获得该角色及所在团队授予的权限。'
+    },
+    archived: null
+  }[memberStatus];
+  const canChangeStatus = canSuspend && operator?.id !== user.id && statusAction;
   const recentLogin = lastLogin(user.lastLoginAt, 'detail');
   const changeMemberStatus = async () => {
     if (!user) return;
-    const change = memberStatus === 'suspended' ? restoreUser : suspendUser;
+    const change = memberStatus === 'active' ? suspendUser : restoreUser;
     await change.mutateAsync(user.id);
     onClose();
     onUpdated();
@@ -398,7 +422,38 @@ function UserDetailPage({
           </MemberProperty>
           <MemberProperty label="邮箱">{user.email}</MemberProperty>
           <MemberProperty label="成员状态">{memberStatusLabel(memberStatus)}</MemberProperty>
-          <MemberProperty label="团队">{teamPath}</MemberProperty>
+          <MemberProperty label="团队">
+            {canAssign &&
+            user.status === 'active' &&
+            !user.teamId &&
+            teams.some((team) => team.status === 'active') ? (
+              <Space wrap>
+                <Select
+                  aria-label="分配团队"
+                  placeholder="选择团队"
+                  showSearch={{ optionFilterProp: 'label' }}
+                  value={newTeam}
+                  onChange={setNewTeam}
+                  disabled={assign.isPending}
+                  options={teams
+                    .filter((team) => team.status === 'active')
+                    .map((team) => ({
+                      value: team.id,
+                      label: formatTeamPath(teams, team.id, team.name)
+                    }))}
+                />
+                <Button
+                  onClick={() => void assignTeam()}
+                  disabled={!newTeam}
+                  loading={assign.isPending}
+                >
+                  分配团队
+                </Button>
+              </Space>
+            ) : (
+              teamPathForUser(user, teams)
+            )}
+          </MemberProperty>
           <MemberProperty label="企业角色">
             <Space wrap>
               {!roleDraft && roleText(user.roles)}
@@ -487,15 +542,12 @@ function UserDetailPage({
         <div className="keeco-member-actions">
           {canChangeStatus && (
             <ConfirmActionButton
-              confirmTitle={memberStatus === 'suspended' ? '恢复企业成员？' : '停用企业成员？'}
-              confirmContent={
-                memberStatus === 'suspended'
-                  ? '该成员将恢复对本企业资源的访问。'
-                  : '该成员将失去本企业资源的访问权限，其个人账号和个人资源保留。'
-              }
+              danger={memberStatus === 'active'}
+              confirmTitle={`${statusAction.label}？`}
+              confirmContent={statusAction.detail}
               onConfirm={changeMemberStatus}
             >
-              {memberStatus === 'suspended' ? '恢复成员' : '停用成员'}
+              {statusAction.label}
             </ConfirmActionButton>
           )}
           <Button

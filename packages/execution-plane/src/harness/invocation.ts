@@ -1,5 +1,5 @@
 /**
- * Trusted invocation binding (handoff §10.3, C06, §17.3).
+ * Trusted invocation binding.
  *
  * Call facts — actor, tenant, run, attempt, binding, generation — come from
  * the service-written execution ledger, never from model arguments. This
@@ -35,12 +35,12 @@ export interface BindInvocationInput {
   /** Already-acquired lease; when omitted a new one is taken on the generation. */
   readonly lease?: ExecutionLease;
   readonly generationId?: string;
-  /** Extra cancellation sources layered under run+drain (§17.3). */
+  /** Extra cancellation sources layered under run+drain. */
   readonly extraSignals?: readonly AbortSignal[];
   readonly deadlineMs?: number;
 }
 
-/** Fuse several abort sources and a deadline into one signal (§17.3). */
+/** Fuse several abort sources and a deadline into one signal. */
 export function composeSignals(
   sources: readonly (AbortSignal | undefined)[],
   deadlineMs?: number

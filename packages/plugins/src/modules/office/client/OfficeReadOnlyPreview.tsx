@@ -343,6 +343,7 @@ export function WordReader({
     }
     return (
       <p key={block.blockId}>
+        {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
         <OfficeWordContent
           block={block}
           renderImage={
@@ -521,7 +522,9 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 const cell = values.get(`${column}${row}`);
                 return (
                   <td key={column}>
-                    {cell?.displayValue ?? cell?.value ?? ''}
+                    {cell?.calculation === 'deferred'
+                      ? interfaceCopy('待重算')
+                      : (cell?.displayValue ?? cell?.value ?? '')}
                     {cell?.truncated ? (
                       <StatusNotice as="span" tone="info" role="status">
                         {interfaceCopy('内容未完整载入')}

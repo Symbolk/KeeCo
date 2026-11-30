@@ -1,5 +1,5 @@
 /**
- * Browser-use plugin definition (WP05) — the capability bundle the
+ * Browser-use plugin definition — the capability bundle the
  * composition root (apps/api runtime / worker profile) mounts. It now lives
  * in the browser builtin module: the module owns the bundle assembly and the
  * Cordis lifecycle (`cordis.ts`), while the service, provider registry,
@@ -46,7 +46,7 @@ export interface BrowserUsePluginDeps {
     readonly closeTimeoutMs?: number;
   };
   /**
-   * Host-registered CDP attach endpoints (§10.3, WP09). Empty/omitted = the
+   * Host-registered CDP attach endpoints. Empty/omitted = the
    * attach path stays off (every attachRef refuses as unregistered).
    */
   readonly attachEndpoints?: ReadonlyArray<{ ref: string; url: string }>;

@@ -2,7 +2,7 @@ import type { AssetI18n } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 
 /**
- * Global tag domain types (P21a), ported from the legacy Go
+ * Global tag domain types, ported from the legacy Go
  * `tags/domain/tag.go`. Tags are platform-global entities addressed by ID. Display labels may
  * coincide and may change independently in either language.
  */

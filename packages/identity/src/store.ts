@@ -59,7 +59,7 @@ export interface CreateSessionInput {
  * D8 self-service registration (target design): one atomic unit = a new
  * personal tenant (kind='personal') + its single user holding tenant_admin.
  * The email must be unique across ALL personal tenants (the consumer-facing
- * identity space); the per-tenant (tenant_id, email) topology (D10) is
+ * identity space); the per-tenant (tenant_id, email) topology is
  * unchanged and the same email may still exist in organization tenants.
  */
 export interface CreatePersonalAccountInput {

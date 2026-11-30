@@ -155,6 +155,25 @@ it('releases authorized reads and requires current review or consent for effectf
     await approvals.recordPendingApproval({ ...recovered, reason: 'delegation-required' });
     await approvals.recordPendingApproval({ ...recovered, policyRevision: 2 });
     expect((await row(recovered.callId)).status).toBe('pending');
+    const connector = {
+      ...base,
+      callId: 'recovered-connector',
+      toolName: 'connector.fixture.write'
+    };
+    await approvals.recordPendingApproval({
+      ...connector,
+      reason: 'delegation-required',
+      explanation: '尚未授权给当前智能体。'
+    });
+    await approvals.recordPendingApproval({ ...connector, policyRevision: 1 });
+    expect((await row(connector.callId)).approvalReason).toBe('delegation-required');
+    await approvals.recordPendingApproval({ ...connector, policyRevision: 2 });
+    expect(await row(connector.callId)).toMatchObject({
+      status: 'pending',
+      approvalReason: 'operation-confirmation',
+      explanation: connector.explanation,
+      decidedBy: null
+    });
     expect(
       await approvals.recordPendingApproval({
         ...recovered,

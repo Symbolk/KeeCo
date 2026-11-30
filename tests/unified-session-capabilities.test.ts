@@ -14,7 +14,7 @@ import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
  * Registry-level semantics (no database): the PG twin for US05's
  * owner/readiness/publication facts is tests/unified-session-capabilities.pg.test.ts.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
 import { describe, expect, it } from 'vitest';
 import { CapabilityView } from '@keeco/harness';

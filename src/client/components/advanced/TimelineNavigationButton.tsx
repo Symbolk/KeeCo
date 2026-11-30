@@ -9,6 +9,7 @@ export const TimelineNavigationButton = forwardRef<
 >(function TimelineNavigationButton({ kind = 'marker', className, ...props }, ref) {
   return (
     <Button
+      type="text"
       {...props}
       ref={ref}
       className={['keeco-timeline-navigation', `keeco-timeline-navigation--${kind}`, className]

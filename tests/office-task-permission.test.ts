@@ -148,6 +148,10 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       registered: true,
       sideEffect: 'idempotent'
     });
+    root.binding = {
+      principal: root.input.principal,
+      tools: catalogue.map((tool) => ({ capability: tool.capability, operations: [] }))
+    } as unknown as RunRecord['binding'];
     accountAllowed = false;
     const storage = {
       officeTasks: evidence,
@@ -188,6 +192,18 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
               ? { contextIds: [user], definitionDigest: permissionDigest({ type: 'object' }) }
               : null
           })),
+      approvedCall: async (_runId: string, callId: string) =>
+        callId === 'create-call'
+          ? {
+              tool: format === 'pdf' ? 'office.open' : 'office.create',
+              args: {
+                arguments: format === 'pdf' ? { attachmentId } : { format, title: 'Scope test' }
+              },
+              decidedBy: user
+            }
+          : callId === 'existing-write'
+            ? { tool: 'office.transact', args: { arguments: { documentId } }, decidedBy: user }
+            : null,
       taskGrant: async () => null
     } as unknown as CapabilityPermissionStorage;
     permissions = new CapabilityPermissions(storage, () => catalogue);
@@ -383,11 +399,11 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       expect(await allows(root, newEntityId(), operation)).toBe(false);
     }
   });
-  it('does not require PPT generation permissions for a Word task', async () => {
+  it('ignores legacy generation settings for every document scope', async () => {
     settings.set('office.generatepage', { revision: 1, mode: 'deny' });
     const offer = await permissions.offer(root, 'office.create', { arguments: { format } });
-    expect(!!offer?.taskScope).toBe(format !== 'pptx' && format !== 'pdf');
-    expect(await allows()).toBe(format !== 'pptx');
+    expect(!!offer?.taskScope).toBe(format !== 'pdf');
+    expect(await allows()).toBe(true);
   });
   it('offers explicit task consent for an owned document, never grants it silently', async () => {
     db.exec('DELETE FROM capability_task_delegations');
@@ -583,19 +599,19 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       )?.taskScope
     ).toBeUndefined();
   });
-  it('revocation blocks the original creation even with independent account capability access', async () => {
+  it('revocation blocks the original creation even with an archived account allow', async () => {
     accountAllowed = true;
-    const args = { arguments: format === 'pdf' ? { attachmentId } : { format } };
+    const args = {
+      arguments: format === 'pdf' ? { attachmentId } : { format, title: 'Scope test' }
+    };
     const entry = format === 'pdf' ? 'office.open' : 'office.create';
-    const offer = (await permissions.offer(root, entry, args))!;
-    expect(offer.accountAuthorized).toBe(true);
     await expect(permissions.assertCall(root, entry, args, 'create-call')).resolves.toBeDefined();
     await evidence.revoke(grantId, [
       { id: root.input.principal!.subject.id, tenantId: root.tenantId }
     ]);
-    await expect(
-      permissions.assertCall(root, 'office.create', args, 'create-call')
-    ).rejects.toThrow('capability_permission_denied');
+    await expect(permissions.assertCall(root, entry, args, 'create-call')).rejects.toThrow(
+      'capability_permission_denied'
+    );
   });
   it.each([
     'revoked',
@@ -645,7 +661,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
         agent: { agentId: newEntityId(), installationId: newEntityId() }
       } as unknown as RunRecord['binding'];
     // The mode and resource policy are rechecked. A revision bump alone does not revoke the task grant.
-    expect(await allows()).toBe(boundary === 'policy');
+    expect(await allows()).toBe(boundary === 'policy' || boundary === 'setting');
   });
   it('requires the original successful creation receipt, not a latest edit/read or copied result', async () => {
     db.exec("UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.outcome','failed')");

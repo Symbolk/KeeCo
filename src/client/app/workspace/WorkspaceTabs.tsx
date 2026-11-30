@@ -59,7 +59,6 @@ import { workspaceResourceContribution } from './WorkspaceResourceContributions'
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
 
 const toolIcons = {
-  kee: AppWindow,
   changes: FileDiff,
   goals: Target,
   participants: Users,

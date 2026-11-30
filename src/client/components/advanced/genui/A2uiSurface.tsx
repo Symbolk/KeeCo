@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { A2uiSurface as A2uiElement, basicCatalog, type LitComponentApi } from '@a2ui/lit/v0_9';
 import { A2uiMessageSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { sessionA2uiCatalog } from './A2uiChart';
-import companionPromptStyles from './companion-prompt.css?inline';
+import userPromptStyles from './user-prompt.css?inline';
 import controlsStyles from './a2ui-controls.css?inline';
 
 /** Render the submitted protocol stream with the upstream renderer, not a
@@ -95,8 +95,9 @@ export default function A2uiSurface({
           const style = document.createElement('style');
           style.textContent =
             controlsStyles +
+            // companion.prompt tolerates a surface written by the retired companion layer.
             (presentation === 'companion.prompt' || presentation === 'genui:user.prompt@1.0.0'
-              ? companionPromptStyles
+              ? userPromptStyles
               : '');
           view.shadowRoot.append(style);
           // The upstream TextField currently renders an unassociated label.

@@ -2,6 +2,7 @@ import type { PluginCatalogSection } from '@keeco/contracts';
 
 type Display = {
   examples?: string[];
+  exchange?: { outbound: string; inbound: string };
   featuredName?: string;
   fallbackName?: string;
   section?: PluginCatalogSection;
@@ -60,8 +61,7 @@ const domains: Record<LegacyPurpose, string[]> = {
     'knowledge-subscription',
     'websearch',
     'research',
-    'speech',
-    'h2h'
+    'speech'
   ],
   tasks: [
     'calendar',

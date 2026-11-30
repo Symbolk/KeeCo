@@ -17,14 +17,14 @@ import {
  * Trusted plugin module registry: the ONLY code that may be activated
  * in-process. Entries are statically imported first-party modules keyed by
  * `sourceNamespace/packageKey@version#digest` — an explicit allow-list compiled
- * into the application, never derived from bundle bytes (P13), remote
+ * into the application, never derived from bundle bytes, remote
  * sources, or user input. Empty by default: no third-party code runs in the
  * API process until a first-party module is added here.
  */
 export const trustedPluginModules: Record<string, Plugin> = {};
 
 /**
- * Cordis activation assembly (P10 batch 3): applies the allow-listed module
+ * Cordis activation assembly: applies the allow-listed module
  * under the application's root Context via the official `Context.plugin`
  * API; release is the Fiber's dispose — resolved only after Cordis has run
  * the scope's disposals. A package without a registry entry fails closed.

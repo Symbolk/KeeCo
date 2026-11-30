@@ -278,7 +278,7 @@ export function a2aProtocolUseGranted(scopes: Record<string, unknown>): boolean 
 }
 
 /**
- * Machine-credential composition for the A2A boundary (P01c §4 + C4). The
+ * Machine-credential composition for the A2A boundary. The
  * authority is P01c's `createMachineCredentialAuthority` (apps/api/src/
  * protocol-authentication.ts): a REAL gateway bearer credential verified
  * against the key store, bound to an ACTIVE service account, narrowed by the
@@ -439,7 +439,7 @@ export function deploymentA2AAuthorization(deps: {
         machine: {
           credentialId: credential.credentialId,
           scopes: credential.credentialScopes,
-          // Live account facts this authentication re-read (P01c C5): the
+          // Live account facts this authentication re-read: the
           // mint re-checks them, and they ride the principal so no later
           // trust is placed in anything older than this request.
           account: {

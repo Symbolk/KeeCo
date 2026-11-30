@@ -195,20 +195,9 @@ try {
     agentId: agent.id,
     revisionId: admitted.revision.id
   });
-  const permissions = await api('/api/v1/account/capability-authorizations');
-  const capabilities = permissions.capabilities.filter(
-    (c) => c.id.startsWith('automation.') || c.id === 'tools.load'
-  );
-  await api('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: capabilities.map((c) => ({
-      capability: c.id,
-      revision: c.settingsRevision,
-      definitionDigest: c.definitionDigest
-    }))
-  });
+  const { capabilities } = await api('/api/v1/account/permission-activity');
   assert.ok(
-    capabilities.some((c) => c.id === 'automation.update'),
+    capabilities.some((c) => c.registered && c.id === 'automation.update'),
     'management tools discoverable'
   );
   page = await context.newPage();

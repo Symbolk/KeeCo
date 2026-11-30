@@ -171,7 +171,7 @@ port.on(
             // names already collapsed there) — and every row of one statement
             // carries the identical key set.
             let keyBytes = -1;
-            // Exact int64 reads (R22): SQLite INTEGER columns can hold values
+            // Exact int64 reads: SQLite INTEGER columns can hold values
             // beyond the JS safe-integer range — SQL expressions like
             // revision+1 or MAX(seq) can produce them even when every writer
             // binds safe numbers. The default driver mode returns those

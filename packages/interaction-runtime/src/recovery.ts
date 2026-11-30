@@ -6,7 +6,7 @@ import type { InteractionStore, OperationRecord } from './store.js';
  * Recovery service (WP03, design §9.3 crash recovery) — the ONLY writer of
  * `unknown` and of journal-evidence settles.
  *
- * Rules (A09):
+ * Rules:
  * - an operation with the `executing` marker but no receipt may have produced
  *   an external effect; it is preserved as `unknown` and NEVER re-submitted
  *   to the provider;
@@ -17,7 +17,7 @@ import type { InteractionStore, OperationRecord } from './store.js';
  *   (`resolved-from-journal`), never silently overwritten;
  * - an expired lease on a desktop-class surface leaves the surface
  *   quiescent-pending: it is NOT re-granted to a new run until the old
- *   instance is confirmed quiescent (§9.2).
+ *   instance is confirmed quiescent.
  */
 export interface RecoveryDeps {
   store: InteractionStore;
@@ -26,7 +26,7 @@ export interface RecoveryDeps {
     queryReceipt(operationId: string): Promise<ActionReceipt | null>;
   };
   /**
-   * Orphan reaper close port (WP12 step 5): the REAL resource lifecycle close
+   * Orphan reaper close port: the REAL resource lifecycle close
    * (tombstone → revoke → drain → provider.close → closed/quarantined),
    * never a row flip. A ResourceManager satisfies this structurally; without
    * it the reaper reports every candidate as skipped `no-closer` instead of
@@ -46,13 +46,13 @@ export interface RecoveryReport {
   settledFromJournal: string[];
 }
 
-/** One orphan-reap sweep's honest answer (WP12 step 5). */
+/** One orphan-reap sweep's honest answer. */
 export interface ReapReport {
   /** ready/active rows the sweep considered. */
   candidates: number;
   reaped: Array<{
     resourceId: string;
-    /** `quarantined` = provider cleanup failed/leftovers — NOT freed (A20). */
+    /** `quarantined` = provider cleanup failed/leftovers — NOT freed. */
     outcome: 'closed' | 'quarantined';
     leftovers: CloseReceipt['leftovers'];
   }>;
@@ -166,7 +166,7 @@ export class RecoveryService {
   }
 
   /**
-   * Reap orphaned resources (WP12 step 5, A20): a `ready`/`active` resource
+   * Reap orphaned resources: a `ready`/`active` resource
    * whose every lease is dead, whose operation queue is empty and whose last
    * control-plane activity is older than the grace window is closed through
    * the REAL lifecycle path. Call after `scan` in the same tick — scan

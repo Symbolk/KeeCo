@@ -6,7 +6,7 @@ export function SessionHistoryLabel({
   session,
   projectName
 }: {
-  session: { title: string; scheduledAt?: string; personalCompanion?: boolean };
+  session: { title: string; scheduledAt?: string };
   projectName?: string | undefined;
 }) {
   return (

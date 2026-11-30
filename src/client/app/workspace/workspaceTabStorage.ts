@@ -32,7 +32,6 @@ function descriptor(value: unknown): SessionTab | undefined {
     key === 'session-agent:' + value.memberKey
   )
     return { kind, key, memberKey: value.memberKey, title };
-  if (kind === 'kee' && key === 'kee') return { kind, key, title: 'Kee' };
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {

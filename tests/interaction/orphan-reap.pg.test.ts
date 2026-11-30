@@ -114,7 +114,7 @@ describeInteractionPg('WP12 pg: orphan reap + backup read-back', () => {
     if ('refused' in lease1) throw new Error(lease1.refused);
 
     // An undetermined operation: an effect was possible, the receipt is lost —
-    // preserved as `unknown`, never retried (§9.3).
+    // preserved as `unknown`, never retried.
     const operationId = newEntityId();
     await storeA.enqueueOperation({
       operationId,

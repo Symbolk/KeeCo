@@ -15,6 +15,24 @@ import {
 const kleinModule = (path: string) =>
   new URL('../packages/plugins/src/modules/klein/' + path, import.meta.url).href;
 
+it('retains the requested spelling in the plugin picker while normalizing package identity', async () => {
+  const { sourceProject } = await import(kleinModule('compiler/source-project.mjs'));
+  const project = await mkdtemp(join(tmpdir(), 'klein-display-name-'));
+  try {
+    expect(await sourceProject(project, { packageKey: 'KeeCo-HMR' })).toEqual({
+      key: 'keeco-hmr',
+      name: 'KeeCo-HMR',
+      version: '0.1.0'
+    });
+    expect(await sourceProject(project, { packageKey: '@team/records' })).toMatchObject({
+      key: '@team/records',
+      name: 'Records'
+    });
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
 it('ships the unified workflow inventory and rejects a retired or incomplete candidate offline', async () => {
   const producer = await readHostBundle('klein');
   const trust = workflowTrust(producer);

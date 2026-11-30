@@ -149,6 +149,8 @@ function ProjectGitView({
       .catch((cause) => {
         if (active) {
           setStatus(undefined);
+          setPatch(undefined);
+          setLoadingDiff(false);
           setError(cause instanceof Error ? cause.message : interfaceCopy('Git 状态读取失败'));
         }
       })
@@ -165,16 +167,20 @@ function ProjectGitView({
   )?.path;
   useEffect(() => {
     if (loadingStatus || !status || status.exitCode !== 0) return;
-    let active = true;
     const diffKey = JSON.stringify([selection.path, selection.staged, history]);
     if (lastDiff.current !== diffKey) {
       setPatch(undefined);
       setLog(undefined);
     }
     lastDiff.current = diffKey;
-    setLoadingDiff(true);
     setError('');
-    if (!history && selectedConflict) return;
+    if (!history && selectedConflict) {
+      setPatch(undefined);
+      setLoadingDiff(false);
+      return;
+    }
+    let active = true;
+    setLoadingDiff(true);
     void (
       history
         ? getProjectWorkspaceLog(projectId).then((result) => {

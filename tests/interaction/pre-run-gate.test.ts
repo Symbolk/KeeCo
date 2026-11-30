@@ -12,7 +12,7 @@ import {
 } from '../../apps/api/src/interaction-compose.js';
 
 /**
- * WP13 step 2 (A24) 运行前校验 — the pre-TASK gate at browser.open: node
+ * WP13 step 2 运行前校验 — the pre-TASK gate at browser.open: node
  * liveness, run authority (a dead login requests takeover, never silent
  * continuation) and budget/deadline headroom, over the same ledger faces the
  * authority source reads. A failed check is a synchronous, model-visible

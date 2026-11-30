@@ -148,6 +148,75 @@ test('renders value-axis labels for horizontal bar charts', () => {
   expect(svg).toContain('stroke="#E2E8F0"');
 });
 
+test.each([
+  "'Budget #REF!'!$A$1",
+  "'Budget''s #REF!'!$A$1",
+  '[Budget #REF!.xlsx]Data!$A$1',
+  'IF(TRUE,5,"#REF!")'
+])('keeps chart data when #REF! is literal text in %s', (formula) => {
+  const data = series([5], ['Q1']).replace('<c:numRef>', `<c:numRef><c:f>${formula}</c:f>`);
+  const chart = parseChart(chartXml(`<c:barChart>${data}</c:barChart>`))!;
+  expect(chart.series[0]).toMatchObject({ values: [5], broken: false });
+  expect(chart.deletedSources).toBeUndefined();
+  expect(renderChart(chart)).not.toContain('数据源已删除');
+});
+
+test('detects reference errors after quoted formula text', () => {
+  const data = series([5], ['Q1']).replace(
+    '<c:numRef>',
+    `<c:numRef><c:f>IF("#REF!"="#REF!",#REF!$A$1,'Budget #REF!'!$A$1)</c:f>`
+  );
+  const chart = parseChart(chartXml(`<c:barChart>${data}</c:barChart>`))!;
+  expect(chart.series[0]).toMatchObject({ values: [], broken: true });
+  expect(chart.deletedSources).toEqual(['系列 1']);
+});
+
+test('reports a deleted title source while keeping healthy series drawable', () => {
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart>${series([5], ['Q1'])}</c:barChart>`,
+      '<c:title><c:tx><c:strRef><c:f>#REF!$A$1</c:f><c:strCache><c:pt idx="0"><c:v>Stale title</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>'
+    )
+  )!;
+  expect(chart.title).toBeUndefined();
+  expect(chart.titleSourceDeleted).toBe(true);
+  expect(chart.deletedSources).toBeUndefined();
+  expect(chart.series[0]).toMatchObject({ values: [5], broken: false });
+  const svg = renderChart(chart);
+  expect(svg).toContain('标题数据源已删除');
+  expect(svg).not.toContain('Stale title');
+});
+
+test('a deleted source sheet drops the series data and names the affected series', () => {
+  // The broken series keeps Excel's cached values in the file, but they are a
+  // historical snapshot: the renderer never draws them, and the chart says
+  // which series lost its data source instead.
+  const broken =
+    `<c:ser><c:idx val="0"/><c:order val="0"/>` +
+    `<c:tx><c:strRef><c:f>Summary!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>销售额</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
+    `<c:cat><c:numRef><c:f>Report!$A$2:$A$4</c:f></c:numRef></c:cat>` +
+    `<c:val><c:numRef><c:f>#REF!$B$2:$B$4</c:f><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>11</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>`;
+  const healthy =
+    `<c:ser><c:idx val="1"/><c:order val="1"/>` +
+    `<c:tx><c:strRef><c:f>Report!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>库存</c:v></c:pt></c:strCache></c:strRef></c:tx>` +
+    `<c:cat><c:numRef><c:f>Report!$A$2:$A$4</c:f></c:numRef></c:cat>` +
+    `<c:val><c:numRef><c:f>Report!$B$2:$B$4</c:f><c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt><c:pt idx="2"><c:v>7</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>`;
+  const chart = parseChart(
+    chartXml(
+      `<c:barChart><c:barDir val="col"/>${broken}${healthy}<c:axId val="1"/><c:axId val="2"/></c:barChart>${categoryAxis}${valueAxis}`
+    )
+  )!;
+  expect(chart.deletedSources).toEqual(['销售额']);
+  expect(chart.series[0]).toMatchObject({ name: '销售额', values: [], broken: true });
+  expect(chart.series[1]).toMatchObject({ name: '库存', values: [3, 5, 7] });
+  const svg = renderChart(chart);
+  expect(svg).toContain('历史快照：数据源已删除，不再更新');
+  expect(svg).toContain('受影响系列：销售额');
+  // The cached snapshot never passes for current data, the healthy series does.
+  expect(svg).not.toContain('>11<');
+  expect(svg).toContain('>3</text>');
+});
+
 test('hides value-axis labels for a deleted axis and omits undeclared gridlines', () => {
   const deleted = parseChart(
     chartXml(

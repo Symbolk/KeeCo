@@ -7,7 +7,7 @@ import { pendingDeliveryTargetsQuery, type DeliveryRecoveryCursor } from './deli
  * Execution ownership: the PG twin gates delivery on
  * `keeco_owns_execution(execution_scope)`. With a single SQLite owner there is
  * no per-node predicate to evaluate, so the row carries an explicit
- * `execution_scope` written by the run-binding path (A04); only `local` rows
+ * `execution_scope` written by the run-binding path; only `local` rows
  * are executable here. A cloud-authority row replicating into this database
  * therefore stays read-only instead of being silently delivered.
  */

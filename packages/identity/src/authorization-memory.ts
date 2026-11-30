@@ -328,7 +328,7 @@ export class InMemoryRoleDirectoryStore implements RoleDirectoryStore {
     return this.users.hasTenantAnchor(tenantId) ? 'active' : null;
   }
 
-  /** Explicit kind wins; otherwise the users store's anchor record (D7). */
+  /** Explicit kind wins; otherwise the users store's anchor record. */
   async getTenantKind(tenantId: string): Promise<TenantKind | null> {
     return this.tenantKinds.get(tenantId) ?? this.users.tenantKind(tenantId);
   }

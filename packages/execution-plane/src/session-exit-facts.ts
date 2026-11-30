@@ -26,12 +26,12 @@
  *  - claim keys are minted by FREE-FORM agent input (the tool boundary takes
  *    z.array(z.string())); the `<kind>:<id>` shape is a convention a
  *    composition may enforce at the mint, not a law this port may assume at
- *    the read. Ruling (2026-10-18, A03 request): non-session kinds are
+ *    the read. Ruling: non-session kinds are
  *    answered ONLY through an EXPLICIT `resourceKeyOf` — the join the
  *    composition asserts. Without it the answer is null (unreadable, blocks
  *    the exit), never a guessed key that folds live claims into a false zero.
  *
- * Canonical vocabulary, frozen (2026-10-18, A03 ruling): the join key is
+ * Canonical vocabulary, frozen: the join key is
  * `${kind}:${resourceId}` with kind spelled exactly as SyncResourceKind —
  * artifact | document | model-config | memory | session — no aliases, no
  * plurals, no abbreviations ('doc:' is an ordinary free-input claim key, NOT
@@ -99,7 +99,7 @@ export function createRunExitFactsPort(options: RunExitFactsOptions): RunExitFac
         }
       }
       if (!delegations) return 0;
-      // Vocabulary ruling (2026-10-18, A03 request): mint-side keys are
+      // Vocabulary ruling: mint-side keys are
       // free-form, so `<kind>:<id>` cannot be assumed — without the
       // composition's explicit join the claim count is UNREADABLE. A guessed
       // key here would fold live claims into a false zero and let an exit

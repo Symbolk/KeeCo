@@ -1,13 +1,13 @@
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 /**
  * Prompt/context/Skills contributions through the native SystemPrompt
- * registry (handoff C09, B07).
+ * registry.
  *
  * Every system section, dynamic context, and variable registers through the
  * generation's `ctx.systemPrompt` — one assembly entry, one source taxonomy.
  * Retrieved memory text and other reference material registers as CONTEXT
  * (a durable user-role snapshot), never as a system section: only explicit
- * trusted instruction sources may raise privilege (C09.2, V55).
+ * trusted instruction sources may raise privilege.
  */
 
 import type { Context } from '@keeco/cordis';
@@ -300,7 +300,7 @@ export function nativeSessionHistoryContext(
   };
 }
 
-/** Trust classification every contribution must declare (C09.2). */
+/** Trust classification every contribution must declare. */
 export type PromptSourceTrust =
   'platform-trusted' | 'plugin-instruction' | 'sealed-skill' | 'authorized-reference';
 
@@ -375,9 +375,9 @@ export interface ContributorOptions {
   ) => { kind: string; value: unknown };
   /** Required for retrieval; diagnostics without a Run never recall personal data. */
   readonly requestFor?: ReferenceRequestResolver;
-  /** Cancellation and timeout for the retrieval (C09.8). */
+  /** Cancellation and timeout for the retrieval. */
   readonly timeoutMs?: number;
-  /** Whether assembly fails when this required contributor fails (C09.8). */
+  /** Whether assembly fails when this required contributor fails. */
   readonly required?: boolean;
 }
 
@@ -566,7 +566,7 @@ export function registerVariable(
 }
 
 /**
- * Budget facts for one assembly (C09.6): every consumer of an assembly
+ * Budget facts for one assembly: every consumer of an assembly
  * records selected text/schema UTF-8 bytes. Excludes framing, tool names and
  * provider encoding; not actual token usage.
  */

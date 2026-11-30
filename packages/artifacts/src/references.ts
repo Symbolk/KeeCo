@@ -1,5 +1,5 @@
 /**
- * Artifact reference protection (T05).
+ * Artifact reference protection.
  *
  * Content-addressed bytes are physically shared across tenants and logical
  * owners; the artifact metadata row is only one of the things that can pin

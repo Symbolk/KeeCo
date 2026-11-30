@@ -30,7 +30,7 @@ import {
  *     (`model_unavailable` — empty catalog), never the unavailable twin's
  *     `capability_unavailable:execution` and never the pre-lane wall's
  *     `missing_execution_binding`. A refused preflight leaves the draft
- *     usable (S02): the submission token still polls `pending`.
+ *     usable: the submission token still polls `pending`.
  * (b) A1 UNCHANGED: a host without the run ledger keeps the honest twin —
  *     the lane composition touched nothing on the A1 default.
  * (c) FULL TURN: with a seeded catalog + sealed credential, one accepted

@@ -9,7 +9,7 @@ import { ConnectionConfirmation } from './ConnectionConfirmation';
 import './ConnectionScanDialog.css';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 
-const invalidAccountInput = '请使用 KeeCo 网页发出的连接码或企业邀请。';
+const invalidAccountInput = '请使用 KeeCo 网页的连接码或企业邀请。';
 
 export type ScanDialogProps = {
   open: boolean;
@@ -133,15 +133,13 @@ export function ConnectionScanDialog({
       <div className="connection-scan-form">
         {error && <Alert type="error" title={interfaceCopy(error)} />}
         {accountOnly && !scanning && !manual && (
-          <ul className="connection-scan-notes">
-            <li>
-              {interfaceCopy(
-                nativeCodeScanner()
-                  ? '在 KeeCo 网页选择「扫码连接其他设备」。'
-                  : '在 KeeCo 网页选择「连接本机桌面应用」，或使用已有邀请。'
-              )}
-            </li>
-          </ul>
+          <p className="connection-scan-notes">
+            {interfaceCopy(
+              nativeCodeScanner()
+                ? '在 KeeCo 网页选择「扫码连接其他设备」。'
+                : '在 KeeCo 网页选择「连接本机桌面应用」。'
+            )}
+          </p>
         )}
         {scanning ? (
           <ContentState busy title={interfaceCopy('正在打开相机…')} />

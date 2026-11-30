@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function checkLocalOffice({ host, execute, lastTool, seen, request, check, setting }) {
+export async function checkLocalOffice({ host, execute, lastTool, seen, request, check }) {
   const documents = [];
   for (const format of ['docx', 'xlsx', 'pptx']) {
     let receipt;
@@ -196,15 +196,16 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
       { id: 'tools.load', args: { names: ['office.use'] } },
       {
         id: 'office.use',
-        args: { operation: 'inspect', arguments: { documentId: sheet.documentId } },
-        before: () => setting(host, 'office.use', false)
+        args: { operation: 'inspect', arguments: { documentId: sheet.documentId } }
       }
     ],
-    '验证 Office 授权撤销。'
+    '验证拒绝 Office 读取审批。',
+    undefined,
+    undefined,
+    'office.use'
   );
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
-  await setting(host, 'office.use', true);
-  check('office_use_live_revocation');
+  check('rejected_session_approval_blocks_office_read');
   return async () => {
     for (const doc of documents) {
       const saved = await request(

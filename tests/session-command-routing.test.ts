@@ -101,7 +101,6 @@ async function routing(
   options: {
     commands?: readonly SessionCommandDefinition[] | null;
     goals?: false;
-    companion?: boolean;
   } = {}
 ) {
   const core = createMemorySessionCore();
@@ -135,16 +134,7 @@ async function routing(
           store,
           goals: store,
           sessions,
-          now: () => clock,
-          ...(options.companion
-            ? {
-                capturePolicy: async () => ({
-                  accountId: actor.id,
-                  revision: 1,
-                  continuous: true as const
-                })
-              }
-            : {})
+          now: () => clock
         });
   const credential = async () =>
     (await sessions.createDraft(scope.tenantId, actor)).submissionToken;
@@ -431,18 +421,6 @@ describe('top-level routing of a human turn', () => {
       message: '会话已暂停，请先继续会话再设置目标。'
     });
     expect(await f.store.listGoals(f.scope, first.sessionId)).toEqual([]);
-  });
-
-  it('refuses a natural goal in a companion session', async () => {
-    const f = await routing({ companion: true });
-    const first = await f.text('看看项目');
-    if (!first.ok) throw new Error(first.message);
-    expect(refused(await f.text('/goal 完成登录页', { sessionId: first.sessionId }))).toEqual({
-      ok: false,
-      code: 'goal_launch_refused',
-      status: 422,
-      message: '分身会话的目标需要明确的续行配额，请改用带预算的目标。'
-    });
   });
 
   it('routes nothing without an enabled command list and keeps other turns as written', async () => {

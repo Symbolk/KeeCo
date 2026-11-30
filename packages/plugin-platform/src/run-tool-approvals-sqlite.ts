@@ -160,7 +160,8 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
         const change = reconcileBridgedApproval(existing, decision, input, policy);
         if (change) {
           await this.database.query(
-            `UPDATE agent_run_tool_approvals SET status=?, decided_at=?, decided_by=?, policy_revision=?, reason=?, explanation=?
+            `UPDATE agent_run_tool_approvals SET status=?, decided_at=?, decided_by=?, policy_revision=?, reason=?, explanation=?,
+               policy_side_effect=COALESCE(?, policy_side_effect)
              WHERE run_id=? AND call_id=? AND status=? AND decided_by IS ?`,
             [
               change.status,
@@ -169,6 +170,7 @@ export class SqliteRunToolApprovalPort implements RunToolApprovalPort {
               change.revision,
               change.reason,
               input.explanation ?? null,
+              input.policySideEffect ?? null,
               input.runId,
               input.callId,
               existing.status,

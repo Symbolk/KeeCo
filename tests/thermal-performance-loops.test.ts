@@ -4,16 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import {
-  AgentRunService,
   InMemoryRunStore,
   remoteRunContinuationReference,
   sealRemoteRunContinuation
 } from '@keeco/agent-runtime';
 import { ResumableMaterialTransfer } from '@keeco/artifacts';
-import { configSchema } from '@keeco/config';
 import { Context } from '@keeco/cordis';
 import type { PeerConnectionsStatus } from '@keeco/contracts';
-import { CompanionNotifications } from '@keeco/h2h';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -1719,55 +1716,6 @@ describe('Phase 2 SQLite trust and idle runtime loops', () => {
     await relay['refreshOnInterval']();
     expect(hostDevice).toHaveBeenCalledTimes(2);
   });
-
-  it('continues dispatching ready runs while desktop notification IPC is in flight', async () => {
-    const { startPersonalLocal } = await import('../apps/api/src/local-entry.js');
-    const root = await mkdtemp(join(tmpdir(), 'keeco-notification-pump-'));
-    cleanups.push(() => rm(root, { recursive: true, force: true }));
-    const config = configSchema.parse({
-      identity: {
-        mode: 'local-default',
-        localOrigin: 'http://127.0.0.1',
-        cookieName: 'thermal_pump_test'
-      },
-      personal: { dataRoot: join(root, 'data') },
-      artifacts: { directory: join(root, 'attachments') },
-      logging: { level: 'silent' }
-    });
-    const releaseNotification = Promise.withResolvers<void>();
-    const syncCompanionNotifications = vi.fn(async () => {
-      await releaseNotification.promise;
-      return { supported: true, shown: [], failed: [] };
-    });
-    const dispatch = vi.spyOn(AgentRunService.prototype, 'dispatchReady');
-    const pump = vi.spyOn(CompanionNotifications.prototype, 'pump');
-    const key = randomBytes(32);
-    try {
-      const host = await startPersonalLocal(config, {
-        admissionRuns: true,
-        localPathSearchHome: root,
-        userTerminalHome: root,
-        hostKey: {
-          id: 'thermal-pump-test',
-          state: async () => 'available',
-          current: async () => ({ keyId: 'test-key', key }),
-          historical: async () => null,
-          close: async () => {},
-          syncCompanionNotifications
-        }
-      });
-      cleanups.push(() => host.close());
-      await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'thermal-pump-test' });
-      await vi.waitFor(() => expect(syncCompanionNotifications).toHaveBeenCalledTimes(1));
-      await vi.waitFor(() => expect(dispatch.mock.calls.length).toBeGreaterThanOrEqual(2), {
-        timeout: 12_000
-      });
-      expect(syncCompanionNotifications).toHaveBeenCalledTimes(1);
-      expect(pump).toHaveBeenCalledTimes(1);
-    } finally {
-      releaseNotification.resolve();
-    }
-  }, 90_000);
 
   it('resets lastHead on SSE resync so the next poll drains catch-up without an external head change', async () => {
     const store = new InMemorySessionStore(createMemorySessionCore());

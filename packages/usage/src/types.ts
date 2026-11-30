@@ -1,5 +1,5 @@
 /**
- * @keeco/usage — durable model-usage metering (P09 batch 1). One
+ * @keeco/usage — durable model-usage metering. One
  * idempotent event per model request: redelivery never bills twice, and a
  * failed/cancelled call that consumed tokens never bills zero. Costs are
  * exact integer micro-units computed with bigint arithmetic — never floats.

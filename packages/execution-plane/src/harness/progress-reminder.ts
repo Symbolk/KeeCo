@@ -53,12 +53,15 @@ function inferences(
       const startedAt = Date.parse(call.intentRecordedAt ?? '');
       const settledAt = Date.parse(call.receiptRecordedAt ?? call.intentRecordedAt ?? '');
       if (!Number.isFinite(startedAt) || !Number.isFinite(settledAt)) return [];
+      const message = readSessionModelMessage(call);
       return [
         {
           startedAt,
           settledAt,
           communicated:
-            !!readSessionModelMessage(call)?.text.trim() || asksUser(call, humanInputTools)
+            !!message?.text.trim() ||
+            !!message?.reasoningSummary?.trim() ||
+            asksUser(call, humanInputTools)
         }
       ];
     });

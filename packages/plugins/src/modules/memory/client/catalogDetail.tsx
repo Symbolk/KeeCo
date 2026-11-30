@@ -27,13 +27,15 @@ export const memoryCatalogDetail: CatalogDetailProvider = ({
     return {
       accountLayout: true,
       ownsLifecycle: true,
-      body: <MemoryCoreServer installed={matchingIds.length > 0} busy={busy} />,
+      hideSkills: true,
+      body: <MemoryCoreServer active={pkg.runtimeControl?.active} busy={busy} />,
       representedServers,
-      primarySections: ['skills', 'shared-mcp']
+      primarySections: ['shared-mcp']
     };
   if (!representedServers.length) return;
   return {
     accountLayout: true,
+    hideSkills: true,
     representedServers,
     sections: management
       ? []
@@ -51,6 +53,6 @@ export const memoryCatalogDetail: CatalogDetailProvider = ({
             )
           }
         ],
-    primarySections: ['skills', 'shared-mcp', 'memory-workspace']
+    primarySections: ['shared-mcp', 'memory-workspace']
   };
 };

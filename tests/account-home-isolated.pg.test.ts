@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { InvocationContext } from '@keeco/agent-protocol';
-import { defaultCompanionSettings } from '@keeco/contracts';
 import { PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 
@@ -38,8 +37,6 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     const cookie = accountCookie(registration);
     const paths = [
       '/api/v1/me',
-      '/api/v1/personal-companion',
-      '/api/v1/personal-companion/settings',
       '/api/v1/personal-todos',
       '/api/v1/running-agents',
       '/api/v1/session-attention',
@@ -130,19 +127,6 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     ).toBe(200);
     abort.abort();
     await Promise.all(pending);
-    const save = await world.app.inject({
-      method: 'POST',
-      url: '/api/v1/personal-companion/settings',
-      headers: { cookie },
-      payload: { expectedRevision: 0, settings: defaultCompanionSettings() }
-    });
-    expect(save.statusCode, save.body).toBe(200);
-    expect(save.json().record.accountId).toBe(accountId);
-    const reopened = await world.app.inject({
-      url: '/api/v1/personal-companion/settings',
-      headers: { cookie }
-    });
-    expect(reopened.json().record).toEqual(save.json().record);
     // Shipped plugins no longer create duplicate resource-catalog entries on login.
     // Create an actual account-owned resource to verify its identity and access.
     const item = await new PgAppStoreCatalog(world.pool).createItem(

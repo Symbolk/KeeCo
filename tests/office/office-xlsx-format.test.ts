@@ -173,6 +173,27 @@ describe('XLSX native formatting', () => {
     });
   });
 
+  test.each([
+    ['\\¥#,##0.00', '1234.5', '¥1,234.50'],
+    ['yyyy\\年m\\月d\\日', '45000', '2023年3月15日'],
+    ['_¥#,##0', '1234', ' 1,234'],
+    ['0\\"元', '5', '5"元'],
+    ['"¥"#,##0.00', '1234.5', '¥1,234.50']
+  ])(
+    'displays the stored number format %s after reopening',
+    (numberFormat, value, displayValue) => {
+      const source = fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>${value}</v></c></row></sheetData></worksheet>`
+      );
+      const saved = engine.apply(source, [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:A1', style: { numberFormat } }
+      ]);
+      expect(engine.inspect(saved.document).metadata).toMatchObject({
+        sheets: [{ cells: [{ cell: 'A1', value, displayValue, format: { numberFormat } }] }]
+      });
+    }
+  );
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [
@@ -2275,6 +2296,31 @@ describe('XLSX worksheet structure edits', () => {
     ]);
   });
 
+  test('keeps pronunciation annotations out of displayed shared and inline cell text', () => {
+    const annotated = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh>';
+    const source = new OoxmlPackage(
+      fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is>${annotated}</is></c><c r="C1" t="s"><v>1</v></c></row></sheetData></worksheet>`
+      )
+    ).replaceParts({
+      'xl/sharedStrings.xml': bytes(
+        `<sst xmlns="${SHEET}"><si>${annotated}</si><si><r><t>Caf</t></r><r><t>é</t></r></si></sst>`
+      )
+    });
+    const view = new XlsxFormatEngine().inspect(source).metadata;
+    expect(view).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '東京', displayValue: '東京', rawValue: '0' },
+            { cell: 'B1', value: '東京', displayValue: '東京' },
+            { cell: 'C1', value: 'Café', displayValue: 'Café', rawValue: '1' }
+          ]
+        }
+      ]
+    });
+  });
+
   test('internal hyperlink locations follow sheet renames and invalidate on delete', () => {
     const engine = new XlsxFormatEngine();
     const source = externallyReferencedWorkbook();
@@ -2979,11 +3025,19 @@ describe('XLSX worksheet structure edits', () => {
     // The chart caches keep the values Excel wrote; only the formulas moved.
     expect(decode('xl/charts/chart1.xml')).toContain('<c:v>标题</c:v>');
 
-    // Delete is per sheet now: the chart on Summary still names the renamed
-    // sheet, so deleting it keeps being refused, with the chart as the reason.
-    expect(() => engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
-      /chart/
-    );
+    // Deleting the renamed source invalidates chart references while keeping
+    // the surviving pivot cache and its historical source name verbatim.
+    const deleted = engine.apply(result.document, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const afterDelete = new OoxmlPackage(deleted.document);
+    expectPackageConsistent(afterDelete);
+    for (const part of [
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/pivotCache/pivotCacheRecords1.xml'
+    ])
+      expect(afterDelete.part(part), `${part} stays verbatim`).toEqual(archive.part(part));
+    expect(
+      (deleted.metadata.sheets as Array<Record<string, unknown>>).map((sheet) => sheet.name)
+    ).toEqual(['Summary']);
   });
 
   test('preserves external pivot sources when a same-named local sheet is renamed', () => {
@@ -3129,11 +3183,12 @@ describe('XLSX worksheet structure edits', () => {
     const source = structuredWorkbook();
     const inspected = engine.inspect(source).metadata;
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
-    // Data owns nothing, but the chart title and series on Summary name it;
-    // the external `[1]Data` reference belongs to another workbook and never
-    // blocks. The chart is the blocker, reported before the pivot source.
-    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[0]!.deleteReason)).toContain('图表');
+    // Data owns nothing, and the chart title and series on Summary no longer
+    // block its delete: they follow it to #REF! like cell formulas (#378). The
+    // pivot cache keeps its historical snapshot, and the external `[1]Data`
+    // reference belongs to another workbook and never blocks.
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteReason');
     // Summary owns the drawing (chart) and the table part through its own
     // worksheet relationships, so deleting it needs their lifecycle.
     expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
@@ -3142,7 +3197,8 @@ describe('XLSX worksheet structure edits', () => {
     // only — delete no longer appears in it.
     expect(inspected.sheetStructureEditable).toBe(false);
     expect(String(inspected.sheetStructureReason)).not.toContain('删除');
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/chart/);
+    const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    expectPackageConsistent(new OoxmlPackage(deleted.document));
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's6' }])).toThrow(
       /not removable yet/
     );
@@ -3217,6 +3273,143 @@ describe('XLSX worksheet structure edits', () => {
     const after = engine.inspect(result.document).metadata;
     expect(after.sheetStructureEditable).toBe(false);
     expect((after.sheets as Array<Record<string, unknown>>)[0]!.deleteBlocked).toBe(true);
+  });
+
+  test('deletes a chart data source worksheet and keeps the chart with invalidated references', () => {
+    const engine = new XlsxFormatEngine();
+    // A chart-only workbook on Keeper: the chart title and one series read
+    // Data, the second series is an external `[1]Data` reference (another
+    // workbook's own sheet), and the deleted series keeps a cached snapshot
+    // that must never be drawn again (#378). No tables, pivots or external
+    // link parts: cell edits stay available so a recalculation save can be
+    // exercised end to end.
+    const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+    const CHART_EX = 'http://schemas.microsoft.com/office/drawing/2014/chartex';
+    const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+    const added = new OoxmlPackage(
+      engine.apply(fixture(blank), [{ type: 'addSheet', name: 'Keeper' }]).document
+    );
+    const source = added.replaceParts({
+      'xl/worksheets/sheet1.xml': bytes(
+        `<worksheet xmlns="${SHEET}" xmlns:r="${REL}"><sheetData><row r="1"><c r="B1"><v>2</v></c><c r="C1"><v>3</v></c></row></sheetData><drawing r:id="rIdDrw"/></worksheet>`
+      ),
+      'xl/worksheets/_rels/sheet1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdDrw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
+      ),
+      'xl/drawings/drawing1.xml': bytes(
+        `<xdr:wsDr xmlns:xdr="${DRAWING}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${REL}">` +
+          '<xdr:twoCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from><xdr:to><xdr:col>7</xdr:col><xdr:row>12</xdr:row></xdr:to>' +
+          '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="1" name="图表 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>' +
+          `<a:graphic><a:graphicData uri="${CHART}"><c:chart xmlns:c="${CHART}" r:id="rIdChart"/></a:graphicData></a:graphic>` +
+          '</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>'
+      ),
+      'xl/drawings/_rels/drawing1.xml.rels': bytes(
+        `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdChart" Type="${REL}/chart" Target="../charts/chart1.xml"/><Relationship Id="rIdChartEx" Type="${REL}/chartEx" Target="../charts/chartEx1.xml"/></Relationships>`
+      ),
+      'xl/charts/chart1.xml': bytes(
+        `<c:chartSpace xmlns:c="${CHART}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+          '<c:chart>' +
+          '<c:title><c:tx><c:strRef><c:f>Data!$A$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>标题</c:v></c:pt></c:strCache></c:strRef></c:tx></c:title>' +
+          '<c:plotArea><c:barChart><c:grouping val="clustered"/>' +
+          '<c:ser><c:idx val="0"/><c:order val="0"/>' +
+          '<c:tx><c:strRef><c:f>Keeper!$B$1</c:f></c:strRef></c:tx>' +
+          '<c:cat><c:numRef><c:f>Keeper!$A$2:$A$4</c:f></c:numRef></c:cat>' +
+          '<c:val><c:numRef><c:f>Data!$B$2:$B$4</c:f><c:numCache><c:ptCount val="3"/>' +
+          '<c:pt idx="0"><c:v>11</c:v></c:pt><c:pt idx="1"><c:v>12</c:v></c:pt>' +
+          '<c:pt idx="2"><c:v>13</c:v></c:pt></c:numCache></c:numRef></c:val>' +
+          '</c:ser>' +
+          '<c:ser><c:idx val="1"/><c:order val="1"/>' +
+          '<c:tx><c:strRef><c:f>[1]Data!$B$1</c:f></c:strRef></c:tx>' +
+          '<c:val><c:numRef><c:f>Keeper!$C$1:$C$1</c:f><c:numCache><c:ptCount val="1"/><c:pt idx="0"><c:v>3</c:v></c:pt></c:numCache></c:numRef></c:val>' +
+          '</c:ser>' +
+          '<c:axId val="1"/><c:axId val="2"/>' +
+          '</c:barChart></c:plotArea>' +
+          '</c:chart>' +
+          '</c:chartSpace>'
+      ),
+      'xl/charts/chartEx1.xml': bytes(
+        `<cx:chartSpace xmlns:cx="${CHART_EX}">` +
+          '<cx:chartEx><cx:title><cx:tx><cx:strRef><cx:f>Data!$A$1</cx:f></cx:strRef></cx:tx></cx:title>' +
+          '<cx:plotArea><cx:plotAreaRegion><cx:series layoutId="treemap">' +
+          '<cx:tx><cx:strRef><cx:f>Keeper!$B$1</cx:f></cx:strRef></cx:tx>' +
+          '<cx:data><cx:numDim><cx:f>Data!$B$2:$B$4</cx:f></cx:numDim>' +
+          '<cx:strDim><cx:f>Keeper!$A$2:$A$4</cx:f></cx:strDim></cx:data>' +
+          '</cx:series></cx:plotAreaRegion></cx:plotArea></cx:chartEx></cx:chartSpace>'
+      ),
+      '[Content_Types].xml': bytes(
+        new TextDecoder()
+          .decode(added.part('[Content_Types].xml'))
+          .replace(
+            '</Types>',
+            `<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>` +
+              `<Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>` +
+              `<Override PartName="/xl/charts/chartEx1.xml" ContentType="application/vnd.ms-office.chartex+xml"/></Types>`
+          )
+      )
+    });
+    const inspectedSheets = engine.inspect(source).metadata.sheets as Array<
+      Record<string, unknown>
+    >;
+    // The chart no longer locks the delete: its references follow the sheet.
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+
+    // A title can lose its source independently of the numeric series.
+    const titleOnlySource = new OoxmlPackage(source).replaceParts({
+      'xl/charts/chart1.xml': bytes(
+        new TextDecoder()
+          .decode(new OoxmlPackage(source).part('xl/charts/chart1.xml'))
+          .replace('Data!$B$2:$B$4', 'Keeper!$B$2:$B$4')
+      )
+    });
+    const titleOnlyResult = engine.apply(titleOnlySource, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const titleOnlySheets = engine.inspect(titleOnlyResult.document).metadata.sheets as Array<
+      Record<string, unknown>
+    >;
+    const titleOnlyChart = (titleOnlySheets[0]!['charts'] as Array<Record<string, unknown>>)[0]!;
+    expect(titleOnlyChart['titleSourceDeleted']).toBe(true);
+    expect(titleOnlyChart['dataSourceDeleted']).toBeUndefined();
+    expect(String(titleOnlyChart['svg'])).toContain('标题数据源已删除');
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    expectPackageConsistent(after);
+    // The chart survives: the Data references became #REF! with the cached
+    // snapshot kept as history, the Keeper references and the external
+    // workbook reference are untouched.
+    const chart = new TextDecoder().decode(after.part('xl/charts/chart1.xml'));
+    expect(chart).toContain('<c:f>#REF!$A$1</c:f>');
+    expect(chart).toContain('<c:f>#REF!$B$2:$B$4</c:f>');
+    expect(chart).toContain('<c:numCache><c:ptCount val="3"/><c:pt idx="0"><c:v>11</c:v></c:pt>');
+    expect(chart).toContain('<c:f>Keeper!$A$2:$A$4</c:f>');
+    expect(chart).toContain('<c:f>Keeper!$C$1:$C$1</c:f>');
+    expect(chart).toContain('<c:f>[1]Data!$B$1</c:f>');
+    // Chart extensions follow the same rules.
+    const chartEx = new TextDecoder().decode(after.part('xl/charts/chartEx1.xml'));
+    expect(chartEx).toContain('<cx:f>#REF!$A$1</cx:f>');
+    expect(chartEx).toContain('<cx:f>#REF!$B$2:$B$4</cx:f>');
+    expect(chartEx).toContain('<cx:f>Keeper!$A$2:$A$4</cx:f>');
+
+    // The view names the series that lost its data source, the render says
+    // so instead of drawing the snapshot, and a recalculating save keeps the
+    // same states for the next open.
+    const viewOf = (document: Uint8Array) => {
+      const sheets = engine.inspect(document).metadata.sheets as Array<Record<string, unknown>>;
+      return (sheets[0]!['charts'] as Array<Record<string, unknown>>)[0]!;
+    };
+    const chartView = viewOf(result.document);
+    expect(chartView['dataSourceDeleted']).toEqual(['系列 1']);
+    expect(String(chartView['svg'])).toContain('数据源已删除');
+    expect(String(chartView['svg'])).not.toContain('>11<');
+    expect(String(chartView['svg'])).toContain('>3</text>');
+    const saved = engine.apply(result.document, [
+      { type: 'setRangeValues', sheetId: 's6', range: 'E1', parseFormulas: false, values: [[7]] }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(saved.document).part('xl/charts/chart1.xml'))
+    ).toContain('<c:f>#REF!$B$2:$B$4</c:f>');
+    const reopened = viewOf(saved.document);
+    expect(reopened['dataSourceDeleted']).toEqual(['系列 1']);
+    expect(String(reopened['svg'])).toContain('数据源已删除');
   });
 
   /** A workbook where the pivot tables and their caches are wired the way
@@ -3420,9 +3613,10 @@ describe('XLSX worksheet structure edits', () => {
     const before = new OoxmlPackage(source);
     expectPackageConsistent(before);
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    // Data is the cache's source, so it stays while the cache does; Pivot owns
-    // the only pivot table and is a plain sheet otherwise.
-    expect(inspected[0]!.deleteBlocked).toBe(true);
+    // Data is the cache's source; deleting it keeps the cache as a historical
+    // snapshot, so it no longer blocks. Pivot owns the only pivot table and
+    // is a plain sheet otherwise.
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
     expect(inspected[1]).not.toHaveProperty('deleteBlocked');
 
     const result = engine.apply(source, [
@@ -3461,10 +3655,10 @@ describe('XLSX worksheet structure edits', () => {
     });
     const before = new OoxmlPackage(source);
     expectPackageConsistent(before);
-    // Data owns a pivot table over the same cache it sources, so Data stays
-    // while that pivot table does; Pivot is a plain sheet.
+    // Data owns a pivot table over the same cache it sources; the source
+    // delete keeps the cache as a snapshot, so neither sheet is blocked.
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    expect(inspected[0]!.deleteBlocked).toBe(true);
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
     expect(inspected[1]).not.toHaveProperty('deleteBlocked');
 
     const result = engine.apply(source, [
@@ -3488,19 +3682,67 @@ describe('XLSX worksheet structure edits', () => {
     );
   });
 
-  test('refuses to delete a worksheet a surviving pivot cache still sources', () => {
+  test('deletes a worksheet a surviving pivot cache still sources', () => {
     const engine = new XlsxFormatEngine();
-    // Pivot owns a pivot table whose cache sources Data. Deleting Data would
-    // strand the cache's source, and the cache outlives Data (Pivot keeps it),
-    // so the delete is refused with the pivot reason instead of leaving a
-    // cache pointing at a sheet that is gone.
+    // Pivot owns a pivot table whose cache sources Data. Deleting Data keeps
+    // the cache - definition, records, both `.rels` and the workbook
+    // registration - exactly as it was (#378): the source text becomes a
+    // historical snapshot, the way Excel leaves a pivot table showing its last
+    // data after its source worksheet is deleted, with refresh reporting the
+    // broken source instead of succeeding silently.
     const source = pivotWorkbook({ owners: ['Pivot'], caches: [0], sources: ['Data'] });
+    const before = new OoxmlPackage(source);
+    expectPackageConsistent(before);
     const inspected = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
-    expect(inspected[0]!.deleteBlocked).toBe(true);
-    expect(String(inspected[0]!.deleteReason)).toContain('透视');
-    expect(() =>
-      engine.apply(source, [{ type: 'deleteSheet', sheetId: sheetIdOf(source, 'Data') }])
-    ).toThrow(/pivot cache/i);
+    expect(inspected[0]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(source, 'Data') }
+    ]);
+    const archive = new OoxmlPackage(result.document);
+    expectPackageConsistent(archive);
+    // Everything the surviving pivot table needs stays byte-identical,
+    // including the source text that now names a deleted sheet.
+    for (const part of [
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/pivotTables/_rels/pivotTable1.xml.rels',
+      'xl/pivotCache/pivotCacheDefinition1.xml',
+      'xl/pivotCache/_rels/pivotCacheDefinition1.xml.rels',
+      'xl/pivotCache/pivotCacheRecords1.xml'
+    ])
+      expect(archive.part(part), `${part} stays verbatim`).toEqual(before.part(part));
+    expect(
+      new TextDecoder().decode(archive.part('xl/pivotCache/pivotCacheDefinition1.xml'))
+    ).toContain('sheet="Data"');
+    expect(new TextDecoder().decode(archive.part('xl/workbook.xml'))).toContain(
+      '<pivotCache cacheId="1" r:id="rIdCache1"/>'
+    );
+    // The stale source text never resurfaces as a phantom blocker: another
+    // rename follows the live sheets, and deleting the last pivot table user
+    // afterwards recycles the whole cache.
+    const renamed = engine.apply(result.document, [
+      { type: 'renameSheet', sheetId: sheetIdOf(result.document, 'Pivot'), name: 'Report' }
+    ]);
+    expect(
+      (renamed.metadata.sheets as Array<Record<string, unknown>>).some(
+        (sheet) => sheet['name'] === 'Report'
+      )
+    ).toBe(true);
+    expect(
+      new TextDecoder().decode(
+        new OoxmlPackage(renamed.document).part('xl/pivotCache/pivotCacheDefinition1.xml')
+      )
+    ).toContain('sheet="Data"');
+    const recycled = engine.apply(renamed.document, [
+      { type: 'deleteSheet', sheetId: sheetIdOf(renamed.document, 'Report') }
+    ]);
+    const finalArchive = new OoxmlPackage(recycled.document);
+    expect(finalArchive.names()).not.toContain('xl/pivotCache/pivotCacheDefinition1.xml');
+    expect(finalArchive.names()).not.toContain('xl/pivotCache/pivotCacheRecords1.xml');
+    expect(new TextDecoder().decode(finalArchive.part('xl/workbook.xml'))).not.toContain(
+      'pivotCaches'
+    );
+    expectPackageConsistent(finalArchive);
   });
 
   /** Data (s5, sheet9.xml) owns a drawing with a chart that names Data and
@@ -3641,10 +3883,10 @@ describe('XLSX worksheet structure edits', () => {
     const inspected = engine.inspect(source).metadata;
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
     expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
-    // The neighbour, though, is named by the chart the deleted sheet owns and
-    // that outlives it, so deleting the neighbour is refused.
-    expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[1]!.deleteReason)).toContain('图表');
+    // The neighbour is named by the chart the deleted sheet owns, but that
+    // chart survives the neighbour's delete too: its category reference
+    // follows the delete to #REF!, so the neighbour is deletable (#378).
+    expect(inspectedSheets[1]).not.toHaveProperty('deleteBlocked');
 
     const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
     expect(result.metadata).toMatchObject({ sheets: [{ sheetId: 's6', name: 'Keeper' }] });
@@ -3733,12 +3975,13 @@ describe('XLSX worksheet structure edits', () => {
     expectPackageConsistent(archive);
   });
 
-  test('keeps a shared drawing but blocks the delete while its chart still names the sheet', () => {
+  test('keeps a shared chart through a delete and invalidates only the deleted references', () => {
     const engine = new XlsxFormatEngine();
     const original = new OoxmlPackage(ownedObjectsWorkbook());
     // Both worksheets anchor the same drawing, so the drawing - and the chart
-    // it carries - must survive either delete; a chart that survives naming
-    // the sheet is a reference that would dangle.
+    // it carries - must survive either delete. The surviving chart follows the
+    // deleted sheet to #REF! series by series; the references that stay valid
+    // are untouched (#378).
     const source = original.replaceParts({
       'xl/worksheets/_rels/sheet1.xml.rels': bytes(
         `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdDrw" Type="${REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`
@@ -3751,11 +3994,26 @@ describe('XLSX worksheet structure edits', () => {
     });
     const inspected = engine.inspect(source).metadata;
     const inspectedSheets = inspected.sheets as Array<Record<string, unknown>>;
-    expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[0]!.deleteReason)).toContain('图表');
-    expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[1]!.deleteReason)).toContain('图表');
-    expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(/chart/);
+    expect(inspectedSheets[0]).not.toHaveProperty('deleteBlocked');
+    expect(inspectedSheets[1]).not.toHaveProperty('deleteBlocked');
+
+    const result = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
+    const after = new OoxmlPackage(result.document);
+    expectPackageConsistent(after);
+    // The shared chart survives with its Data references invalidated to #REF!
+    // while the Keeper category reference keeps its sheet.
+    const chart = new TextDecoder().decode(after.part('xl/charts/chart1.xml'));
+    expect(chart).toContain('<c:f>#REF!$A$1</c:f>');
+    expect(chart).toContain('<c:f>#REF!$B$2:$B$5</c:f>');
+    expect(chart).toContain('<c:f>Keeper!$B$1</c:f>');
+    // The view names the series that lost its data source and the render
+    // reports it instead of drawing the historical snapshot.
+    const sheet = (
+      engine.inspect(result.document).metadata.sheets as Array<Record<string, unknown>>
+    )[0]!;
+    const chartView = (sheet['charts'] as Array<Record<string, unknown>>)[0]!;
+    expect(chartView['dataSourceDeleted']).toEqual(['系列 1']);
+    expect(String(chartView['svg'])).toContain('数据源已删除');
   });
 
   test.each([
@@ -3845,8 +4103,9 @@ describe('XLSX worksheet structure edits', () => {
     expect(inspectedSheets[0]!.deleteBlocked).toBe(true);
     expect(String(inspectedSheets[0]!.deleteReason)).toContain('SalesTable');
     expect(String(inspectedSheets[0]!.deleteReason)).toContain('结构化引用');
-    expect(inspectedSheets[1]!.deleteBlocked).toBe(true);
-    expect(String(inspectedSheets[1]!.deleteReason)).toContain('图表');
+    // Keeper is only named by the chart the deleted sheet owns; that chart
+    // follows the delete to #REF! now, so Keeper itself stays deletable.
+    expect(inspectedSheets[1]).not.toHaveProperty('deleteBlocked');
     expect(() => engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }])).toThrow(
       /SalesTable/
     );
@@ -3947,6 +4206,10 @@ describe('XLSX worksheet structure edits', () => {
           '<c r="A1"><f>SUM(Data!A1:A2)</f><v>30</v></c>' +
           '<c r="B1"><f>Data!A1*2</f><v>20</v></c>' +
           '<c r="C1" t="str"><f>"x #REF! y"</f><v>x #REF! y</v></c>' +
+          // An external workbook reference keeps the deleted sheet's name by
+          // design: the state must come from the calculation, never from the
+          // formula text mentioning the deleted name.
+          '<c r="D1"><f>[1]Data!A1</f><v>99</v></c>' +
           '</row>' +
           '<row r="2">' +
           '<c r="A2"><f>A1+1</f><v>31</v></c>' +
@@ -3956,9 +4219,7 @@ describe('XLSX worksheet structure edits', () => {
       )
     });
     const deleted = engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]);
-    const keeper = deleted.metadata.sheets![0]! as {
-      cells: Array<Record<string, unknown>>;
-    };
+    const keeper = (deleted.metadata.sheets as { cells: Array<Record<string, unknown>> }[])[0]!;
     expect(keeper).toMatchObject({ sheetId: 's6', name: 'Keeper' });
     expect(keeper.cells).toEqual(
       expect.arrayContaining([
@@ -4000,6 +4261,15 @@ describe('XLSX worksheet structure edits', () => {
           calculation: 'calculated',
           calculationMismatch: true,
           formula: 'SUM(A1:A1)'
+        }),
+        // The external reference keeps mentioning the deleted sheet's name
+        // yet stays deferred with its reason: the state is not inferred from
+        // the formula text, and the stale cache is flagged, not trusted.
+        expect.objectContaining({
+          cell: 'D1',
+          calculation: 'deferred',
+          calculationReason: expect.any(String),
+          formula: '[1]Data!A1'
         })
       ])
     );
@@ -4014,6 +4284,49 @@ describe('XLSX worksheet structure edits', () => {
     expect(xml).toContain('<c r="A1" t="e"><f>SUM(#REF!A1:A2)</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="A2" t="e"><f>A1+1</f><v>#REF!</v></c>');
     expect(xml).toContain('<c r="B2" t="e"><f>SUM(A1:A1)</f><v>#REF!</v></c>');
+    // A save must not persist the deferred formula's stale cache as a trusted
+    // value; the recalculation request takes over from there.
+    expect(xml).toContain('<c r="D1"><f>[1]Data!A1</f><v/></c>');
+    // Reopened, the file presents the same states through the inspect view:
+    // the written #REF! caches stay definite errors, and the external
+    // reference stays deferred instead of resurrecting its stale cache.
+    const reopened = (
+      engine.inspect(saved.document).metadata.sheets as {
+        cells: Array<Record<string, unknown>>;
+      }[]
+    )[0]!;
+    expect(reopened.cells).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          cell: 'A1',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'SUM(#REF!A1:A2)'
+        }),
+        expect.objectContaining({
+          cell: 'A2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'A1+1'
+        }),
+        expect.objectContaining({
+          cell: 'B2',
+          value: '#REF!',
+          valueType: 'e',
+          calculation: 'calculated',
+          formula: 'SUM(A1:A1)'
+        }),
+        expect.objectContaining({
+          cell: 'D1',
+          calculation: 'deferred',
+          calculationReason: expect.any(String),
+          formula: '[1]Data!A1'
+        }),
+        expect.objectContaining({ cell: 'E1', value: '7' })
+      ])
+    );
   });
 
   test('rejects a rename atomically when a chart formula cannot be rewritten', () => {

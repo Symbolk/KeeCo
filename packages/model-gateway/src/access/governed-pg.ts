@@ -179,7 +179,7 @@ export class PgGatewayKeyAuditWriter implements GatewayKeyAuditWriter {
     if (!isPgGatewayKeyTx(tx)) {
       throw new Error('transaction handle required by PgGatewayKeyAuditWriter');
     }
-    // Actor split (plan §5): management entries keep the user id; service
+    // Actor split: management entries keep the user id; service
     // entries carry a NULL actor_user_id with the subject in actor_subject_id.
     const actorKind = entry.actorKind ?? (entry.actorUserId != null ? 'user' : 'service');
     await tx.client.query(AUDIT_SQL, [

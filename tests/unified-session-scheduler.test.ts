@@ -5,7 +5,7 @@
  * & co.) drive the same script against the 0164 tables and real agent_runs
  * rows.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { sealModelDispatchInput } from '@keeco/harness';
 import { describe, expect, it, vi } from 'vitest';

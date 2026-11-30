@@ -474,7 +474,7 @@ export interface SessionAdmissionStore {
 
   /**
    * A scheduled input that lost the live-root race at delivery time goes
-   * back to the queue instead of forcing a second root (F03/S03).
+   * back to the queue instead of forcing a second root.
    */
   requeueIfUnclaimed(
     scope: { tenantId: string },

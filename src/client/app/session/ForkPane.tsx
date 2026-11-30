@@ -48,7 +48,7 @@ export default function ForkPane({
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  // Branch lineage (G3): what this session's forks offer for adoption. The
+  // Branch lineage: what this session's forks offer for adoption. The
   // list is context for the creation pane — a failed read never blocks fork
   // creation, so it fails silent and simply shows nothing to adopt.
   const [branches, setBranches] = useState<SessionBranchView[]>([]);

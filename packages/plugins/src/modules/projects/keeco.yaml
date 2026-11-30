@@ -4,6 +4,12 @@ metadata:
   name: projects
   version: 1.0.0
   icon: icon.svg
+  documentation:
+    - path: docs/overview.md
+      title: 项目使用说明
+      i18n:
+        en:
+          title: Using the Projects plugin
   title: 项目
   description: 项目把本地文件夹带进 KeeCo。每个项目有自己的资料、文件树和会话记录；在会话里可以让智能体查找和阅读项目文件、增删资料，以及查看 Git 状态、差异和提交历史。提交、暂存、切换分支和解决冲突这类版本操作需要你授权，修改文件也按桌面和 Web 分别授权。
   purpose: content
@@ -31,7 +37,6 @@ spec:
       resourceType: projects
       title: 读取项目
       description: 查看项目列表、项目信息和会话记录。
-
       group: 项目与代码
       effect: none
       hosts:
@@ -42,7 +47,6 @@ spec:
       resourceType: projects
       title: 创建项目
       description: 新建项目。
-
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -52,7 +56,6 @@ spec:
       resourceType: projects
       title: 管理项目
       description: 修改、归档和恢复项目。
-
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -62,7 +65,6 @@ spec:
       resourceType: projects
       title: 读取项目文件
       description: 读取项目工作区里的文件。
-
       group: 项目与代码
       effect: none
       hosts:
@@ -73,7 +75,6 @@ spec:
       resourceType: projects
       title: 修改项目文件
       description: 在项目工作区里创建、修改或删除文件。
-
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -84,7 +85,6 @@ spec:
       resourceType: projects
       title: 执行项目程序
       description: 在项目工作区里运行程序或命令。
-
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -94,7 +94,6 @@ spec:
       resourceType: projects
       title: 项目版本管理
       description: 提交、暂存、切换分支和解决冲突等版本操作。
-
       group: 项目与代码
       effect: idempotent
       hosts:
@@ -105,9 +104,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 查看项目
-
       description: 列出当前账号的项目。
-
       operation: list
       availability: host
       permissions:
@@ -119,9 +116,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 新建项目
-
       description: 新建一个项目。
-
       operation: create
       availability: host
       permissions:
@@ -133,9 +128,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 修改项目
-
       description: 修改项目的名称和说明。
-
       operation: update
       availability: host
       permissions:
@@ -147,9 +140,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 归档项目
-
       description: 归档项目，归档后不再出现在项目列表里。
-
       operation: archive
       availability: host
       permissions:
@@ -161,9 +152,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 恢复项目
-
       description: 把已归档的项目恢复到项目列表。
-
       operation: restore
       availability: host
       permissions:
@@ -175,9 +164,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 读取项目文件
-
       description: 读取项目工作区里的文件内容。
-
       operation: files.read
       availability: host
       permissions:
@@ -189,9 +176,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 写入项目文件
-
       description: 在项目工作区里创建或覆盖文件。
-
       operation: files.write
       availability: host
       permissions:
@@ -203,9 +188,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 运行项目程序
-
       description: 在项目工作区里运行程序或命令。
-
       operation: execute
       availability: host
       permissions:
@@ -217,9 +200,7 @@ spec:
       entry: keeco-projects
       version: 1.0.0
       title: 项目版本操作
-
       description: 执行项目的 Git 操作。
-
       operation: git
       availability: host
       permissions:

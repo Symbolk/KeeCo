@@ -13,6 +13,7 @@ export interface ConfirmActionButtonProps extends Omit<
   confirmLabel?: string;
   confirmContent?: ReactNode;
   renderTrigger?: (requestConfirmation: () => void) => ReactNode;
+  onOpen?: () => void;
   describeError?: (error: unknown) => string;
 }
 
@@ -23,9 +24,9 @@ export function ConfirmActionButton({
   confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
   renderTrigger,
+  onOpen,
   describeError,
   children,
-  type = 'text',
   disabled,
   loading,
   danger = true,
@@ -37,6 +38,7 @@ export function ConfirmActionButton({
   const [failure, setFailure] = useState<{ description?: string | undefined } | null>(null);
   const running = useRef(false);
   const requestConfirmation = () => {
+    onOpen?.();
     setFailure(null);
     setOpen(true);
   };
@@ -48,7 +50,6 @@ export function ConfirmActionButton({
         <Button
           autoInsertSpace={false}
           {...props}
-          type={type}
           danger={danger}
           disabled={disabled}
           loading={loading || pending}

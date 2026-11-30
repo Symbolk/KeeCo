@@ -1,7 +1,8 @@
 import { Blob as NodeBlob } from 'node:buffer';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  FileTextPreview,
   FileVisualPreview,
   parseDelimitedText
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
@@ -83,6 +84,10 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
 );
 it('renders existing PDF bytes through the shared canvas engine with contextual page controls', async () => {
   const failure = vi.fn();
+  let finishSecondPage!: () => void;
+  const secondPage = new Promise<void>((resolve) => {
+    finishSecondPage = resolve;
+  });
   const fetchAgain = vi.fn().mockRejectedValue(new Error('Blob URL fetch unavailable'));
   vi.stubGlobal('fetch', fetchAgain);
   vi.stubGlobal(
@@ -103,12 +108,15 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
     destroy: pdfEngine.destroy,
     promise: Promise.resolve({
       numPages: 2,
-      getPage: async () => ({
+      getPage: async (page: number) => ({
         getViewport: ({ scale }: { scale: number }) => ({
           width: 600 * scale,
           height: 400 * scale
         }),
-        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() })
+        render: () => ({
+          promise: page === 2 ? secondPage : Promise.resolve(),
+          cancel: vi.fn()
+        })
       })
     })
   });
@@ -130,6 +138,9 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   );
   expect(screen.queryByRole('button', { name: 'PDF 上一页' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'PDF 下一页' }));
+  expect(screen.queryByRole('img', { name: 'PDF 第 2 页' })).toBeNull();
+  expect(screen.getByText('正在载入 PDF 页面…')).toBeTruthy();
+  await act(async () => finishSecondPage());
   await waitFor(() =>
     expect(screen.getByRole('img', { name: 'PDF 第 2 页' }).getAttribute('aria-busy')).toBe('false')
   );
@@ -252,11 +263,34 @@ it('reports large files before loading and handles quoted CSV cells and multilin
   );
   await waitFor(() => expect(failure).toHaveBeenCalled());
   expect(load).not.toHaveBeenCalled();
-  expect(parseDelimitedText('name,value\r\n"a,b","one\ntwo"\r\nlast,"say ""hi"""')).toEqual([
-    ['name', 'value'],
+  expect(
+    parseDelimitedText('\uFEFF"name, label",value\r\n"a,b","one\ntwo"\r\nlast,"say ""hi"""')
+  ).toEqual([
+    ['name, label', 'value'],
     ['a,b', 'one\ntwo'],
     ['last', 'say "hi"']
   ]);
+});
+
+it('keeps literal quotes and subsequent rows visible in TSV preview', () => {
+  render(
+    <FileTextPreview
+      name="inventory.tsv"
+      kind="table"
+      text={'item\tstatus\n15" monitor\tin stock\nkeyboard\tsold out'}
+    />
+  );
+
+  expect(screen.getAllByRole('row')).toHaveLength(3);
+  expect(screen.getByRole('cell', { name: '15" monitor' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: 'sold out' })).toBeTruthy();
+});
+
+it('renders a final CSV row containing an empty quoted field', () => {
+  render(<FileTextPreview name="notes.csv" kind="table" text={'note\r\n""'} />);
+
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByRole('cell').textContent).toBe('');
 });
 
 it('opens mutable Markdown in the shared editor even when the directory includes a preview snippet', async () => {

@@ -54,6 +54,12 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
         blocks: [
           { blockId: 'p1', type: 'paragraph', text: '正文内容' },
           {
+            blockId: 'p-list',
+            type: 'paragraph',
+            text: 'Numbered paragraph',
+            list: { label: '2.1', level: 1, format: 'decimal' }
+          },
+          {
             blockId: 't1',
             type: 'table',
             cells: [
@@ -66,14 +72,22 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
               }
             ]
           },
-          { blockId: 'p2', type: 'paragraph', text: '表格内容' }
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '表格内容',
+            list: { label: 'B.', level: 0, format: 'upperLetter' }
+          }
         ]
       }
     }
   });
   render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
   await screen.findByText('正文内容');
-  expect(screen.getByRole('cell').textContent).toBe('表格内容');
+  expect(screen.getByText('Numbered paragraph').closest('p')?.textContent).toBe(
+    '2.1 Numbered paragraph'
+  );
+  expect(screen.getByRole('cell').textContent).toBe('B. 表格内容');
   expect(screen.getAllByText('表格内容')).toHaveLength(1);
   expect(invokeOffice).toHaveBeenCalledTimes(1);
 });
@@ -130,4 +144,42 @@ it('aborts an outstanding read while hidden and reloads the authorized view on r
   fireEvent(document, new Event('visibilitychange'));
   await waitFor(() => expect(invokeOffice).toHaveBeenCalledTimes(2));
   hidden.mockRestore();
+});
+
+it('marks deferred spreadsheet formulas for recalculation instead of their stale cached values', async () => {
+  vi.mocked(invokeOffice).mockResolvedValue({
+    ...base,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '汇总',
+            rowCount: 2,
+            columnCount: 4,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+            cells: [
+              { cell: 'A1', value: '7', calculation: '' },
+              {
+                cell: 'B1',
+                value: '99',
+                displayValue: '99',
+                formula: '[1]Data!A1',
+                calculation: 'deferred',
+                calculationReason: '公式包含当前计算引擎不支持的引用、函数或结果类型。'
+              }
+            ]
+          }
+        ]
+      }
+    }
+  });
+  render(<OfficeReadOnlyPreview name="台账.xlsx" documentId={base.documentId} />);
+  const sheet = await screen.findByRole('table', { name: '汇总' });
+  // The deferred formula announces its state; its stale cached 99 never shows.
+  expect(sheet.textContent).toContain('待重算');
+  expect(sheet.textContent).not.toContain('99');
+  expect(screen.getByText('7')).toBeTruthy();
 });

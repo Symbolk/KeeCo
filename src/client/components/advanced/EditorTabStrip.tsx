@@ -216,6 +216,7 @@ export const EditorTabAction = forwardRef<HTMLButtonElement | HTMLAnchorElement,
     useInterfaceLanguage();
     return (
       <Button
+        type="text"
         {...props}
         ref={ref}
         className={['keeco-editor-tab-action', className].filter(Boolean).join(' ')}

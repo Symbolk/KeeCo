@@ -240,7 +240,10 @@ async function consumeAnthropicSse(
       if (typeof delta?.['stop_reason'] === 'string') stop = delta['stop_reason'] as string;
       mergeAnthropicUsage(payload['usage']);
     }
-    if (type === 'message_stop') stopped = true;
+    if (type === 'message_stop') {
+      stopped = true;
+      break;
+    }
   }
   const toolCalls = [...blocks.entries()]
     .sort(([left], [right]) => left - right)

@@ -109,7 +109,7 @@ export type SteerSupplementPart =
     };
 
 /**
- * One accepted steer supplement (WP09 §10.3 step 4). `parts` carries
+ * One accepted steer supplement. `parts` carries
  * attachment-sourced model content prepared under the submitting principal at
  * the delivery seam — the supplement's own 附图.
  */

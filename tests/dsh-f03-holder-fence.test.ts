@@ -1,6 +1,6 @@
 /**
- * F03 (§28): the holder fence and lease-loss convergence on the REAL bridge
- * path. WRITTEN, NOT RUN — the unified verification phase (§28.10) executes
+ * F03: the holder fence and lease-loss convergence on the REAL bridge
+ * path. WRITTEN, NOT RUN — the unified verification phase executes
  * these.
  *
  * What this proves through the real AgentRunOrchestrator → AgentRunBridge →
@@ -211,7 +211,7 @@ describe('F03 — immutable holder fence and lease-loss convergence (bridge path
     // Diagnostics keep the claim-time truth readable even after the loss.
     expect(run.ownership.writerFence).toBe(f1);
     // Delivery refuses AND persists nothing — the input waits for the next
-    // holder's claim-time reconcile (F02.4), never half-lands.
+    // holder's claim-time reconcile, never half-lands.
     expect(await orchestrator.deliver('run-f03b', 'input-f03b', 'too late')).toBe(false);
     expect(ledger.inputState('run-f03b', 'input-f03b')).toEqual({
       created: false,

@@ -270,6 +270,53 @@ export class SqliteLocalOwnerStore {
     );
   }
 
+  /** The native host may renew its own expired session after verifying the same device key. */
+  async renewExpiredSession(
+    token: string
+  ): Promise<(LocalOwnerSession & { token: string }) | null> {
+    const tokenHash = localSessionHash(this.crypto, token);
+    const now = this.now();
+    const timestamp = now.toISOString();
+    const prior = (
+      await this.db.query(
+        'SELECT id,owner_id FROM host_access_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at<=?',
+        [tokenHash, timestamp]
+      )
+    ).rows[0];
+    if (!prior) return null;
+    const owner = await this.current();
+    if (!owner || owner.ownerId !== prior.owner_id) return null;
+    await this.verifyDevice(owner);
+
+    const nextToken = this.crypto.randomUrlSafeToken();
+    const expiresAt = new Date(now.getTime() + this.options.sessionTtlMs).toISOString();
+    const result = await this.db.query(
+      `UPDATE host_access_sessions SET token_hash=?, expires_at=?
+      WHERE id=? AND token_hash=? AND owner_id=? AND revoked_at IS NULL AND expires_at<=?
+        AND EXISTS (
+          SELECT 1 FROM host_owners h
+          JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id AND u.status='active'
+          JOIN identity_tenants t ON t.id=h.tenant_id AND t.status='active'
+          WHERE h.singleton=1 AND h.owner_id=? AND h.device_id=? AND h.owner_user_id=? AND h.tenant_id=?
+        )`,
+      [
+        localSessionHash(this.crypto, nextToken),
+        expiresAt,
+        prior.id!,
+        tokenHash,
+        owner.ownerId,
+        timestamp,
+        owner.ownerId,
+        owner.deviceId,
+        owner.userId,
+        owner.tenantId
+      ]
+    );
+    return result.changes === 1
+      ? { owner, session: { id: String(prior.id), expiresAt }, token: nextToken }
+      : null;
+  }
+
   async bootstrap(metadata: {
     ip: string | null;
     userAgent: string | null;

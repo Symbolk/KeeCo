@@ -1,10 +1,8 @@
 import {
-  desktopCompanionPreferencesSchema,
   desktopConnectionLink,
   desktopConnectionProtocol,
   readDesktopConnectionLink
 } from '@keeco/contracts';
-import { CompanionSystemNotifications } from './companion-notifications.js';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
 import { createSystemCalendar } from './system-calendar.js';
 import { createMeetingLauncher } from './meeting-launch.js';
@@ -118,6 +116,19 @@ import { startupDiagnostic } from './startup-diagnostic.js';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
+// Stdout and stderr are pipes whenever the host is launched from a terminal or
+// supervisor. If that reader goes away while the host keeps running (an
+// orphaned dev host with PPID 1), every console write raises EPIPE and
+// Electron surfaces each one as a modal "JavaScript error in the main
+// process" dialog. Losing a log line is acceptable; losing the host is not.
+// Attach the listener before any module-level code can log.
+for (const stdio of [process.stdout, process.stderr]) {
+  stdio?.on?.('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EPIPE') return;
+    throw error;
+  });
+}
+
 const APP_NAME = 'KeeCo';
 // The backend verifies an online SQLite backup before applying a migration.
 const STARTUP_TIMEOUT_MS = 120_000;
@@ -187,8 +198,6 @@ class DesktopHost {
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
-  private companionPreferences = desktopCompanionPreferencesSchema.parse({});
-  private companionNotifications: CompanionSystemNotifications | null = null;
   private agendaNotifications: AgendaNotifications | null = null;
   private reminderLease: ReturnType<typeof setInterval> | null = null;
   private reminderLockExpiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -252,7 +261,6 @@ class DesktopHost {
   private cancelRendererExitConfirmation: (() => void) | null = null;
   private recoveryDialogOpen = false;
   private navigationReady = false;
-  private pendingCompanionRoute: string | null = null;
   private pendingAgendaEvent: string | null = null;
   private pendingConnectionLink: string | null = null;
 
@@ -457,7 +465,6 @@ class DesktopHost {
         reveal: (path) => shell.showItemInFolder(path)
       });
     }
-    this.companionPreferences = settings.companion ?? desktopCompanionPreferencesSchema.parse({});
     this.language = settings.language ?? desktopLanguage(app.getLocale());
     this.defaultRoot = join(this.homeDir, '.keeco');
 
@@ -513,29 +520,6 @@ class DesktopHost {
       );
     });
 
-    const companionNotifications = new CompanionSystemNotifications({
-      legacyQuiet: () => this.companionPreferences.quiet,
-      consumeLegacyQuiet: async () => {
-        const companion = { ...this.companionPreferences, quiet: false };
-        await this.saveSettings({ companion });
-        this.companionPreferences = companion;
-      },
-      supported: () => Notification.isSupported(),
-      create: (options) => new Notification(options),
-      open: (route) => {
-        if (!this.window || this.window.isDestroyed() || this.quitting || !this.origin) return;
-        this.pendingCompanionRoute = route;
-        this.show();
-        this.flushCompanionNavigation();
-      }
-    });
-    this.companionNotifications = companionNotifications;
-    const companionLease = setInterval(() => companionNotifications.expire(), 10_000);
-    companionLease.unref();
-    app.once('will-quit', () => {
-      clearInterval(companionLease);
-      companionNotifications.dispose();
-    });
     const agendaNotifications = new AgendaNotifications({
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
@@ -577,8 +561,6 @@ class DesktopHost {
         openExternal: (url) => shell.openExternal(url)
       }),
       systemCalendar,
-      companionNotificationsAvailable: () => Notification.isSupported(),
-      syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
       syncAgendaReminders: async (batch) => {
         const receipt = agendaNotifications.sync(batch);
         if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
@@ -1101,21 +1083,6 @@ class DesktopHost {
     }
   }
 
-  private flushCompanionNavigation(): void {
-    const window = this.window;
-    if (
-      !this.navigationReady ||
-      !this.pendingCompanionRoute ||
-      !window ||
-      window.isDestroyed() ||
-      this.quitting
-    )
-      return;
-    const route = this.pendingCompanionRoute;
-    this.pendingCompanionRoute = null;
-    window.webContents.send(HOST_IPC.navigate, route);
-  }
-
   private flushAgendaNavigation(): void {
     const window = this.window;
     if (
@@ -1137,7 +1104,6 @@ class DesktopHost {
   private setMenuReady(ready: boolean): void {
     this.navigationReady = ready;
     this.flushAgendaNavigation();
-    this.flushCompanionNavigation();
     this.flushConnectionLink();
     for (const item of Menu.getApplicationMenu()?.items ?? []) {
       for (const child of item.submenu?.items ?? []) {

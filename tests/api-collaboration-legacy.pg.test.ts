@@ -6,7 +6,7 @@ import { compatPrincipal } from './helpers/compat-principal.js';
  * verbatim service, the rename CAS, the synthesized membership writes, and
  * the durable-answer projection on both dispositions.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14); the
+ * WRITTEN, NOT RUN — executed in the unified verification phase; the
  * PG describes skip silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';

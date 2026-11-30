@@ -87,7 +87,7 @@ export function isUniqueViolation(error: unknown, table: string): boolean {
 }
 
 /**
- * SQLite adapter of the account use-case port (T04): the local authority for
+ * SQLite adapter of the account use-case port: the local authority for
  * the default actor. First localDefault bootstraps account + credential
  * ('unusable:local-default') + personal tenant + owner user + tenant_admin
  * binding + singleton marker + audit + live session as ONE transaction batch

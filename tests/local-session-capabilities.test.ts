@@ -102,7 +102,7 @@ it('assembles shared questions, branching, GenUI and resource routes on an isola
       now: new Date()
     });
     const capabilities = (
-      await call('GET', '/api/v1/account/capability-authorizations')
+      await call('GET', '/api/v1/account/permission-activity')
     ).capabilities.map((c: { id: string }) => c.id);
     expect(capabilities).toEqual(
       expect.arrayContaining(['session.question', 'session.resource.read', 'genui.publish'])

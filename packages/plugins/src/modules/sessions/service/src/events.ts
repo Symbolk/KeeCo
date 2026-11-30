@@ -11,11 +11,12 @@ import { readSessionContextStatistics } from './context-statistics.js';
  * strictly after everything the previous page already considered.
  */
 
-import type {
-  SessionCursor,
-  SessionEvent,
-  SessionEventsPage,
-  SessionPreviewFrame
+import {
+  SESSION_PREVIEW_FRAME_BYTES,
+  type SessionCursor,
+  type SessionEvent,
+  type SessionEventsPage,
+  type SessionPreviewFrame
 } from '@keeco/contracts';
 import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
 import { decodeBase64UrlBytes, encodeBase64UrlText, utf8Codec } from './codec.js';
@@ -214,16 +215,26 @@ export class SessionEventReader {
       includeActionable?: boolean;
       extendToQuestion?: boolean;
     } = {}
-  ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
+  ): Promise<{
+    items: SessionItemView[];
+    through: number;
+    before?: number;
+    hasMore: boolean;
+    truncated: boolean;
+  }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
     const items: SessionItemView[] = [];
     if (options.beforeSeq !== undefined) {
       let before = options.beforeSeq;
       let hasMore = false;
+      let truncated = false;
       let foundBoundary = false;
       // Look past the item budget for the question at the start of the oldest
-      // included round. Bound the extra rows when a single run has a long trace.
-      const scanLimit = options.extendToQuestion ? Math.max(limit, 200) : limit;
+      // included round. The cap matches the request limit ceiling so a long but
+      // bounded round (a trace with many folded steps) still returns whole;
+      // only a round larger than the ceiling is truncated, and the caller learns
+      // that from `truncated` rather than silently receiving half a round.
+      const scanLimit = options.extendToQuestion ? Math.max(limit, 1000) : limit;
       for (;;) {
         const budget = items.length < limit ? limit : scanLimit;
         const remaining = foundBoundary ? 1 : budget + 1 - items.length;
@@ -237,6 +248,7 @@ export class SessionEventReader {
           if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload))) {
             if (items.length === scanLimit || (items.length >= limit && foundBoundary)) {
               hasMore = true;
+              truncated = items.length === scanLimit && !foundBoundary;
               break;
             }
             items.push(item);
@@ -302,7 +314,8 @@ export class SessionEventReader {
         items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),
         before,
         through,
-        hasMore
+        hasMore,
+        truncated
       };
     }
     let through = options.afterSeq ?? -1;
@@ -313,14 +326,14 @@ export class SessionEventReader {
         ...(options.attentionOnly ? { attentionOnly: true } : {}),
         limit: batchSize
       });
-      if (!batch.length) return { items, through, hasMore: false };
+      if (!batch.length) return { items, through, hasMore: false, truncated: false };
       for (const item of batch) {
         through = Number(item.throughCursor);
         if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload)))
           items.push(item);
-        if (items.length === limit) return { items, through, hasMore: true };
+        if (items.length === limit) return { items, through, hasMore: true, truncated: false };
       }
-      if (batch.length < batchSize) return { items, through, hasMore: false };
+      if (batch.length < batchSize) return { items, through, hasMore: false, truncated: false };
     }
   }
 
@@ -488,7 +501,7 @@ export class SessionPreviewHub {
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
-    if (utf8ByteLength(JSON.stringify(frame)) > 16 * 1024) return;
+    if (utf8ByteLength(JSON.stringify(frame)) > SESSION_PREVIEW_FRAME_BYTES) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
       this.clear(this.frames.keys().next().value!);

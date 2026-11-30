@@ -3,7 +3,7 @@ import { KernelComputeError } from './errors.js';
 import type { OfficeFormat } from './formats.js';
 
 /**
- * Bounded compute host (P14-5b). Pure first-party kernel computation runs on
+ * Bounded compute host. Pure first-party kernel computation runs on
  * worker threads for load control and interruption — never as a tenant
  * security boundary, and never executing plugin code.
  *

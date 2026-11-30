@@ -48,7 +48,7 @@ it('requires explicit enterprise acceptance, preserves pending membership, then 
   await screen.findByText('示例企业');
   expect(window.location.hash).toBe('');
   expect(mocks.request).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole('button', { name: '确认加入企业' }));
+  fireEvent.click(screen.getByRole('button', { name: '申请加入' }));
   await screen.findByText(/加入申请已提交，等待企业审核/);
   await screen.findByText('我的手机');
   expect(mocks.request.mock.calls.map(([path]) => path)).toEqual([
@@ -93,7 +93,11 @@ it('requires account inspection and explicit confirmation before granting a devi
     signal: expect.any(AbortSignal)
   });
   expect(screen.queryByRole('textbox')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '确认授权此设备' }));
+  expect(screen.getByText('此设备将用你的账号访问有权限的会话和企业资源。')).toBeTruthy();
+  expect(screen.queryByText('账号详情')).toBeNull();
+  const authorize = screen.getByRole('button', { name: '确认授权此设备' });
+  expect(authorize.classList.contains('ant-btn-variant-solid')).toBe(true);
+  fireEvent.click(authorize);
   await waitFor(() =>
     expect(mocks.request).toHaveBeenLastCalledWith('/api/v1/account/device-authorization/approve', {
       method: 'POST',
@@ -166,7 +170,9 @@ it('keeps a failed preview recoverable without sending an approval', async () =>
   mount();
   await screen.findByText('授权服务暂不可用。');
   expect(screen.queryByRole('button', { name: '确认授权此设备' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '重新核验' }));
+  const retry = screen.getByRole('button', { name: '重新核验' });
+  expect(retry.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  fireEvent.click(retry);
   await screen.findByRole('button', { name: '确认授权此设备' });
   expect(mocks.request.mock.calls.every(([path]) => path.endsWith('/inspect'))).toBe(true);
 });

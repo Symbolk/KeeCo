@@ -57,7 +57,9 @@ it('serializes a remote commit with revocation and rejects the stale grant on th
         binding.deviceId,
         binding.pairingId,
         binding.instanceId,
-        JSON.stringify({ session: { sessionIds: [binding.sessionId], actions: ['control.stop'] } })
+        JSON.stringify({
+          session: { sessionIds: [binding.sessionId], actions: ['read', 'control.stop'] }
+        })
       ]
     );
     const authorization = new PgPeerSessionAuthorization(pool);
@@ -73,7 +75,7 @@ it('serializes a remote commit with revocation and rejects the stale grant on th
       await gate;
       await pool.query('INSERT INTO committed_effects VALUES($1)', [newEntityId()]);
     });
-    await ready;
+    await Promise.race([ready, running]);
     const revoker = await pool.connect();
     try {
       const pid = (await revoker.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;

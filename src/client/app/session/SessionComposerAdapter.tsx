@@ -2948,6 +2948,7 @@ export default function SessionComposerAdapter({
                 ? [
                     {
                       id: entry.key,
+                      contributionKey: entry.contributionKey,
                       label: entry.action.label,
                       icon: entry.action.icon,
                       disabledReason:
@@ -3124,8 +3125,14 @@ export default function SessionComposerAdapter({
             }
             inputRef={composerInput}
             usageMeter={
-              existingSession && !preparingFresh && !draftAdvice ? (
-                <SessionContextStatistics key={existingSession.id} sessionId={existingSession.id} />
+              signedIn &&
+              !preparingFresh &&
+              !draftAdvice &&
+              (!scope.startsWith('session:') || scope === 'session:' + existingSession?.id) ? (
+                <SessionContextStatistics
+                  key={existingSession?.id}
+                  sessionId={existingSession?.id}
+                />
               ) : undefined
             }
             alert={

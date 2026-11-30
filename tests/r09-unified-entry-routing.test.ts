@@ -1,13 +1,13 @@
 import { accountWorld } from './helpers/account-world.js';
 /**
- * R09 (§27.3): unified entry routing over the run's own sealed composition.
+ * R09: unified entry routing over the run's own sealed composition.
  *
  * Covers the routing core's building blocks as one contract across the
  * in-memory and PostgreSQL stores: refuseQueuedRun (the terminal pending→failed
  * routing refusal, R09.2), the sealed/legacy/historical composition identities
  * that drive every router and the conjoined canServeRun guard, and the
  * orchestrator's no-generation / fence-race classification. WRITTEN, NOT RUN —
- * the unified verification phase (§20) executes these.
+ * the unified verification phase executes these.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

@@ -1,5 +1,5 @@
 /**
- * In-memory knowledge repository (P16 batch 3): same contract as the PG
+ * In-memory knowledge repository: same contract as the PG
  * adapter for tests and the no-database profile. Mirrors the legacy SQL
  * semantics — disjoint tenant/self list scopes, tombstoned deletes invisible
  * to readers, item_count kept in lockstep, terminal-state progress updates

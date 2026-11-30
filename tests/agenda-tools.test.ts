@@ -1,13 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { companionTaskAllows, h2hAllows } from '@keeco/contracts';
 import { agendaTools } from '@keeco/plugins/agenda';
-it('keeps calendar capabilities behind delegation rather than the legacy chat ceiling', () => {
-  for (const tool of ['agenda.events.read', 'agenda.events.create']) {
-    expect(h2hAllows(tool)).toBe(false);
-    expect(companionTaskAllows(tool, [])).toBe(false);
-    expect(companionTaskAllows(tool, [tool])).toBe(true);
-  }
-});
 it('rejects incomplete event input and missing execution authority before resolving a domain service', async () => {
   const resolve = vi.fn(() => undefined);
   const authorize = vi.fn(async () => {

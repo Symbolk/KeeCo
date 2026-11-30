@@ -61,7 +61,7 @@ it('prepares the current agenda Bundle automatically and preserves its owner per
     expect(
       (await get(`/api/v1/plugins/installations/${newEntityId()}/permissions`)).statusCode
     ).toBe(403);
-    const general = await get('/api/v1/account/capability-authorizations');
+    const general = await get('/api/v1/account/permission-activity');
     expect(
       general.json().capabilities.some((item: { id: string }) => item.id.startsWith('agenda.'))
     ).toBe(false);

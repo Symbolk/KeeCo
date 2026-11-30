@@ -1,12 +1,40 @@
 // Keep grading independent of the inference run so recorded receipts can be audited.
-export function scoreHarnessTask({ id, turns, tools }) {
+export function scorePptDelivery(tools) {
+  return tools.some((tool) => {
+    const file = tool.ok && tool.exportedFile;
+    if (
+      !file?.attachmentId ||
+      !file.documentId ||
+      !file.digest ||
+      file.name !== '三季度销售复盘.pptx' ||
+      !(file.sizeBytes > 0)
+    )
+      return false;
+    return tools.some((source) => {
+      const view = source.ok && source.documentView;
+      if (!view || !Array.isArray(view.slides)) return false;
+      return (
+        view?.documentId === file.documentId &&
+        view.version === file.version &&
+        view.digest === file.digest &&
+        view.slides.length === 3 &&
+        view.slides[0].includes('三季度销售复盘') &&
+        ['12%', '340', '45'].every((text) => view.slides[1].includes(text)) &&
+        ['扩大华东渠道', '缩短回款周期'].every((text) => view.slides[2].includes(text))
+      );
+    });
+  });
+}
+
+export function scoreHarnessTask({ id, turns, tools, compaction, providerCalls, fixtureResource }) {
   if (
-    turns.length !== (id === 'history' ? 3 : 1) ||
+    turns.length !== (['history', 'history-compact'].includes(id) ? 3 : 1) ||
     turns.some((turn) => turn.status !== 'succeeded' || turn.publicAnswerCopies > 1) ||
     tools.some((tool) => !tool.ok)
   )
     return false;
   const final = turns.at(-1).final?.trim() ?? '';
+  if (id === 'office-ppt') return scorePptDelivery(tools);
   if (id === 'graph') {
     const child = tools.filter((t) => t.name === 'agent.executePlan');
     return (
@@ -15,6 +43,8 @@ export function scoreHarnessTask({ id, turns, tools }) {
       child[0].graphStatus === 'succeeded' &&
       !!child[0].childRunId &&
       child[0].observedText &&
+      child[0].observedDigest &&
+      scoreGraphProposal(child[0].graphProposal, fixtureResource) &&
       child[0].graphNodes?.length === 3 &&
       child[0].graphNodes.every(
         (n) => n.status === 'succeeded' && n.operation === 'session.resource.read'
@@ -32,12 +62,38 @@ export function scoreHarnessTask({ id, turns, tools }) {
       tools.some((t) => t.ok && t.name === 'agent.finish' && t.finishStatus === 'completed') &&
       /^A\s*[=＝]\s*66\s*[，,]\s*B\s*[=＝]\s*63$/.test(final)
     );
-  if (id === 'history')
+  if (['history', 'history-compact'].includes(id))
     return (
+      (id === 'history' ||
+        (compaction?.status === 'compacted' &&
+          compaction.throughSeq > 0 &&
+          providerCalls?.some((call) => call.purpose === 'session-summary'))) &&
       tools.length === 0 &&
       turns.slice(0, -1).every((turn) => turn.final?.trim() === '收到') &&
       ['QUARTZ-716', 'LIME-39', '待复核'].every((fact) => final.includes(fact))
     );
+  if (id === 'core-readback') {
+    const reads = tools.filter((tool) => tool.name === 'session.resource.read');
+    const pages = tools.filter((tool) => tool.name === 'agent.result' && tool.part !== 'index');
+    const indexes = tools.filter((tool) => tool.name === 'agent.result' && tool.part === 'index');
+    return (
+      final === 'MICA-742，37' &&
+      reads.length === 1 &&
+      reads[0].sourceText === '批号 MICA-742，共 37 件。' &&
+      tools.filter((tool) => tool.name === 'tools.load').length <= 1 &&
+      tools.every((tool) =>
+        ['tools.load', 'session.resource.read', 'agent.result', 'agent.finish'].includes(tool.name)
+      ) &&
+      pages.length === 1 &&
+      indexes.length <= 1 &&
+      indexes.every((tool) => tools.indexOf(tool) < tools.indexOf(pages[0])) &&
+      tools.indexOf(pages[0]) > tools.indexOf(reads[0]) &&
+      pages[0].part === 'result' &&
+      pages[0].sourceCallId === reads[0].callId &&
+      pages[0].sourceTool === reads[0].name &&
+      pages[0].readbackContainsFixture === true
+    );
+  }
 
   const catalog = tools.filter(
     (tool) =>
@@ -70,8 +126,8 @@ export function scoreHarnessTask({ id, turns, tools }) {
   )
     return false;
   const ids = new Set(catalog.flatMap((tool) => tool.themeIds ?? []));
-  if (id === 'office') {
-    const answer = final.split(/[，,、\s]+/);
+  if (['office', 'office-natural', 'office-route'].includes(id)) {
+    const answer = final.replaceAll('`', '').split(/[，,、\s]+/);
     return (
       answer.length === 2 && new Set(answer).size === 2 && answer.every((value) => ids.has(value))
     );
@@ -100,6 +156,41 @@ export function scoreHarnessTask({ id, turns, tools }) {
     );
   }
   throw new Error('Unknown harness benchmark task');
+}
+
+// A three-node receipt alone does not prove the requested dependencies or join.
+export function scoreGraphProposal(plan, resource) {
+  if (!resource || plan?.steps?.length !== 1) return false;
+  const { parallel, join } = plan.steps[0];
+  if (
+    Object.keys(parallel ?? {})
+      .sort()
+      .join(',') !== 'content,version'
+  )
+    return false;
+  if (parallel.content?.length !== 2 || parallel.version?.length !== 1) return false;
+  const [a, c] = parallel.content;
+  const [b] = parallel.version;
+  const resolve = (arg) => arg?.literal ?? plan.inputs?.[arg?.input];
+  return (
+    [a, b, c].every((node) => node?.op === 'session.resource.read') &&
+    a.id === 'A' &&
+    b.id === 'B' &&
+    c.id === 'C' &&
+    [a, b].every(
+      (node) =>
+        resolve(node.args?.resourceId) === resource.resourceId &&
+        resolve(node.args?.versionRef) === resource.versionRef
+    ) &&
+    c.args?.resourceId?.from === 'A.resourceId' &&
+    c.args?.versionRef?.from === 'A.versionRef' &&
+    join?.mode === 'all' &&
+    Object.values(join.export ?? {})
+      .sort()
+      .join(',') === 'content.C.text,version.B.digest' &&
+    plan.return?.length === 2 &&
+    [...plan.return].sort().join(',') === Object.keys(join.export).sort().join(',')
+  );
 }
 
 // Regrade stored reports without another provider request.

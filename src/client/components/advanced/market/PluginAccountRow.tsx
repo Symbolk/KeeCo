@@ -110,20 +110,20 @@ export function ConnectAccountRow({
   label,
   onConnect,
   href,
-  centered = false,
+  prompt = false,
   disabled,
   buttonRef,
   loading,
   hint
 }: {
   label: string;
-  centered?: boolean;
+  prompt?: boolean;
   disabled?: boolean;
   loading?: boolean;
   hint?: ReactNode;
   buttonRef?: Ref<HTMLButtonElement>;
 } & ({ onConnect: () => void; href?: never } | { href: string; onConnect?: never })) {
-  if (centered)
+  if (prompt)
     return (
       <div className="plugin-account-empty">
         {hint && <span className="plugin-connection-hint">{hint}</span>}
@@ -139,16 +139,11 @@ export function ConnectAccountRow({
         </Button>
       </div>
     );
-  const content = (
-    <>
-      <Plus size={18} aria-hidden />
-      {label}
-    </>
-  );
+  const icon = <Plus size={20} aria-hidden />;
   if (href)
     return (
-      <a className="plugin-connect-account" href={href}>
-        {content}
+      <a className="plugin-connect-account" href={href} aria-label={label} title={label}>
+        {icon}
       </a>
     );
   return (
@@ -156,10 +151,12 @@ export function ConnectAccountRow({
       ref={buttonRef}
       type="button"
       className="plugin-connect-account"
+      aria-label={label}
+      title={label}
       disabled={disabled || loading}
       onClick={onConnect}
     >
-      {content}
+      {icon}
     </button>
   );
 }

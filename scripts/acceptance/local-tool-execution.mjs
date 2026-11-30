@@ -38,7 +38,6 @@ const provider = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer isolated-test-key');
     seen.push(body);
     const step = scenario?.steps[0];
-    if (step?.before) await step.before(body);
     const delta = step
       ? {
           role: 'assistant',
@@ -237,17 +236,7 @@ const lastTool = (body) => {
     return { text };
   }
 };
-const setting = async (host, id, enabled) => {
-  const catalog = await request(host, '/api/v1/account/capability-authorizations');
-  const tool = catalog.capabilities.find((c) => c.id === id);
-  assert.ok(tool, id);
-  return request(host, '/api/v1/account/capability-settings', {
-    capability: id,
-    enabled,
-    revision: tool.settingsRevision
-  });
-};
-const execute = async (host, steps, text = '请用项目工具完成任务。', projectId) => {
+const execute = async (host, steps, text = '请用项目工具完成任务。', projectId, rejectTool) => {
   scenario = { steps: [...steps] };
   const draft = await request(host, '/api/v1/session-drafts', {}, { status: 201 });
   const accepted = await request(
@@ -257,6 +246,7 @@ const execute = async (host, steps, text = '请用项目工具完成任务。', 
       submissionToken: draft.submissionToken,
       kind: 'advance',
       text,
+      executionOptions: { approvalMode: rejectTool ? 'on_demand' : 'full_access' },
       ...(projectId ? { projectId } : {})
     },
     { status: 202 }
@@ -266,6 +256,16 @@ const execute = async (host, steps, text = '请用项目工具完成任务。', 
     'tool run binding',
     async () => (await request(host, `/api/v1/sessions/${sessionId}`)).session.mainRunId
   );
+  if (rejectTool) {
+    const approval = await until(rejectTool + ' approval', async () => {
+      const { approvals } = await request(host, `/api/v1/runs/${runId}/approvals`);
+      return approvals.find((item) => item.actionable && item.capabilityId === rejectTool);
+    });
+    await request(host, `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`, {
+      decision: 'rejected',
+      requestDigest: approval.requestDigest
+    });
+  }
   const run = await settled(host, runId);
   assert.equal(scenario.steps.length, 0);
   return { sessionId, runId, run };
@@ -273,19 +273,9 @@ const execute = async (host, steps, text = '请用项目工具完成任务。', 
 try {
   const host = await makeHost('tools');
   await seedModel(host);
-  const initial = await request(host, '/api/v1/account/capability-authorizations');
+  const initial = await request(host, '/api/v1/account/permission-activity');
   assert.ok(initial.capabilities.some((c) => c.id === 'project.create' && c.registered));
-  assert.ok(initial.capabilities.every((c) => !c.enabled));
-  check('local_plugin_catalog_and_default_deny');
-  await request(host, '/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: initial.capabilities.map((c) => ({
-      capability: c.id,
-      revision: c.settingsRevision,
-      definitionDigest: c.definitionDigest
-    }))
-  });
-  check('account_batch_authorization_uses_shared_center');
+  check('local_plugin_catalog_contains_project_tools');
   let project, createdSession;
   const operations = [
     'project.create',
@@ -383,21 +373,22 @@ try {
   assert.equal(locationResult.session.id, location.sessionId);
   check('project_session_admission_and_trusted_current_location');
   const before = (await request(host, '/api/v1/projects')).projects.length;
-  await execute(
+  const refused = await execute(
     host,
     [
       { id: 'tools.load', args: { names: ['project.create'] } },
       {
         id: 'project.create',
-        args: { name: '不得创建', description: '' },
-        before: () => setting(host, 'project.create', false)
+        args: { name: '不得创建', description: '' }
       }
     ],
-    '检查授权已撤销的工具。'
+    '检查拒绝项目创建的审批结果。',
+    undefined,
+    'project.create'
   );
   assert.equal((await request(host, '/api/v1/projects')).projects.length, before);
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
-  check('revocation_after_binding_blocks_actual_tool_effect');
+  check('rejected_session_approval_blocks_project_creation');
   await request(
     host,
     `/api/v1/projects/${project.id}/update`,
@@ -416,10 +407,13 @@ try {
     (await request(host, `/api/v1/projects/${project.id}`)).project.description,
     persisted.description
   );
-  const reopened = await request(host, '/api/v1/account/capability-authorizations');
-  assert.equal(reopened.capabilities.find((c) => c.id === 'project.create').enabled, false);
-  assert.equal(reopened.capabilities.find((c) => c.id === 'project.read').enabled, true);
-  check('restart_preserves_projects_and_authorizations');
+  const history = await request(host, `/api/v1/runs/${refused.runId}/approvals`);
+  assert.ok(
+    history.approvals.some(
+      (item) => item.capabilityId === 'project.create' && item.status === 'rejected'
+    )
+  );
+  check('restart_preserves_projects_and_approval_history');
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
   page.on('pageerror', (e) => report.pageErrors.push(e.message));
@@ -431,29 +425,14 @@ try {
   await page.screenshot({ path: join(artifacts, 'local-tool-result.png'), fullPage: true });
   assert.deepEqual(report.pageErrors, []);
   check('browser_displays_completed_tool_task');
-  await page.goto(`${host.origin}/settings?section=authorizations`, {
-    waitUntil: 'domcontentloaded'
-  });
-  const allow = page.getByRole('switch', { name: '允许使用创建项目', exact: true });
-  await allow.waitFor({ timeout: 15000 });
-  await allow.click();
-  await until(
-    'browser grant persisted',
-    async () =>
-      (await request(host, '/api/v1/account/capability-authorizations')).capabilities.find(
-        (c) => c.id === 'project.create'
-      ).enabled
-  );
-  await until('switch state', async () => (await allow.getAttribute('aria-checked')) === 'true');
-  await page.waitForTimeout(250);
-  await page.screenshot({ path: join(artifacts, 'local-authorizations.png'), fullPage: true });
-  await page.goto(`${host.origin}/session/${task.sessionId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: '选择执行权限' }).click();
+  await page.getByRole('menuitemradio', { name: /变更前确认/ }).click();
   scenario = {
     steps: [
       { id: 'tools.load', args: { names: ['project.create'] } },
       {
         id: 'project.create',
-        args: { name: '浏览器触发项目', description: '通过页面授权并发送任务创建' }
+        args: { name: '浏览器触发项目', description: '通过会话审批创建' }
       }
     ]
   };
@@ -471,6 +450,7 @@ try {
     const id = (await request(host, `/api/v1/sessions/${task.sessionId}`)).session.mainRunId;
     return id && id !== task.runId ? id : null;
   });
+  await page.getByRole('button', { name: '仅本次允许', exact: true }).click();
   await settled(host, browserRunId);
   assert.ok(
     (await request(host, '/api/v1/projects')).projects.some((p) => p.name === '浏览器触发项目')
@@ -487,9 +467,12 @@ try {
     (await request(host, `/api/v1/runs/${browserRunId}/approval-mode`)).mode,
     'on_demand'
   );
-  assert.deepEqual((await request(host, `/api/v1/runs/${browserRunId}/approvals`)).approvals, []);
+  const { approvals } = await request(host, `/api/v1/runs/${browserRunId}/approvals`);
+  assert.ok(
+    approvals.some((item) => item.capabilityId === 'project.create' && item.status === 'approved')
+  );
   await page.screenshot({ path: join(artifacts, 'browser-created-project.png'), fullPage: true });
-  check('browser_grants_capability_and_agent_executes_tool_from_user_input');
+  check('browser_approves_and_executes_the_session_tool');
 } catch (error) {
   report.failure = String(error);
   process.exitCode = 1;

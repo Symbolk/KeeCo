@@ -717,7 +717,7 @@ describePg('published automation through API and independent worker', () => {
   it('offers native schedule tools and requires concrete confirmation after account capability grants', async () => {
     conversationStep = 0;
     const available = await built!.app.inject({
-      url: '/api/v1/account/capability-authorizations',
+      url: '/api/v1/account/permission-activity',
       headers
     });
     expect(available.statusCode, available.body).toBe(200);
@@ -735,8 +735,8 @@ describePg('published automation through API and independent worker', () => {
           headers,
           payload: { capability: id, enabled, revision: capability.settingsRevision }
         });
-        expect(refused.statusCode, refused.body).toBe(409);
-        expect(refused.json().error.code).toBe('capability_setting_conflict');
+        expect(refused.statusCode, refused.body).toBe(410);
+        expect(refused.json().error.code).toBe('capability_settings_retired');
       }
     }
     for (const id of ['automation.catalog', 'automation.list', 'automation.create']) {
@@ -744,13 +744,6 @@ describePg('published automation through API and independent worker', () => {
         .json()
         .capabilities.find((item: { id: string }) => item.id === id);
       expect(capability?.registered, id).toBe(true);
-      const enabled = await built!.app.inject({
-        method: 'POST',
-        url: '/api/v1/account/capability-settings',
-        headers,
-        payload: { capability: id, enabled: true, revision: capability.settingsRevision }
-      });
-      expect(enabled.statusCode, enabled.body).toBe(200);
     }
     const draft = await built!.app.inject({
       method: 'POST',

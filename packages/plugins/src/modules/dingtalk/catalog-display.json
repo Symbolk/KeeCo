@@ -1,0 +1,8 @@
+{
+  "dingtalk": {
+    "exchange": {
+      "outbound": "messages.sendDingtalkMessage",
+      "inbound": "message-ingress.decodeDingtalkEvent"
+    }
+  }
+}

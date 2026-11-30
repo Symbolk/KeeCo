@@ -26,7 +26,7 @@ import {
  * same request key, honest service-lane actor shape, the single-scope
  * cross-tenant refusal, and the preflight service-actor gate ordering.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 
 const SCOPE = { tenantId: 'local', workspaceId: 'default' };

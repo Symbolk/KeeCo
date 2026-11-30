@@ -244,7 +244,7 @@ describePg('personal and shared Document execution through production assemblies
       }
       await model(person.id, false);
       const capabilityResponse = await app.inject({
-        url: '/api/v1/account/capability-authorizations',
+        url: '/api/v1/account/permission-activity',
         headers: { cookie: person.cookie }
       });
       for (const id of [
@@ -258,13 +258,6 @@ describePg('personal and shared Document execution through production assemblies
           .json()
           .capabilities.find((row: { id: string }) => row.id === id);
         expect(capability?.registered, id).toBe(true);
-        const enabled = await app.inject({
-          method: 'POST',
-          url: '/api/v1/account/capability-settings',
-          headers: { cookie: person.cookie },
-          payload: { capability: id, enabled: true, revision: capability.settingsRevision }
-        });
-        expect(enabled.statusCode, enabled.body).toBe(200);
       }
       const submitSession = async (text: string, sessionId?: string) => {
         const draft = await app.inject({

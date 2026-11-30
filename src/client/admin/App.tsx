@@ -1,4 +1,10 @@
-import { readStoredCustomThemeColor, customThemePreferenceChanged } from '@keeco/shared/theme';
+import {
+  readStoredCustomThemeColor,
+  customThemePreferenceChanged,
+  readStoredThemePackageId,
+  themePackagePreferenceChanged,
+  writeStoredThemePackageId
+} from '@keeco/shared/theme';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import {
   App as AntApp,
@@ -21,12 +27,10 @@ import {
   createTypographyCssVars,
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
-  defaultThemePackageId,
   getThemeHalf,
   isThemeMode,
   normalizeAppearanceFontId,
   normalizeAppearanceFontSizeLevel,
-  normalizeThemeSelectionId,
   resolveAppearanceFontSizePx,
   resolveThemeMode,
   themeClass,
@@ -45,8 +49,6 @@ import { AdminSitePreferencesContext } from './sitePreferences';
 // Appearance is owned by the user-home settings surface. Every console reads
 // the same persisted keys and no longer maintains console-specific choices.
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
-const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
-const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
 const antdLocaleMap = {
@@ -61,20 +63,6 @@ function readStoredThemeMode(): ThemeMode {
     return isThemeMode(value) ? value : 'system';
   } catch {
     return 'system';
-  }
-}
-
-function readStoredThemePackageId(): ThemeSelectionId {
-  if (typeof window === 'undefined') return defaultThemePackageId;
-  try {
-    const value = window.localStorage.getItem(THEME_PACKAGE_STORAGE_KEY);
-    const normalized = normalizeThemeSelectionId(value);
-    if (normalized) return normalized;
-    // Legacy palette preference is ignored; fall back to the platform default package.
-    window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-    return defaultThemePackageId;
-  } catch {
-    return defaultThemePackageId;
   }
 }
 
@@ -154,7 +142,7 @@ export default function AdminApp() {
     const reloadPreference = (event: StorageEvent) => {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
-      if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
+      if (themePackagePreferenceChanged(event)) setThemePackageId(readStoredThemePackageId());
       if (customThemePreferenceChanged(event)) setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
@@ -172,12 +160,7 @@ export default function AdminApp() {
   }, [themeMode]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(THEME_PACKAGE_STORAGE_KEY, themePackageId);
-      window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-    } catch {
-      // Storage can be unavailable in private browsing; the live preference still applies.
-    }
+    writeStoredThemePackageId(themePackageId);
   }, [themePackageId]);
 
   useEffect(() => {
@@ -289,6 +272,8 @@ export default function AdminApp() {
         },
         token: {
           colorPrimary: themePalette.primary,
+          colorPrimaryBg: themeCssVars['--keeco-color-primary-soft'],
+          colorPrimaryBgHover: themeCssVars['--keeco-color-primary-soft'],
           colorInfo: themePalette.info,
           colorSuccess: themePalette.success,
           colorWarning: themePalette.warning,

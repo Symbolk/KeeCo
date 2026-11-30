@@ -1,11 +1,11 @@
 /**
- * R07.4 (§27.2): archive-backed recovery of published compositions.
+ * R07.4: archive-backed recovery of published compositions.
  *
  * Covers the static closure condition's building blocks — the archive
  * codec, the package strip, the closure walk, and PublishedCodeRecovery's
  * stage/import loop — with synthetic packages and an in-memory artifact
  * source, so the proofs never depend on passing current-source plugin
- * objects. WRITTEN, NOT RUN — the unified verification phase (§20)
+ * objects. WRITTEN, NOT RUN — the unified verification phase
  * executes these.
  *
  * Refusal semantics under test (缺包/不兼容必须拒绝，不能用当前版本替代):

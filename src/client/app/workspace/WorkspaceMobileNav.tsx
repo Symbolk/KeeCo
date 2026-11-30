@@ -8,7 +8,7 @@ import { sessionReturnPath } from '../session/sessionReturnPath';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useSharedSessionLayout } from '../session/SessionLayout';
-import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { workspaceNavEntries } from './workspaceNavEntries';
 
@@ -24,7 +24,7 @@ export function WorkspaceMobileNav({
   const history = useSharedSessionLayout();
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, status } = useAuth();
+  const { status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
@@ -87,7 +87,7 @@ export function WorkspaceMobileNav({
         )}
       </div>
       <footer className="mobile-menu-footer">
-        {hasManagementSurface(user) ? (
+        {status === 'authenticated' && !hasMobileNativeCarrier() ? (
           <WorkspaceAccountMenu beforeNavigate={history?.beforeNavigate} />
         ) : status === 'authenticated' ? (
           <Link

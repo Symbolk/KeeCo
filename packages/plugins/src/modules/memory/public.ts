@@ -28,6 +28,12 @@ export const linkeeMemWorkspaceSurface = {
   id: 'linkeemem.workspace'
 } as const;
 
+export function linkeeMemPluginHref(connection?: string) {
+  const params = new URLSearchParams({ plugin: linkeeMemConnection.serverName });
+  if (connection) params.set('connection', connection);
+  return '/market/plugins?' + params;
+}
+
 export function linkeeMemWorkspaceHref(
   libraryId?: string | null,
   view?: LibrarySection,
@@ -56,6 +62,8 @@ export interface LibraryAccess {
   sections: LibrarySection[];
   createExperience: boolean;
   saveSkill: boolean;
+  readDocuments?: true;
+  searchDocuments?: false;
 }
 
 export interface MemoryLibraryRegistration {

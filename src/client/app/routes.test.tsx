@@ -203,7 +203,6 @@ describe('application routes', () => {
     const layout = layoutFor('/settings');
     expect(layout).toBeTruthy();
     for (const path of [
-      '/settings/companion',
       '/notifications',
       '/profile',
       '/profile/connections',

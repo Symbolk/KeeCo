@@ -40,7 +40,7 @@ describeInteractionPg('WP06 api routes over the PG store', () => {
     const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
     const provisioned = await resources.provision({
       scope: testScope(),
-      // The session principal is ACCOUNT (A11): the resource must be theirs.
+      // The session principal is ACCOUNT: the resource must be theirs.
       ownerSubjectId: ACCOUNT,
       spec: makeSpec(),
       exclusivityKey: null

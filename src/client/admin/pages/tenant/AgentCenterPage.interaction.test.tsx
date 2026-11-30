@@ -3,6 +3,7 @@
 import { App } from 'antd';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const { navigate, tableProps, agentState } = vi.hoisted(() => ({
@@ -135,19 +136,17 @@ vi.mock('@keeco/components/advanced', async () => {
   };
 });
 
-vi.mock('../../components/DataTable', () => ({
-  TableActionGroup: ({ actions }: { actions: Array<{ label: string; onClick: () => void }> }) => (
-    <>
-      {actions.map((action) => (
-        <button key={action.label} onClick={action.onClick}>
-          {action.label}
-        </button>
-      ))}
-    </>
-  )
-}));
-
 import AgentCenterPage from './AgentCenterPage';
+
+function renderAgentCenter() {
+  render(
+    <MemoryRouter initialEntries={['/console/agent?tid=tenant-1']}>
+      <App>
+        <AgentCenterPage />
+      </App>
+    </MemoryRouter>
+  );
+}
 
 beforeAll(() => {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -172,6 +171,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  navigate.mockClear();
   tableProps.current = undefined;
   agentState.sourceKind = 'git';
 });
@@ -179,51 +179,42 @@ afterEach(() => {
 describe('AgentCenterPage interactions', () => {
   it('无授权记录的原生智能体也能打开首次授权入口', async () => {
     agentState.sourceKind = 'native';
-    render(
-      <App>
-        <AgentCenterPage />
-      </App>
-    );
-    fireEvent.click(screen.getByRole('button', { name: '使用范围' }));
+    renderAgentCenter();
+    fireEvent.click(screen.getByRole('button', { name: '管理授权 · OpenClaw' }));
     expect(await screen.findByText('首次授权表单')).toBeTruthy();
   });
 
-  it('始终显示并固定编辑操作列', () => {
-    render(
-      <App>
-        <AgentCenterPage />
-      </App>
-    );
+  it('固定操作列并在更多操作里打开该智能体的模型请求', async () => {
+    renderAgentCenter();
 
     expect(tableProps.current?.columnsStateKey).toBe('tenant-agent-center-v2');
     expect(tableProps.current?.columns?.find((column) => column.key === 'actions')).toMatchObject({
       disable: true,
       fixed: 'right'
     });
-    expect(screen.getByRole('button', { name: '使用范围' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '模型请求' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '管理授权 · OpenClaw' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '查看模型请求' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '更多操作 · OpenClaw' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '查看模型请求' }));
+    expect(navigate).toHaveBeenCalledWith('/console/traces?tid=tenant-1&agentId=agent-1');
   });
 
-  it('从名称进入对应来源的编辑页', () => {
-    navigate.mockClear();
-    render(
-      <App>
-        <AgentCenterPage />
-      </App>
+  it('用名称链接进入当前控制台对应来源的编辑页', () => {
+    renderAgentCenter();
+    expect(screen.getByRole('link', { name: 'OpenClaw' }).getAttribute('href')).toBe(
+      '/console/agent/git-studio?tid=tenant-1&id=agent-1'
     );
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'OpenClaw' }));
-
-    expect(navigate).toHaveBeenCalledWith('/tenant/agent/git-studio?tid=tenant-1&id=agent-1');
+  it('直接显示已停用来源的名称', () => {
+    agentState.sourceKind = 'oci';
+    renderAgentCenter();
+    expect(screen.getByText('OpenClaw')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'OpenClaw' })).toBeNull();
   });
 
   it('点击已发布智能体列表行不会进入 Studio', () => {
-    navigate.mockClear();
-    render(
-      <App>
-        <AgentCenterPage />
-      </App>
-    );
+    renderAgentCenter();
 
     fireEvent.click(screen.getByTestId('agent-row'));
 

@@ -194,7 +194,7 @@ export class PgAccountClaimMaterialStore implements AccountClaimMaterialStore {
         return outcome;
       };
       if (!row) return settle({ kind: 'refused', reason: 'claim_material_unknown' });
-      // Frozen decision order (A01, 2026-10-18): exists → unexpired →
+      // Frozen decision order: exists → unexpired →
       // device/account binding → token possession → atomic stamp.
       if (row.expires_at.getTime() <= this.now().getTime()) {
         return settle({ kind: 'refused', reason: 'claim_material_expired' });

@@ -94,10 +94,7 @@ export function HomeAttentionCard({
       setBusy(false);
     }
   };
-  const decide = async (
-    decision: 'approved' | 'rejected' | 'remember' | 'task',
-    offerDigest?: string
-  ) => {
+  const decide = async (decision: 'approved' | 'rejected' | 'task', offerDigest?: string) => {
     const request = todo.approval;
     if (!request) throw new Error(interfaceCopy('授权请求已失效，请刷新后重试'));
     if (decision !== 'rejected' && request.more > 0 && !request.fileContent && !todo.approvalInput)

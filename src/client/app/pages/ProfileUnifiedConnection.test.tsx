@@ -40,7 +40,7 @@ it('previews the Web-issued invitation and connects only after confirmation in t
   const input = screen.getByRole('textbox', { name: '连接码或企业邀请' });
   fireEvent.change(input, { target: { value: origin } });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
-  await screen.findByText('请使用 KeeCo 网页发出的连接码或企业邀请。');
+  await screen.findByText('请使用 KeeCo 网页的连接码或企业邀请。');
   expect(request).toHaveBeenCalledTimes(1);
 
   fireEvent.change(input, { target: { value: code } });
@@ -113,9 +113,9 @@ it('keeps offline revocation pending visible with an explicit retry', async () =
   });
   mount();
   fireEvent.click(await screen.findByText('enterprise.example.test'));
-  expect(await screen.findByText('本机访问已停止，等待云端确认撤销')).toBeTruthy();
+  expect(await screen.findByText('本机访问已停止，服务尚未确认撤销。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试云端撤销' }));
-  expect(screen.getByText(/本机资料、历史额度和用量保留/)).toBeTruthy();
+  expect(screen.getByText('撤销后，此设备将无法访问该账号的会话和企业资源。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '确认撤销' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/api/v1/account/connection/connection/revoke', {
@@ -162,7 +162,7 @@ it('keeps enterprise details on the unified page and loads resources only when e
   expect(screen.queryByRole('button', { name: '断开此设备连接' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   fireEvent.click(screen.getByRole('button', { name: '断开此设备连接' }));
-  expect(screen.getByText(/企业成员关系、管理员分配的权限和其他设备不受影响/)).toBeTruthy();
+  expect(screen.getByText('撤销后，此设备将无法访问该账号的会话和企业资源。')).toBeTruthy();
   expect(request.mock.calls.some(([path]) => path.endsWith('/revoke'))).toBe(false);
 });
 
@@ -199,8 +199,8 @@ it('keeps revocation failure inside the confirmation dialog and retries', async 
   expect(attempts).toBe(2);
 });
 
-it('keeps header actions available while collapsed and confirms before revoking', async () => {
-  request.mockResolvedValue({
+it('opens connection actions from its summary and confirms before revoking', async () => {
+  const response = {
     mode: 'local',
     connections: [
       {
@@ -211,27 +211,34 @@ it('keeps header actions available while collapsed and confirms before revoking'
         availability: 'available'
       }
     ]
-  });
+  };
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/catalog') ? { models: [], agents: [] } : response
+  );
   mount();
-  const revoke = await screen.findByRole('button', { name: '撤销连接' });
-  const disclosure = revoke.closest('details')!;
+  const identity = await screen.findByText('company.example', { exact: true });
+  const disclosure = identity.closest('details')!;
   expect(disclosure.open).toBe(false);
+  expect(disclosure.querySelector('summary')?.querySelector('a, button')).toBeNull();
+  expect(screen.queryByRole('button', { name: '撤销连接' })).toBeNull();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/catalog'))).toBe(false);
+  fireEvent.click(identity);
+  expect(disclosure.open).toBe(true);
   const address = screen.getByRole('link', { name: 'https://company.example' });
   expect(address.getAttribute('href')).toBe('https://company.example');
   expect(address.getAttribute('rel')).toBe('noopener noreferrer');
   fireEvent.click(address);
-  expect(disclosure.open).toBe(false);
+  expect(disclosure.open).toBe(true);
   expect(screen.getByRole('link', { name: /Token 用量/ }).getAttribute('href')).toBe(
     'https://company.example/profile/token'
   );
   expect(screen.getByRole('link', { name: /费用账单/ }).getAttribute('href')).toBe(
     'https://company.example/profile/billing'
   );
-  fireEvent.click(revoke);
+  fireEvent.click(screen.getByRole('button', { name: '撤销连接' }));
   const dialog = screen.getByRole('dialog', { name: '撤销连接' });
-  expect(disclosure.open).toBe(false);
+  expect(disclosure.open).toBe(true);
   expect(request.mock.calls.some(([path]) => path.endsWith('/revoke'))).toBe(false);
-  expect(request.mock.calls.some(([path]) => path.endsWith('/catalog'))).toBe(false);
   fireEvent.click(within(dialog).getByRole('button', { name: '取消' }));
   expect(request.mock.calls.some(([path]) => path.endsWith('/revoke'))).toBe(false);
 });

@@ -11,15 +11,16 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import {
   SidebarLink,
   SidebarIconButton,
+  SidebarItemButton,
+  SidebarNavigation,
   SidebarSectionButton
 } from '@keeco/components/advanced/SidebarNavigation';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { isDesktopHome } from '../desktop/isDesktopHome';
 import { isSettingsManagedPath, settingsPageTitle } from '../settings/settingsNavigation';
 import '../workspace/MobileNavigation.css';
 /**
- * 统一 Session — layout shell (US10): history sidebar + the session surface.
+ * 统一 Session — layout shell: history sidebar + the session surface.
  * The application host retains one history sidebar, shown within the home area.
  * Nested session routes reuse its context. History and conversation share the
  * same Session authority.
@@ -265,7 +266,7 @@ function SessionLayoutHost({
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
   const conversationHeader =
     /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
-    !/^\/session\/(agenda|companion)\/?$/.test(location.pathname);
+    !/^\/session\/agenda\/?$/.test(location.pathname);
   const settingsSurface = isSettingsManagedPath(location.pathname);
   const settingsDetail =
     settingsSurface &&
@@ -681,14 +682,15 @@ function SessionLayoutHost({
         ) : null}
       </div>
       {cursor && !historyCollapsed && !failedPage ? (
-        <ControlButton
+        <SidebarItemButton
+          kind="pagination"
           htmlType="button"
           className="sess-text-button sess-history-pagination"
           disabled={loading}
           onClick={() => void loadMore()}
         >
           {loading ? interfaceCopy('读取中…') : interfaceCopy('显示更多会话')}
-        </ControlButton>
+        </SidebarItemButton>
       ) : null}
     </>
   );
@@ -803,7 +805,11 @@ function SessionLayoutHost({
     >
       <BrowserActivityProvider
         key={identity}
-        enabled={status === 'authenticated' && historyAvailable}
+        enabled={
+          status === 'authenticated' &&
+          historyAvailable &&
+          !user?.unavailableFeatures?.includes('interactionResources')
+        }
       >
         <SessionActivityProvider
           key={identity}
@@ -849,8 +855,9 @@ function SessionLayoutHost({
                 )}
               </aside>
             ) : (
-              <nav
+              <SidebarNavigation
                 ref={historyPanel}
+                compact={Boolean(navigation)}
                 id={historyPanelId}
                 className="sess-history sess-history-column"
                 aria-label={interfaceCopy('会话历史')}
@@ -923,7 +930,7 @@ function SessionLayoutHost({
                   />
                 ) : null}
                 {historyContent()}
-              </nav>
+              </SidebarNavigation>
             )}
             <main
               key={identity}

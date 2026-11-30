@@ -3,7 +3,7 @@
  * contracts `identityClaimStateSchema`).
  *
  * This is a PURE projection over facts owned by other authorities; the
- * composition root (A01) gathers them and serves the result through the
+ * composition root gathers them and serves the result through the
  * frozen connection-view DTO. Nothing here reads a store or decides something
  * it cannot see:
  *

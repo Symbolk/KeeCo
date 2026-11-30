@@ -15,7 +15,7 @@ import {
 import type { ChannelContent } from './content.js';
 
 /**
- * Channel run completion (P15 batch 2), ported from the legacy Go
+ * Channel run completion, ported from the legacy Go
  * `messaging/service/execution.go` + `run_completion_reconciler.go`. One
  * driven run turns into at most one durable reply; cancelled or interrupted
  * runs stay silent. The reconciler's route lease is fenced so a process that

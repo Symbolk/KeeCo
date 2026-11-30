@@ -2,6 +2,7 @@ import { nativeToolParameters } from './harness/tool-parameters.js';
 import { createHash } from 'node:crypto';
 import type { NativeToolInvoker } from './harness/native-tool-bridge.js';
 import { isDeepStrictEqual } from 'node:util';
+import { parseConnectorCapability } from '@keeco/contracts';
 import type {
   ExecutionCommand,
   NativeToolDispatchReference,
@@ -62,20 +63,7 @@ import {
  */
 
 export const CONNECTOR_TARGET_ID = 'connector-target';
-export const CONNECTOR_CAPABILITY_PREFIX = 'connector.';
-/** Parses `connector.<connectorId>.<operationId>`; null when not one. */
-export function parseConnectorCapability(
-  capabilityId: string
-): { connectorId: string; operationId: string } | null {
-  if (!capabilityId.startsWith(CONNECTOR_CAPABILITY_PREFIX)) return null;
-  const rest = capabilityId.slice(CONNECTOR_CAPABILITY_PREFIX.length);
-  const dot = rest.indexOf('.');
-  if (dot <= 0 || dot === rest.length - 1) return null;
-  const connectorId = rest.slice(0, dot);
-  const operationId = rest.slice(dot + 1);
-  if (operationId.includes('.')) return null;
-  return { connectorId, operationId };
-}
+export { CONNECTOR_CAPABILITY_PREFIX, parseConnectorCapability } from '@keeco/contracts';
 
 /** Typed guard failure — the code lands verbatim in the call's error record. */
 class ConnectorToolError extends Error {

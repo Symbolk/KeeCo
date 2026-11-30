@@ -7,7 +7,7 @@ import { sideEffectSchema } from '@keeco/contracts';
 import type { ImportFinding, ParsedAsset } from './local-preview/formats/types.js';
 
 /**
- * Minimal ecosystem import pipeline (S1): STATIC INSPECTION ONLY.
+ * Minimal ecosystem import pipeline: STATIC INSPECTION ONLY.
  *
  * A manifest describes an ecosystem artifact (DSH / Skill / MCP server) from the
  * old-system inventory. Inspection classifies compatibility and records the
@@ -58,7 +58,7 @@ export interface ImportReport {
   executable: false;
   summary: string;
   capabilities: ImportReportCapability[];
-  /** Static-gate findings for ecosystem imports (P11); absent for raw manifests. */
+  /** Static-gate findings for ecosystem imports; absent for raw manifests. */
   findings?: ImportFinding[];
   /** Ecosystem provenance when the record came from a raw market bundle. */
   ecosystem?: {

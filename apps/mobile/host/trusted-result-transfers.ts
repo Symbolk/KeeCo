@@ -189,7 +189,8 @@ export function createTrustedResultTransfers(input: {
           byteLength: bytes.length,
           sha256: sha256BytesHex(bytes),
           chunkBytes: MOBILE_RESULT_CHUNK_BYTES,
-          expiresAt: now() + MOBILE_RESULT_TTL_MS
+          // Native clocks can return fractional milliseconds; the wire expiry is an integer.
+          expiresAt: Math.floor(now()) + MOBILE_RESULT_TTL_MS
         };
         const record: RecordState = {
           sourceCallId: callId,

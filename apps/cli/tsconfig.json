@@ -78,9 +78,6 @@
     },
     {
       "path": "../../packages/notifications"
-    },
-    {
-      "path": "../../packages/h2h"
     }
   ]
 }

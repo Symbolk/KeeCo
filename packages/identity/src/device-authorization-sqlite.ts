@@ -140,7 +140,7 @@ export class SqliteDeviceAuthorizationStore implements DeviceAuthorizationPort {
     if (credential.state === 'expired') return { stored: false, cause: 'credential_expired' };
     const ttl = Math.min(input.authorityTtlMs ?? Number.MAX_SAFE_INTEGER, this.cacheTtlMs);
     // The hard deadline shrinks to the credential's own deadline when that
-    // comes sooner — offline grace never outlives the credential (I05).
+    // comes sooner — offline grace never outlives the credential.
     const deadline = Date.parse(effective) + ttl;
     const expiresAt = new Date(
       credential.expiresAt ? Math.min(deadline, Date.parse(credential.expiresAt)) : deadline

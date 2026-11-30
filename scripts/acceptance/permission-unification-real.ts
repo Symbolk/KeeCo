@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { newEntityId } from '@keeco/ids';
+import { buildExecutionBinding } from '@keeco/agent-runtime';
 import { configSchema } from '@keeco/config';
 import { ModuleResolver } from '@keeco/harness';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -22,8 +23,7 @@ import {
   SqliteCapabilityPermissionStorage,
   SystemCapabilityCatalog,
   createRunToolApprovalPolicy,
-  createSessionApprovalPolicy,
-  permissionDigest
+  createSessionApprovalPolicy
 } from '@keeco/execution-plane';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
@@ -190,24 +190,20 @@ try {
   });
   const cases = (
     process.env.PERMISSION_REAL_CASES ??
-    'task-read,remember-read,remember-next,full-read,mode-switch,write-confirm,always-remember,refusal,deny'
+    'auto-read,full-read,mode-switch,write-confirm,always-ask,refusal'
   ).split(',');
   for (const name of cases) {
     const tool = name === 'write-confirm' ? 'permission.write' : 'permission.read';
-    if (name !== 'remember-next') {
-      const snapshot = await permissions.snapshot(me.id);
-      const entry = snapshot.capabilities.find((c) => c.id === tool)!;
-      await permissions.setMode(
-        me.id,
-        {
-          capability: tool,
-          revision: entry.settingsRevision,
-          definitionDigest: entry.definitionDigest
-        },
-        name === 'deny' ? 'deny' : 'unset'
-      );
-    }
     const runId = newEntityId();
+    const budget = { maxCalls: 12, maxAttemptsPerCall: 1, runDeadlineMs: 150000 };
+    const approvalMode =
+      name === 'full-read'
+        ? 'full_access'
+        : ['always-ask', 'mode-switch', 'refusal'].includes(name)
+          ? 'always_ask'
+          : name === 'write-confirm'
+            ? 'on_demand'
+            : 'on_risk';
     await store.submitRun({
       runId,
       taskId: newEntityId(),
@@ -218,17 +214,22 @@ try {
       idempotencyDigest: runId,
       prompt: 'Permission acceptance',
       tools: [tool],
-      budget: { maxCalls: 12, maxAttemptsPerCall: 1, runDeadlineMs: 150000 },
-      binding: null,
+      budget,
+      binding: buildExecutionBinding({
+        principal,
+        agent: null,
+        model: null,
+        tools: [{ capability: tool, capabilityVersion: '1.0.0', plugin: null, operations: [] }],
+        skills: [],
+        budget,
+        targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+        compilerVersion: '1'
+      }),
       principal,
       history: null,
       now: new Date(),
       executionKind: 'harness',
-      approvalMode: ['full-read', 'deny'].includes(name)
-        ? 'full_access'
-        : name === 'always-remember'
-          ? 'always_ask'
-          : 'on_demand'
+      approvalMode
     });
     const selected = await orchestrator.selectOrCreate({
       resume: false,
@@ -271,7 +272,6 @@ try {
         const run = (await store.getRun(runId))!;
         if (name === 'refusal') {
           await permissions.reject(run, row.callId, row.argumentsDigest, principal);
-          assert.equal(await permissions.offer(run, row.toolName, {}), null);
         } else if (name === 'mode-switch') {
           assert.equal(handled.size, 1);
           const changed = await store.changeApprovalMode!({
@@ -282,35 +282,7 @@ try {
             now: new Date()
           });
           assert.equal(changed.outcome, 'changed');
-        } else if (
-          ['task-read', 'remember-read', 'write-confirm', 'always-remember'].includes(name) &&
-          handled.size === 1
-        ) {
-          const offer = (await permissions.offer(
-            run,
-            row.toolName,
-            JSON.parse(row.argumentsJson ?? '{}')
-          ))!;
-          const result = await permissions.remember(
-            run,
-            row.callId,
-            row.argumentsDigest,
-            principal,
-            permissionDigest(offer),
-            !['remember-read', 'always-remember'].includes(name)
-          );
-          assert.deepEqual(
-            await permissions.remember(
-              run,
-              row.callId,
-              row.argumentsDigest,
-              principal,
-              permissionDigest(offer),
-              !['remember-read', 'always-remember'].includes(name)
-            ),
-            result
-          );
-        } else if (['write-confirm', 'always-remember'].includes(name)) {
+        } else if (['write-confirm', 'always-ask'].includes(name)) {
           await approvals.decideApproval({
             runId,
             callId: row.callId,
@@ -329,7 +301,7 @@ try {
     }
     await work;
     if (failure) throw failure;
-    const expectedEffects = ['refusal', 'deny'].includes(name) ? [] : [1, 2];
+    const expectedEffects = name === 'refusal' ? [] : [1, 2];
     assert.deepEqual(
       effects.filter((e) => e.runId === runId).map((e) => e.index),
       expectedEffects,
@@ -337,9 +309,9 @@ try {
     );
     assert.equal(
       handled.size,
-      ['remember-next', 'full-read', 'deny'].includes(name)
+      ['auto-read', 'full-read'].includes(name)
         ? 0
-        : ['write-confirm', 'always-remember'].includes(name)
+        : ['write-confirm', 'always-ask'].includes(name)
           ? 2
           : 1,
       name

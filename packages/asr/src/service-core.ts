@@ -17,7 +17,7 @@ import {
 import type { AsrStore } from './store.js';
 
 /**
- * ASR use cases (P15 batch 4), ported from the legacy Go `asr/service`:
+ * ASR use cases, ported from the legacy Go `asr/service`:
  * tenant settings management with credential sealing, user preference
  * management, and stream client resolution. Error codes and Chinese messages
  * are byte-identical to the legacy apperr values.

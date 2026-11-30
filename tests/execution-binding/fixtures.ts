@@ -584,7 +584,7 @@ export function makeAuthority(
       return [...state.packages];
     }
   };
-  // E01 round-9 (C3): the services port is scope-aware — `read` returns the
+  // E01 round-9: the services port is scope-aware — `read` returns the
   // account's five-dim ceiling and `isCredentialActive` probes the sealed
   // credential reference. The stub implements BOTH the round-9 shape and the
   // legacy `serviceBySubject` so this suite runs against a dist built before

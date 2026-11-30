@@ -252,7 +252,7 @@ export interface AcpCliRuntime {
   readonly runService: AgentRunService;
   readonly stores: AcpCliStores;
   readonly isolationHost: OsIsolatedAgentHostPort | null;
-  /** Unified DSH host owner for the ACP role (B01). */
+  /** Unified DSH host owner for the ACP role. */
   readonly harness: HarnessBootstrap;
   /**
    * B08 pilot: the run-path decision point. Null without a database —
@@ -262,7 +262,7 @@ export interface AcpCliRuntime {
    */
   readonly orchestrator: AgentRunOrchestrator | null;
   /**
-   * B08 session routing after a durable accept (§27.3 R09.2): the run's own
+   * B08 session routing after a durable accept: the run's own
    * sealed composition is the routing authority. Null when no orchestrator
    * was assembled (every run then stays legacy).
    */
@@ -302,11 +302,11 @@ export async function createAcpCliRuntime(
   // B01: the ACP entry joins the unified assembly — same canonical target
   // order as API and Worker, no protocol bypass — and owns a harness
   // bootstrap for its role so shutdown drains through one host.
-  // F01 (§28.2): the harness is constructed AFTER the stores here, so the
+  // F01: the harness is constructed AFTER the stores here, so the
   // production session-persistence backend rides the constructor — every
   // generation this entry mounts persists through the same database-backed
   // plugin as the API and the published worker. Without a pool there is
-  // nothing to attach: bridged runs then refuse (F01.3).
+  // nothing to attach: bridged runs then refuse.
   const context = new Context();
   const harness = new HarnessBootstrap({
     role: 'acp',
@@ -511,7 +511,7 @@ export async function createAcpCliRuntime(
         : {})
   });
   /**
-   * B08 session routing (§27.3 R09.2/R09.3): the run's OWN sealed
+   * B08 session routing: the run's OWN sealed
    * composition is the authority. A run sealed with a publication joins the
    * bridge only on a generation running exactly that publication — the
    * current active publication is never written as the run's sealed one —
@@ -602,7 +602,7 @@ export async function createAcpCliRuntime(
                   runId: run.id,
                   runtimeSessionId: `acp-${run.id}`,
                   // The run's OWN sealed publication when it has one — never
-                  // the process's current active publication (R09.2).
+                  // the process's current active publication.
                   publicationId: sealed ?? generation.publicationId,
                   generationId: generation.id,
                   createdAt: new Date().toISOString()
@@ -681,7 +681,7 @@ export async function createAcpCliRuntime(
           return 'legacy';
         }
       : null;
-  // F01.5 (§28.2): this entry's startup adoption scan — a no-op until a
+  // F01.5: this entry's startup adoption scan — a no-op until a
   // default-key generation is live, then the same one-shot re-entry every
   // entry runs: recoverable bridged runs re-enter routeRun, which re-loads
   // every durable fact and re-validates the claim atomically. The scan never

@@ -26,11 +26,15 @@ export default tseslint.config(
           paths: [
             {
               name: 'antd',
-              importNames: ['QRCode'],
-              message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'
+              importNames: ['Button', 'QRCode'],
+              message: 'Use the shared component from @keeco/components/basic.'
             }
           ],
           patterns: [
+            {
+              group: ['antd/*/button', 'antd/*/button/**'],
+              message: 'Use Button from @keeco/components/basic.'
+            },
             {
               group: ['antd/*/qr-code', 'antd/*/qr-code/**', '@rc-component/qrcode'],
               message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'

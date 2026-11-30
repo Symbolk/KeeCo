@@ -1,4 +1,4 @@
-import { App as ComponentsApp } from '@keeco/components/basic';
+import { App as ComponentsApp, ContentState } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { workspaceNavEntries } from './workspaceNavEntries';
@@ -28,6 +28,7 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { CapabilitiesWorkspace } from './CapabilitiesWorkspace';
+import { ResourcesCenter } from './ResourcesCenter';
 
 vi.mock('../../shared/hooks/useAccountConnection', () => ({
   useAccountConnection: () => ({ data: { mode: 'local' } })
@@ -255,7 +256,7 @@ it('keeps one startup skeleton until the first home and visible history reads bo
   expect(screen.getByRole('link', { name: '已有会话' })).toBeTruthy();
 });
 
-it('opens project management below Kee as its own retained surface', async () => {
+it('opens project management as its own retained surface', async () => {
   setup();
   const rail = await screen.findByRole('navigation', { name: '主导航' });
   const entries = rail.querySelectorAll('.workspace-rail-primary > a');
@@ -263,7 +264,7 @@ it('opens project management below Kee as its own retained surface', async () =>
     Array.from(entries)
       .slice(0, 3)
       .map((entry) => entry.getAttribute('aria-label'))
-  ).toEqual(['主页', 'Kee', '项目']);
+  ).toEqual(['主页', '项目', '资料']);
   fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
   await screen.findByLabelText('项目草稿');
   expect(
@@ -331,6 +332,20 @@ it('keeps the sending conversation visible while the new session opens in the ba
 });
 
 describe('unified application shell', () => {
+  it.each(['web', 'application'] as const)('uses the shared home layout on %s', async (surface) => {
+    state.user.productSurface = surface;
+    setup();
+    const home = await screen.findByText('统一首页');
+    const shell = home.closest('.unified-workspace.sess-root');
+    expect(shell?.querySelector('.workspace-rail')).toBe(
+      screen.getByRole('navigation', { name: '主导航' })
+    );
+    expect(shell?.querySelector('.sess-history')).toBe(
+      await screen.findByRole('navigation', { name: '会话历史' })
+    );
+    expect(shell?.querySelector('.sess-main .unified-surface-content')?.contains(home)).toBe(true);
+  });
+
   it('opens capability management directly from the rail', async () => {
     const router = setup();
     const rail = screen.getByRole('navigation', { name: '主导航' });
@@ -360,14 +375,14 @@ describe('unified application shell', () => {
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
-    expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
+    expect(within(rail).getByRole('button', { name: '应用菜单' })).toBeTruthy();
   });
 
   it('opens settings from the account menu and closes the menu after navigation', async () => {
     const router = setup();
-    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    const trigger = screen.getByRole('button', { name: '应用菜单' });
     fireEvent.click(trigger);
-    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    const menu = await screen.findByRole('menu', { name: '应用菜单' });
     fireEvent.click(within(menu).getByRole('menuitem', { name: '设置' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
@@ -406,10 +421,10 @@ describe('unified application shell', () => {
 
   it('supports keyboard traversal and restores focus after Escape in the account menu', async () => {
     setup();
-    const trigger = screen.getByRole('button', { name: '账户菜单' });
+    const trigger = screen.getByRole('button', { name: '应用菜单' });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    const menu = await screen.findByRole('menu', { name: '账户菜单' });
+    const menu = await screen.findByRole('menu', { name: '应用菜单' });
     const items = within(menu).getAllByRole('menuitem');
     await waitFor(() => expect(document.activeElement).toBe(items[0]));
     fireEvent.keyDown(items[0], { key: 'ArrowDown' });
@@ -639,7 +654,8 @@ describe('unified application shell', () => {
       fireEvent.click(screen.getByRole('button', { name: '展开导航' }));
       return screen.getByRole('complementary', { name: '主导航' });
     };
-    fireEvent.click(within(open()).getByRole('link', { name: '设置' }));
+    fireEvent.click(within(open()).getByRole('button', { name: '应用菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
     fireEvent.click(within(open()).getByRole('link', { name: '资料' }));
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
@@ -730,6 +746,49 @@ describe('unified application shell', () => {
     });
     expect(screen.getByLabelText('商店地址').textContent).toBe('/market/plugins');
     expect((input as HTMLInputElement).value).toBe('筛选条件');
+  });
+
+  it('keeps the materials navigation and heading available during module and document loading', async () => {
+    let finishRead!: () => void;
+    function Documents() {
+      const [ready, setReady] = useState(false);
+      finishRead = () => setReady(true);
+      return (
+        <>
+          <input aria-label="搜索文档" />
+          {ready ? <p>样例文档</p> : <ContentState busy title="正在读取文档" />}
+        </>
+      );
+    }
+    let finishModule!: (module: { default: typeof Documents }) => void;
+    const pending = new Promise<{ default: typeof Documents }>((resolve) => {
+      finishModule = resolve;
+    });
+    const LazyDocuments = lazy(() => pending);
+    setup('/files', [
+      { path: '/files', element: <Editor name="文件" /> },
+      {
+        path: '/knowledge',
+        element: (
+          <ResourcesCenter>
+            <LazyDocuments />
+          </ResourcesCenter>
+        )
+      }
+    ]);
+    const nav = screen.getByRole('navigation', { name: '资料分类' });
+    fireEvent.click(within(nav).getByRole('link', { name: '知识库' }));
+    expect(await screen.findByText('正在读取资料…')).toBeTruthy();
+    const heading = screen.getByRole('heading', { name: '知识库' });
+
+    await act(async () => finishModule({ default: Documents }));
+    expect(screen.getByText('正在读取文档')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: '搜索文档' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '知识库' })).toBe(heading);
+    expect(screen.getByRole('navigation', { name: '资料分类' })).toBe(nav);
+
+    act(finishRead);
+    expect(screen.getByText('样例文档')).toBeTruthy();
   });
 
   it('keeps the settings menu mounted during lazy category loading, repeat clicks and back navigation', async () => {
@@ -831,7 +890,8 @@ describe('unified application shell', () => {
     const sidebar = screen.getByRole('complementary', { name: '主导航' });
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(true);
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(sidebar).getByRole('link', { name: '设置' }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: '应用菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '设置' }));
     await screen.findByLabelText('设置草稿');
     expect(document.querySelector('.sess-main')?.hasAttribute('inert')).toBe(false);
   });

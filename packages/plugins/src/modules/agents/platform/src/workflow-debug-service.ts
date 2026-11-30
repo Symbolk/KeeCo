@@ -17,7 +17,7 @@ import { AgentPlatformError } from './types.js';
 import { workflowPluginClosure } from './workflow-lifecycle-service.js';
 
 /**
- * Workflow debug compile service (P12c batch 5). Legacy endpoints:
+ * Workflow debug compile service. Legacy endpoints:
  * `POST …/debug-snapshots` mints a purpose='debug' snapshot of the current
  * draft; `POST …/debug-snapshots/runtime-revisions` compiles the pinned
  * snapshot into a debug runtime revision (real digests, 24h TTL, manual/http

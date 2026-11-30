@@ -382,13 +382,7 @@ export interface AgentInputComposerCommand {
   placement?: 'leading';
 }
 
-export interface AgentInputComposerSlotAction {
-  id: string;
-  label: string;
-  icon?: LucideIcon;
-  disabledReason?: string;
-  onExecute: () => void;
-}
+export type AgentInputComposerSlotAction = import('@keeco/client-ui').ComposerAction;
 
 function composerHostCommandDescription(command: AgentInputComposerCommand): string {
   return `${command.command ?? composerCommandToken(command.id)} · ${command.description}`;
@@ -2131,7 +2125,7 @@ export function AgentInputComposer({
   }
 
   const hasMobileOptions =
-    enabled.permission ||
+    (enabled.permission && permissionStatus !== 'remote') ||
     enabled.model ||
     Boolean(
       pluginControl ||

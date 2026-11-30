@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 
 /**
- * Transport plumbing for ACP v1 stdio (P25c item 9): a node↔web stream
+ * Transport plumbing for ACP v1 stdio: a node↔web stream
  * bridge for the official SDK's `ndJsonStream` (ROOT entry only — the
  * experimental node adapter is out of bounds), byte/line bounds, and the
  * FIRST-PARTY TRUSTED child host used by tests. This is NOT an isolation

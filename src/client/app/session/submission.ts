@@ -2,6 +2,7 @@
 import { parseLeadingSessionCommand } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
+import { sessionCapabilityRefusalText } from './executionFailure';
 
 import {
   createSessionDraft,
@@ -219,13 +220,8 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
 
   function presentSessionSubmissionError(error: unknown): string {
     if (error instanceof ApiError) {
-      if (refusalCode(error) === 'plugin_operation_revoked')
-        return '所选插件或操作当前不可用，请检查插件后重新发送。';
-      if (
-        refusalCode(error) === 'skill_selection_unauthorized' ||
-        refusalCode(error) === 'skill_revoked'
-      )
-        return '所选技能已停用或无权使用，请从技能目录重新选择。';
+      const capabilityRefusal = sessionCapabilityRefusalText(refusalCode(error));
+      if (capabilityRefusal) return capabilityRefusal;
       if (refusalCode(error) === 'external_agent_authorization_required')
         return '所选本地智能体的执行授权未生效或已变更，请在智能体管理中检查。任务内容已保留。';
       if (refusalCode(error) === 'external_agent_login_required')
@@ -257,7 +253,7 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         return '此命令需要在输入框中发送才能执行。';
       if (refusalCode(error) === 'goal_launch_failed') return '任务内容已保存，但目标没有启动。';
       if (refusalCode(error) === 'goal_launch_refused')
-        return '目标没有启动：会话暂停时不能设置目标；分身会话请改用带预算的目标。';
+        return '会话已暂停。请继续会话后再启动目标。';
       if (refusalCode(error) === 'session_command_incompatible_selection')
         return '目标请使用原生助手或智能体；文档修改选区和外部智能体请先单独发送。任务内容已保留。';
       if (

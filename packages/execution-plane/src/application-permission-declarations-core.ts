@@ -44,7 +44,8 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationDependencyResolution,
   applicationDomain,
-  isApplicationPermission
+  isApplicationPermission,
+  supportsPeerProjectFileCall
 } from './application-permission-port.js';
 export const applicationPermission = isApplicationPermission;
 type ApplicationRunStore = Pick<RunStore, 'getRun' | 'revalidateSessionRun'> & {
@@ -643,7 +644,8 @@ export class SqliteApplicationPermissionDeclarations {
       !live.input.principal ||
       (live.input.principal.source !== 'trusted-local' && !subjectGuards?.length) ||
       live.input.principal.subject.kind !== 'user' ||
-      live.input.principal.peerAccess ||
+      (live.input.principal.peerAccess &&
+        (!supportsPeerProjectFileCall(capability) || !subjectGuards?.length)) ||
       (live.input.sessionContext?.executionOptions?.taskMode && !subjectGuards?.length) ||
       !live.input.principal.localOwnerAuthentication ||
       permissionDigest(live.input.principal) !== permissionDigest(live.binding.principal) ||

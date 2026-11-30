@@ -1,14 +1,4 @@
-// Push notifications share the application session in Web and desktop.
-self.addEventListener('push', event => {
-  let value;
-  try { value = event.data?.json(); } catch { /* Show only a generic reminder. */ }
-  const id = typeof value?.id === 'string' && /^[a-f0-9-]{36}$/.test(value.id) ? value.id : 'pending';
-  const route = typeof value?.route === 'string' && /^\/session\/[a-f0-9-]{36}\?(?:panel=goals|highlightItem=question%3A[a-f0-9-]{36})$/.test(value.route)
-    ? value.route : '/';
-  event.waitUntil(self.registration.showNotification('扣嗒', {
-    body: '有新的结果或待处理事项', tag: `companion:${id}`, renotify: false, data: { route }
-  }));
-});
+// Open session links from notifications delivered by earlier versions.
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const route = event.notification.data?.route;

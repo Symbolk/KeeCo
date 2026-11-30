@@ -32,6 +32,33 @@ interface OfficeWrite {
 const pluginKey = 'keeco.office';
 const viewOf = (write: OfficeWrite) => `write:${write.runId}:${write.documentId}`;
 
+/**
+ * Poll cadence while a write is streaming: the pane has to follow revisions as
+ * they land.
+ */
+const WRITING_INTERVAL_MS = 200;
+/**
+ * Cadence for a session that has produced documents. Finished writes still
+ * matter (a new run may start), so this stays reasonably fast.
+ */
+const ACTIVE_INTERVAL_MS = 850;
+/**
+ * Idle back-off. Most sessions never touch Office at all, and the idle
+ * response is an empty list, so polling it every 850ms only burns requests for
+ * a contribution that has nothing to show. There is no push channel for a new
+ * write, so the cap stays short: it bounds how late a freshly started write can
+ * appear while still cutting the idle request rate by most of it.
+ */
+const IDLE_INTERVAL_MS = [2_000, 5_000] as const;
+
+/** Delay before the next poll, from the writes the last response carried. */
+export function officePollDelay(writes: readonly OfficeWrite[], idlePolls: number): number {
+  if (writes.some((write) => write.status === 'writing')) return WRITING_INTERVAL_MS;
+  if (writes.length) return ACTIVE_INTERVAL_MS;
+  if (idlePolls <= 1) return ACTIVE_INTERVAL_MS;
+  return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
+}
+
 function createWriteFeed() {
   let current = new Map<string, OfficeWrite>();
   const listeners = new Set<() => void>();
@@ -70,7 +97,9 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
     let current: AbortController | undefined;
     let fingerprint = '';
     let knownViews = '';
-    let hot = false;
+    // Consecutive polls that came back without any write; drives the back-off.
+    let idlePolls = 0;
+    let last: readonly OfficeWrite[] = [];
     const poll = async () => {
       if (stopped || document.hidden || current) return;
       const pending = new AbortController();
@@ -81,6 +110,8 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
           { method: 'GET', signal: pending.signal }
         );
         if (pending.signal.aborted) return;
+        last = next;
+        idlePolls = next.length ? 0 : idlePolls + 1;
         const received = JSON.stringify(next);
         if (received !== fingerprint) {
           fingerprint = received;
@@ -92,7 +123,6 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
             setViews(ids);
           }
         }
-        hot = next.some((write) => write.status === 'writing');
       } catch (error) {
         if (
           !pending.signal.aborted &&
@@ -102,11 +132,17 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
           feed.replace([]);
           setViews([]);
           stopped = true;
+        } else if (!pending.signal.aborted) {
+          // A transient failure leaves nothing to show, so back off rather than
+          // retrying a broken provider almost every second.
+          last = [];
+          idlePolls += 1;
         }
       } finally {
         if (current === pending) {
           current = undefined;
-          if (!stopped && !document.hidden) timer = setTimeout(poll, hot ? 200 : 850);
+          if (!stopped && !document.hidden)
+            timer = setTimeout(poll, officePollDelay(last, idlePolls));
         }
       }
     };
@@ -115,7 +151,12 @@ function useWrites(sessionId: string | undefined, lifetime: AbortSignal | undefi
       if (document.hidden) {
         current?.abort();
         current = undefined;
-      } else void poll();
+      } else {
+        // Coming back to the tab is a fresh look: drop any back-off so a write
+        // that started while hidden shows up without waiting out the cap.
+        idlePolls = 0;
+        void poll();
+      }
     };
     const stop = () => {
       stopped = true;

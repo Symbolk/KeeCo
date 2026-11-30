@@ -8,12 +8,6 @@ export const settingsGroups = [
       { id: 'general', label: '常规', href: '/settings', navigationIcon: 'settings' },
       { id: 'models', label: '模型', href: '/settings/models', navigationIcon: 'models' },
       {
-        id: 'companion',
-        label: 'Kee',
-        href: '/settings/companion',
-        navigationIcon: 'kee'
-      },
-      {
         id: 'notifications',
         label: '通知',
         href: '/notifications',
@@ -86,7 +80,6 @@ export function isSettingsManagedPath(path: string): boolean {
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
   if (path.startsWith('/settings/capabilities/')) return `capability-${path.split('/')[3]}`;
   if (path === '/settings/models' || path === '/profile/model-access') return 'models';
-  if (path === '/settings/companion') return 'companion';
   if (path === '/settings') {
     if (hash === '#settings-about') return 'about';
     const section = new URLSearchParams(search).get('section') || 'general';
@@ -103,7 +96,7 @@ export function settingsSectionFor(path: string, search = '', hash = ''): string
 export function translatedSettingsGroups(options?: {
   native?: boolean;
   local?: boolean;
-  management?: boolean;
+  managementScopes?: ReadonlyArray<{ tenantId: string }>;
 }) {
   const local = options?.local || options?.native;
   return settingsGroups
@@ -111,22 +104,21 @@ export function translatedSettingsGroups(options?: {
       label: interfaceCopy(local && group.label === '账号与设备' ? '设备' : group.label),
       items: [
         ...group.items,
-        ...(group.label === '账号与设备' && options?.management && !local
+        ...(group.label === '账号与设备' && options?.managementScopes?.length && !options.native
           ? [
               {
                 id: 'management',
                 label: '管理后台',
-                href: '/admin',
+                href: options.managementScopes.some((scope) => scope.tenantId)
+                  ? '/console'
+                  : '/platform',
                 navigationIcon: 'console' as const
               }
             ]
           : [])
       ]
-        // Device connections live in the owning plugins; client hosts keep no devices page.
-        .filter(
-          (item) =>
-            !(local && ['account', 'devices', 'api-keys', 'token', 'billing'].includes(item.id))
-        )
+        // Personal hosts use their own device page; account credentials and billing need a cloud account.
+        .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
           (item) =>
             !options?.native ||
@@ -141,7 +133,6 @@ export function translatedSettingsGroups(options?: {
 /** The compact shell and settings content share one route-derived title. */
 export function settingsPageTitle(path: string, search = '', hash = ''): string {
   const id = settingsSectionFor(path, search, hash);
-  if (id === 'downloads') return interfaceCopy('下载应用');
   const detail = new URLSearchParams(search).get('section');
   const details: Record<string, string> = {
     appearance: '语言与字体',

@@ -1,10 +1,10 @@
 /**
- * R10.2 (§27.3) migration 0150: cleanup tasks carry the trusted tenancy
+ * R10.2 migration 0150: cleanup tasks carry the trusted tenancy
  * they were recorded with. `recordCleanupTask` writes tenant_id /
  * installation_id from durable context at record time; tenant-scoped queries
  * filter on tenant_id itself (never resource_key parsing), NULL-tenant rows
  * are platform-scope and invisible to every tenant query. WRITTEN, NOT RUN —
- * the unified verification phase (§20) executes these against a throwaway
+ * the unified verification phase executes these against a throwaway
  * schema (skipped silently without .local/test-database.yaml).
  */
 import { existsSync } from 'node:fs';

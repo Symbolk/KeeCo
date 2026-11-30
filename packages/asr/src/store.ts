@@ -1,7 +1,7 @@
 import type { AsrSettings, AsrUserPreference } from './types.js';
 
 /**
- * ASR persistence contract (P15 batch 4), ported from the legacy Go
+ * ASR persistence contract, ported from the legacy Go
  * `asr/service.Repository`. Tenant and user scope are explicit on every
  * operation; missing rows return zero-value settings/preferences (not an
  * error), which callers treat as "not configured".

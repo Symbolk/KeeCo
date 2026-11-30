@@ -61,7 +61,7 @@ export function accountAuthorityOf(
 }
 
 // ---------------------------------------------------------------------------
-// E01 round-9 (C3 / P01c §4): scope-aware service-account liveness
+// E01 round-9: scope-aware service-account liveness
 // ---------------------------------------------------------------------------
 
 /**
@@ -391,7 +391,7 @@ export function artifactsSkillAccess(service: {
 
 /**
  * Skills adapter: revision liveness + digests, and the VERIFIED instruction
- * content (E01 round-5/6). The byte-read rule itself lives in the skills
+ * content. The byte-read rule itself lives in the skills
  * domain (`SkillService.readInstruction` → `readInstructionDocument`):
  * v1 renders and digest-matches the inline template; v2 reads the entry
  * bytes ONLY through this tenant's live artifact record (resource proof),

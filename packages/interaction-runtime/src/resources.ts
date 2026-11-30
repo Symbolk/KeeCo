@@ -10,7 +10,7 @@ import type {
 import { leaseGrantableResource } from './store.js';
 
 /**
- * Resource lifecycle owner (WP03, design §9.1) — the only writer of resource
+ * Resource lifecycle owner — the only writer of resource
  * status transitions. One activation per resource at any time; reopening
  * after close is a NEW activation with a fresh generation, never a mutation
  * of the closed one.
@@ -201,7 +201,7 @@ export class ResourceManager {
         leftovers: [{ kind: 'other', ref: resource.id, note: `already ${resource.status}` }]
       };
 
-    // High-priority stop channel first (§9.4): the tombstone blocks queued
+    // High-priority stop channel first: the tombstone blocks queued
     // input of every lease that predates it, whatever happens next.
     await this.store.writeTombstone({
       tombstoneId: this.newId(),
@@ -284,7 +284,7 @@ export class ResourceManager {
 
   /**
    * Recovery callback: the old desktop-class instance is confirmed quiescent,
-   * so the surface may be re-granted (§9.2). Callers must only invoke this
+   * so the surface may be re-granted. Callers must only invoke this
    * with node/journal evidence — never a timer guess.
    */
   async confirmQuiescent(resourceId: string): Promise<ResourceRecord | null> {

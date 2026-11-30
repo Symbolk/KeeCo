@@ -58,7 +58,12 @@ export interface UpdateProviderRequest {
   status?: 'active' | 'disabled';
 }
 
+export type EnableProviderModelResult =
+  | { upstreamModelId: string; modelCatalogId: string; needsPricing: boolean }
+  | { upstreamModelId: string; error: string };
+
 export interface DiscoverProviderModelsRequest {
+  protocol?: import('@keeco/contracts/language-protocol').LanguageProtocol;
   providerId?: string;
   /** @deprecated Discovery now uses the persisted provider contract. */
   kind?: ProviderKind;

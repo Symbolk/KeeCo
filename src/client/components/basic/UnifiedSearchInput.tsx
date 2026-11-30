@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+// eslint-disable-next-line no-restricted-imports -- The suffix fits the input line box, which is smaller than a shared action.
 import { Button, Input, type InputProps, type InputRef } from 'antd';
 import { Search } from 'lucide-react';
 import { createContext, useContext, type Ref } from 'react';
@@ -14,6 +15,7 @@ export interface UnifiedSearchInputProps extends Omit<
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
   searchLabel?: string;
+  showLeadingIcon?: boolean;
   showSearchButton?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   ref?: Ref<InputRef>;
@@ -30,6 +32,7 @@ export function UnifiedSearchInput({
   onSearch,
   className,
   searchLabel = interfaceCopy('搜索'),
+  showLeadingIcon = true,
   showSearchButton,
   disabled,
   placeholder = interfaceCopy('搜索'),
@@ -68,7 +71,11 @@ export function UnifiedSearchInput({
       aria-label={inputProps['aria-label'] ?? placeholder}
       allowClear={allowClear}
       value={editable.value}
-      prefix={<Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />}
+      prefix={
+        showLeadingIcon ? (
+          <Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />
+        ) : undefined
+      }
       suffix={
         hasAction ? (
           <Button

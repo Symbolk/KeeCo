@@ -21,7 +21,6 @@ import {
   ChartNoAxesColumn,
   ChevronRight,
   Copy,
-  Download,
   KeyRound,
   LineChart,
   Mail,
@@ -78,20 +77,12 @@ import {
   AppUsageTrendChart
 } from './AppUsageCharts';
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
-import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 type ProfileSection =
-  | 'overview'
-  | 'token'
-  | 'billing'
-  | 'model-access'
-  | 'api-keys'
-  | 'insights'
-  | 'devices'
-  | 'downloads';
+  'overview' | 'token' | 'billing' | 'model-access' | 'api-keys' | 'insights' | 'devices';
 
 interface NavItem {
   key: ProfileSection;
@@ -160,14 +151,6 @@ const sideNavItems: NavItem[] = [
     },
     icon: ShieldCheck,
     to: '/profile/devices'
-  },
-  {
-    key: 'downloads',
-    get label() {
-      return interfaceCopy('下载应用');
-    },
-    icon: Download,
-    to: '/profile/downloads'
   }
 ];
 
@@ -222,8 +205,6 @@ export default function ProfilePage() {
   const localOwner = user?.kind === 'local-owner';
   if (section === 'overview')
     return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
-  if (section === 'downloads')
-    return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
   if (signedIn && section === 'devices')
     return (
       <ProfilePageLayout

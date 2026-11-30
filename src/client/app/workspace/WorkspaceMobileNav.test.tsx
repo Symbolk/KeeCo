@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   guard: vi.fn(() => true),
   login: vi.fn(),
   native: false,
-  user: null as { productSurface: 'web' } | null,
+  user: null as { productSurface: 'web' | 'application' } | null,
   status: 'authenticated'
 }));
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
@@ -23,7 +23,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 });
 
 vi.mock('./WorkspaceAccountMenu', () => ({
-  WorkspaceAccountMenu: () => <button>账户菜单</button>
+  WorkspaceAccountMenu: () => <button>应用菜单</button>
 }));
 vi.mock('../session/SessionLayout', () => ({
   useSharedSessionLayout: () => ({ toggleHistory: state.toggle, beforeNavigate: state.guard })
@@ -81,12 +81,15 @@ afterEach(() => {
   state.native = false;
   state.user = null;
 });
-it('keeps the account and management menu reachable in narrow Web navigation', () => {
-  state.user = { productSurface: 'web' };
-  show();
-  expect(screen.getByRole('button', { name: '账户菜单' })).toBeTruthy();
-  expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
-});
+it.each(['web', 'application'] as const)(
+  'keeps the full application menu reachable in narrow %s navigation',
+  (productSurface) => {
+    state.user = { productSurface };
+    show();
+    expect(screen.getByRole('button', { name: '应用菜单' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '设置' })).toBeNull();
+  }
+);
 it('keeps native navigation aligned with the shared application groups', () => {
   state.native = true;
   show();
@@ -99,7 +102,8 @@ it('keeps native navigation aligned with the shared application groups', () => {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
-it('keeps settings in the footer and conversation actions in shared history', () => {
+it('keeps native settings in the footer and conversation actions in shared history', () => {
+  state.native = true;
   show();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
   expect(document.querySelector('a[href="/session/companion"]')).toBeNull();
@@ -148,7 +152,8 @@ it('restores the matching plugin surface through the host', () => {
   fireEvent.click(screen.getByRole('link', { name: '能力' }));
   expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
 });
-it('opens settings directly and gives guests the real login action', () => {
+it('opens native settings directly and gives guests the real login action', () => {
+  state.native = true;
   show();
   fireEvent.click(screen.getByRole('link', { name: '设置' }));
   expect(screen.getByLabelText('地址').textContent).toBe('/settings');

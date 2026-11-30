@@ -1,7 +1,7 @@
 /**
  * PostgreSQL twin of the EC-06a remote-delegation inbox (target side, cloud
  * deployments). Same contract and case semantics as the SQLite twin — see
- * delegation-inbox.ts (R01/R06/R07/R17/R18/R19/R20) and
+ * delegation-inbox.ts and
  * delegation-inbox-sqlite.ts; only the durability substrate differs.
  *
  * DDL: PG schema changes are numbered SQL migrations applied by
@@ -367,7 +367,7 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
         const canceling = await this.selectOrder(client, tenantId, orderKey);
         return { outcome: 'canceling', receipt: toReceipt(canceling!) };
       }
-      // Terminal: report the standing facts (R05) — no pretend cancel.
+      // Terminal: report the standing facts — no pretend cancel.
       return { outcome: 'terminal', receipt: toReceipt(row) };
     });
   }
@@ -403,12 +403,12 @@ export class PgDelegationInboxStore implements DelegationInboxStore {
       if (!row) return { outcome: 'rejected', reason: 'unknown_order', receipt: null } as const;
       const state = text(row['state']);
       if (state !== 'received' && state !== 'accepted') {
-        // Terminal / barred / revocation in flight: 撤销停止新动作 (R15).
+        // Terminal / barred / revocation in flight: 撤销停止新动作.
         return { outcome: 'rejected', reason: 'terminal', receipt: toReceipt(row) } as const;
       }
       const current = num(row['hard_deadline']);
       if (now.getTime() >= current) {
-        // The window already closed — a renewal cannot resurrect it (R06).
+        // The window already closed — a renewal cannot resurrect it.
         return { outcome: 'rejected', reason: 'expired', receipt: toReceipt(row) } as const;
       }
       if (renewal.extendedDeadline <= current) {

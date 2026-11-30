@@ -39,7 +39,6 @@ export function SessionProjectMenu({
   session: {
     id: string;
     title: string;
-    personalCompanion?: boolean;
     scheduledTask?: boolean;
     projectId?: string | null;
   };
@@ -61,35 +60,29 @@ export function SessionProjectMenu({
       },
       { type: 'divider' as const },
       { key: 'rename', label: interfaceCopy('重命名会话'), icon: <Pencil size={14} aria-hidden /> },
-      ...(!session.personalCompanion
+      { type: 'divider' as const },
+      {
+        key: 'choose',
+        label: session.projectId ? interfaceCopy('移动到其他项目') : interfaceCopy('添加到项目'),
+        icon: <FolderInput size={14} aria-hidden />
+      },
+      ...(session.projectId
         ? [
             { type: 'divider' as const },
             {
-              key: 'choose',
-              label: session.projectId
-                ? interfaceCopy('移动到其他项目')
-                : interfaceCopy('添加到项目'),
-              icon: <FolderInput size={14} aria-hidden />
-            },
-            ...(session.projectId
-              ? [
-                  { type: 'divider' as const },
-                  {
-                    key: 'remove',
-                    label: interfaceCopy('移出项目'),
-                    icon: <FolderMinus size={14} aria-hidden />
-                  }
-                ]
-              : []),
-            { type: 'divider' as const },
-            {
-              key: 'delete',
-              label: interfaceCopy('删除会话'),
-              icon: <Trash2 size={14} aria-hidden />,
-              danger: true
+              key: 'remove',
+              label: interfaceCopy('移出项目'),
+              icon: <FolderMinus size={14} aria-hidden />
             }
           ]
-        : [])
+        : []),
+      { type: 'divider' as const },
+      {
+        key: 'delete',
+        label: interfaceCopy('删除会话'),
+        icon: <Trash2 size={14} aria-hidden />,
+        danger: true
+      }
     ],
     onClick: ({ key }: { key: string }) => {
       setMenuOpen(false);
@@ -122,10 +115,10 @@ export function SessionProjectMenu({
       >
         <SidebarRow
           className="sess-history-row"
-          draggable={!!pins.identity && !session.personalCompanion}
-          onPointerDown={session.personalCompanion ? undefined : drag.onPointerDown}
+          draggable={!!pins.identity}
+          onPointerDown={drag.onPointerDown}
           onDragStart={(event) => {
-            if (session.personalCompanion || drag.isPointerDragging()) {
+            if (drag.isPointerDragging()) {
               event.preventDefault();
               return;
             }
@@ -197,7 +190,6 @@ export function SessionProjectDialog({
   session: {
     id: string;
     title: string;
-    personalCompanion?: boolean;
     scheduledTask?: boolean;
     projectId?: string | null;
   };
@@ -397,7 +389,6 @@ function DeleteSessionDialog({
   session: {
     id: string;
     title: string;
-    personalCompanion?: boolean;
     scheduledTask?: boolean;
     projectId?: string | null;
   };

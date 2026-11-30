@@ -2,7 +2,7 @@
  * F07/S04 (dev-plan §P06; verification S04): lease retention across the
  * preparing phase, preparing-phase lease loss, mid-stream closure, and
  * failure-surfacing dispose — on the REAL bridge path. WRITTEN, NOT RUN —
- * the unified verification phase (K07/F08) executes these.
+ * the unified verification phase executes these.
  *
  * What this proves through the real AgentRunOrchestrator → AgentRunBridge
  * over the fixture ledger (one shared physical stored log):
@@ -41,7 +41,7 @@ import {
 const AGENT_OPTIONS = { provider: 'governed', model: 'p06f-model' };
 
 describe('P06/F07 — lease retention, preparing-phase loss, and cleanup convergence', () => {
-  // ONE physical stored log (P06): ledger accepts and persistence stat/read
+  // ONE physical stored log: ledger accepts and persistence stat/read
   // share the table.
   const table = new FixtureSessionTable();
   const ledger = new MemoryRunLedger({ table });

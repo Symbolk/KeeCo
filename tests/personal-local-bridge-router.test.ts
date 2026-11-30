@@ -44,7 +44,7 @@ const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 
 const T0 = new Date();
 
 /**
- * E 批 personal-local harness bridge router (A04): the third derivation of
+ * E 批 personal-local harness bridge router: the third derivation of
  * the API lane's inline run-routing shape, asserted against the REAL SQLite
  * owner file — real SqliteRunStore rows (sealing, refusal, facts), the REAL
  * SqliteRunLedgerPort scan and settlement verdicts, and a REAL sealed
@@ -305,8 +305,8 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
     // A03's session-log tables (migrations-sqlite/0001, verbatim) plus the
-    // session_aliases projection revalidateRun's h2h EXISTS resolves at
-    // prepare time — without the table the port fails closed by design.
+    // session_aliases projection revalidateRun's agent-execution lookup resolves
+    // at prepare time — without the table the port fails closed by design.
     await database.transaction([
       {
         sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (
@@ -503,7 +503,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     expect((await store.getRun(run.id))?.status).toBe('running');
   });
 
-  // ---- typed claim refusals (F02.1) ----
+  // ---- typed claim refusals ----
 
   it('classifies writer-conflict as bridge: another holder owns the run on ITS bridge loop', async () => {
     const run = await harnessSeed();

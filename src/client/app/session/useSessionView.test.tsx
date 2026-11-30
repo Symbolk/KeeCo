@@ -302,86 +302,14 @@ describe('bounded Session history loading', () => {
     );
   });
 
-  it('resolves the home companion only on send and uses existing admission without overwriting its preferences', async () => {
-    const { sendSessionInput } = await import('./submission');
-    const resolveTarget = vi.fn().mockResolvedValue('companion');
-    vi.mocked(sendSessionInput).mockResolvedValue({
-      sessionId: 'companion',
-      disposition: 'scheduled'
-    } as never);
-    saveSessionCapabilities('owner', 'session:companion', {
-      modelId: 'saved-model',
-      plugins: [],
-      knowledgeBaseIds: [],
-      executionOptions: {},
-      runtimeMode: null
-    });
-    const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
-    expect(resolveTarget).not.toHaveBeenCalled();
-    await act(async () => {
-      expect(await result.current.submit({ text: '继续我的安排', attachments: [] })).toMatchObject({
-        ok: true
-      });
-    });
-    expect(sendSessionInput).toHaveBeenCalledWith(
-      'owner:new',
-      expect.objectContaining({ sessionId: 'companion', text: '继续我的安排' })
-    );
-    expect(loadSessionCapabilities('owner', 'session:companion').modelId).toBe('saved-model');
-    expect(mocks.navigate).toHaveBeenCalledWith('/session/companion', expect.anything());
-  });
-
-  it('does not fall back to a new conversation when the companion cannot resolve', async () => {
-    const { sendSessionInput } = await import('./submission');
-    const resolveTarget = vi.fn().mockRejectedValue(new Error('unavailable'));
-    const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
-    await act(async () => {
-      expect(await result.current.submit({ text: '保留输入', attachments: [] })).toMatchObject({
-        ok: false
-      });
-    });
-    expect(sendSessionInput).not.toHaveBeenCalled();
-    expect(mocks.navigate).not.toHaveBeenCalled();
-  });
-
-  it.each(['identity-change', 'unmount'])('refuses a resolved target after %s', async (reason) => {
-    const { sendSessionInput } = await import('./submission');
-    let finish!: (id: string) => void;
-    const resolveTarget = vi.fn(
-      () =>
-        new Promise<string>((resolve) => {
-          finish = resolve;
-        })
-    );
-    const { result, rerender, unmount } = renderHook(() =>
-      useSessionView(null, undefined, { resolveTarget })
-    );
-    let pending!: ReturnType<typeof result.current.submit>;
-    act(() => {
-      pending = result.current.submit({ text: '旧账号草稿', attachments: [] });
-    });
-    if (reason === 'unmount') unmount();
-    else {
-      mocks.user = { id: 'next', tenantId: 'tenant' };
-      rerender();
-    }
-    await act(async () => {
-      finish('companion');
-      expect(await pending).toMatchObject({ ok: false });
-    });
-    expect(sendSessionInput).not.toHaveBeenCalled();
-  });
-
-  it('keeps explicit project creation out of the companion resolver', async () => {
+  it('submits new project conversations to the selected project', async () => {
     mocks.location.search = '?project=project-id';
     const { sendSessionInput } = await import('./submission');
     vi.mocked(sendSessionInput).mockResolvedValue({ sessionId: 'created' } as never);
-    const resolveTarget = vi.fn();
-    const { result } = renderHook(() => useSessionView(null, undefined, { resolveTarget }));
+    const { result } = renderHook(() => useSessionView(null));
     await act(async () => {
       await result.current.submit({ text: '项目任务', attachments: [] });
     });
-    expect(resolveTarget).not.toHaveBeenCalled();
     expect(sendSessionInput).toHaveBeenCalledWith(
       'owner:project:project-id',
       expect.objectContaining({ projectId: 'project-id' })

@@ -11,8 +11,8 @@
  * replaying the database log — never the in-process copy.
  *
  * Write ownership deliberately does NOT introduce a second independent owner
- * system (F01.2): for run-bound sessions the stored `writer_fence` IS the
- * `agent_session_mappings` fence minted by `claimQueuedRun` (F02.1), and
+ * system: for run-bound sessions the stored `writer_fence` IS the
+ * `agent_session_mappings` fence minted by `claimQueuedRun`, and
  * every `append`/`flush` re-verifies mapping parity plus lease liveness with
  * the database clock — when the Run writer is invalidated (takeover, release,
  * lease expiry), the Session write dies with it (`SessionOwnershipLostError`),
@@ -21,14 +21,14 @@
  * minted fence and a lease renewed by handle activity; they are the only
  * sessions with a row-local lease because nothing else knows them.
  *
- * Crash windows (F01.4): `create` is idempotent for a stored row that never
+ * Crash windows: `create` is idempotent for a stored row that never
  * materialized an event (event_count = 0) — the recovery claimant adopts the
  * row under its fresh mapping fence instead of dead-locking on
  * `SessionAlreadyExistsError`; a write handle that closes with no stored
  * events and no flush removes its own row ("never materialized ⇒ never
  * existed"), mirroring the upstream unmaterialized-handle contract.
  *
- * Cross-publication and cross-tenant recovery refuses (F01.2): a stored log's
+ * Cross-publication and cross-tenant recovery refuses: a stored log's
  * publication/tenant lineage is compared against the mapping facts on every
  * write open, so a foreign generation can never graft onto a retired history.
  */
@@ -93,7 +93,7 @@ interface SessionLogRow {
   readonly lease_expires_at: Date | null;
 }
 
-/** The live mapping facts a run-bound write must still match (F01.2). */
+/** The live mapping facts a run-bound write must still match. */
 interface MappingFacts {
   readonly tenant_id: string;
   readonly run_id: string;
@@ -588,7 +588,7 @@ export class PgSessionPersistence extends SessionPersistence {
       if (!row) throw new SessionPersistenceNotFoundError(handle.id);
       if (row.writer_fence !== handle.writerFence()) throw new SessionOwnershipLostError(handle.id);
       if (row.run_id !== '') {
-        // Run-bound: the Session write dies with the Run writer (F01.2). The
+        // Run-bound: the Session write dies with the Run writer. The
         // mapping must still name THIS fence with a live, unreleased lease —
         // evaluated with the database clock, exactly like assertLiveHold.
         const live = await client.query(
@@ -709,7 +709,7 @@ export class PgSessionPersistence extends SessionPersistence {
     );
   }
 
-  /** Cross-publication / cross-tenant recovery refuses (F01.2). */
+  /** Cross-publication / cross-tenant recovery refuses. */
   private assertMappingServesLog(id: SessionId, row: SessionLogRow, mapping: MappingFacts): void {
     if (row.publication_id !== '' && row.publication_id !== mapping.publication_id)
       throw new Error(

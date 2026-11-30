@@ -29,22 +29,28 @@ const branches = entries(z.array(sessionPlanCall).min(1).max(16));
 export const sessionPlanSchema = z.strictObject({
   version: z.literal('session-plan/v1'),
   title: z.string().trim().min(1).max(160),
-  inputs: entries(z.string().max(256)),
+  inputs: entries(z.string().max(256)).describe(
+    'Named input values. In args, {input:"doc"} reads the key doc from this object; use {literal:"value"} for an inline value.'
+  ),
   steps: z
     .array(
       z.union([
         sessionPlanCall,
-        z.strictObject({
-          parallel: branches.describe(
-            'Provide 2 to 4 named branches. Calls in different branches can run together. Calls in one branch run in order.'
-          ),
-          join: z.strictObject({
-            mode: z.literal('all'),
-            export: entries(reference).describe(
-              'Map 1 to 16 simple output names (e.g. "digest") to individual "branch.Node.field" references.'
-            )
+        z
+          .strictObject({
+            parallel: branches.describe(
+              'Provide 2 to 4 named branches. Branches run together; calls within a branch run in order. Within a branch, {from:"A.field"} references an earlier call without the branch prefix; branch prefixes belong only in join.export.'
+            ),
+            join: z.strictObject({
+              mode: z.literal('all'),
+              export: entries(reference).describe(
+                'Map 1 to 16 simple output names (e.g. "digest") to individual "branch.Node.field" references.'
+              )
+            })
           })
-        })
+          .describe(
+            'A parallel step contains ONLY parallel and join, with no id, op or args. Put dependent calls inside their branch in order. Each call appears once in the whole plan and has a globally unique id; do not repeat branch calls as top-level steps.'
+          )
       ])
     )
     .min(1)
@@ -82,7 +88,13 @@ export function parseSessionPlan(value: unknown): SessionPlan {
     for (const calls of lists)
       for (const call of calls) {
         if (++count > 16 || ids.has(call.id))
-          throw new Error('session_plan_duplicate_or_excess_node:' + call.id);
+          throw new Error(
+            'session_plan_duplicate_or_excess_node:' +
+              call.id +
+              (ids.has(call.id)
+                ? '. Each call must appear once with a globally unique id. Keep branch calls inside their branch, not duplicated at top level. A parallel container has only parallel and join, no id.'
+                : '. A plan supports at most 16 calls in total, counting all branches.')
+          );
         ids.add(call.id);
       }
   }

@@ -1,7 +1,7 @@
 import { valid } from 'semver';
 
 /**
- * Plugin platform domain types (P10). Mirrors the legacy essentials:
+ * Plugin platform domain types. Mirrors the legacy essentials:
  * - import records metadata only — importing never executes;
  * - enable/disable/uninstall ride desired/observed state with a
  *   control_version CAS on every mutation (legacy expectedControlVersion);

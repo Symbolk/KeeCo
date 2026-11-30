@@ -13,7 +13,7 @@
  * - `transaction` is ONE `BEGIN IMMEDIATE` … `COMMIT` batch; any failure rolls
  *   the whole batch back and rejects with a taxonomy code;
  * - `expectRows` guards compare read row counts and write change counts;
- * - integer reads above ±(2^53 − 1) are refused, never rounded (R22) — the
+ * - integer reads above ±(2^53 − 1) are refused, never rounded — the
  *   binding must reject them with `sqlite_integer_out_of_range`;
  * - `migrate` keeps the same per-domain version + statement-checksum
  *   bookkeeping as the desktop transport (portable SHA-256, same digests);

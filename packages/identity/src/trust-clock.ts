@@ -1,7 +1,7 @@
 import type { SqliteOwnerDatabase, SqliteOwnerStatement } from './account-store-sqlite.js';
 
 /**
- * The identity trust clock (H14). Each deadline decision uses the latest of
+ * The identity trust clock. Each deadline decision uses the latest of
  * wall time, the floor persisted by trust writes, and this handle's previous
  * samples and observed expiries, even when a checkpoint failed to persist. A device
  * whose wall clock rolls back therefore cannot

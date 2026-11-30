@@ -1,7 +1,7 @@
 import type { NodeEffectRecord, OperationKey } from '@keeco/interaction-contracts';
 
 /**
- * Reconnection reconciliation — design §14 steps 4–5 (WP10).
+ * Reconnection reconciliation — design §14 steps 4–5.
  *
  * Recovery order is fixed: query/reconcile unknown operations FIRST, then
  * the node may report ready and tools re-open. Unknown side effects are

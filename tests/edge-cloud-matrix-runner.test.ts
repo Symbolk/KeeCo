@@ -12,7 +12,7 @@ import {
 } from '../scripts/acceptance/edge-cloud-matrix.mjs';
 
 /**
- * Edge-cloud acceptance matrix runner (A05).
+ * Edge-cloud acceptance matrix runner.
  *
  * The runner decides what counts as a complete, honest acceptance batch:
  * coverage of the published 101 base items plus the guarded supplements,

@@ -104,6 +104,7 @@ export function ColorInput({
     >
       <Button
         ref={trigger}
+        type="text"
         disabled={disabled}
         inline={inline}
         aria-label={label}
@@ -122,10 +123,10 @@ export function ColorInput({
 export type FilePickerProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'type' | 'style' | 'className'
-> & { showSelection?: boolean };
+> & { showSelection?: boolean; buttonProps?: Pick<ButtonProps, 'type' | 'variant'> };
 /** Native file access stays inside the shared control; visible actions use shared buttons. */
 export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function FilePicker(
-  { hidden, disabled, onChange, showSelection = true, ...props },
+  { hidden, disabled, onChange, showSelection = true, buttonProps, ...props },
   ref
 ) {
   useInterfaceLanguage();
@@ -157,6 +158,8 @@ export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function
     <span className="keeco-file-picker">
       {field}
       <Button
+        type="default"
+        {...buttonProps}
         disabled={disabled}
         aria-label={
           props['aria-label'] ? interfaceCopy('选择{{v0}}', { v0: props['aria-label'] }) : undefined

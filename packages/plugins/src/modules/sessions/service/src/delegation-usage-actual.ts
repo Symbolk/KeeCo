@@ -19,7 +19,7 @@
  *   micros→cents canonical conversion, the idempotent fact write, and the
  *   reservation true-up driver reading the facts back through adjustmentFor.
  *
- * Honesty rules (R21 + R22):
+ * Honesty rules:
  * - Unpriced = NO fact. costMicrosFor returning null means the bill is
  *   genuinely unknown (no pricing resolved at call time): nothing is written,
  *   the conservative settlement stands untouched, and a later bill for the

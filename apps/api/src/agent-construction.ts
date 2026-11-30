@@ -13,7 +13,7 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /**
- * Construction (build plane) REST surface (P12c batch 6). Paths and wire
+ * Construction (build plane) REST surface. Paths and wire
  * shapes follow the legacy frontend contract
  * (`/api/v1/agents/construction-runs*`):
  * - `POST /construction-runs?agentId=` starts a run for any of the supported source

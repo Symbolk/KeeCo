@@ -130,7 +130,7 @@ export function createA2AHttpHandler(
     }
 
     const headers: Record<string, string | string[] | undefined> = { ...req.headers };
-    // Narrow host context captured HERE, at the API boundary (P01c §4): the
+    // Narrow host context captured HERE, at the API boundary: the
     // connecting socket's remote address and the routed request path. Proxy
     // headers are never consulted — an arbitrary client can send any
     // X-Forwarded-For it likes; only the socket (or a trusted proxy layer

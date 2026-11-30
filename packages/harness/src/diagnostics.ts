@@ -1,5 +1,5 @@
 /**
- * Structured diagnostics sanitization (handoff C12, R10.4).
+ * Structured diagnostics sanitization.
  *
  * The diagnostics surface serves the host's live generation snapshots
  * (`HarnessBootstrap.snapshot()` → GenerationSnapshot[]) sanitized through

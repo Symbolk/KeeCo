@@ -3,7 +3,7 @@ import type { OutboundStore, OutboundReceipt } from './outbound.js';
 import type { RunCompletionRouteStore } from './completion.js';
 
 /**
- * In-memory channel stores (P15 batch 2): the same outbox and fenced-route
+ * In-memory channel stores: the same outbox and fenced-route
  * semantics as the PostgreSQL adapters, for tests and the local profile.
  * Deviation: single-process, so SKIP LOCKED concurrency is trivially
  * serialized; state guards and fence tokens are still enforced exactly.

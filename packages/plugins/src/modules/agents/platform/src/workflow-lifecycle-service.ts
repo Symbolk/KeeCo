@@ -39,7 +39,7 @@ import { AgentPlatformError, type WorkflowRevisionRecord } from './types.js';
 import { assertProviderGate } from './plugin-resolution.js';
 
 /**
- * Workflow production chain service (P12c batch 4). Chain: draft (P12c batch
+ * Workflow production chain service. Chain: draft (P12c batch
  * 1) → authoring snapshot (behavior+view pin) → candidate (canonical digest,
  * suites from spec evaluationPolicy) → validation evidence (append-only,
  * content-addressed; the `spec-canonical` suite is really executed here,
@@ -280,7 +280,7 @@ export class WorkflowLifecycleService {
       );
     const evidence = await this.store.listWorkflowEvidence(input.tenantId, candidate.id);
     // Definition compatibility is not runtime conformance: every spec shape —
-    // including graph specs, which the workflow lane executes (P14/F06) — is
+    // including graph specs, which the workflow lane executes — is
     // judged by attestations and the plugin closure. The fail-closed point for
     // a graph this backend cannot execute is the port's per-node
     // workflow_node_kind_unsupported guard before a run starts, not admission.

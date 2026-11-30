@@ -18,7 +18,7 @@ export function useCommunityConnection(enabled = true) {
   const { user } = useAuth();
   return useQuery<Connection>({
     queryKey: ['linkee-community', authSubjectId(user), user?.tenantId],
-    enabled: !!user && enabled,
+    enabled: !!user && enabled && !user.unavailableFeatures?.includes('communityConnection'),
     retry: false,
     refetchOnWindowFocus: 'always',
     refetchInterval: (query) =>

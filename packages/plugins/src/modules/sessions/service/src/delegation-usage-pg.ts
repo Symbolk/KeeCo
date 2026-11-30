@@ -1,5 +1,5 @@
 /**
- * PostgreSQL twin of the EC-06b delegation usage ledger (R21). Same contract
+ * PostgreSQL twin of the EC-06b delegation usage ledger. Same contract
  * and semantics as the SQLite twin — see delegation-usage.ts for the case
  * map (same key + same association replays, divergent association conflicts;
  * conservative and actual records coexist forever; the adjustment is

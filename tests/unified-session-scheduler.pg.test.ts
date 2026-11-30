@@ -4,7 +4,7 @@
  * scan, the advance pass and the run projection all driven by REAL agent_runs
  * rows. The in-memory twin is tests/unified-session-scheduler.test.ts.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the suite skips silently without .local/test-database.yaml.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -203,7 +203,7 @@ describePg('SessionScheduler (US04 PG twin: scan → advance → project)', () =
     expect(inputs.find((i) => i.inputSeq === 1)?.status).toBe('processed');
     const events = await c.store.listEvents(scope, sessionId, { afterSeq: -1 });
     expect(events.events.filter((e) => e.type === 'run.settled')).toHaveLength(1);
-    // Idempotent: the second pass projects nothing new (R02).
+    // Idempotent: the second pass projects nothing new.
     const second = await c.scheduler.pump();
     expect(second.projected).toBe(0);
     const eventsAfter = await c.store.listEvents(scope, sessionId, { afterSeq: -1 });

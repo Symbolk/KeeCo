@@ -5,6 +5,8 @@ import type { LucideIcon } from 'lucide-react';
 /** Trusted session-local UI contributions; presence never grants execution permission. */
 export interface SessionComposerContribution {
   key: string;
+  /** Original contribution key, preserved when the host scopes the render key. */
+  contributionKey?: string;
   action?: {
     label: string;
     menuLabel?: string;

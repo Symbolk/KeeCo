@@ -35,6 +35,8 @@ extraResources:
   # Same-origin web client served by the managed backend.
   - from: ../../dist/client
     to: dist/client
+  - from: ../../dist/documentation
+    to: dist/documentation
   # Backend runtime, installed production-only and rebuilt for the bundled Node.
   - from: staging/backend
     to: backend

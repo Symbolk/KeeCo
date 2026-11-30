@@ -179,7 +179,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await expect(
       approveConnection(h, row, revision, peer.url, { packageDigest: 'sha256:stale' })
     ).rejects.toMatchObject({ code: 'installation_changed' });
-    // A stdio declaration (B06/V89) approves an operator-vouched executable
+    // A stdio declaration approves an operator-vouched executable
     // identity, never an endpoint: endpoint fields on the approval are
     // refused outright — and this harness composes no process host, so the
     // full stdio chain (host, sealed env, revocation) lives in

@@ -367,6 +367,89 @@ describe('data: personal local maintenance sweep (S23)', () => {
     }
   });
 
+  it('keeps the last copy of user data if the newest backup is replaced by a same-size database', async () => {
+    const dir = await newBackupsDir();
+    const db = await SqliteDatabase.open(join(dir, 'live.sqlite'));
+    const maxAge = 14 * 24 * HOUR;
+    let clock = Date.now() - maxAge;
+    const options = { database: datedBackups(db, () => clock), backupsDir: dir, now: () => clock };
+    const sweep = new LocalMaintenanceSweep(options);
+    try {
+      await db.query('CREATE TABLE notes (body TEXT)');
+      const empty = join(dir, 'empty.sqlite');
+      await db.verifiedBackup(empty);
+      await db.query("INSERT INTO notes VALUES ('last copy')");
+      await sweep.sweepNow();
+      const good = join(dir, `keeco-snapshot-${clock}.sqlite3`);
+
+      // Resume just before the older point reaches the default 14-day age limit.
+      clock += maxAge - 60_000;
+      await db.query("INSERT INTO notes VALUES ('recent')");
+      await sweep.sweepNow();
+      const latest = join(dir, `keeco-snapshot-${clock}.sqlite3`);
+      expect((await stat(empty)).size).toBe((await stat(latest)).size);
+      await copyFile(empty, latest);
+      // Ordinary SQLite integrity checks still pass on these different bytes.
+      const replaced = new DatabaseSync(latest, { readOnly: true });
+      try {
+        expect(replaced.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+        expect(replaced.prepare('SELECT * FROM notes').all()).toHaveLength(0);
+      } finally {
+        replaced.close();
+      }
+      await db.query('DELETE FROM notes');
+      clock += 5 * 60_000;
+      const restarted = new LocalMaintenanceSweep(options);
+      await restarted.sweepNow();
+      const restored = new DatabaseSync(good, { readOnly: true });
+      try {
+        expect(restored.prepare('SELECT body FROM notes').get()?.body).toBe('last copy');
+      } finally {
+        restored.close();
+      }
+      expect(restarted.facts()).toMatchObject({
+        recoveryPoints: 1,
+        lastError: 'backup_sweep_digest_mismatch'
+      });
+    } finally {
+      await db.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('preserves legacy pairs until a digest-backed snapshot can take over retention', async () => {
+    const dir = await newBackupsDir();
+    let clock = Date.now() - 3 * HOUR;
+    const { port } = fakeBackups(() => clock);
+    const options = { database: port, backupsDir: dir, intervalMs: HOUR, now: () => clock };
+    const sweep = new LocalMaintenanceSweep(options);
+    try {
+      await sweep.sweepNow();
+      clock += HOUR_PLUS;
+      await sweep.sweepNow();
+      const names = await snapshotNames(dir);
+      expect(names).toHaveLength(2);
+      for (const name of names) {
+        const path = join(dir, name + '.manifest.json');
+        const manifest = JSON.parse(await readFile(path, 'utf8'));
+        delete manifest.sha256;
+        await writeFile(path, JSON.stringify(manifest));
+      }
+
+      const restarted = new LocalMaintenanceSweep({ ...options, maxSnapshots: 1 });
+      await restarted.sweepNow();
+      expect(await snapshotNames(dir)).toEqual(names);
+      expect(restarted.facts()).toMatchObject({ recoveryPoints: 2, lastError: null });
+
+      clock += HOUR_PLUS;
+      await restarted.sweepNow();
+      expect(await snapshotNames(dir)).toEqual([`keeco-snapshot-${clock}.sqlite3`]);
+      expect(restarted.facts()).toMatchObject({ recoveryPoints: 1, lastError: null });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the last restorable SQLite snapshot when a newer copy is truncated', async () => {
     const dir = await newBackupsDir();
     const db = await SqliteDatabase.open(join(dir, 'live.sqlite'));

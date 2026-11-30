@@ -8,7 +8,7 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP03 step 1 — resource lifecycle (§9.1, A03/A20):
+ * WP03 step 1 — resource lifecycle:
  * requested → provisioning → ready ↔ active → draining → closed, plus the
  * failure lanes (unavailable, quarantined). One current activation at any
  * time; the SAME activation survives across turns/leases (browser

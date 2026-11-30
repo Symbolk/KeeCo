@@ -1,5 +1,5 @@
 /**
- * RAGFlow knowledge engine (P16 batch 4), a verbatim port of the legacy Go
+ * RAGFlow knowledge engine, a verbatim port of the legacy Go
  * `knowledge/integration/ragflow/client.go`: adapts the pluggable
  * EngineAdapter port to the RAGFlow retrieval engine over its HTTP API. The
  * platform DB remains the system of record; this is a disposable index

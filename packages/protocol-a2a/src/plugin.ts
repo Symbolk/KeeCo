@@ -18,11 +18,11 @@ import { createA2AHttpHandler } from './http.js';
 import type { A2AProtocolStore } from './store.js';
 
 /**
- * Official Cordis plugin entry for the A2A adapter (P25b).
+ * Official Cordis plugin entry for the A2A adapter.
  *
  * Dependency / resource matrix:
  *   BORROWED (owned elsewhere, never closed here):
- *     - ctx (root Context: bootstrap)              - AgentRunService (E01)
+ *     - ctx (root Context: bootstrap)              - AgentRunService
  *     - RunStore (agent-runtime)                   - A2AProtocolStore (memory or Pg pool owner)
  *     - A2AAuthorizationPort (server auth ports)   - A2ACardSource (published installs)
  *     - A2APeerRegistry / credential resolver (approved-peer registry)
@@ -158,7 +158,7 @@ export interface A2AProtocolPluginDeps {
    * B08 single-loop routing (I-12 either/or) after a durable inbound accept:
    * forwarded to the inbound service. 'bridge' → the orchestrator's DSH loop,
    * 'legacy' → the ledger loop, 'unrouted' → refused or awaiting a matching
-   * execution owner (R09.2). (Present in the app deps for a while but never
+   * execution owner. (Present in the app deps for a while but never
    * forwarded past this boundary — the gap closed with this field.)
    */
   readonly routeRun?: (run: {

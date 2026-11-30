@@ -1,6 +1,6 @@
 /**
  * Deterministic first-party code archives shared by the API stager and the
- * CLI Worker (handoff C11, B01): both roles must derive the SAME digest for
+ * CLI Worker: both roles must derive the SAME digest for
  * the same package bytes, so the archive format lives in this package — one
  * implementation, two callers — instead of drifting copies in each app.
  */
@@ -178,7 +178,7 @@ export interface StrippedCodePackage {
  * Re-root a decoded package archive at its `packages/<dir>/` prefix and read
  * the embedded package.json. Every record must live under ONE package prefix
  * whose root holds a package.json — a deployment bundle or a mixed tree is
- * not a loadable package and refuses (R07.4).
+ * not a loadable package and refuses.
  */
 export function stripCodeArchivePackage(files: readonly DecodedCodeFile[]): StrippedCodePackage {
   if (!files.length || files.some((file) => !file.path.startsWith('packages/')))

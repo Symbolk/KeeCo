@@ -205,7 +205,7 @@ export function evaluateAuthorityFence(
  * ownership) until any activation exists. Read-only over records already
  * fetched and already R22-checked — not a second authority, and it cannot
  * disagree with the verdict's own inputs. `nodeIdFor` has no default on
- * purpose: the wire obligation is explicit (ruling §4), never guessed.
+ * purpose: the wire obligation is explicit, never guessed.
  */
 export function storeDerivedSelf(
   nodeIdFor: string | ((tenantId: string) => string)

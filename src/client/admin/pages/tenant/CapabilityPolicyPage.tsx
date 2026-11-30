@@ -52,7 +52,7 @@ function ruleLabel(policy: Policy) {
   if (!policy.allowUse) return '禁止使用';
   if (!policy.allowDelegation) return '不允许委托';
   if (policy.requireConfirmation) return '每次使用确认';
-  if (!policy.allowPersistent) return '不允许长期授权';
+  if (!policy.allowPersistent) return '不允许保留企业资源授权';
   return '允许成员授权';
 }
 function effectFacts(policy: Policy) {
@@ -60,7 +60,7 @@ function effectFacts(policy: Policy) {
   if (!policy.allowUse) return facts;
   facts.push(
     { label: '允许成员委托执行', value: policy.allowDelegation ? '允许' : '禁止' },
-    { label: '允许持续授权', value: policy.allowPersistent ? '允许' : '禁止' },
+    { label: '允许保留企业资源授权', value: policy.allowPersistent ? '允许' : '禁止' },
     { label: '每次使用都需确认', value: policy.requireConfirmation ? '需要' : '不需要' }
   );
   return facts;
@@ -517,7 +517,7 @@ function PolicyEditor({
       {registered && (
         <RuleSelect
           id="policy-allow-persistent"
-          label="允许持续授权"
+          label="允许保留企业资源授权"
           disabled={busy || delegationBlocked}
           value={delegationBlocked ? 'na' : draft.allowPersistent ? 'allow' : 'deny'}
           options={choiceOptions(delegationBlocked)}

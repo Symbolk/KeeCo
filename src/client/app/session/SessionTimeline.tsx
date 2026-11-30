@@ -1,9 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
-import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { sessionPluginLifecycleSchema } from '@keeco/contracts';
 import { discussionAuthor } from './discussionAuthor';
 import {
@@ -21,6 +19,7 @@ import {
   isToolRecoveryExhausted,
   knownFailureText,
   modelFailureText,
+  sessionCapabilityRefusalText,
   toolFailureText
 } from './executionFailure';
 import {
@@ -507,6 +506,14 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   );
 }
 
+function messageSourceHref(search: string, itemId: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('highlightResource');
+  params.delete('highlightVersion');
+  params.set('highlightItem', itemId);
+  return '?' + params.toString();
+}
+
 function UserMessageItem({
   item,
   text,
@@ -519,7 +526,6 @@ function UserMessageItem({
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
-  const remote = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
   if (payload.origin === 'goal-continuation')
@@ -548,13 +554,7 @@ function UserMessageItem({
               {' '}
               ·{' '}
               <a
-                href={
-                  '?' +
-                  new URLSearchParams({
-                    ...Object.fromEntries(new URLSearchParams(window.location.search)),
-                    highlightItem: 'input:' + author.relation.inputId
-                  }).toString()
-                }
+                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
               >
                 {author.relation.kind === 'review'
                   ? '受托核对的原发言'
@@ -578,19 +578,6 @@ function UserMessageItem({
           (item ? messageTextOf(item) : undefined) ??
           interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
       </SessionUserBubble>
-      {!remote &&
-        !hasMobileNativeCarrier() &&
-        viewer?.kind === 'local-owner' &&
-        author?.id === viewer.id &&
-        author.inputId &&
-        !author.relation &&
-        item && (
-          <DecisionMarker
-            sessionId={item.sessionId}
-            itemId={item.itemId}
-            inputId={author.inputId}
-          />
-        )}
       {payload.rejected ? (
         <StatusNotice
           as="span"
@@ -608,7 +595,7 @@ function UserMessageItem({
             ? '原发言或参与方已变化，请重新选择核对内容。'
             : payload.reason === 'steer_not_supported'
               ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-              : interfaceCopy('该输入未被接纳')}
+              : (sessionCapabilityRefusalText(payload.reason) ?? interfaceCopy('该输入未被接纳'))}
         </StatusNotice>
       ) : null}
       {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
@@ -838,11 +825,11 @@ function AgentMessageItem({
     return <></>;
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
-      {reasoning && !compactFailure ? (
+      {reasoning && (!compactFailure || (payload.interrupted && payload.reasoningSummary)) ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
           title={interfaceCopy('思考')}
-          running={false}
+          running={streaming && !String(text ?? '').trim()}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
           onToggle={() => setReasoningOpen(!reasoningOpen)}
@@ -966,8 +953,6 @@ function AgentAnswerSourceView({
   const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
-  const params = new URLSearchParams(search);
-  if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
     remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
@@ -995,7 +980,7 @@ function AgentAnswerSourceView({
             <dt>发起请求的成员</dt>
             <dd>
               <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
-              · <a href={'?' + params.toString()}>查看原始请求</a>
+              · <a href={messageSourceHref(search, request.itemId)}>查看原始请求</a>
             </dd>
           </>
         )}
@@ -1201,11 +1186,13 @@ function AgentTurn({
     ) : (
       renderEntry(entry, entry === turn.answer ? fileAction : undefined)
     );
+  const showProcess = !compact || turn.process?.attention;
+  const live = turn.live ?? ({ kind: 'running' } as const);
   const liveStatus = turn.running && (
     <TurnLiveStatus
       compact
       showProgress={showInlineProgress}
-      live={turn.live ?? { kind: 'thinking' }}
+      live={live}
       startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
       runtime={runtime ?? EMPTY_TURN_RUNTIME}
@@ -1213,17 +1200,11 @@ function AgentTurn({
       items={items}
     />
   );
-  const activeToolId =
-    turn.live?.kind === 'draft'
-      ? turn.live.itemId
-      : turn.live?.kind === 'call'
-        ? turn.live.item.itemId
-        : undefined;
   const groupActivity =
-    liveStatus && activeToolId && (!compact || turn.process?.attention)
+    liveStatus && showInlineProgress && turn.live?.kind === 'tool' && showProcess
       ? {
-          itemId: activeToolId,
-          indicator: showInlineProgress && (
+          itemId: turn.live.itemId,
+          indicator: (
             <>
               <span className="sess-live-dot" aria-hidden />
               <LiveElapsed startedAt={turn.runStartedAt ?? turn.startedAt} />
@@ -1237,6 +1218,9 @@ function AgentTurn({
       className="sess-turn"
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
+      data-reply-pending={
+        (turn.running && live.kind === 'running' && !showInlineProgress && !background) || undefined
+      }
     >
       {incomplete ? (
         <ConversationProcessFlow
@@ -1248,7 +1232,7 @@ function AgentTurn({
           parallelGroup={() => undefined}
           renderEntry={renderStep}
         />
-      ) : compact && !turn.process?.attention ? (
+      ) : !showProcess ? (
         <>
           <QuestionResultSequence
             entries={turn.process?.entries ?? turn.inline}
@@ -3711,7 +3695,7 @@ export default function SessionTimeline({
         files: [],
         notices: [],
         running: true,
-        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        live: { kind: state.liveRun ? 'running' : 'starting' },
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
@@ -3731,7 +3715,7 @@ export default function SessionTimeline({
   const runningTurn =
     activeTurn &&
     activeTurn.live?.kind !== 'model-retry' &&
-    liveTaskStatus(activeTurn.live ?? { kind: 'thinking' }) === 'running'
+    liveTaskStatus(activeTurn.live ?? { kind: 'running' }) === 'running'
       ? activeTurn
       : undefined;
   // A question asked in one round splits into rounds of its own.
@@ -4243,7 +4227,6 @@ export default function SessionTimeline({
               </StatusNotice>
             )}
             {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
-            !state.session?.personalCompanion &&
             !state.session?.externalAgent &&
             !inheritedMessages.length &&
             !supplementalEntries.length &&
@@ -4411,19 +4394,5 @@ export default function SessionTimeline({
       </div>
     </div>
   );
-  if (
-    !remoteSession &&
-    !hasMobileNativeCarrier() &&
-    viewer?.kind === 'local-owner' &&
-    state.session &&
-    state.connection !== 'revoked' &&
-    items.some((item) => discussionAuthor(item)?.id === viewer.id)
-  ) {
-    return (
-      <DecisionMarkers sessionId={state.session.id} revision={state.policyRevision}>
-        {timeline}
-      </DecisionMarkers>
-    );
-  }
   return timeline;
 }

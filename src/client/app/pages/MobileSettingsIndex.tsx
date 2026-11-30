@@ -38,7 +38,7 @@ export function MobileSettingsIndex() {
     };
   }, [scrollKey]);
   const { scopes } = useManagementScopes(user);
-  const groups = translatedSettingsGroups({ native, local, management: scopes.length > 0 }).map(
+  const groups = translatedSettingsGroups({ native, local, managementScopes: scopes }).map(
     (group) => ({
       title: group.label,
       rows: group.items.map((item) => ({

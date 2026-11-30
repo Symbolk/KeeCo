@@ -44,8 +44,7 @@
 }
 .console-frame .admin-page-tab-actions {
   display: inline-flex;
-  justify-content: flex-start;
-  width: calc(var(--keeco-space-12) * 2 + var(--keeco-space-6));
+  justify-content: center;
   flex: none;
   align-items: center;
   gap: var(--keeco-space-2);
@@ -58,6 +57,7 @@
   background: transparent;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
+  white-space: nowrap;
   cursor: pointer;
 }
 .admin-page-tab-actions:hover,
@@ -71,7 +71,8 @@
 }
 @media (max-width: 767px) {
   .console-frame .admin-page-tab-actions {
-    font-size: var(--keeco-font-caption);
+    width: calc(var(--keeco-space-8) + var(--keeco-space-2));
+    padding-inline: 0;
   }
 }
 

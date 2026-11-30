@@ -312,10 +312,15 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     }
   }
 
+  private func makeVault() -> KeeCredentialVault {
+    KeeCredentialVault(keychainStore: KeeKeychainStore(backend: FakeKeychainBackend()))
+  }
+
   private func makeEngine(
     label: String,
     patch: String? = nil,
     carrierSource: String? = nil,
+    nativeVault: KeeCredentialVault? = nil,
     clock: FakeClock = FakeClock(),
     monotonic: FakeMono? = nil,
     lifecycleDeadlineMs: Double = 120_000,
@@ -329,7 +334,8 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       path: directory.appendingPathComponent("trusted.sqlite").path)
     let edge = FixtureSqliteEdge(database: database)
     let engine = KeeTrustedAbiEngine(
-      carrierSource: source, patchSource: patch, sqlite: edge, clock: { clock.now },
+      carrierSource: source, patchSource: patch, sqlite: edge,
+      nativeVault: nativeVault ?? makeVault(), clock: { clock.now },
       monotonicClock: monotonic.map { fake in { fake.now } },
       lifecycleDeadlineMs: lifecycleDeadlineMs)
     registerDisposal(engine: engine, edge: edge, directory: directory)
@@ -375,7 +381,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let edge = FixtureSqliteEdge(database: database)
     let ownerQueue = DispatchQueue(label: "keeco.tests.abi-owner.\(label)", qos: .userInitiated)
     let engine = KeeTrustedAbiEngine(
-      carrierSource: source, patchSource: nil, sqlite: edge, queue: ownerQueue,
+      carrierSource: source, patchSource: nil, sqlite: edge, nativeVault: makeVault(), queue: ownerQueue,
       clock: { clock.now },
       monotonicClock: monotonic.map { fake in { fake.now } },
       lifecycleDeadlineMs: lifecycleDeadlineMs)
@@ -451,36 +457,17 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       XCTFail("settlement carried no readable result object", file: file, line: line)
       return ""
     }
-    // The sanitized account view is EXACTLY the documented additive schema
-    // {accountId, displayName, email, ownerUser} (TRUSTED-ABI.md §4) — a
-    // session token, key, hashing material or SQL above all must never
-    // cross the ABI.
+    // Only the sanitized installation identity crosses the ABI.
     XCTAssertEqual(
-      Set(object.keys), ["accountId", "displayName", "email", "ownerUser"],
+      Set(object.keys), ["kind", "ownerId", "deviceId", "deviceName", "accountLinks", "scope"],
       file: file, line: line)
-    let accountId = object["accountId"] as? String ?? ""
-    XCTAssertFalse(accountId.isEmpty, file: file, line: line)
-    // ownerUser is the REAL persisted owner projection read through the
-    // identity authority: null is the HONEST absence of a dangling owner
-    // binding (never a fabricated user), and an object is exactly
-    // {userId, tenantId, email, displayName, status, roles} — a corrupt
-    // roles projection reads as an empty array, never an invented role.
-    switch object["ownerUser"] {
-    case nil, is NSNull:
-      break
-    case let owner as [String: Any]:
-      XCTAssertEqual(
-        Set(owner.keys),
-        ["userId", "tenantId", "email", "displayName", "status", "roles"],
-        file: file, line: line)
-      XCTAssertFalse((owner["userId"] as? String ?? "").isEmpty, file: file, line: line)
-      XCTAssertNotNil(owner["roles"] as? [Any], file: file, line: line)
-    default:
-      XCTFail(
-        "ownerUser must be null or the documented owner projection",
-        file: file, line: line)
-    }
-    return accountId
+    XCTAssertEqual(object["kind"] as? String, "local-owner", file: file, line: line)
+    let id = try XCTUnwrap(object["ownerId"] as? String, file: file, line: line)
+    XCTAssertTrue(Self.isUuidV7(id), file: file, line: line)
+    let scope = try XCTUnwrap(object["scope"] as? [String: Any], file: file, line: line)
+    XCTAssertEqual(Set(scope.keys), ["userId", "tenantId", "status"], file: file, line: line)
+    XCTAssertEqual(scope["status"] as? String, "active", file: file, line: line)
+    return id
   }
 
   // MARK: - Identity entries over the real bundle
@@ -511,7 +498,8 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
   }
 
   func testFreshEngineOverReopenedDatabaseBootstrapsSameAccount() throws {
-    let made = try makeEngine(label: "abi-reopen")
+    let vault = makeVault()
+    let made = try makeEngine(label: "abi-reopen", nativeVault: vault)
     try initializeAndWait(made.engine)
     let first = try accountId(of: invokeAndWait(made.engine, entry: "owner.bootstrap"))
     let closed = expectation(description: "close")
@@ -532,7 +520,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let edge2 = FixtureSqliteEdge(database: reopened)
     let clock2 = FakeClock()
     let engine2 = KeeTrustedAbiEngine(
-      carrierSource: source, sqlite: edge2, clock: { clock2.now })
+      carrierSource: source, sqlite: edge2, nativeVault: vault, clock: { clock2.now })
     registerDisposal(engine: engine2, edge: edge2, directory: made.directory)
     guard case .adopted = engine2.adoption else { return XCTFail("second adoption refused") }
     try initializeAndWait(engine2)
@@ -552,7 +540,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       if let json = settlement.resultJSON, let data = json.data(using: .utf8),
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
       {
-        idOne = object["accountId"] as? String ?? ""
+        idOne = object["ownerId"] as? String ?? ""
       }
       if settlement.isFailure { failure = settlement.failureCode }
       first.fulfill()
@@ -561,7 +549,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
       if let json = settlement.resultJSON, let data = json.data(using: .utf8),
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
       {
-        idTwo = object["accountId"] as? String ?? ""
+        idTwo = object["ownerId"] as? String ?? ""
       }
       if settlement.isFailure { failure = settlement.failureCode }
       second.fulfill()
@@ -1044,7 +1032,7 @@ final class KeeTrustedAbiConformanceTests: XCTestCase {
     let clock = FakeClock()
     let engine = KeeTrustedAbiEngine(
       carrierSource: source, patchSource: nil, sqlite: edge,
-      clock: { clock.now }, monotonicClock: { mono.now })
+      nativeVault: makeVault(), clock: { clock.now }, monotonicClock: { mono.now })
     registerDisposal(engine: engine, edge: edge, directory: directory)
     try initializeAndWait(engine)
     _ = invokeAndWait(engine, entry: "owner.bootstrap")

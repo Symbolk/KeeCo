@@ -25,6 +25,22 @@ export type ProviderAppType = z.infer<typeof providerAppTypeSchema>;
 export const clientTypeSchema = z.enum(['public', 'confidential']);
 export type ClientType = z.infer<typeof clientTypeSchema>;
 
+export const CONNECTOR_CAPABILITY_PREFIX = 'connector.';
+
+/** Parses the capability ID shared by connector admission, approval and dispatch. */
+export function parseConnectorCapability(
+  capabilityId: string
+): { connectorId: string; operationId: string } | null {
+  if (!capabilityId.startsWith(CONNECTOR_CAPABILITY_PREFIX)) return null;
+  const rest = capabilityId.slice(CONNECTOR_CAPABILITY_PREFIX.length);
+  const dot = rest.indexOf('.');
+  if (dot <= 0 || dot === rest.length - 1) return null;
+  const connectorId = rest.slice(0, dot);
+  const operationId = rest.slice(dot + 1);
+  if (operationId.includes('.')) return null;
+  return { connectorId, operationId };
+}
+
 /** 提供方端点与出站来源白名单；出站网关只放行 `origins` 内的目标。 */
 export interface ProviderEndpoints {
   readonly authorize?: string;

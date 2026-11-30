@@ -1,7 +1,3 @@
-import {
-  desktopCompanionPreferencesSchema,
-  type DesktopCompanionPreferences
-} from '@keeco/contracts';
 /**
  * Desktop startup inputs: argument parsing, data-root resolution, directory
  * permissions, a loopback port, and the first-run config template.
@@ -336,7 +332,6 @@ export async function prepareDesktopConfig(input: {
 
 export interface DesktopSettings {
   v: 1;
-  companion?: DesktopCompanionPreferences;
   trustedLocalFolders?: string[];
   language?: 'zh-CN' | 'en-US';
   dataRoot: string | null;
@@ -355,12 +350,10 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
     return { v: 1, dataRoot: null };
   }
   const record = parsed as Record<string, unknown>;
+  // A retired companion preferences object is ignored so an existing file still loads.
   const dataRoot = record['dataRoot'];
   return {
     v: 1,
-    ...(desktopCompanionPreferencesSchema.safeParse(record.companion).success
-      ? { companion: desktopCompanionPreferencesSchema.parse(record.companion) }
-      : {}),
     ...(Array.isArray(record.trustedLocalFolders)
       ? {
           trustedLocalFolders: record.trustedLocalFolders.filter(

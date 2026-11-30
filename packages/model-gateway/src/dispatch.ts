@@ -426,7 +426,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
             binding.model.id
               ? validateLogicalModelBinding(deps.store, deps.policy, principal, binding)
               : validateNativeBinding(deps.store, deps.policy, principal, binding),
-          // Fail-closed credential authority (E01 round-3): rotation absorbed;
+          // Fail-closed credential authority: rotation absorbed;
           // lookup failure, deletion, disablement, cleared credential or
           // tenant/baseUrl drift refuses with zero requests.
           currentProvider: (providerId: string) =>

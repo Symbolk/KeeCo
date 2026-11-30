@@ -11,7 +11,7 @@ declare module '@keeco/cordis' {
 }
 
 /**
- * Official-Cordis host for the gateway key services (P01c round 2), twin of
+ * Official-Cordis host for the gateway key services, twin of
  * the identity service-account plugin: the plugin owns nothing but
  * lifecycle. Both services are constructed once from injected dependencies
  * (stores, authorities, transactor, audit — the borrowed pool belongs to

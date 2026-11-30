@@ -1,5 +1,5 @@
 /**
- * Skill-candidate distillation and replay (P21e), ported from the legacy Go
+ * Skill-candidate distillation and replay, ported from the legacy Go
  * `capabilityconversion/domain/experience_candidate.go` and
  * `service/experience_replay.go`. Domain-only machinery — not HTTP-exposed.
  * Candidates never publish, never widen scope, and degrading evidence resets

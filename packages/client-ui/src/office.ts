@@ -168,6 +168,12 @@ export interface XlsxSheet {
     offsetX: number;
     offsetY: number;
     svg: string;
+    /** Present when the chart's source range is gone (usually the worksheet it
+     * read was deleted): the affected series names, so the client reports the
+     * deleted data source instead of trusting the historical snapshot. */
+    dataSourceDeleted?: string[];
+    /** The chart title referenced a source range that no longer exists. */
+    titleSourceDeleted?: boolean;
   }>;
 
   sheetId: string;
@@ -182,6 +188,9 @@ export interface XlsxSheet {
     rawValue?: string;
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
+    /** Present when `calculation` is `deferred`: why the engine could not yet
+     * produce a trustworthy result, shown instead of the stale cached value. */
+    calculationReason?: string;
     format?: XlsxCellFormat;
     truncated?: boolean;
   }[];
@@ -194,6 +203,8 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Value-list criteria on the auto-filter, one entry per filtered column. */
+  filterColumns?: { colId: number; values: string[] }[];
   /** Tab color as #RRGGBB; absent when the tab is uncolored, or when it is
    * colored through a theme or indexed color that carries no rgb value. */
   tabColor?: string;
@@ -213,7 +224,8 @@ export interface XlsxSheet {
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;
   hiddenColumns?: string[];
-  /** One-based row numbers the workbook marks hidden, within the loaded window. */
+  /** One-based row numbers hidden within the loaded window — rows the workbook
+   *  marks hidden plus rows an auto-filter value list rejects. */
   hiddenRows?: number[];
   /** Excel table objects on this sheet, each with its range and style name. */
   tables?: {

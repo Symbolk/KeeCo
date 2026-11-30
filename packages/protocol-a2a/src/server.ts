@@ -56,7 +56,7 @@ import type { A2AInboundIntentRecord, A2ATaskBindingRecord, A2AWireTaskState } f
 import { A2A_DEPTH_METADATA_KEY, A2A_SERVER_ERROR } from './types.js';
 
 /**
- * Inbound A2A 1.0 server adapter (P25b). One RunBackedA2ARequestHandler per
+ * Inbound A2A 1.0 server adapter. One RunBackedA2ARequestHandler per
  * published agent, driven through the official SDK JsonRpcTransportHandler
  * (mounted by http.ts). Every method hits the REAL AgentRunService/RunStore:
  * submission goes through AgentRunService.submit with a server-derived
@@ -136,7 +136,7 @@ export interface A2AInboundDeps {
    * B08 single-loop routing (I-12 either/or): called after a durable
    * accept. 'bridge' → the orchestrator's DSH loop advances this run;
    * 'legacy' → the ledger loop as before; 'unrouted' → refused or awaiting
-   * a matching execution owner (R09.2), never a silent legacy handoff.
+   * a matching execution owner, never a silent legacy handoff.
    */
   readonly routeRun?: (run: {
     readonly id: string;
@@ -389,7 +389,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
    * indistinguishable from a missing task (no existence leak). The owner
    * compare is the FULL subject identity — kind+id+tenant+workspace — a
    * same-string user/service pair is two different owners, never one bucket
-   * keyed by a bare owner string (P01c §4).
+   * keyed by a bare owner string.
    */
   private async requireTaskAccess(
     externalTaskId: string,
@@ -543,7 +543,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         if (existingBinding.agentKey !== this.agent.agentKey)
           throw rpcError(-32603, 'bound task does not belong to this agent endpoint');
         // Replay also (re)projects: a first attempt may have failed between
-        // the durable accept and the session binding (US11).
+        // the durable accept and the session binding.
         const sessionId = await this.project(
           existingRun,
           peerKey,

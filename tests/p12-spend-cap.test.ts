@@ -1,7 +1,7 @@
 /**
  * P12 (B04 provider spend caps): the meter's settled outcome, the daily
  * spend pre-call gate, and the receipt-idempotent post-call charge. WRITTEN,
- * NOT RUN (未运行) — the unified verification phase (§28.10) executes these.
+ * NOT RUN (未运行) — the unified verification phase executes these.
  *
  * Invariants proven here:
  * - UsageMeter.record settles {outcome, costMicros, currency}: the cost is

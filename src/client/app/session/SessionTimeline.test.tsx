@@ -101,7 +101,7 @@ function renderStatusRow(
   );
 }
 
-it('shows the first reply stage inline and keeps its timer above the composer', async () => {
+it('shows task preparation inline and keeps the running clock above the composer', async () => {
   const message = item('u', 'user_message', { text: '你好', inputId: 'input', inputSeq: 1 });
   const model = item('model', 'call', {
     runId: 'r1',
@@ -129,10 +129,11 @@ it('shows the first reply stage inline and keeps its timer above the composer', 
     ]
   });
   const view = render(<SessionTimeline {...props} state={accepted} />);
-  const expectProgress = (label: string) => {
+  const expectProgress = (label?: string) => {
     expect(screen.getAllByText('你好')).toHaveLength(1);
     const reply = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expect(within(reply).getByRole('status').textContent).toBe(label);
+    expect(within(reply).queryByRole('status')?.textContent).toBe(label);
+    if (!label) expect(reply.querySelector('.sess-live')).toBeNull();
     expect(reply.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
     const statusRow = screen.getByRole('group', { name: '会话状态' });
     expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
@@ -144,29 +145,45 @@ it('shows the first reply stage inline and keeps its timer above the composer', 
   view.rerender(
     <SessionTimeline {...props} state={stateWith([message], { liveRun: { id: 'r1' } })} />
   );
-  expectProgress('正在思考');
+  expectProgress();
   const thinking = stateWith([message, model], { liveRun: { id: 'r1' } });
   view.rerender(<SessionTimeline {...props} state={thinking} />);
-  expectProgress('正在思考');
+  expectProgress();
+  const summary = {
+    ...thinking,
+    previews: {
+      reply: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'attempt',
+        streamEpoch: 'epoch',
+        chunks: { 0: '先回应问候。' },
+        chunkKinds: { 0: 'reasoning_summary' as const }
+      }
+    }
+  };
+  view.rerender(<SessionTimeline {...props} state={summary} />);
+  expect(screen.getByRole('button', { name: '思考' }).textContent).toContain('先回应问候。');
+  expectProgress();
+  view.rerender(<SessionTimeline {...props} state={summary} presentation="assistant" />);
+  expect(screen.queryByRole('button', { name: '思考' })).toBeNull();
+  expectProgress();
   view.rerender(
     <SessionTimeline
       {...props}
       state={{
-        ...thinking,
+        ...summary,
         previews: {
           reply: {
-            runId: 'r1',
-            anchorItemId: 'model',
-            attemptId: 'attempt',
-            streamEpoch: 'epoch',
-            chunks: { 0: '很高兴见到你。' },
-            chunkKinds: { 0: 'text' }
+            ...summary.previews.reply,
+            chunks: { 0: '先回应问候。', 1: '很高兴见到你。' },
+            chunkKinds: { 0: 'reasoning_summary', 1: 'text' }
           }
         }
       }}
     />
   );
-  expectProgress('正在回复');
+  expectProgress();
   expect(await screen.findByText('很高兴见到你。')).toBeTruthy();
   view.rerender(
     <SessionTimeline
@@ -2016,6 +2033,35 @@ describe('SessionTimeline', () => {
     ).toBeTruthy();
     expect(JSON.stringify([partial, settlement])).toBe(before);
   });
+  it('keeps the published summary above the error after a reasoning-only interruption', () => {
+    const state = stateWith([
+      item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
+      item('message:r1:c1', 'agent_message', {
+        runId: 'r1',
+        callId: 'c1',
+        sourceInputSeq: 3,
+        reasoning: 'Provider continuity',
+        reasoningSummary: '已核对两份资料。',
+        status: 'failed',
+        interrupted: true,
+        lastEventType: 'agent.message.interrupted'
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 3,
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code: 'provider_stream_interrupted' }
+      })
+    ]);
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe('模型输出中断');
+    const reasoning = screen.getByRole('button', { name: '思考' });
+    expect(reasoning.textContent).toContain('已核对两份资料。');
+    fireEvent.click(reasoning);
+    expect(screen.getByText('已核对两份资料。')).toBeTruthy();
+    expect(screen.queryByText('Provider continuity')).toBeNull();
+  });
   it.each([
     [
       'provider_empty_completion',
@@ -2225,14 +2271,23 @@ describe('SessionTimeline', () => {
     expect(screen.getByText('模型服务额度不足')).toBeTruthy();
     expect(screen.queryByText('模型输出中断')).toBeNull();
   });
-  it('explains a recorded supplement refusal without exposing its internal code', () => {
+  it.each([
+    ['steer_not_supported', '当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。'],
+    [
+      'plugin_operation_revoked',
+      '所选插件或操作已不可用。请在输入框的 / 菜单打开「插件」，检查会话组合后重新发送。'
+    ],
+    ['skill_revoked', '所选技能当前不可用。请从技能目录重新选择后发送。'],
+    ['delivery_attempt_5:missing_service', '服务暂时不可用，请稍后重试'],
+    ['private diagnostic', '该输入未被接纳']
+  ])('presents a recorded refusal %s without exposing its diagnostics', (reason, message) => {
     render(
       <SessionTimeline
         state={stateWith([
           item('user', 'user_message', {
             text: '补充来源',
             rejected: true,
-            reason: 'steer_not_supported'
+            reason
           })
         ])}
         draft={false}
@@ -2240,10 +2295,8 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('补充来源')).toBeTruthy();
-    expect(
-      screen.getByText('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-    ).toBeTruthy();
-    expect(screen.queryByText('steer_not_supported')).toBeNull();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(reason)).toBeNull();
   });
   it('shows one named file card that opens the version in the artifact panel', async () => {
     vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -2588,8 +2641,8 @@ describe('SessionTimeline', () => {
       />
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expect(turn.textContent).toContain('正在思考');
-    expect(turn.lastElementChild?.className).toBe('sess-live');
+    expect(turn.querySelector('.sess-live-elapsed')).toBeTruthy();
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
   });
   it('uses the main agent supplied by the conversation before the first processing step', () => {
     const profile = { name: '研究助手' };
@@ -2706,6 +2759,7 @@ describe('SessionTimeline', () => {
     expect(within(turn).queryByRole('region', { name: '计划' })).toBeNull();
     expect(turn.textContent).not.toContain('排行程');
     expect(turn.querySelector('[data-process-item-id="c2"]')).toBeTruthy();
+    expect(turn.querySelector('.sess-live')).toBeNull();
     expect(turn.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
     const statusRow = screen.getByRole('group', { name: '会话状态' });
     expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
@@ -2836,6 +2890,7 @@ describe('SessionTimeline', () => {
     expect(within(card).getByText('3 行')).toBeTruthy();
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
     expect(turn.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
@@ -2868,11 +2923,13 @@ describe('SessionTimeline', () => {
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
+    const reasoningRow = () => view.container.querySelector('[data-variant="think"]');
     expect(details()?.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
-    ).toBe(true);
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('running');
+    expect(reasoningRow()?.hasAttribute('data-preview')).toBe(true);
     expect(screen.getByText('核对')).toBeTruthy();
+    expect(screen.queryByText('正在思考')).toBeNull();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     expect(details()?.querySelector('[data-summary-chevron]')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
@@ -2909,6 +2966,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('ok');
     expect(details()?.getAttribute('aria-expanded')).toBe('true');
     const finished = stateWith([
       item('message', 'agent_message', {
@@ -2981,7 +3039,8 @@ describe('SessionTimeline', () => {
     update(3, null);
     update(1, { ...service, attempt: 2 });
     expect(screen.queryByText(/正在重试/)).toBeNull();
-    expect(screen.getByText('正在思考')).toBeTruthy();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
+    expect(view.container.querySelector('.sess-live-label')).toBeNull();
 
     update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
     expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
@@ -3073,7 +3132,6 @@ describe('SessionTimeline', () => {
     const state = stateWith([plugin, model], { liveRun: { id: 'r1' } });
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
     expect(view.container.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     state.previews = {
@@ -3087,10 +3145,7 @@ describe('SessionTimeline', () => {
       }
     };
     view.rerender(<SessionTimeline {...props} state={{ ...state }} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
-    expect(screen.queryByText('正在回复')).toBeNull();
-    const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     const answering = {
       ...state,
       previews: {
@@ -3103,8 +3158,7 @@ describe('SessionTimeline', () => {
     };
     view.rerender(<SessionTimeline {...props} state={answering} />);
     expect(await screen.findByText('你好！')).toBeTruthy();
-    expect(screen.getByText('正在回复')).toBeTruthy();
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     expect(screen.queryByText('Checking the request.')).toBeNull();
     const finished = stateWith([
       plugin,
@@ -3121,8 +3175,7 @@ describe('SessionTimeline', () => {
       })
     ]);
     view.rerender(<SessionTimeline {...props} state={finished} />);
-    expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
@@ -3758,10 +3811,12 @@ describe('SessionTimeline rounds and branching', () => {
       const initialClock = clock();
       expect(initialClock?.textContent).toBe('40 秒');
       view.rerender(<SessionTimeline {...props} state={stateWith([original, steer], live)} />);
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(clock()?.textContent).toBe('40 秒');
       view.rerender(<SessionTimeline {...props} state={stateWith([...history, steer], live)} />);
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(screen.getAllByLabelText('输入 1,000 tokens')).toHaveLength(1);
 
       const active = stateWith([...history, steer, receipt(2, 250, 10), current], live);
@@ -3784,11 +3839,14 @@ describe('SessionTimeline rounds and branching', () => {
           }}
         />
       );
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(screen.getAllByRole('button', { name: '思考' })).toHaveLength(2);
       expect(screen.getByText('已经整理好数据。')).toBeTruthy();
       const activeRound = screen.getByText('再加一节风险。').closest('.sess-round') as HTMLElement;
-      expect(within(activeRound).getByText('正在思考')).toBeTruthy();
+      expect(within(activeRound).getByRole('button', { name: '思考' }).textContent).toContain(
+        '正在梳理风险。'
+      );
       expect(within(activeRound).getByLabelText('输入 1,250 tokens')).toBeTruthy();
       expect(within(activeRound).getByLabelText('输出 50 tokens')).toBeTruthy();
       expect(view.container.querySelectorAll('.sess-live-tokens')).toHaveLength(1);
@@ -5181,7 +5239,7 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
   expect(screen.queryByText('旧版本答复')).toBeNull();
 });
 
-it('updates AgentAnswerSource original-request search params reactively inside MemoryRouter', () => {
+it('links the original request without carrying forward an artifact snapshot target', () => {
   const source = {
     ...item('input:req', 'user_message', { inputSeq: 1, text: '核对摘要' }),
     requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
@@ -5213,7 +5271,11 @@ it('updates AgentAnswerSource original-request search params reactively inside M
     );
   }
   render(
-    <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
+    <MemoryRouter
+      initialEntries={[
+        '/session/s1?comparison=1&keep=yes&highlightResource=artifact-1&highlightVersion=version-1'
+      ]}
+    >
       <Routes>
         <Route path="/session/s1" element={<NavHarness />} />
       </Routes>
@@ -5223,6 +5285,8 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');
+  expect(new URLSearchParams(href1).has('highlightResource')).toBe(false);
+  expect(new URLSearchParams(href1).has('highlightVersion')).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: '切换路由参数' }));
   const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';

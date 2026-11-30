@@ -21,7 +21,7 @@
 //   until an explicit decision, and the decision executes it exactly once;
 // - raced duplicate createSubtask inserts converge to the same row (0160
 //   partial unique index over delivery_key);
-// - a revoked release fails a later debug submission closed (§5.1.5);
+// - a revoked release fails a later debug submission closed;
 // - parent cancellation propagates: parent run cancel → target requestCancel
 //   → child execution cancelled + child ledger run canceled → parent call
 //   settled canceled (workflow_task_canceled);

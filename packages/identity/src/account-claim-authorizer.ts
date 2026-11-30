@@ -255,7 +255,7 @@ export class AccountClaimAuthorizer {
       // Both proofs resolve BEFORE the INSERT, so this error means the remote
       // side was never materialized here — and the merge ledger holds zero
       // rows for the attempt. The wire layer maps the kind only; identity
-      // error classes never cross that boundary (A01 ruling, 2026-10-18).
+      // error classes never cross that boundary.
       if (error instanceof AccountMergeError && error.code === 'MERGE_PROOF_REQUIRED') {
         return { kind: 'unresolvable', reason: 'MERGE_PROOF_REQUIRED' };
       }

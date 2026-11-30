@@ -17,15 +17,16 @@ export async function externalAgentAuthorized(
   provider: ExternalAgentProvider
 ) {
   const id = `external.${provider}.run`;
-  const snapshot = await permissions.contextsFor(userId, [id], `external:${provider}`);
-  const current = snapshot.capabilities.get(id);
-  const definition = permissions
-    .definitionsFor(snapshot.identity.contexts)
-    .find((d) => d.id === id);
+  const current = await permissions.resourceAccessSetting(userId, id);
+  const definition = permissions.definition(id);
   return !!(
     definition?.registered &&
-    current?.enabled &&
-    current.contexts.some((context) => current.authorizationScope?.contextIds.includes(context.id))
+    current.enabled &&
+    current.contexts.some(
+      (context) =>
+        (!definition.tenantId || definition.tenantId === context.tenantId) &&
+        current.authorizationScope?.contextIds.includes(context.id)
+    )
   );
 }
 
@@ -56,9 +57,10 @@ export function registerExternalAgentRoutes(
       )
         return reply.code(409).send({ error: { code: 'external_agent_read_only' } });
       const capability = `external.${provider}.run`;
-      const context = await permissions.contexts(actor.userId, capability, `external:${provider}`);
-      if (request.method === 'GET')
+      if (request.method === 'GET') {
+        const context = await permissions.resourceAccessSetting(actor.userId, capability);
         return { enabled: context.enabled, revision: context.settingsRevision };
+      }
       if (request.headers.origin !== `${request.protocol}://${request.host}`)
         return reply.code(403).send({ error: { code: 'origin_required' } });
       const body = z
@@ -66,12 +68,11 @@ export function registerExternalAgentRoutes(
         .safeParse(request.body);
       if (!body.success) return reply.code(400).send({ error: { code: 'invalid_agent_setting' } });
       try {
-        return await permissions.setEnabled(
+        return await permissions.setResourceAccess(
           actor.userId,
           capability,
           body.data.enabled,
-          body.data.revision,
-          context.settingsExecutorKey
+          body.data.revision
         );
       } catch (error) {
         if (

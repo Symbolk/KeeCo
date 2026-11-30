@@ -1,7 +1,7 @@
 import type { PluginInstallationRecord, PluginPackageRecord } from './types.js';
 
 /**
- * Activation port (P10 batch 3): the boundary between the lifecycle state
+ * Activation port: the boundary between the lifecycle state
  * machine and an actual execution assembly. Implementations must confirm
  * real resource acquisition/release — `release()` resolves only after the
  * plugin's resources are actually freed (per the foundation rule: a callback

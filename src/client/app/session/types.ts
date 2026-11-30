@@ -1,5 +1,5 @@
 /**
- * 统一 Session — browser-side wire types (US10).
+ * 统一 Session — browser-side wire types.
  *
  * Page-specific views extend the browser-safe `@keeco/contracts`. Submission
  * receipts and recovery statuses use the shared HTTP contracts directly.
@@ -19,7 +19,6 @@ export interface SessionSummary {
   liveRun?: { runId: string; status: string } | null;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   externalHistoryOnly?: boolean;
-  personalCompanion?: boolean;
   projectId?: string | null;
   id: string;
   title: string;
@@ -71,22 +70,13 @@ export interface SessionView {
     deviceId: string;
     label?: string;
     actions: (
-      | 'read'
-      | 'input.submit'
-      | 'control.stop'
-      | 'approval.respond'
-      | 'attachment.submit'
-      | 'kee.read'
-      | 'kee.contribute'
-      | 'kee.guide'
-      | 'kee.sync'
+      'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'
     )[];
   };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   externalHistoryOnly?: boolean;
-  personalCompanion?: boolean;
   projectId?: string | null;
   recovery?: SessionRecoveryView;
   id: string;
@@ -378,7 +368,7 @@ export interface SessionMembersView {
   members: SessionMemberView[];
 }
 
-// ---- Durable questions (DC03) --------------------------------------------------------
+// ---- Durable questions --------------------------------------------------------
 
 export interface SessionAnswerResult {
   outcome: 'answered' | 'replay';

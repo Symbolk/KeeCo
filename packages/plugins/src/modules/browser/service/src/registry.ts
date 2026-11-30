@@ -1,6 +1,6 @@
 /**
- * Provider registry (WP05) — several providers may coexist, but exactly one
- * provider owns a resource for its whole activation (design §6); switching
+ * Provider registry — several providers may coexist, but exactly one
+ * provider owns a resource for its whole activation; switching
  * mid-flight requires a new activation and a fresh observation. The registry
  * only maps alias → provider; it holds no authority and grants nothing.
  */

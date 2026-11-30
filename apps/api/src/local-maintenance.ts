@@ -201,17 +201,19 @@ export interface LocalMaintenanceSweepOptions {
 
 interface Snapshot {
   readonly path: string;
-  /** The recovery point: the snapshot file's own mtime (S23). */
+  /** The recovery point: the snapshot file's own mtime. */
   readonly mtimeMs: number;
   /** Completion time recorded by verifiedBackup in the paired manifest. */
   readonly capturedAt: number;
   readonly nameAt: number;
   readonly attempt: number;
+  readonly sha256?: string;
   readonly bytes: number;
   readonly changeToken?: string;
 }
 
 interface SnapshotManifest {
+  readonly sha256?: string;
   readonly changeToken?: string;
   readonly integrity: string;
   readonly createdAt: string;
@@ -257,7 +259,7 @@ export class LocalMaintenanceSweep {
    * point before it produces a new one), then kick the boot pass without
    * blocking the caller and arm the tick timer. A scan failure is reported
    * and retried on the next tick; it never aborts host startup — local data
-   * use must not depend on the backup domain (H25).
+   * use must not depend on the backup domain.
    */
   async start(): Promise<void> {
     if (this.started) return;
@@ -394,6 +396,7 @@ export class LocalMaintenanceSweep {
         nameAt: Number(match[1]),
         attempt: Number(match[2] ?? 0),
         bytes: facts.size,
+        ...(manifest.sha256 === undefined ? {} : { sha256: manifest.sha256 }),
         ...(typeof manifest.changeToken === 'string' ? { changeToken: manifest.changeToken } : {})
       });
     }
@@ -413,7 +416,9 @@ export class LocalMaintenanceSweep {
       const parsed = JSON.parse(await readFile(path, 'utf8')) as Partial<SnapshotManifest>;
       return parsed.integrity === 'ok' &&
         typeof parsed.createdAt === 'string' &&
-        parsed.diskScope === 'same-disk'
+        parsed.diskScope === 'same-disk' &&
+        (parsed.sha256 === undefined ||
+          (typeof parsed.sha256 === 'string' && /^[0-9a-f]{64}$/.test(parsed.sha256)))
         ? (parsed as SnapshotManifest)
         : null;
     } catch {
@@ -445,6 +450,7 @@ export class LocalMaintenanceSweep {
             integrity: manifest.integrity,
             createdAt: manifest.createdAt,
             bytes: manifest.bytes,
+            sha256: await snapshotDigest(path),
             schemaVersions: manifest.schemaVersions,
             ...(changeToken === undefined ? {} : { changeToken }),
             // The literal scope of THIS producer; a future offsite producer
@@ -473,7 +479,11 @@ export class LocalMaintenanceSweep {
   private async applyRetention(): Promise<void> {
     const snapshots = await this.scan();
     const now = this.now();
-    let retainedBytes = snapshots[0]?.bytes ?? 0;
+    const newest = snapshots[0];
+    // Older manifests have no checksum. Keep those pairs until the next verified capture.
+    if (!newest?.sha256) return;
+    const expired: Snapshot[] = [];
+    let retainedBytes = newest.bytes;
     for (let index = 1; index < snapshots.length; index += 1) {
       const snapshot = snapshots[index]!;
       const tooMany = index >= this.maxSnapshots;
@@ -483,6 +493,17 @@ export class LocalMaintenanceSweep {
         retainedBytes += snapshot.bytes;
         continue;
       }
+      expired.push(snapshot);
+    }
+    if (!expired.length) return;
+
+    // A different valid SQLite database can have the same length. Check the
+    // surviving bytes once, before any deletion; idle sweeps need no file hash.
+    if ((await snapshotDigest(newest.path)) !== newest.sha256) {
+      this.snapshots = snapshots.slice(1);
+      throw new Error('backup_sweep_digest_mismatch');
+    }
+    for (const snapshot of expired) {
       const name = snapshot.path.slice(this.backupsDir.length + 1);
       await rm(snapshot.path, { force: true });
       await rm(join(this.backupsDir, `${name}.manifest.json`), { force: true });

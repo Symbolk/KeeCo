@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { CURRENT_HASH_SCHEME, LEGACY_TOKEN_PREFIX, type GatewayHashScheme } from './types.js';
 
 /**
- * Hash-scheme registry (P01c). One function per scheme, each an exact port:
+ * Hash-scheme registry. One function per scheme, each an exact port:
  *
  * - `sha256-b64url` — this repo's `v2:` + base64url(sha256(token)) (0010);
  * - `legacy-sha256-hex` — legacy v1, plain SHA-256 hex, no prefix;

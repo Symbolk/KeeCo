@@ -3,7 +3,7 @@ import { PluginPlatformError } from './types.js';
 import type { PluginDependency, PluginPackageRecord } from './types.js';
 
 /**
- * Dependency locking (P10): DFS over the tenant catalog with a `visiting`
+ * Dependency locking: DFS over the tenant catalog with a `visiting`
  * set — cycles, missing packages and same-key version conflicts are all
  * install blockers, mirroring the legacy lockDependencies semantics. The
  * result is a deterministic post-order install sequence (dependencies

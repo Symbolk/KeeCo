@@ -13,6 +13,7 @@ import {
   zipFromParts,
   isOfficeThemeId,
   officeChartStyle,
+  parseChart,
   paintThemeXml,
   recolorStoredPart,
   recolorXlsxStyles,
@@ -79,6 +80,14 @@ interface SheetCell {
   style: number;
 }
 
+/** One column's value filter inside a worksheet autoFilter. `values` lists the
+ *  accepted display values; a blank string means the "(空白)" entry. */
+interface FilterColumn {
+  /** Zero-based offset from the autoFilter range's first column. */
+  colId: number;
+  values: string[];
+}
+
 interface ParsedSheet {
   cells: SheetCell[];
   rowCount: number;
@@ -91,6 +100,7 @@ interface ParsedSheet {
   frozenRows: number;
   frozenColumns: number;
   autoFilter?: string;
+  filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
   tabColor?: string;
   /** True when the tab carries any tabColor, including theme or indexed colors
@@ -601,6 +611,19 @@ function text(element: XmlElement): string {
   return result;
 }
 
+function cellStringText(container: XmlElement): string {
+  let value = '';
+  for (const node of container.children) {
+    if (node.kind !== 'element' || node.ns !== SHEET) continue;
+    if (node.localName === 't') value += text(node);
+    else if (node.localName === 'r') {
+      const runText = child(node, 't');
+      if (runText) value += text(runText);
+    }
+  }
+  return value;
+}
+
 function cellPosition(value: string): { row: number; column: number } | null {
   const match = /^([A-Za-z]{1,3})([1-9][0-9]{0,6})$/.exec(value);
   if (!match) return null;
@@ -763,13 +786,7 @@ function sharedStrings(archive: OoxmlPackage): string[] {
     throw new OfficeError('packageInvalid', 'Shared strings root is invalid.');
   const items = directChildren(root, SHEET, 'si');
   assertDocumentResources(items.length * 128, 'Excel 索引读取');
-  return items.map((item) => {
-    let value = '';
-    walkElements(item, (element) => {
-      if (element.ns === SHEET && element.localName === 't') value += text(element);
-    });
-    return value;
-  });
+  return items.map(cellStringText);
 }
 
 function color(element: XmlElement | undefined): string | undefined {
@@ -992,12 +1009,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
           throw new OfficeError('packageInvalid', 'Shared string index is invalid.');
         value = strings[index]!;
       } else if (type === 'inlineStr') {
-        value = '';
         const inline = child(cell, 'is');
-        if (inline)
-          walkElements(inline, (element) => {
-            if (element.ns === SHEET && element.localName === 't') value += text(element);
-          });
+        value = inline ? cellStringText(inline) : '';
       } else if (type === 'b')
         value = rawValue === '1' ? 'TRUE' : rawValue === '0' ? 'FALSE' : rawValue;
       else if (!['n', 'str', 'e', 'd'].includes(type))
@@ -1045,6 +1058,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const autoFilterRef = child(root, 'autoFilter');
   const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
+  const filterColumns = autoFilterRef ? parseFilterColumns(autoFilterRef) : [];
   const sheetPr = child(root, 'sheetPr');
   const tabColorNode = sheetPr ? child(sheetPr, 'tabColor') : undefined;
   const tabRgb = tabColorNode ? attr(tabColorNode, 'rgb') : undefined;
@@ -1073,9 +1087,50 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(autoFilter ? { autoFilter } : {}),
+    ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
     ...(tabColored ? { tabColored } : {})
   };
+}
+
+/** Parse `<autoFilter><filterColumn colId=N><filters><filter val=V/></filters>`.
+ *  Only value-list filters are read here; custom/number/date criteria are left
+ *  for a later phase and simply contribute no column (no rows hidden by them). */
+function parseFilterColumns(autoFilter: XmlElement): FilterColumn[] {
+  const columns: FilterColumn[] = [];
+  for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+    const colId = Number(attr(column, 'colId'));
+    if (!Number.isInteger(colId) || colId < 0) continue;
+    const filters = child(column, 'filters');
+    if (!filters) continue;
+    const values = directChildren(filters, SHEET, 'filter').map(
+      (filter) => attr(filter, 'val') ?? ''
+    );
+    if (values.length > 0) columns.push({ colId, values });
+  }
+  return columns;
+}
+
+/** Rows inside the autoFilter range whose cell in any filtered column is not
+ *  among that column's accepted values. The range's first row is the header and
+ *  is never hidden. A blank accepted value matches an empty cell. */
+function filterHiddenRows(sheet: ParsedSheet): number[] {
+  const bounds = sheet.autoFilter ? rangeBounds(sheet.autoFilter) : null;
+  if (!bounds || !sheet.filterColumns?.length) return [];
+  const hidden: number[] = [];
+  for (let row = bounds.top + 1; row <= bounds.bottom; row += 1) {
+    for (const column of sheet.filterColumns) {
+      const cellColumn = bounds.left + column.colId;
+      const cell = sheet.cells.find((item) => item.row === row && item.column === cellColumn);
+      const value = cell ? cell.value : '';
+      const accepted = column.values.some((item) => (item === '' ? value === '' : item === value));
+      if (!accepted) {
+        hidden.push(row);
+        break;
+      }
+    }
+  }
+  return hidden;
 }
 
 function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]) {
@@ -2021,8 +2076,6 @@ type SheetDeleteBlocker =
   | 'shared_part'
   | 'owns_query_table'
   | 'unsupported_owned_part'
-  | 'referenced_by_chart'
-  | 'referenced_by_pivot'
   | 'referenced_by_unsupported_part'
   | 'referenced_by_structured_reference';
 
@@ -2050,14 +2103,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
     message: (part) => `An object this worksheet owns (${part ?? ''}) is not removable yet.`
   },
-  referenced_by_chart: {
-    reason: () => '其他工作表的图表引用了该工作表，暂不支持删除',
-    message: () => "Another worksheet's chart references this worksheet."
-  },
-  referenced_by_pivot: {
-    reason: () => '透视表缓存的数据源是该工作表，暂不支持删除',
-    message: () => 'A pivot cache sources this worksheet.'
-  },
   referenced_by_unsupported_part: {
     reason: (label) => `${label ?? ''}仍引用该工作表，暂不支持删除`,
     message: (label) => `${label ?? ''} still references this worksheet.`
@@ -2068,64 +2113,6 @@ const SHEET_DELETE_BLOCKERS: Record<
     message: (table) => `Another worksheet still references table ${table ?? ''} on this worksheet.`
   }
 };
-
-/** Sheet names chart formulas reference, per chart part, lower-cased. Chart
- * extensions carry their formulas as `cx:f` in a Microsoft namespace, so both
- * spellings are collected. External workbook references (`[1]Data!`) are
- * consumed verbatim by the scanner, so only local names reach the collector.
- * Orphan chart parts are scanned too: their formulas would dangle just the
- * same. The per-part map is what lets a delete ignore the charts that die
- * with the sheet and name only the surviving ones as blockers. */
-function chartReferencedSheetNames(archive: OoxmlPackage): Map<string, Set<string>> {
-  const references = new Map<string, Set<string>>();
-  for (const part of archive.names()) {
-    if (!part.startsWith('xl/charts/') || !part.endsWith('.xml')) continue;
-    const names = new Set<string>();
-    walkElements(parseXml(archive.part(part)), (element) => {
-      if (
-        element.localName !== 'f' ||
-        (element.ns !== CHART && element.ns !== CHART_EX) ||
-        element.end === element.openEnd
-      )
-        return;
-      // A formula with child elements cannot be read here; it reports no
-      // reference, matching the rewrite path that would reject it when asked
-      // to actually change the chart.
-      if (element.children.some((node) => node.kind === 'element' || node.kind === 'other')) return;
-      const formula = text(element);
-      if (formula.length > 8192) return;
-      rewriteFormulaSheetReferences(formula, (name) => {
-        names.add(name.toLocaleLowerCase('en-US'));
-        return undefined;
-      });
-    });
-    references.set(part, names);
-  }
-  return references;
-}
-
-/** Cache definitions that source each sheet, keyed by the lower-cased sheet
- * name. A `worksheetSource` backed by a relationship belongs to another
- * workbook and never names a local sheet. The definition part is what lets a
- * delete tell the caches it recycles from the ones it would strand. */
-function pivotCacheSources(archive: OoxmlPackage): Map<string, Set<string>> {
-  const sources = new Map<string, Set<string>>();
-  for (const part of archive.names()) {
-    if (!part.startsWith('xl/pivotCache/') || !part.endsWith('.xml')) continue;
-    if (posix.basename(part).startsWith('pivotCacheRecords')) continue;
-    walkElements(parseXml(archive.part(part)), (element) => {
-      if (element.ns !== SHEET || element.localName !== 'worksheetSource') return;
-      if (attr(element, 'id', REL)) return;
-      const sheet = attr(element, 'sheet');
-      if (!sheet) return;
-      const name = sheet.toLocaleLowerCase('en-US');
-      const definitions = sources.get(name) ?? new Set<string>();
-      definitions.add(part);
-      sources.set(name, definitions);
-    });
-  }
-  return sources;
-}
 
 /** The part a `.rels` file belongs to: `xl/drawings/_rels/drawing1.xml.rels`
  * describes the relationships of `xl/drawings/drawing1.xml`. */
@@ -2499,10 +2486,6 @@ function structuredReferenceToRemovedTable(
  * the chart, pivot and unmaintained parts, however many tabs there are. */
 type SheetDeleteContext = {
   dependent: RenameDependentParts;
-  chartReferences: Map<string, Set<string>>;
-  /** Sheet name (lower-cased) to the cache definitions that source it, so a
-   * delete can tell a cache it recycles from one it would strand. */
-  pivotSources: Map<string, Set<string>>;
   unsupportedParts: Map<string, Set<string>>;
 };
 
@@ -2510,24 +2493,8 @@ function sheetDeleteContext(archive: OoxmlPackage, catalog: SheetEntry[]): Sheet
   const dependent = renameDependentParts(archive);
   return {
     dependent,
-    chartReferences: chartReferencedSheetNames(archive),
-    pivotSources: pivotCacheSources(archive),
     unsupportedParts: unsupportedSheetReferences(archive, catalog, dependent)
   };
-}
-
-/** Whether every cache definition that sources `name` is one this delete
- * recycles. `pivotSources` already keyed them by sheet, so this is a subset
- * check rather than another package scan. */
-function recycledSourceOnly(
-  context: SheetDeleteContext,
-  name: string,
-  recycled: ReadonlySet<string>
-): boolean {
-  const sources = context.pivotSources.get(name);
-  if (!sources) return true;
-  for (const part of sources) if (!recycled.has(part)) return false;
-  return true;
 }
 
 /** What deleting one worksheet does to the package: every part that
@@ -2574,9 +2541,10 @@ function sheetDeletionPlan(
   const kept = sharedOwnedParts(archive, entry.part, owned.parts);
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
-  const name = entry.name.toLocaleLowerCase('en-US');
-  for (const [part, names] of context.chartReferences)
-    if (!removed.has(part) && names.has(name)) return refuse('referenced_by_chart');
+  // Charts that survive the delete follow it like cell formulas: their series,
+  // category and title references to the deleted sheet become #REF! (3D spans
+  // shrink), and the rendered chart reports the deleted source instead of
+  // drawing the cached snapshot as current data (#378).
   // A cache definition that still names this sheet as its source blocks the
   // delete - but only when it outlives the sheet. The pivot tables this sheet
   // owns take their own caches with them, and a cache whose last user is one
@@ -2586,13 +2554,13 @@ function sheetDeletionPlan(
   const recycledPivotCaches = candidates.filter(
     (part) => !survivingCaches.has(part) && archive.has(part)
   );
-  const recycled = new Set(recycledPivotCaches);
-  // A surviving cache definition still reading this sheet strands the delete:
-  // its `<worksheetSource sheet="...">` would name a sheet that is gone. A
-  // cache this sheet's own pivot tables bring and that nothing else uses is
-  // recycled instead, so it does not count. A surviving cache whose source is
-  // another sheet is not this delete's business.
-  if (!recycledSourceOnly(context, name, recycled)) return refuse('referenced_by_pivot');
+  // A surviving cache definition still reading this sheet keeps its source
+  // text verbatim as a historical snapshot (#378): like Excel after deleting
+  // a source worksheet, the pivot keeps its last data and refresh reports the
+  // broken source instead of succeeding silently. The rename resolver matches
+  // live sheets only, so the stale `sheet=` text never resurfaces as a
+  // phantom blocker, and the cache parts stay whitelisted in the unsupported
+  // part scan.
   for (const definition of recycledPivotCaches) {
     // Extension parts keyed to the cache (slicers, timelines) are not
     // maintainable here: recycling the definition would leave them dangling.
@@ -2702,6 +2670,14 @@ function deleteReferenceReplacements(
       : rewriteWorksheetSheetReferences(source, resolve);
     if (next !== source) replacements[sheet.part] = next;
   }
+  // Surviving charts follow the deleted sheet like cell formulas: their
+  // references become #REF! and the caches behind them turn into a labelled
+  // historical snapshot (#378). Charts that die with the sheet are gone with
+  // their parts and are not rewritten.
+  for (const part of dependent.charts)
+    if (!removed.has(part)) rewrite(part, rewriteChartSheetReferences);
+  for (const part of dependent.chartExtensions)
+    if (!removed.has(part)) rewrite(part, rewriteChartExtensionSheetReferences);
   for (const part of dependent.tables)
     if (!removed.has(part)) rewrite(part, rewriteTableSheetReferences);
   for (const part of dependent.drawings) rewrite(part, rewriteDrawingSheetReferences);
@@ -5586,6 +5562,11 @@ function linkedSheetParts(
           )
         );
         const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
+        // A `#REF!` reference means the chart's source range is gone (usually a
+        // deleted worksheet): the affected series are named so the client can
+        // report the deleted data source instead of trusting the snapshot.
+        const chartView = parseChart(parseXml(archive.part(part)));
+        const deletedSources = chartView?.deletedSources;
         charts.push({
           chartId: match[1]!,
           offsetX: Number(/<xdr:colOff>(\d+)<\/xdr:colOff>/.exec(from)?.[1] ?? 0) / 9525,
@@ -5597,6 +5578,8 @@ function linkedSheetParts(
           style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
           title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',
           values: /<c:numRef><c:f>([^<]+)<\/c:f>/.exec(xml)?.[1] ?? '',
+          ...(deletedSources?.length ? { dataSourceDeleted: deletedSources } : {}),
+          ...(chartView?.titleSourceDeleted ? { titleSourceDeleted: true } : {}),
           part
         });
       }
@@ -6379,6 +6362,17 @@ export class XlsxFormatEngine {
               };
           view['window'] = bounds;
           Object.assign(view, dimensionView(archive.part(entry.part), bounds));
+          if (parsed.filterColumns?.length) {
+            const filtered = filterHiddenRows(parsed);
+            if (filtered.length) {
+              const merged = new Set<number>(
+                Array.isArray(view['hiddenRows']) ? (view['hiddenRows'] as number[]) : []
+              );
+              for (const row of filtered) merged.add(row);
+              view['hiddenRows'] = [...merged].sort((a, b) => a - b);
+            }
+            view['filterColumns'] = parsed.filterColumns;
+          }
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;

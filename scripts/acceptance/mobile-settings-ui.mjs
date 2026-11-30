@@ -43,7 +43,7 @@ function Example() {
       {section === 'devices' ? <><ProfileDeviceConnections /><ProfileDevicesSection /></> :
         section === 'account' ? <Input aria-label="账号名称" defaultValue="default" /> :
         section === 'general' ? <Input.Search aria-label="搜索配置" /> :
-        <><h2>关于 KeeCo</h2><p>版本信息暂不可用</p><a href="#download">下载应用</a></>}
+        <><h2>关于 KeeCo</h2><p>版本信息暂不可用</p></>}
     </SettingsLayout>
   </div>;
 }

@@ -50,8 +50,8 @@ interface ExistingApproval {
   decided_by: string | null;
 }
 
-/** A new explicit ask supersedes a mode waiver. A resolved delegation gap
- * needs fresh exact-call review evidence before its pending request can be released. */
+/** A new explicit ask supersedes a mode waiver. Pending delegation
+ * requests can become operation confirmations under the current policy revision. */
 export function reconcileBridgedApproval(
   row: ExistingApproval,
   policy: ReturnType<typeof bridgedApprovalPolicy>,
@@ -67,8 +67,8 @@ export function reconcileBridgedApproval(
   const delegationResolved =
     row.reason === 'delegation-required' &&
     input.reason === 'operation-confirmation' &&
-    !!input.reviewedDecision &&
-    !!policy.approver;
+    ((!!input.reviewedDecision && !!policy.approver) ||
+      (row.status === 'pending' && policy.revision === live.revision));
   if (
     row.status === 'pending' &&
     (row.policy_revision === null ||
@@ -81,7 +81,13 @@ export function reconcileBridgedApproval(
   if (input.reviewedDecision && policy.approver === null) return null;
   if (policy.revision !== null && policy.revision !== live.revision && !policy.approver)
     return null;
-  if (row.status === 'pending' && !policy.approver && policy.revision !== null) return null;
+  if (
+    row.status === 'pending' &&
+    !policy.approver &&
+    policy.revision !== null &&
+    !delegationResolved
+  )
+    return null;
   if (row.status === 'approved' && row.decided_by === policy.approver) return null;
   return {
     status: policy.approver ? 'approved' : 'pending',

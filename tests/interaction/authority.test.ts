@@ -8,7 +8,7 @@ import {
 import type { ProviderCapabilities } from '@keeco/interaction-contracts';
 
 /**
- * WP04 authority (§13.1) — the four-boundary re-check. Facts resolve only
+ * WP04 authority — the four-boundary re-check. Facts resolve only
  * from the authority source; a revocation between any two boundaries is
  * observed at the next one; publication revocation withholds instead of
  * refusing (the effect already happened); the cache lives only as long as

@@ -1,5 +1,5 @@
 /**
- * R08 (§27.2): tools, Office and MCP dispatch on REAL invocation resources.
+ * R08: tools, Office and MCP dispatch on REAL invocation resources.
  *
  * The Office bridge no longer fabricates its invocation — the trusted
  * context is sealed from the run's ledger facts and the DSH call id, the
@@ -234,15 +234,25 @@ describe('R08 — Office trusted invocation over a REAL harness lease', () => {
 describe('R08 — MCP runtime capability statement (public entry)', () => {
   it('derives support from the operations the runtime actually implements', () => {
     const statement = mcpRuntimeCapabilityStatement();
-    expect(statement.operations).toEqual(['tools/list', 'tools/call']);
+    expect(statement.operations).toEqual([
+      'tools/list',
+      'tools/call',
+      'resources/list',
+      'resources/templates/list',
+      'resources/read'
+    ]);
     const tools = statement.features.find((feature) => feature.feature === 'tools');
     expect(tools?.support).toBe('supported');
+    // McpClientRuntime implements resources/list, resources/templates/list and
+    // resources/read, so the statement must report resources as supported — a
+    // bare `unsupported` here would contradict the runtime it claims to describe.
     const resources = statement.features.find((feature) => feature.feature === 'resources');
+    expect(resources?.support).toBe('supported');
+    expect(resources?.reason).toMatch(/resource\.list/);
+    // prompts/get is genuinely unimplemented, so prompts stays unsupported.
     const prompts = statement.features.find((feature) => feature.feature === 'prompts');
-    expect(resources?.support).toBe('unsupported');
-    expect(resources?.reason).toMatch(/not bridged/i);
     expect(prompts?.support).toBe('unsupported');
-    expect(prompts?.reason).toMatch(/not bridged/i);
+    expect(prompts?.reason).toMatch(/prompts\/get/);
   });
 
   it('stays truthful to a narrowed surface — no implemented list, no declared support', () => {
@@ -251,12 +261,27 @@ describe('R08 — MCP runtime capability statement (public entry)', () => {
     expect(statement.features.find((feature) => feature.feature === 'tools')?.support).toBe(
       'unsupported'
     );
+    expect(statement.features.find((feature) => feature.feature === 'resources')?.support).toBe(
+      'unsupported'
+    );
   });
 
-  it('keeps the DSH projection constants derived from the statement, not independent', () => {
+  it('withholds resources support when the runtime implements only part of the family', () => {
+    // Listing without reading is a catalog with no content; the family is not bridged.
+    const statement = mcpRuntimeCapabilityStatement({ listResources: async () => [] });
+    expect(statement.operations).toEqual(['resources/list']);
+    expect(statement.features.find((feature) => feature.feature === 'resources')?.support).toBe(
+      'unsupported'
+    );
+  });
+
+  it('keeps the DSH projection tools-only even though the protocol runtime serves resources', () => {
+    // The DSH harness registry registers component.tools only — it never
+    // registers resource.list/resource.read — so its projection stays
+    // unsupported regardless of the wider protocol statement.
     expect(MCP_RESOURCES_PROMPTS_SUPPORT).toBe('unsupported');
     expect(MCP_RESOURCES_PROMPTS_REASON).toMatch(/tools only/i);
-    expect(MCP_RESOURCES_PROMPTS_REASON).toBe(
+    expect(MCP_RESOURCES_PROMPTS_REASON).not.toBe(
       mcpRuntimeCapabilityStatement().features.find((feature) => feature.feature === 'resources')
         ?.reason
     );

@@ -1,5 +1,5 @@
 /**
- * Per-source failure banner (A05, design U03).
+ * Per-source failure banner.
  *
  * When one source's credential expires or is revoked, the UI must treat it as
  * that connection's qualification only: no global "signed out" state, no

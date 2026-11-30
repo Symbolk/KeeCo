@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { AppStoreError } from '@keeco/plugin-platform/resources';
 import type { SqliteRunStore } from '@keeco/agent-runtime';
 import type {
@@ -60,6 +61,14 @@ export async function localFeishuAgenda(options: {
     id: owner.ownerId,
     scope: { tenantId: owner.tenantId, userId: owner.userId }
   };
+  // A single agenda operation nests withDomain: the outer read/write wraps
+  // consume, and each inner `withSource`/`verify` boundary re-enters it for the
+  // same invocation. The outer `withCommitGuard` already protects the whole
+  // task, so re-installing it per nested boundary just repeated the expensive
+  // evaluate+assertCall round trip (a single update nested six times ≈ 55s).
+  // Track the invocations whose guard is live so nested calls reuse it; the
+  // owner and authorize checks still run every time so revocation stays visible.
+  const liveGuards = new AsyncLocalStorage<ReadonlySet<ApplicationInvocation>>();
   async function withDomain<T>(
     invocation: ApplicationInvocation,
     task: () => Promise<T>
@@ -92,8 +101,19 @@ export async function localFeishuAgenda(options: {
           : { capabilityId: 'agenda.events.read', operation: 'agenda.events.read' }
     });
     if (decision.effect !== 'allow') throw denied();
-    return options.policy(owner!.userId, capabilityOf(invocation), () =>
-      invocation.kind === 'agent' ? invocation.withCommitGuard(task) : task()
+    // Only the outermost call for this invocation installs the commit guard;
+    // nested boundaries run inside it and skip the redundant re-install. The
+    // owner check and authorize above still run every time, so a revoked owner
+    // or authority is visible on the next boundary regardless of nesting.
+    const guardLive =
+      invocation.kind !== 'agent' || liveGuards.getStore()?.has(invocation) === true;
+    if (guardLive) return options.policy(owner!.userId, capabilityOf(invocation), () => task());
+    const outer = new Set(liveGuards.getStore() ?? []);
+    outer.add(invocation);
+    return liveGuards.run(outer, () =>
+      options.policy(owner!.userId, capabilityOf(invocation), () =>
+        invocation.withCommitGuard(task)
+      )
     );
   }
   async function uses(
@@ -190,6 +210,8 @@ export async function localFeishuAgenda(options: {
       if (!operation || reference.externalIdentity?.providerId !== 'feishu') throw denied();
       const verify = async () => {
         if (options.invocation() !== service || options.containers() !== containers) throw denied();
+        // Runs inside the enclosing withDomain(consume); the liveGuards dedup
+        // keeps it from reinstalling the commit guard for the same invocation.
         await withDomain(invocation, async () => {});
         if (
           !isDeepStrictEqual(
@@ -252,6 +274,8 @@ export async function localFeishuAgenda(options: {
       if (!operation || reference.externalIdentity?.providerId !== 'feishu') throw denied();
       const verify = async () => {
         if (options.invocation() !== service || options.containers() !== containers) throw denied();
+        // Runs inside the enclosing withDomain(consume); the liveGuards dedup
+        // keeps it from reinstalling the commit guard for the same invocation.
         await withDomain(invocation, async () => {});
         if (
           !isDeepStrictEqual(

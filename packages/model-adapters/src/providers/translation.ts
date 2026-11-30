@@ -29,6 +29,19 @@ function encodeEvent(text: string): Uint8Array {
   // The mobile trusted realm installs its UTF-8 facilities during initialization.
   return (encoder ??= new TextEncoder()).encode(text);
 }
+
+// The canonical (OpenAI chat) tool message has no error field, so a failed
+// receipt is carried as this leading marker (see providers/transcript.ts and
+// the claude→openai converter). When translating to a protocol that *does*
+// have a native failure field, peel the marker off and set that field instead,
+// so the model sees one structured failure rather than a duplicated marker.
+const toolErrorMarker = '[tool_error: true]';
+
+function splitToolError(content: unknown): { content: unknown; isError: boolean } {
+  if (typeof content === 'string' && content.startsWith(toolErrorMarker))
+    return { content: content.slice(toolErrorMarker.length).replace(/^\n/, ''), isError: true };
+  return { content, isError: false };
+}
 const MAX_BYTES = 16 * 1024 * 1024;
 // A call id minted here is replayed to the upstream provider, so it takes that
 // protocol's shape.
@@ -240,14 +253,20 @@ function toClaude(body: Json): Json {
       system.push(...parts);
       continue;
     }
-    if (message['role'] === 'tool')
+    if (message['role'] === 'tool') {
+      const { content, isError } = splitToolError(message['content']);
       messages.push({
         role: 'user',
         content: [
-          { type: 'tool_result', tool_use_id: message['tool_call_id'], content: message['content'] }
+          {
+            type: 'tool_result',
+            tool_use_id: message['tool_call_id'],
+            ...(isError ? { is_error: true } : {}),
+            content
+          }
         ]
       });
-    else {
+    } else {
       for (const rawTool of list(message['tool_calls'])) {
         const tool = record(rawTool),
           fn = record(tool['function']);
@@ -323,9 +342,19 @@ function toGemini(body: Json): Json {
     if (message['role'] === 'tool') {
       const name = calls.get(String(message['tool_call_id']));
       if (!name) requireNative();
+      const { content, isError } = splitToolError(message['content']);
       contents.push({
         role: 'user',
-        parts: [{ functionResponse: { name, response: { result: message['content'] } } }]
+        parts: [
+          {
+            functionResponse: {
+              name,
+              // Gemini carries a failed function call under `response.error`,
+              // a successful one under `response.result` (matches transcript.ts).
+              response: isError ? { error: content } : { result: content }
+            }
+          }
+        ]
       });
       continue;
     }

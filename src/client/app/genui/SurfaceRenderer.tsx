@@ -71,7 +71,7 @@ function UnknownComponent({ raw }: { raw: Record<string, unknown> }): JSX.Elemen
   );
 }
 
-/** Draft persistence (G5): typed values survive a refresh or panel switch in
+/** Draft persistence: typed values survive a refresh or panel switch in
  * session storage, keyed per viewer and surface. Restoring is display-only —
  * nothing is ever re-submitted without an explicit click on an admitted
  * action, and a stored draft grants no authority. */

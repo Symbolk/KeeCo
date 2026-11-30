@@ -10,33 +10,46 @@ import { pluginStandingLabel, type SessionPluginRow } from './pluginSessionModel
 import '@keeco/components/advanced/SessionPluginReference.css';
 import './pluginLifecycle.css';
 
-/** The plugin's own mark, or the shared plugin mark when the run recorded none. */
-export function PluginMark({ product }: { product?: SessionPluginProduct | undefined }) {
+function PluginMark({
+  product,
+  catalogKind,
+  size
+}: {
+  product?: SessionPluginProduct | undefined;
+  catalogKind?: SessionPluginRow['catalogKind'];
+  size?: number | undefined;
+}) {
+  const category = catalogKind ?? 'plugins';
   return (
-    <span className="session-plugin-reference__mini" aria-hidden>
+    <span
+      className="session-plugin-reference__mini"
+      aria-hidden
+      style={size ? { width: size, height: size } : undefined}
+    >
       {product ? (
-        <PluginIdentityIcon product={product} />
+        <PluginIdentityIcon product={product} category={category} />
       ) : (
-        <CapabilityCatalogMark category="plugins" size={16} />
+        <CapabilityCatalogMark category={category} size={16} />
       )}
     </span>
   );
 }
 
-/** A plugin's name on its mark, in the shared plugin reference's look. */
 export function SessionPluginTag({
   name,
   product,
+  catalogKind,
   className
 }: {
   name: string;
   product?: SessionPluginProduct | undefined;
+  catalogKind?: SessionPluginRow['catalogKind'];
   className?: string | undefined;
 }) {
   useInterfaceLanguage();
   return (
     <span className={clsx('session-plugin-reference', 'sess-plugin-tag', className)}>
-      <PluginMark product={product} />
+      <PluginMark product={product} catalogKind={catalogKind} />
       <span>{name}</span>
     </span>
   );
@@ -53,17 +66,12 @@ export function PluginMarkStack({
   return (
     <span className="sess-plugin-marks" aria-hidden>
       {rows.map((row) => (
-        <span
+        <PluginMark
           key={row.itemId}
-          className="session-plugin-reference__mini"
-          style={size ? { width: size, height: size } : undefined}
-        >
-          {row.product ? (
-            <PluginIdentityIcon product={row.product} />
-          ) : (
-            <CapabilityCatalogMark category="plugins" size={16} />
-          )}
-        </span>
+          product={row.product}
+          catalogKind={row.catalogKind}
+          size={size}
+        />
       ))}
     </span>
   );
@@ -111,7 +119,7 @@ export function PluginDetails({
     <div className="sess-plugin-detail">
       {showIdentity && (
         <header className="sess-plugin-detail-identity">
-          <PluginMark product={row.product} />
+          <PluginMark product={row.product} catalogKind={row.catalogKind} />
           <strong>{row.name}</strong>
           <PluginStateBadge row={row} />
         </header>

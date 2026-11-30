@@ -216,8 +216,7 @@ export function saveSessionDraftAgent(
   }
 }
 
-export type SessionDraftScope =
-  'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
+export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}`;
 
 export function loadMaterialDraft(
   userId: string | undefined,

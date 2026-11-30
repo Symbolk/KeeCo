@@ -233,7 +233,7 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     expect.objectContaining({ modelId: speechModel.json().data.id })
   ]);
   expect(speechCatalog.body).not.toContain('isolated-speech-test');
-  const authorization = await get('/api/v1/account/capability-authorizations');
+  const authorization = await get('/api/v1/account/permission-activity');
   expect(authorization.statusCode, authorization.body).toBe(200);
   const requiredTools = [
     'tools.load',

@@ -11,7 +11,7 @@
  *    spans live-in-flight and crash-window-unknown, and reconcile — not a
  *    reader — converges the difference. A view that wanted to label them
  *    apart would be inferring from age, which is exactly the timeout
- *    inference the consumer (A05) has already ruled out.
+ *    inference the consumer has already ruled out.
  *  - Initiator-side fields are `null` when no outbox row matches (a
  *    delegation this host RECEIVED and executes locally, or an outbox this
  *    composition does not have). Absent is a fact, never a placeholder

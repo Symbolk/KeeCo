@@ -122,14 +122,9 @@ try {
   });
   const check = await request(`/api/v1/external-agents/${provider}/setup/check`, {});
   assert.equal(check.authentication, 'signed-in');
-  const capabilities = await request('/api/v1/account/capability-authorizations');
-  const cap = capabilities.capabilities.find((x) => x.id === `external.${provider}.run`);
-  assert.ok(cap?.registered);
-  await request('/api/v1/account/capability-settings', {
-    capability: cap.id,
-    enabled: true,
-    revision: cap.settingsRevision
-  });
+  const access = `/api/v1/external-agents/${provider}/enabled`;
+  const { revision } = await request(access);
+  await request(access, { enabled: true, revision });
   const draft = await request('/api/v1/session-drafts', {});
   const accepted = await request('/api/v1/session-inputs', {
     submissionToken: draft.submissionToken,

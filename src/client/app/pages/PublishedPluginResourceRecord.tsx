@@ -166,11 +166,11 @@ export function PublishedPluginResourceRecord({
               />
             )}
             {management ? (
-              <Button type="text" onClick={onDetail}>
+              <Button variant="outlined" onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
             ) : currentInstallations.length ? (
-              <Button icon={<Settings2 size={16} />} onClick={onManage}>
+              <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
                 {copy('管理')}
               </Button>
             ) : (
@@ -384,7 +384,11 @@ function PublishedInstallation({
             </Button>
           )}
           {management && stable && !hideToggle && (
-            <Button disabled={busy} onClick={() => void perform(enabled ? 'disable' : 'enable')}>
+            <Button
+              variant="outlined"
+              disabled={busy}
+              onClick={() => void perform(enabled ? 'disable' : 'enable')}
+            >
               {copy(enabled ? '停用' : '启用')}
             </Button>
           )}

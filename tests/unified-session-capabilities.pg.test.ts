@@ -21,7 +21,7 @@
  *    trial/unpublished exclusivity protection keeps refusing (§US05 items
  *    1/3).
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';

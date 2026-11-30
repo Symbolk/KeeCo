@@ -184,15 +184,6 @@ suite('account model defaults and historical retirement (isolated TEST)', () => 
         )
       ).rows[0]?.binding;
       expect(binding?.model?.modelCatalogId).toBe(second.id);
-      const companion = (await request('POST', '/api/v1/personal-companion', {})).companion;
-      await request('POST', '/api/v1/personal-companion/visit', { timeZone: 'Asia/Shanghai' });
-      const greeting = (
-        await pool.query(
-          'SELECT binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at LIMIT 1',
-          [companion.sessionId]
-        )
-      ).rows[0]?.binding;
-      expect(greeting?.model?.modelCatalogId).toBe(second.id);
       expect((await request('GET', '/api/self/v1/matter?matterId=' + record.id)).title).toBe(
         'Historical record'
       );

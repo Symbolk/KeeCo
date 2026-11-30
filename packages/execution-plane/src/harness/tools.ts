@@ -1,7 +1,7 @@
 import { builtinCapabilityProvider } from '../capability-plugins.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
 /**
- * KeeCo plugin operations as native DSH tools (handoff C07, B05).
+ * KeeCo plugin operations as native DSH tools.
  *
  * The existing `PluginOperationExecutor` contract — closed argument schemas,
  * trusted-context-only identity, side-effect declarations, external-unknown —
@@ -60,7 +60,7 @@ const TRUSTED_CONTEXT_KEYS = [
  * How the bridge derives the trusted context for one dispatched call. The
  * DSH session id of the CALLING AGENT rides along for the ledger lookup
  * (C10 session mapping); null on a global call — providers fail closed.
- * `callId` is the DSH ToolRunContext's logical call identity (R08.1): the
+ * `callId` is the DSH ToolRunContext's logical call identity: the
  * provider derives deterministic attempt ids from it — never from the
  * clock — so a retried dispatch seals the same idempotent identity.
  */
@@ -98,7 +98,7 @@ function refuseTrustedKeys(args: Record<string, unknown>): void {
  * (never from arguments), forwards the effective signal, and maps the
  * handler's result onto the declared canonical output contract.
  * `external-unknown` results settle as failures carrying the unknown state —
- * never as a success JSON blob (C07.10, §17.2).
+ * never as a success JSON blob.
  */
 export function defineOperationTool(
   executor: PluginOperationExecutor,
@@ -158,7 +158,7 @@ export function defineOperationTool(
         if (isExternalUnknown(result)) {
           // The side effect happened but its terminal state is unobservable:
           // settle as an error carrying the unknown reason so retries are
-          // refused upstream (V51).
+          // refused upstream.
           throw Object.assign(new Error(`external side effect state unknown: ${result.reason}`), {
             externalUnknown: true,
             detail: result.detail
@@ -224,7 +224,7 @@ function safeText(value: unknown): string {
 }
 
 /**
- * Project a native tool outcome onto KeeCo receipt dimensions (§17.2):
+ * Project a native tool outcome onto KeeCo receipt dimensions:
  * outcome class, structured value, rendered content, loop-control results,
  * and error codes — a projection failure never rewrites the settled result.
  */

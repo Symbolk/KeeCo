@@ -1,5 +1,7 @@
 # KeeCo 资源清单标准 v1alpha1
 
+[标准契约与格式总览](../../README.md) 介绍各层契约、最小组合包和校验流程；本页定义资源清单的规范要求。
+
 **规范标识** `keeco.dev/v1alpha1` · **文件名** `keeco.yaml` · **状态** KeeCo 项目级作者格式，Alpha。本地目录导入和标准插件导入 API 共用解析与装配组件。安装器接受五类资源的组合发行包，也支持 Bundle 1.1 和 Agent Plugins 安装目标。[逐文档 JSON Schema](../../../../packages/imports/src/local-preview/manifest/resource.schema.json) · [现行安装器](../../../../packages/plugin-platform/src/standard-service.ts)
 
 按类型和字段查写法，或复制一份包含七个资源的飞书插件清单，见[作者手册与完整组装示例](authoring.md)。

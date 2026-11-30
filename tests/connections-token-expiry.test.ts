@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest';
+import { authResultOf } from '../packages/connections/src/auth/common.js';
+import type { AttemptHandle } from '../packages/connections/src/registry.js';
+
+const attempt = { requestedScopes: ['read'] } as AttemptHandle;
+const now = new Date('2026-11-30T00:00:00.000Z');
+
+it('records a positive integer token lifetime', () => {
+  expect(authResultOf(attempt, { access_token: 'canonical', expires_in: 60 }, now)).toMatchObject({
+    kind: 'completed',
+    expiresAt: '2026-11-30T00:01:00.000Z'
+  });
+});
+
+it('keeps an omitted lifetime unset', () => {
+  expect(authResultOf(attempt, { access_token: 'canonical' }, now)).toMatchObject({
+    expiresAt: null
+  });
+});
+
+it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+  'rejects a token lifetime of %s before completion',
+  (expiresIn) => {
+    expect(() =>
+      authResultOf(attempt, { access_token: 'canonical', expires_in: expiresIn }, now)
+    ).toThrow(expect.objectContaining({ code: 'token_exchange_invalid' }));
+  }
+);

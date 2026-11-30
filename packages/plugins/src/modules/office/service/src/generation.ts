@@ -20,7 +20,7 @@ import { newEntityId } from '@keeco/ids';
 import { officePlatform } from './platform.js';
 
 /**
- * Page-by-page generation state (P14-5b), ported from runtime/generation.go.
+ * Page-by-page generation state, ported from runtime/generation.go.
  * The outline and per-page progress live INSIDE the document package
  * (docProps/keecoGeneration.xml) and therefore inside the Document authority:
  * a restart recovers everything from the committed revision, never from a

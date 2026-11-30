@@ -347,6 +347,51 @@ describe('native Feishu calendar', () => {
     expect(url.searchParams.get('end_time')).toBe('1793491200');
   });
 
+  it.each([{}, { items: null }])('accepts an empty Feishu instance response %j', async (data) => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 0, data });
+    expect(await f.connector.invoke('read-events', window, f.exec)).toEqual({ events: [] });
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it('keeps times and the location of a timed event', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({
+        code: 0,
+        data: {
+          items: [
+            {
+              ...event,
+              start_time: { timestamp: '1793412000' },
+              end_time: { timestamp: '1793415600' },
+              location: { name: '会议室 A' }
+            }
+          ]
+        }
+      });
+    expect(await f.connector.invoke('read-events', window, f.exec)).toMatchObject({
+      events: [
+        {
+          startsAt: '2026-10-31T02:00:00.000Z',
+          endsAt: '2026-10-31T03:00:00.000Z',
+          allDay: false,
+          text: '会议室 A'
+        }
+      ]
+    });
+  });
+
+  it('reports a malformed provider response separately from invalid input', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({ code: 0, data: { items: [{ event_id: 'bad' }] } });
+    await expect(f.connector.invoke('read-events', window, f.exec)).rejects.toMatchObject({
+      code: 'feishu_response_invalid'
+    });
+    expect(f.sent).toHaveLength(1);
+  });
+
   it('reports an invalid time as an input error instead of an authorization failure', async () => {
     const f = await fixture();
     await expect(

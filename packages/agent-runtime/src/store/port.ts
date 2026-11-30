@@ -113,7 +113,7 @@ export interface SubmitRunInput extends RunScope {
   prompt: string;
   tools: string[];
   budget: RunBudget;
-  /** Server-resolved execution binding; persisted in the same insert (E01). */
+  /** Server-resolved execution binding; persisted in the same insert. */
   binding: ExecutionBinding | null;
   /**
    * E01 H1: the submitting principal, persisted with the run so history
@@ -488,7 +488,7 @@ export interface RunStore {
   /**
    * Atomically claims the next dispatchable outbox entry and opens an attempt.
    * `selectTarget` chooses the execution target for the claimed call inside
-   * the claim transaction (E01): the chosen id is what the attempt row and
+   * the claim transaction: the chosen id is what the attempt row and
    * the command carry, so attempt.targetId always names the real target.
    * Returning null records 'unassigned' — the caller refuses the call with
    * zero execution. Absent selector defaults to the local-trusted target.

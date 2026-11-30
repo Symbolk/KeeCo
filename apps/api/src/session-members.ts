@@ -212,7 +212,7 @@ export function registerSessionMemberRoutes(
     return reply.send({ outcome: 'left', policyRevision: result.policyRevision });
   });
 
-  // ---- Fork: explicit boundary, minimal context (US08) ----------------------------
+  // ---- Fork: explicit boundary, minimal context ----------------------------
 
   app.get('/api/v1/sessions/:sessionId/context-snapshots', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -260,7 +260,7 @@ export function registerSessionMemberRoutes(
     });
   });
 
-  // Branch lineage (G3): what the adoption surface offers. Lineage only —
+  // Branch lineage: what the adoption surface offers. Lineage only —
   // a branch's own history stays a membership question in that branch.
   app.get('/api/v1/sessions/:sessionId/branches', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -284,7 +284,7 @@ export function registerSessionMemberRoutes(
         });
   });
 
-  // Branch adoption (G3): one durable source-session fact per branch; a
+  // Branch adoption: one durable source-session fact per branch; a
   // repeated request converges on the same row (idempotent by event id).
   app.post('/api/v1/sessions/:sessionId/branch-adoption', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -314,7 +314,7 @@ export function registerSessionMemberRoutes(
     return reply.code(200).send({ outcome: 'adopted', forkSessionId: result.forkSessionId });
   });
 
-  // ---- Durable questions (DC03): visible history, answering mints the input --------
+  // ---- Durable questions: visible history, answering mints the input --------
 
   app.get('/api/v1/sessions/:sessionId/questions', async (request, reply) => {
     const actor = requireActor(request, reply);

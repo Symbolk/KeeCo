@@ -78,7 +78,7 @@ function fail(
  * verdict never implies executable — imported artifacts have no code path into
  * this process until the isolated host exists.
  *
- * POST /api/v1/imports/ecosystem (P11 batch 3): raw ecosystem bundles (DSH
+ * POST /api/v1/imports/ecosystem: raw ecosystem bundles (DSH
  * release / SKILL.md markets / MCP descriptor). `preview` inspects without
  * persistence; `import` records the verdict (rejected included — reasons stay
  * queryable); `registerPackage` additionally hands non-rejected packages to

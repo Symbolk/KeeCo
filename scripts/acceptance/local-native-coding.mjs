@@ -246,16 +246,6 @@ const lastTool = (body) => {
     return { text };
   }
 };
-const _setting = async (host, id, enabled) => {
-  const catalog = await request(host, '/api/v1/account/capability-authorizations');
-  const tool = catalog.capabilities.find((c) => c.id === id);
-  assert.ok(tool, id);
-  return request(host, '/api/v1/account/capability-settings', {
-    capability: id,
-    enabled,
-    revision: tool.settingsRevision
-  });
-};
 const execute = async (host, steps, text = '请用项目工具完成任务。', projectId) => {
   scenario = { steps: [...steps] };
   const draft = await request(host, '/api/v1/session-drafts', {}, { status: 201 });
@@ -306,17 +296,6 @@ try {
     description: '',
     commandKey: 'native-coding',
     selectionToken: chosen.selection.token
-  });
-  const initial = await request(host, '/api/v1/account/capability-authorizations');
-  await request(host, '/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: initial.capabilities
-      .filter((c) => c.canAuthorize)
-      .map((c) => ({
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      }))
   });
   let version;
   const operations = [

@@ -178,7 +178,7 @@ export class SqliteFairScheduler extends SqlFairScheduler {
         1,
         ddl.map((sql) => ({ sql }))
       );
-    // Same gate for v2 (A03 2026-10-18 review): the ungated call rode the
+    // Same gate for v2: the ungated call rode the
     // driver's equal-version no-op while v2 stayed the LAST step — a future
     // v3 would have made it throw the no-downgrade guard at previous=3.
     if (version <= 2)

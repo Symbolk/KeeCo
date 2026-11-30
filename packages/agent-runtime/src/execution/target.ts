@@ -53,7 +53,7 @@ export function capabilitySideEffect(
 }
 
 /**
- * In-process dispatch runtime facts (E01 round-6): attached by the service at
+ * In-process dispatch runtime facts: attached by the service at
  * dispatch time, never serialized into the ledger command. `signal` aborts
  * when the run is canceled, so long-running executors (model calls, plugin
  * operations) can stop consuming instead of running to completion orphaned.
@@ -140,7 +140,7 @@ export function targetSatisfiesRequirements(
 }
 
 /**
- * The ONE admissible-target selection (E01 round-3): the first target that can
+ * The ONE admissible-target selection: the first target that can
  * execute the capability, satisfies the binding's target requirements, and —
  * for tool capabilities — DECLARES it. Used by intent-time metadata, claim-time
  * selection and (via the app's resolver) submission-time capability facts, so
@@ -229,10 +229,10 @@ export class LocalTrustedTarget implements ExecutionTarget {
   ): Promise<ExecutionReceipt> {
     if (command.capabilityId === MODEL_CAPABILITY_ID) {
       // The invocation context on the call intent is service-written trusted
-      // material (E01): the model client must authorize and meter as the run
+      // material: the model client must authorize and meter as the run
       // principal from it, never as the worker identity.
       const invocation = command.input['invocation'] as InvocationContext | undefined;
-      // Verified skill instructions (E01 round-5): server-assembled on the
+      // Verified skill instructions: server-assembled on the
       // call intent from the sealed binding's pins, passed through verbatim.
       const instructions = command.input['instructions'] as readonly string[] | undefined;
       const receivedText: string[] = [];
@@ -270,7 +270,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
           ...(runtime?.beforeModelDispatch ? { beforeDispatch: runtime.beforeModelDispatch } : {}),
           ...(invocation ? { invocation } : {}),
           ...(instructions && instructions.length > 0 ? { instructions } : {}),
-          // Cancellation (E01 round-6): providers already combine this with
+          // Cancellation: providers already combine this with
           // their timeout signals, so a canceled run stops the wire request.
           ...(runtime?.signal ? { signal: runtime.signal } : {}),
           ...(stream && onDelta ? { stream: true, onDelta } : {})

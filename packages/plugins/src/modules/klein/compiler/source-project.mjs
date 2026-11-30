@@ -23,10 +23,10 @@ export async function sourceProject(root, options) {
   ) {
     throw Error('Supply an unreserved npm-style packageKey for the generated plugin');
   }
-  const basenameKey = key.split('/').at(-1);
+  const displayName = requested.split('/').at(-1);
   return {
     key,
-    name: basenameKey[0].toUpperCase() + basenameKey.slice(1),
+    name: displayName[0].toUpperCase() + displayName.slice(1),
     version: options.version ?? '0.1.0'
   };
 }

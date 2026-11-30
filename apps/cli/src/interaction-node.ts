@@ -170,7 +170,7 @@ async function serveCommand(config: AppConfig): Promise<void> {
       closeTimeoutMs: nodeConfig.closeTimeoutMs,
       // This node's OWN egress admissions — the control plane's dev-service
       // mappings never travel over the link; the node operator declares what
-      // loopback endpoints this machine's Chromium may reach (§10.1).
+      // loopback endpoints this machine's Chromium may reach.
       ...(nodeConfig.devServices.length === 0 ? {} : { devServices: [...nodeConfig.devServices] })
     },
     attachments

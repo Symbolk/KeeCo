@@ -40,12 +40,15 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     container: KeeCoContainer?,
     edgeFactory: ((KeeSqliteDatabase) -> KeeTrustedSqliteEdge)? = nil,
     engineClock: (() -> Double)? = nil,
-    carrierPatchSource: String? = nil
+    carrierPatchSource: String? = nil,
+    keychainStore: KeeKeychainStore? = nil
   ) -> KeeTrustedRuntime {
-    KeeTrustedRuntime(
+    let keychain = keychainStore ?? makeTestKeychain(label: label)
+    return KeeTrustedRuntime(
       container: container,
-      keychainStore: makeTestKeychain(label: label),
+      keychainStore: keychain,
       edgeFactory: edgeFactory,
+      nativeVault: KeeCredentialVault(keychainStore: keychain),
       engineClock: engineClock,
       carrierPatchSource: carrierPatchSource
     )
@@ -1175,7 +1178,8 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
 
   func testRealCarrierBootstrapsIdentityAndReopenKeepsTheSameAccount() throws {
     let (container, directory) = try makeRealContainer("runtime-4c1r1-real")
-    let runtime = makeRuntime("runtime-4c1r1-real", container: container)
+    let keychain = makeTestKeychain(label: "runtime-4c1r1-real")
+    let runtime = makeRuntime("runtime-4c1r1-real", container: container, keychainStore: keychain)
     // UNMODIFIED carrier (no patch): the actual happy path. Teardown blocks
     // guarantee confirmed close before the directory is ever unlinked, even
     // on an early guard return (finding 9).
@@ -1192,8 +1196,8 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       case .success(let currentJSON) = invokeAndWait(
         runtime, entry: "owner.current", payloadJSON: "null"),
       let view = parseAccountView(currentJSON),
-      let accountId = view["accountId"] as? String,
-      !accountId.isEmpty
+      let ownerId = view["ownerId"] as? String,
+      !ownerId.isEmpty
     else {
       XCTFail("owner.current must return the sanitized view of the real account")
       return
@@ -1218,7 +1222,7 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     guard
       case .success(let afterJSON) = invokeAndWait(
         runtime, entry: "owner.current", payloadJSON: "null"),
-      parseAccountView(afterJSON)?["accountId"] as? String == accountId
+      parseAccountView(afterJSON)?["ownerId"] as? String == ownerId
     else {
       XCTFail("the SAME account answers after the actual shared resume")
       return
@@ -1231,14 +1235,14 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
 
     // A fresh runtime over the SAME container bootstraps the SAME account
     // (the owner's singleton, never a second account).
-    let reopened = makeRuntime("runtime-4c1r1-real-reopen", container: container)
+    let reopened = makeRuntime("runtime-4c1r1-real-reopen", container: container, keychainStore: keychain)
     addTeardownBlock { self.shutdownAndCleanup(reopened, directory: directory) }
     let reopenedFacts = startAndWait(reopened, expecting: .running)
     XCTAssertTrue(reopenedFacts.identityReady)
     guard
       case .success(let reopenedJSON) = invokeAndWait(
         reopened, entry: "owner.current", payloadJSON: "null"),
-      parseAccountView(reopenedJSON)?["accountId"] as? String == accountId
+      parseAccountView(reopenedJSON)?["ownerId"] as? String == ownerId
     else {
       XCTFail("a fresh runtime over the same database keeps the SAME account id")
       return
@@ -1418,17 +1422,17 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       "sqliteOpen must mirror the actual raw handle state, never a constant")
   }
 
-  func testExpiredSessionStaysHonestlyUnavailableAfterRealSuspendAndResume() throws {
-    // Phase 4C1R1 finding 3: the shared onResume CLEARS the cached session
-    // token when its authority resolves null and still returns success —
-    // so expiry is observed through the ACTUAL suspend → resume path: the
-    // runtime revalidates owner.current, clears identityReady, keeps
-    // admission CLOSED with an honest reason, and invents no refresh or
-    // automatic rebootstrap.
-    let (container, directory) = try makeRealContainer("runtime-4c1r1-expiry")
+  func testRevokedSessionStaysUnavailableAfterRealSuspendAndResume() throws {
+    let (container, directory) = try makeRealContainer("runtime-revoked-session")
     let clock = RuntimeFakeClock()
-    let runtime = makeRuntime(
-      "runtime-4c1r1-expiry", container: container, engineClock: { clock.now })
+    let keychain = makeTestKeychain(label: "runtime-revoked-session")
+    var ownedDatabase: KeeSqliteDatabase?
+    let runtime = KeeTrustedRuntime(
+      container: container, keychainStore: keychain,
+      edgeFactory: { database in
+        ownedDatabase = database
+        return KeeSqliteDatabaseEdge(database: database)
+      }, nativeVault: KeeCredentialVault(keychainStore: keychain), engineClock: { clock.now })
     addTeardownBlock { self.shutdownAndCleanup(runtime, directory: directory) }
     let facts = startAndWait(runtime, expecting: .running)
     XCTAssertTrue(facts.identityReady)
@@ -1441,12 +1445,16 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       return
     }
 
-    // Advance the injected identity clock past the session TTL, then go
-    // through the REAL shared suspend + resume chain.
+    let database = try XCTUnwrap(ownedDatabase)
+    guard case .success = performAndWait(runtime, {
+      _ = try database.execute("UPDATE host_access_sessions SET revoked_at=created_at")
+    }) else {
+      return XCTFail("could not revoke the isolated fixture session")
+    }
     clock.advance(by: 43_200_000 + 1_000)
     XCTAssertEqual(
       suspendAndWait(runtime, deadline: 5.0), .drained,
-      "the expired session still suspends and drains for real")
+      "the revoked session still suspends and drains for real")
     runtime.resumeFromBackground()
     // The resume succeeds; revalidation finds no usable identity: the facts
     // must settle to honestly-unavailable (never a reopen).
@@ -1456,30 +1464,26 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
     wait(
       for: [XCTNSPredicateExpectation(predicate: unavailable, object: nil)], timeout: 15)
-    let expiredFacts = runtime.facts()
-    XCTAssertFalse(expiredFacts.identityReady, "the expired session is not identity-ready")
-    XCTAssertEqual(expiredFacts.engineStatus, "unavailable")
-    // EXACT honest reason (4C1R4 finding 1): the actual shared engine
-    // returns the valid JSON fragment `null` for the expired session — a
-    // misclassification like identity_view_invalid is a parsing bug, not an
-    // acceptable alternative here.
+    let revokedFacts = runtime.facts()
+    XCTAssertFalse(revokedFacts.identityReady)
+    XCTAssertEqual(revokedFacts.engineStatus, "unavailable")
     XCTAssertEqual(
-      expiredFacts.engineReason, "identity_absent",
+      revokedFacts.engineReason, "identity_absent",
       "the honest sanitized absence reason for an actual `null` account view")
-    XCTAssertNil(expiredFacts.lifecycleFailureCode, "expiry is not a lifecycle failure")
-    XCTAssertEqual(expiredFacts.admission, "suspended", "readiness must not reopen")
+    XCTAssertNil(revokedFacts.lifecycleFailureCode)
+    XCTAssertEqual(revokedFacts.admission, "suspended")
 
     // Identity operations stay honestly unavailable — including bootstrap
     // (no automatic rebootstrap, ever).
     switch invokeAndWait(runtime, entry: "owner.current", payloadJSON: "null") {
     case .success:
-      XCTFail("identity operations stay closed with the expired session")
+      XCTFail("identity operations stay closed with the revoked session")
     case .failure(let error):
       XCTAssertEqual(hostErrorCode(error), .hostSuspended)
     }
     switch invokeAndWait(runtime, entry: "owner.bootstrap", payloadJSON: "null") {
     case .success:
-      XCTFail("the runtime must not rebootstrap an expired identity")
+      XCTFail("the runtime must not rebootstrap a revoked identity")
     case .failure(let error):
       XCTAssertEqual(hostErrorCode(error), .hostSuspended)
     }
@@ -1490,24 +1494,19 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     XCTAssertEqual(runtime.facts().admission, "suspended")
   }
 
-  func testCorruptedOwnerBindingIsRefusedHonestlyAtBootstrap() throws {
-    // Phase 4C1R4 finding 2a: the ACTUAL shared local default refuses an
-    // INCONSISTENT persisted owner binding BEFORE any projection — the
-    // second runtime's real bootstrap fails with the shared engine's typed
-    // entry failure (trusted_entry_failed). That honest refusal is the
-    // correct behavior and is pinned here as-is; it is NOT a readiness
-    // classification (see the ownerUser-null test below for that).
+  func testCorruptedDeviceKeyPreventsHostStartup() throws {
     let (container, directory) = try makeRealContainer("runtime-4c1r4-owner-corrupt")
-    let first = makeRuntime("runtime-4c1r4-owner-corrupt", container: container)
+    let keychain = makeTestKeychain(label: "runtime-4c1r4-owner-corrupt")
+    let first = makeRuntime("runtime-4c1r4-owner-corrupt", container: container, keychainStore: keychain)
     XCTAssertTrue(startAndWait(first, expecting: .running).identityReady)
     XCTAssertEqual(shutdownAndWait(first), .closed)
 
-    // Owned-fixture surgery: dangle the persisted owner binding directly.
+    // An existing owner requires proof from its original device key.
     let database = try KeeSqliteDatabase(path: container.databaseURL.path)
     do {
       _ = try database.execute(
-        "UPDATE identity_accounts SET owner_user_id = ?",
-        params: [.text("dangling-owner-fixture")]
+        "UPDATE host_device_keys SET sealed_key = ?",
+        params: [.text("corrupted-device-key-fixture")]
       )
     } catch {
       XCTFail("fixture schema surgery failed (documented schema drifted?): \(error)")
@@ -1529,30 +1528,19 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       // runtime below still works, its own teardown owns the final cleanup.
     }
 
-    let second = makeRuntime("runtime-4c1r4-owner-corrupt-2", container: container)
+    let second = makeRuntime("runtime-4c1r4-owner-corrupt-2", container: container, keychainStore: keychain)
     addTeardownBlock { self.shutdownAndCleanup(second, directory: directory) }
     let facts = startAndWait(second, expecting: .running)
     XCTAssertFalse(
       facts.identityReady, "a corrupted owner binding can never be identity-ready")
     XCTAssertEqual(facts.engineStatus, "unavailable")
-    // The ACTUAL typed shared refusal reason observed from the real
-    // bootstrap attempt — the shared owner validates consistency before any
-    // projection, and this test pins that honest behavior.
     XCTAssertEqual(
-      facts.engineReason, "trusted_entry_failed",
-      "the honest typed bootstrap refusal for the corrupted binding: \(facts.engineReason)")
+      facts.engineReason, "trusted_facility_invalid",
+      "the host must refuse to adopt an owner with an unreadable device key")
+    XCTAssertFalse(facts.sqliteOpen)
   }
 
-  func testOwnerProjectionAbsenceKeepsIdentityUnready() throws {
-    // Phase 4C1R4 finding 2b: the DOCUMENTED ownerUser:null view. One REAL
-    // runtime bootstraps and reaches ready; THEN owned-fixture surgery on
-    // the live database (a second SQLite connection, no fake engine
-    // responses) nulls the persisted owner binding. The real
-    // suspend/resume/revalidation cycle then exercises the ACTUAL shared
-    // code path — resolve(token) still reads the account/session while
-    // ownerUser(accountId) finds no owner user — so owner.current returns
-    // a real view with ownerUser null and the runtime must publish
-    // owner_projection_unavailable, never ready, never a reopen.
+  func testRevokedOwnerSessionKeepsIdentityUnready() throws {
     let (container, directory) = try makeRealContainer("runtime-4c1r4-owner-null")
     // Owned-queue injected-DB fixture (as originally requested): capture the
     // ACTUAL owned KeeSqliteDatabase the runtime constructs and forward it
@@ -1572,17 +1560,14 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     addTeardownBlock { self.shutdownAndCleanup(runtime, directory: directory) }
     XCTAssertTrue(startAndWait(runtime, expecting: .running).identityReady)
 
-    // Owned-fixture surgery ON THE OWNER QUEUE/CONNECTION, AFTER the real
-    // bootstrap: null the persisted owner binding through the captured live
-    // handle (a genuine schema write, no fake engine view).
     guard let database = ownedDatabase else {
       XCTFail("the injected edge factory must capture the owned database")
       return
     }
     switch performAndWait(runtime, {
       _ = try database.execute(
-        "UPDATE identity_accounts SET owner_user_id = ?",
-        params: [.null]
+        "UPDATE host_access_sessions SET revoked_at = ?",
+        params: [.text(ISO8601DateFormatter().string(from: Date()))]
       )
     }) {
     case .success:
@@ -1592,12 +1577,10 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
       return
     }
 
-    // The real suspend/resume cycle forces revalidation through the actual
-    // shared owner.current (the cached session token is cleared by the
-    // shared onResume, so this is a genuine fresh resolve).
+    // Foreground admission must revalidate the revoked session.
     XCTAssertEqual(
       suspendAndWait(runtime, deadline: 10.0), .drained,
-      "the owner-null account still suspends and drains for real")
+      "the runtime must still suspend and drain")
     runtime.resumeFromBackground()
     let unready = NSPredicate { _, _ in
       let live = runtime.facts()
@@ -1605,11 +1588,11 @@ final class KeeTrustedRuntimeAsyncTests: XCTestCase {
     }
     wait(for: [XCTNSPredicateExpectation(predicate: unready, object: nil)], timeout: 15)
     let facts = runtime.facts()
-    XCTAssertFalse(facts.identityReady, "a null owner projection is never identity-ready")
+    XCTAssertFalse(facts.identityReady)
     XCTAssertEqual(facts.engineStatus, "unavailable")
     XCTAssertEqual(
-      facts.engineReason, "owner_projection_unavailable",
-      "the honest sanitized reason for the actual ownerUser:null view: \(facts.engineReason)")
+      facts.engineReason, "identity_absent",
+      "the revoked session cannot revalidate: \(facts.engineReason)")
     XCTAssertEqual(facts.admission, "suspended", "readiness must not reopen")
     XCTAssertNil(facts.lifecycleFailureCode, "this is not a lifecycle failure")
   }

@@ -1,6 +1,6 @@
 /**
  * @keeco/interaction-contracts — form-factor independent contracts for the
- * Browser-use / Computer-use plugin system (design §6, WP02).
+ * Browser-use / Computer-use plugin system.
  *
  * Pure types, schemas, error taxonomy and negotiation rules. Browser-safe:
  * the only dependency is Zod; no Node builtins, no Cordis, no database, no

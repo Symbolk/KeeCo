@@ -22,6 +22,7 @@ export interface ChartPointLabel {
 export interface DisplayChart {
   kind: ChartKind;
   title?: string | undefined;
+  titleSourceDeleted?: boolean | undefined;
   titleStyle?: ChartTextStyle | undefined;
   highlightCategory?: string | undefined;
   showValues?: boolean | undefined;
@@ -59,9 +60,14 @@ export interface DisplayChart {
       }
     | undefined;
   categories: string[];
+  /** Names of the series whose value or category references broke (`#REF!`).
+   * Their cached values are a historical snapshot only: the renderer skips
+   * them and shows a data-source-deleted notice instead. */
+  deletedSources?: string[] | undefined;
   series: Array<{
     name: string;
     values: number[];
+    broken?: boolean | undefined;
     color: string;
     width?: number | undefined;
   }>;
@@ -234,12 +240,23 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         xmlText(tx && directChildren(tx, NS.chart, 'v')[0]) ??
         xmlText(tx) ??
         `系列 ${index + 1}`;
-      const values = cacheValues(
-        elementsByNs(series, NS.chart, 'numCache')[0] ?? elementsByNs(series, NS.chart, 'val')[0],
-        'v'
-      )
-        .map((item) => Number(item))
-        .map((item) => (Number.isFinite(item) ? item : 0));
+      // A `#REF!` in a series value or category reference means the source
+      // range is gone - usually the worksheet it read was deleted. Excel keeps
+      // the cached values in the file as a historical snapshot, but they must
+      // never be drawn as current data again: the series renders empty and
+      // the chart carries a data-source-deleted notice instead.
+      const broken =
+        brokenReference(elementsByNs(series, NS.chart, 'val')[0]) ||
+        brokenReference(elementsByNs(series, NS.chart, 'cat')[0]);
+      const values = broken
+        ? []
+        : cacheValues(
+            elementsByNs(series, NS.chart, 'numCache')[0] ??
+              elementsByNs(series, NS.chart, 'val')[0],
+            'v'
+          )
+            .map((item) => Number(item))
+            .map((item) => (Number.isFinite(item) ? item : 0));
       const properties = directChildren(series, NS.chart, 'spPr')[0];
       const fill = properties && directChildren(properties, NS.drawing, 'solidFill')[0];
       const line = properties && directChildren(properties, NS.drawing, 'ln')[0];
@@ -254,6 +271,7 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
       return {
         name: name.trim() || `系列 ${index + 1}`,
         values,
+        broken,
         color:
           colorValue(colorNode, resolveColor) ??
           (color && /^[0-9A-Fa-f]{6}$/.test(color)
@@ -262,7 +280,23 @@ function seriesOf(plot: XmlElement, resolveColor?: ResolveColor): DisplayChart['
         ...(width ? { width: Number(width) / 12700 } : {})
       };
     })
-    .filter((series) => series.values.length);
+    .filter((series) => series.values.length > 0 || series.broken === true);
+}
+
+/** Whether a reference host (series values, categories, title) carries a
+ * `#REF!` formula: the range it read no longer exists. */
+function brokenReference(host: XmlElement | undefined): boolean {
+  if (!host) return false;
+  for (const formula of elementsByNs(host, NS.chart, 'f'))
+    // Quoted sheet names, string literals and external workbook names can
+    // contain the same text without carrying an Excel reference error.
+    if (
+      xmlText(formula)
+        .replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\[[^\]]*\]/g, '')
+        .includes('#REF!')
+    )
+      return true;
+  return false;
 }
 
 export function parseChart(
@@ -307,13 +341,19 @@ export function parseChart(
   if (!series.length) return undefined;
   const firstSeries = elementsByNs(host, NS.chart, 'ser')[0];
   const categoryHost = firstSeries && elementsByNs(firstSeries, NS.chart, 'cat')[0];
-  const categories = cacheValues(
-    categoryHost && (elementsByNs(categoryHost, NS.chart, 'strCache')[0] ?? categoryHost),
-    'v'
-  );
+  const categories = brokenReference(categoryHost)
+    ? []
+    : cacheValues(
+        categoryHost && (elementsByNs(categoryHost, NS.chart, 'strCache')[0] ?? categoryHost),
+        'v'
+      );
   const width = Math.max(...series.map((item) => item.values.length), categories.length);
   const titleNode = elementsByNs(chartRoot, NS.chart, 'title')[0];
-  const title = xmlText(titleNode).trim() || undefined;
+  // A title that read the deleted range keeps only its cached text; drawing
+  // that text as the current title would present stale data, so a broken
+  // title reference drops the title and the chart keeps the notice instead.
+  const titleBroken = brokenReference(titleNode);
+  const title = (titleBroken ? undefined : xmlText(titleNode).trim()) || undefined;
   const titleStyle = textStyle(titleNode, resolveColor);
   const dataLabels = parseDataLabels(host, firstSeries, resolveColor);
   const hasLabels =
@@ -429,9 +469,15 @@ export function parseChart(
         }
       : undefined,
     categories: Array.from({ length: width }, (_, index) => categories[index] || `${index + 1}`),
+    titleSourceDeleted: titleBroken || undefined,
+    deletedSources: series.some((item) => item.broken)
+      ? series.filter((item) => item.broken).map((item) => item.name)
+      : undefined,
     series: series.map((item) => ({
       ...item,
-      values: Array.from({ length: width }, (_, index) => item.values[index] ?? 0)
+      values: item.broken
+        ? []
+        : Array.from({ length: width }, (_, index) => item.values[index] ?? 0)
     }))
   };
 }

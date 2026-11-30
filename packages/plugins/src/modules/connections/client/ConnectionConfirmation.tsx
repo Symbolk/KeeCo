@@ -74,8 +74,7 @@ export function ConnectionConfirmation({
         'account-connection',
         'local-peer-connections',
         'connections-view',
-        'peer-session-navigation',
-        'kee-remote-sessions'
+        'peer-session-navigation'
       ].map((key) => client.invalidateQueries({ queryKey: [key] }))
     );
     await client.invalidateQueries({
@@ -412,17 +411,15 @@ export function ConnectionConfirmation({
                     {interfaceCopy('同时连接账号')} · {new URL(parsed.serviceOrigin).host}
                   </Checkbox>
                 )}
-                <ul className="connection-scan-notes">
-                  <li>
-                    {interfaceCopy(
-                      parsed.kind === 'account'
-                        ? '个人资料不会自动上传。'
-                        : repairAddress
-                          ? '此设备的网络地址已变化，确认后将核验原配对。'
-                          : '请在对方设备确认，文件和会话需另行授权。'
-                    )}
-                  </li>
-                </ul>
+                <p className="connection-scan-notes">
+                  {interfaceCopy(
+                    parsed.kind === 'account'
+                      ? '此设备将用该账号访问有权限的会话。'
+                      : repairAddress
+                        ? '设备地址已变更，确认后将核对原连接。'
+                        : '请在对方设备上确认连接。'
+                  )}
+                </p>
               </>
             )}
             {!preview && busy && (

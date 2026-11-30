@@ -1,5 +1,5 @@
 /**
- * Local runtime capability projection wiring (A05, design T12 / U04).
+ * Local runtime capability projection wiring.
  *
  * `GET /api/v1/system/local-runtime` is the personal-local server's own
  * capability projection (contracts `localRuntimeStatusSchema`). This module is
@@ -96,7 +96,7 @@ export interface CapabilityLimitation {
 }
 
 /**
- * The maintenance block rendered as facts, not promises (S23). Every field
+ * The maintenance block rendered as facts, not promises. Every field
  * maps 1:1 to `LocalMaintenanceStatus`; nothing here infers a recovery point,
  * an offsite copy, or a "recent backup" that the server did not measure.
  */

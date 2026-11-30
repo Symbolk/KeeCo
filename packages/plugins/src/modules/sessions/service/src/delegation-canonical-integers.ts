@@ -18,7 +18,7 @@
  * (the pg twins route their BIGINT string parsing through it).
  */
 
-/** Deterministic refusal of a non-canonical integer (R22). */
+/** Deterministic refusal of a non-canonical integer. */
 export class DelegationNonCanonicalIntegerError extends Error {
   constructor(
     message: string,

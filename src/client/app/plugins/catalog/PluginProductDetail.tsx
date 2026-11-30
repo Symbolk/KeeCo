@@ -164,7 +164,7 @@ export function PluginProductDetail({
         <>
           {lifecycleActions}
           {onTry && examples[0] && (
-            <Button color="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
+            <Button type="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
               {interfaceCopy('立即试用')}
             </Button>
           )}
@@ -172,7 +172,10 @@ export function PluginProductDetail({
             <div key={action.code}>
               <Button
                 autoInsertSpace={false}
-                type={action.code === 'install' || action.code === 'import' ? 'primary' : 'text'}
+                {...(action.code === 'install' || action.code === 'import'
+                  ? { type: 'primary' as const }
+                  : { variant: 'outlined' as const })}
+                danger={action.code === 'uninstall'}
                 disabled={!action.executable || pendingAction}
                 loading={pendingAction && action.code === 'install'}
                 onClick={() => onAction?.(action.code)}

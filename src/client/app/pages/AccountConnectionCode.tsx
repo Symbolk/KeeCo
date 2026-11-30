@@ -1,8 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ConnectionQRCode } from '@keeco/plugins/connections/client/ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Copy, ScanLine } from 'lucide-react';
-import { Alert, Button, Dropdown, Modal, copyTextToClipboard } from '@keeco/components/basic';
+import { Copy, ScanLine } from 'lucide-react';
+import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -116,35 +116,20 @@ export function AccountConnectionCode() {
         footer={
           active ? (
             <>
-              <Dropdown
+              <Button
+                variant="outlined"
+                icon={<Copy size={16} aria-hidden="true" />}
                 disabled={busy}
-                trigger={['click']}
-                menu={{
-                  items: [
-                    {
-                      key: 'copy',
-                      icon: <Copy size={16} aria-hidden="true" />,
-                      label: interfaceCopy('复制连接码')
-                    }
-                  ],
-                  onClick: () =>
-                    void run(async () => {
-                      if (!(await copyTextToClipboard(active.qrCode ?? active.authorizationCode)))
-                        throw new Error('复制失败，请重试。');
-                      setCopied(true);
-                    })
-                }}
+                onClick={() =>
+                  void run(async () => {
+                    if (!(await copyTextToClipboard(active.qrCode ?? active.authorizationCode)))
+                      throw new Error('复制失败，请重试。');
+                    setCopied(true);
+                  })
+                }
               >
-                <Button
-                  variant="outlined"
-                  icon={<ChevronDown size={14} />}
-                  iconPlacement="end"
-                  aria-haspopup="menu"
-                  disabled={busy}
-                >
-                  {interfaceCopy('无法扫码')}
-                </Button>
-              </Dropdown>
+                {interfaceCopy('复制连接码')}
+              </Button>
               <Button variant="outlined" danger loading={busy} onClick={() => void run(revoke)}>
                 {interfaceCopy('撤销连接码')}
               </Button>
@@ -191,15 +176,13 @@ export function AccountConnectionCode() {
                 )}
               </dl>
               {active ? (
-                <ul className="connection-scan-notes">
-                  <li>{interfaceCopy('用另一台设备的 KeeCo 扫码确认。')}</li>
-                  <li>{interfaceCopy('应用可使用此账号已授权的企业资源。')}</li>
-                </ul>
+                <div className="connection-scan-notes">
+                  <p>{interfaceCopy('在另一台设备上扫码或输入连接码。')}</p>
+                  <p>{interfaceCopy('此设备将用你的账号访问有权限的会话和企业资源。')}</p>
+                </div>
               ) : retired ? (
                 <StatusNotice as="p" tone={state === 'used' ? 'info' : 'warning'} role="status">
-                  {interfaceCopy(
-                    state === 'used' ? '连接码已使用，请在设备上查看连接结果。' : '连接码已撤销'
-                  )}
+                  {interfaceCopy(state === 'used' ? '连接码已使用' : '连接码已撤销')}
                 </StatusNotice>
               ) : (
                 <StatusNotice as="p" tone="warning" role="status">
@@ -208,7 +191,7 @@ export function AccountConnectionCode() {
               )}
               {statusError && (
                 <StatusNotice as="p" tone="warning" role="status">
-                  {interfaceCopy('暂时无法核验连接码状态，正在重试。')}
+                  {interfaceCopy('正在重试读取连接码状态…')}
                 </StatusNotice>
               )}
               {active && copied && (

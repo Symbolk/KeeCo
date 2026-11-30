@@ -43,7 +43,6 @@ import {
   verifyConnectionInstance,
   type ApplicationPermissionScope
 } from '@keeco/execution-plane';
-import { CompanionResidencyError } from '@keeco/h2h';
 import {
   LocalOwnerManagementAuthority,
   ManagementSessionService,
@@ -139,6 +138,7 @@ import {
 import {
   PluginLifecycleWriter,
   SqliteDelegationCommands,
+  SqliteSessionPeerAccess,
   SqliteSessionHandoff,
   SqliteSyncReplicas,
   readingPositionOf,
@@ -148,10 +148,6 @@ import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { z } from 'zod';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 import { BundleSession } from './bundle-session.js';
-import {
-  LocalCompanionGoalMigration,
-  registerLocalCompanionGoals
-} from './companion-local-goals.js';
 import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import {
   installedFeishuCalendarAuthorization,
@@ -181,8 +177,7 @@ import { LocalBootstrapProofs } from './local-host-auth.js';
 import {
   detectMcpClientInstallations,
   frameworkMcpConnections,
-  localMcpListenerScan,
-  readFrameworkMcpSnapshot
+  localMcpListenerScan
 } from './local-mcp-discovery.js';
 import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
 import { localMeetingAuthority } from './local-meeting-authority.js';
@@ -205,6 +200,7 @@ import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
+import { installedMemoryGuide } from './memory-guide.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -300,6 +296,7 @@ import {
   applicationDomain,
   applicationDomains,
   applicationPolicyCapability,
+  supportsPeerProjectFileCall,
   automaticCodingContextStrategy,
   boundModelToAgentOptions,
   catalogInvocationResolver,
@@ -342,7 +339,6 @@ import {
   type PersonalLocalBridgedRunRouter,
   type PersonalLocalModelTargetOptions
 } from '@keeco/execution-plane';
-import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
 import { ModuleResolver } from '@keeco/harness';
 import { SqliteHighlights } from '@keeco/highlights';
 import {
@@ -484,7 +480,6 @@ import {
   ProjectError,
   SessionEventReader,
   SessionItemProjection,
-  SessionPolicy,
   SessionPreviewHub,
   SessionTitles,
   SqliteProjects,
@@ -524,7 +519,6 @@ import {
   SqliteDelegationOutboxStore,
   SqliteDelegationUsageStore,
   SqliteHandoffStore,
-  SqlitePersonalCompanion,
   SqliteSessionResourceStore,
   SqliteSyncStateStore,
   SyncService,
@@ -589,12 +583,6 @@ import {
 } from './builtin-bundles.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
-import { CompanionNotifications } from './companion-notifications.js';
-import {
-  PersistentCompanionSettings,
-  manualCompanionRuntime,
-  registerCompanionSettingsRoutes
-} from './companion-settings.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
 import { registerCordisAdmission } from './cordis-admission.js';
@@ -627,12 +615,7 @@ import { mountFeishuConnection } from './feishu-connection.js';
 import { registerHighlightsRoutes } from './highlights.js';
 import { createHostKeyProviderFromArgv } from './host-key-provider.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
-import { registerKeeConnections } from './kee/connections.js';
-import { keeWorkspacePlugin } from './kee/plugin.js';
-import { registerKeeWorkspace } from './kee/routes.js';
-import { KeeSigningIdentity } from './kee/signing.js';
-import { KeeStore } from './kee/store.js';
-import { registerKeeSync } from './kee/sync.js';
+import { retireKeeWorkspace } from './kee-workspace-retirement.js';
 import { registerLocalAccountConnection } from './local-account-connection.js';
 import { registerLocalAccountResources } from './local-account-resources.js';
 import { mountLocalAgentAttachments } from './local-agent-attachments.js';
@@ -661,7 +644,7 @@ import { createDelegationSourceReader } from './local-delegation-sources.js';
 import { localDirectoryAuthority } from './local-directory-authority.js';
 import { mountLocalDocumentFiles } from './local-document-files.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
-import { localFileArtifacts } from './local-file-artifacts.js';
+import { localFileArtifacts, readLocalReport } from './local-file-artifacts.js';
 import { coreFilesPermissionScope, localFilesAuthority } from './local-files-authority.js';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { createLocalGraphPort } from './local-graph.js';
@@ -693,7 +676,6 @@ import {
   createLocalSessionAutoCompaction,
   createLocalSessionMaintenanceSourceValidator
 } from './local-session-compaction.js';
-import { SqliteSessionMemoryStore } from './local-session-memory.js';
 import {
   createSqliteOfficeUseAuthorizer,
   verifySessionDocumentReferences
@@ -716,7 +698,6 @@ import {
   registerOutboundEnrollmentRoutes
 } from './outbound-enrollment.js';
 import { registerPeerConnectionRoutes } from './peer-connections.js';
-import { registerPersonalCompanionRoutes } from './personal-companion.js';
 import { registerPersonalContactRoutes } from './personal-contacts.js';
 import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
 import { createPluginBriefContext } from './plugin-brief-context.js';
@@ -1033,10 +1014,6 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
     meetingCode?: string
   ): Promise<import('@keeco/contracts').MeetingLaunchReceipt | void>;
   systemCalendar?: import('@keeco/contracts').SystemCalendarPort;
-  companionNotificationsAvailable?(): Promise<boolean>;
-  syncCompanionNotifications?(
-    batch: import('@keeco/contracts').CompanionNotificationBatch
-  ): Promise<import('@keeco/contracts').CompanionNotificationReceipt>;
   syncAgendaReminders?(
     batch: import('@keeco/contracts').AgendaReminderBatch
   ): Promise<import('@keeco/contracts').AgendaReminderReceipt>;
@@ -2551,8 +2528,6 @@ export async function startPersonalLocal(
       ? { fetchImpl: options.outboundEnrollment.fetchImpl }
       : {})
   });
-  const companionStore = await PersistentCompanionSettings.sqlite(database);
-
   const resolveActor = createLocalActorResolver(database);
   actorResolution.resolve = resolveActor;
   const externalSkillPackages = externalSkillPackageAccess(
@@ -2945,16 +2920,10 @@ export async function startPersonalLocal(
   }
   const connections = runtime.context.connections.service;
   const connectorRuns = runtime.context.personalLocalRuns;
-  const connectionActorActive = async (
+  const localExecutionOwnerActive = async (
     principal: import('@keeco/agent-runtime').ExecutionPrincipal
   ) => {
-    // Peer delegations require their own live grant check before this path can admit them.
-    if (
-      !principal.localOwnerAuthentication ||
-      principal.accountAuthentication ||
-      principal.peerAccess
-    )
-      return false;
+    if (!principal.localOwnerAuthentication || principal.accountAuthentication) return false;
     const current = await owners.current().catch(() => null);
     return (
       !!current &&
@@ -2964,6 +2933,9 @@ export async function startPersonalLocal(
       current.userId === principal.subject.id
     );
   };
+  const connectionActorActive = async (
+    principal: import('@keeco/agent-runtime').ExecutionPrincipal
+  ) => !principal.peerAccess && (await localExecutionOwnerActive(principal));
   if (connectorRuns) {
     const authority = createConnectorRunAuthorityPlugin({
       store: connectorRuns.store,
@@ -3022,6 +2994,12 @@ export async function startPersonalLocal(
   const staticRoot =
     options.staticRoot ??
     staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+  // Dev can finish building the docs after the API starts. The packaged backend
+  // always has a staged client next to the documentation directory.
+  const documentationDirectory = resolvePath(
+    staticRoot ?? resolvePath(moduleDir, '../../../dist/client'),
+    '../documentation'
+  );
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
@@ -3045,6 +3023,7 @@ export async function startPersonalLocal(
     owners,
     resolveActor,
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
+    documentationDirectory,
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
   for (const warning of configurationDeprecations(config)) app.log.warn(warning);
@@ -3056,7 +3035,8 @@ export async function startPersonalLocal(
     async () =>
       (await managementStores.tenants.list({ status: 'active' })).map((tenant) => ({
         id: String(tenant.id),
-        name: String(tenant.name)
+        name: String(tenant.name),
+        ...(typeof tenant.kind === 'string' ? { kind: tenant.kind } : {})
       }))
   );
   if (options.hostProfile !== 'mobile') {
@@ -3506,14 +3486,6 @@ export async function startPersonalLocal(
       }
     });
   }
-  const companion = new H2hService(runtime.context, null, config.runtime.workspaceId, {
-    sessions: new SqlitePersonalCompanion(database, sessions.store, config.runtime.workspaceId),
-    policy: companionPolicyReader(
-      async (sql, values) => (await database.query(sql, values)).rows,
-      'local-owner'
-    )
-  });
-  runtime.agentContext.addContributor(companion.context);
   const notificationAuthority = localNotificationsAuthority({
     plugin: () => notificationPlugin,
     authorization: runtime.context.authorization,
@@ -3553,27 +3525,24 @@ export async function startPersonalLocal(
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
     options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
-  const pluginMcpSharing =
-    options.hostProfile !== 'mobile'
-      ? await registerPluginMcpSharing(app, {
-          frameworkHome,
-          codexProfile: frameworkCodexProfile,
-          db: database,
-          current: () => owners.current(),
-          authorization: runtime.context.authorization,
-          principal: async (owner) => ({
-            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-            kind: 'local-owner',
-            scope: { tenantId: owner.tenantId, userId: owner.userId }
-          }),
-          memory: sharedMemoryMcp(database, runtimePluginControls, () =>
-            !memoryTarget?.clientOnly() && runtime.context.get('memory')?.available
-              ? localMemory?.core
-              : undefined
-          ),
-          plugins: sharedPlugins
-        })
-      : undefined;
+  const pluginMcpSharing = memoryTarget
+    ? await registerPluginMcpSharing(app, {
+        frameworkHome,
+        codexProfile: frameworkCodexProfile,
+        db: database,
+        current: () => owners.current(),
+        authorization: runtime.context.authorization,
+        principal: async (owner) => ({
+          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+          kind: 'local-owner',
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }),
+        memory: sharedMemoryMcp(database, runtimePluginControls, memoryTarget.serverControl, () =>
+          runtime.context.get('memory')?.available ? localMemory?.core : undefined
+        ),
+        plugins: sharedPlugins
+      })
+    : undefined;
   const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(database)
     : undefined;
@@ -4319,51 +4288,6 @@ export async function startPersonalLocal(
   app.addHook('onClose', async () => {
     await stopTodoReminders?.();
   });
-  const companionNotifications = CompanionNotifications.sqlite(database, {
-    notifications: notificationProducer,
-    ...(options.hostKey?.syncCompanionNotifications
-      ? {
-          system: {
-            actor: async () => {
-              const actor = await resolveActor();
-              return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
-            },
-            available: () =>
-              options.hostKey!.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-            sync: (batch: import('@keeco/contracts').CompanionNotificationBatch) =>
-              options.hostKey!.syncCompanionNotifications!(batch)
-          }
-        }
-      : {}),
-    readable: (actor, sessionId) => companion.read(actor, sessionId),
-    onError: (error) => app.log.warn({ err: error }, 'companion notification delivery failed')
-  });
-  let companionModels: import('@keeco/h2h').CompanionRuntimePorts['model'] | undefined;
-  registerCompanionSettingsRoutes(app, {
-    service: new CompanionSettingsService(
-      companionStore,
-      manualCompanionRuntime({
-        inAppNotifications: true,
-        systemNotifications: () =>
-          options.hostKey?.companionNotificationsAvailable?.() ?? Promise.resolve(false),
-        notificationFailure: async (accountId) => {
-          const actor = await resolveActor();
-          if (actor?.ownerId !== accountId) return false;
-          const result = await database.query(
-            `SELECT d.status FROM notification_system_delivery d
-          JOIN app_notifications n ON n.id=d.notification_id WHERE n.tenant_id=? AND n.user_id=?
-          ORDER BY d.attempted_at DESC,n.id DESC LIMIT 1`,
-            [actor.tenantId, actor.userId]
-          );
-          return result.rows[0]?.status === 'failed';
-        },
-        available: async () => Boolean(companionModels && localTools),
-        model: (account, selection) =>
-          companionModels?.(account, selection) ?? Promise.resolve(null)
-      })
-    ),
-    subjectId: (request) => request.localActor?.ownerId
-  });
   registerHighlightsRoutes(app, {
     service: await SqliteHighlights.open(database, projects, sessions.store),
     discovery: null,
@@ -4535,7 +4459,6 @@ export async function startPersonalLocal(
   }
 
   let localTools: NativeAgentTools | undefined;
-  let companionGoalMigration: LocalCompanionGoalMigration | null = null;
   let revisionTasks: LocalRevisionTasks | undefined;
   let localSessionCapabilities:
     Awaited<ReturnType<typeof openLocalSessionCapabilities>> | undefined;
@@ -4896,72 +4819,14 @@ export async function startPersonalLocal(
     unavailable: () => new SessionApplicationUnavailable()
   });
   const sessionApplicationGuard = sessionApplicationGuardOf(sessionPluginPolicy);
-  const keeStore = new KeeStore(
-    database,
-    sessionApplicationGuard,
-    !!runtime.context.personalLocalRuns
-  );
-  const keeFiber = runtime.context.plugin(
-    keeWorkspacePlugin(keeStore, resolveActor, (actor, prompt, id, signal, check) =>
-      generateDefaultOwnerText(actor, prompt, id, signal, check, 'json_object')
-    )
-  );
-  await keeFiber;
-  const keeOwner = await resolveActor();
-  if (keeOwner) await keeStore.identity(keeOwner);
-  const keeSigningIdentity = new KeeSigningIdentity(database, outboundSealer);
-  const keeSessionPolicy = new SessionPolicy({ store: sessions.store });
-  const keeCloud = new ConnectedPeerSessions({
+  await retireKeeWorkspace(database);
+  const cloudPeerSessions = new ConnectedPeerSessions({
     links: remoteCloudLinks,
     credentials: deviceTrust,
     verifyInstance: (link) =>
       verifyConnectionInstance(link, options.outboundEnrollment?.fetchImpl ?? fetch),
     fetchImpl: options.outboundEnrollment?.fetchImpl ?? fetch
   });
-  const canReadKeeSession = async (actor: LocalActor, id: string) => {
-    if (!sessionApplicationGuard) return false;
-    return sessionApplicationGuard
-      .withPermissions(
-        actor,
-        ['sessions.read'],
-        async () =>
-          !!(await keeSessionPolicy.readingPosition(actor, id, {
-            type: 'human',
-            id: actor.userId
-          }))
-      )
-      .catch(() => false);
-  };
-  await registerKeeConnections(
-    app,
-    database,
-    keeStore,
-    keeSigningIdentity,
-    async (request, packet) => {
-      const service = runtime.context.get('peerConnections')?.service;
-      if (!service) throw new Error('kee_connections_unavailable');
-      const token = readSessionToken(request.headers.cookie, config.identity.cookieName) ?? '';
-      return service.command(token, 'sessions-request', packet);
-    },
-    (owner, packet) => keeCloud.request(owner, packet),
-    canReadKeeSession
-  );
-  const keeMemory = await SqliteSessionMemoryStore.open(database);
-  await registerKeeSync(app, database, keeStore, keeSigningIdentity, {
-    current: resolveActor,
-    cloud: keeCloud,
-    memory: keeMemory,
-    canRead: canReadKeeSession
-  });
-  registerKeeWorkspace(
-    app,
-    keeStore,
-    async (actor, sessionId) =>
-      !!(await keeSessionPolicy.readingPosition(actor, sessionId, {
-        type: 'human',
-        id: actor.userId
-      }))
-  );
   const meetingApplication = localMeetingAuthority({
     plugin: () => meetingPlugin,
     owner: () => owners.current(),
@@ -5664,11 +5529,10 @@ export async function startPersonalLocal(
     : undefined;
   if (hostedMemory) app.addHook('onClose', () => hostedMemory.close());
   const memoryServer =
-    pluginMcpSharing && memoryTarget
+    pluginMcpSharing && memoryTarget && hostedMemory
       ? createMemoryServerHost({
           target: memoryTarget,
           hosted: hostedMemory,
-          controls: runtimePluginControls,
           listener: pluginMcpSharing,
           currentOwner: () => owners.current(),
           coordinate: database.coordinate.bind(database),
@@ -5684,7 +5548,9 @@ export async function startPersonalLocal(
             localMcp?.memoryConnectionIssue(actor, id, url),
           connect: async (actor, id, url, consent, version) =>
             localMcp?.connectMemory(actor, id, url, consent, version),
-          engineAvailable: () => !!runtime.context.get('memory')?.available,
+          available: () => !!localMcp,
+          legacyCoreActive: async () =>
+            (await runtimePluginControls.view(memoryProjection.key)).active,
           restoreFailed: (error, step) => {
             const { code } = (error ?? {}) as { code?: unknown };
             app.log.warn(
@@ -5703,6 +5569,7 @@ export async function startPersonalLocal(
   ) => {
     pluginPlatform = await openLocalPluginHost({
       workspaceId: config.runtime.workspaceId,
+      runtimeControls: runtimePluginControls,
       mcpRegistry: {
         outbound: (actor) =>
           recentRegistryCalls(
@@ -5719,37 +5586,6 @@ export async function startPersonalLocal(
                 pluginClientNames: await pluginMcpSharing.clientConfigNames(ownerId),
                 calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
-              syncFramework: (ownerId, framework, register) =>
-                database.coordinate(`framework-mcp:${ownerId}:${framework}`, async () => {
-                  const { peers, registrations } = await readFrameworkMcpSnapshot(
-                    frameworkHome,
-                    frameworkCodexProfile,
-                    framework,
-                    config.mcp?.executables
-                  );
-                  const pluginClients =
-                    (await pluginMcpSharing.clientConfigNames(ownerId))[framework] ?? [];
-                  const previous = await frameworkMcpRegistry.list(ownerId);
-                  const sources = [];
-                  for (const peer of peers) {
-                    if (pluginClients.includes(peer.name)) {
-                      // Preserve the receipt of a previously synchronized connector without importing it again.
-                      const old = previous.find(
-                        (item) => item.framework === framework && item.name === peer.name
-                      );
-                      if (old?.installationId)
-                        sources.push({ ...peer, installationId: old.installationId });
-                      continue;
-                    }
-                    const registration = registrations.get(peer.name);
-                    const installationId = registration && (await register(registration));
-                    sources.push(installationId ? { ...peer, installationId } : peer);
-                  }
-                  await frameworkMcpRegistry.replace(ownerId, framework, sources);
-                  return {
-                    count: sources.filter((peer) => !pluginClients.includes(peer.name)).length
-                  };
-                }),
               installations: async () =>
                 detectMcpClientInstallations(
                   (await externalDiscovery?.scan()) ?? [],
@@ -6134,7 +5970,7 @@ export async function startPersonalLocal(
       retained?: ApplicationPermissionScope,
       exact = false
     ) => {
-      if (!(await connectionActorActive(principal))) return null;
+      if (!(await localExecutionOwnerActive(principal))) return null;
       const domain = applicationDomain(capability);
       const ownerId = principal.localOwnerAuthentication?.ownerId;
       if (!ownerId || !domain || !(domain in pluginScopes)) return null;
@@ -6145,13 +5981,21 @@ export async function startPersonalLocal(
         exact
       );
     };
+    const runApplicationScope = async (
+      run: import('@keeco/agent-runtime').RunRecord,
+      capability: string,
+      retained?: ApplicationPermissionScope,
+      exact = false
+    ) => {
+      const principal = run.binding?.principal;
+      if (!principal || (principal.peerAccess && !supportsPeerProjectFileCall(capability)))
+        return null;
+      return currentApplicationScope(principal, capability, retained, exact);
+    };
     const applicationDeclarations = await SqliteApplicationPermissionDeclarations.open(
       database,
       runs.store,
-      async (run, capability, retained) => {
-        if (!run.binding) return null;
-        return currentApplicationScope(run.binding.principal, capability, retained);
-      },
+      runApplicationScope,
       Object.keys(pluginScopes).map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
@@ -6163,17 +6007,17 @@ export async function startPersonalLocal(
       })),
       resolveDataSourceDependencies,
       async (request, capability, retained) =>
-        currentApplicationScope(request.principal, capability, retained)
+        request.principal.peerAccess
+          ? null
+          : currentApplicationScope(request.principal, capability, retained)
     );
     applicationDeclarations.bindInstallationPredicates(async (capability, scope) => {
       const domain = applicationDomain(capability);
       if (!domain || !(domain in pluginScopes)) throw new Error('plugin_contribution_unavailable');
       return pluginScopes[domain as keyof typeof pluginScopes]!.predicates(capability, scope);
     });
-    applicationDeclarations.bindReadRecovery(async (run, capability, original) =>
-      run.binding
-        ? currentApplicationScope(run.binding.principal, capability, original, true)
-        : null
+    applicationDeclarations.bindReadRecovery((run, capability, original) =>
+      runApplicationScope(run, capability, original, true)
     );
     localPermissions.attachApplications(applicationDeclarations);
     localPermissions.bindSessionOwnership(
@@ -7549,6 +7393,8 @@ export async function startPersonalLocal(
       community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
+      memoryGuide: (actor, service) =>
+        installedMemoryGuide(localMcp?.session, actor, 'trusted-local', service),
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,
@@ -7687,7 +7533,11 @@ export async function startPersonalLocal(
                     });
                   return localWorkflows.debugExecutions.create(input);
                 }
-              }
+              },
+              workflowUsage: (tenantId: string, workflowIds: readonly string[]) =>
+                localWorkflows
+                  ? localWorkflows.executions.usageByWorkflow(tenantId, workflowIds)
+                  : Promise.resolve(new Map())
             }
           : {}),
         actor: resolveActor
@@ -7713,7 +7563,6 @@ export async function startPersonalLocal(
           : {})
       });
     }
-    if (localAgents) await localPermissionStorage?.migrateNativeExecutors();
     if (localAgents && secrets) {
       const authoringGovernance = {
         ...(await localModelGovernance(database)),
@@ -7729,6 +7578,11 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        controls: runtimePluginControls,
+        publishCreationTools: (tools) => {
+          if (tools.length) localTools?.registerOwnedContributions(tools);
+          sessionPluginContexts.invalidate();
+        },
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
           connectedModels,
@@ -8176,7 +8030,6 @@ export async function startPersonalLocal(
           ? {
               ...localSessionCapabilities,
               ...(revisionTasks ? { revisionTasks } : {}),
-              h2h: companion,
               remoteDelegation: {
                 continuation: async (run, input) => {
                   if (!peerDelegation) throw new Error('run_continuation_unavailable');
@@ -9746,7 +9599,6 @@ export async function startPersonalLocal(
             if (agent === null) return null;
             real = createAgentRunSessionExecutionPort({
               refreshHistory: createLocalDataHistoryRefresh(validateMaintenanceSources),
-              h2h: companion,
               ...(localModelRouting
                 ? {
                     modelSelection: localModelRouting
@@ -10148,7 +10000,6 @@ export async function startPersonalLocal(
     onRoutesReady: (routes) => {
       peerSessionRoutes = routes;
     },
-    personalCompanion: companion.sessions,
     context: sessionContext,
     ...(localData ? { commandPlugins } : {}),
     ...(secrets
@@ -10191,32 +10042,6 @@ export async function startPersonalLocal(
         }
     }
   });
-  registerPersonalCompanionRoutes(
-    app,
-    null,
-    config.runtime.workspaceId,
-    sessionService,
-    companion,
-    {
-      actor: (request) => request.localActor ?? null,
-      canStartGreeting: async (_actor, request) => {
-        const accountId = request.localActor?.ownerId;
-        if (!accountId || (await keeStore.homeSource(accountId)) || !request.localActor)
-          return false;
-        await keeStore.identity(request.localActor);
-        return !!(await companionModels?.(accountId, { mode: 'account-default' }));
-      },
-      failed: async (inputId) =>
-        (
-          await database.query(
-            `SELECT 1 FROM session_inputs i
-      LEFT JOIN agent_runs r ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
-      WHERE i.id=? AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
-            [inputId]
-          )
-        ).rows.length > 0
-    }
-  );
   const nativeStatus =
     externalDiscovery && nativeCatalogLinks && externalStore
       ? new NativeRunningAgents({
@@ -10391,13 +10216,9 @@ export async function startPersonalLocal(
     await runtime.context.inject(['peerConnections'], async (ctx) => {
       const peer = ctx.peerConnections.service;
       const closePeerSessions = await localPeerSessions({
-        kee: keeStore,
-        keeIdentity: (id) => keeSigningIdentity.publicIdentity(id),
-        signKeeRead: keeSigningIdentity.signRead.bind(keeSigningIdentity),
-        memory: keeMemory,
         attachments: new DocumentHostAttachments(artifacts, meta),
         peer,
-        clouds: keeCloud,
+        clouds: cloudPeerSessions,
         db: database,
         routes,
         ...(localSessionCapabilities ? { questions: localSessionCapabilities.genui } : {}),
@@ -10416,6 +10237,12 @@ export async function startPersonalLocal(
           async (evidence) => {
             const result = PeerSessionBindingSchema.safeParse(evidence);
             return result.success && peer.authorization.permitsSession(result.data);
+          },
+          (evidence) => {
+            const result = PeerSessionBindingSchema.safeParse(evidence);
+            return result.success
+              ? SqliteSessionPeerAccess.commitGuard(result.data, 'input.submit')
+              : null;
           }
         );
         ctx.effect(() => unbind);
@@ -10449,19 +10276,11 @@ export async function startPersonalLocal(
       await runtime.context.plugin(knowledgeAutomationResources(knowledgePlans, resolveActor));
     if (localAutomation && localMemory)
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
-    let companionRecovery: Promise<void> | undefined;
-    let companionNotificationPump: Promise<void> | undefined;
     let capabilityRevisionWork: Promise<void> | undefined;
     let bridgeAdoption: Promise<void> | undefined;
-    let nextCompanionRecoveryAt = 0;
     app.addHook('onClose', async () => {
       await sessionLoop?.stop();
-      await Promise.all([
-        companionRecovery,
-        companionNotificationPump,
-        capabilityRevisionWork,
-        bridgeAdoption
-      ]);
+      await Promise.all([capabilityRevisionWork, bridgeAdoption]);
     });
     sessionLoop = createPersonalLocalSessionLoop({
       ...(pluginLifecycle
@@ -10560,20 +10379,6 @@ export async function startPersonalLocal(
         }
       },
       recoverCapabilities: async () => {
-        const migration = companionGoalMigration;
-        if (migration && !companionRecovery && performance.now() >= nextCompanionRecoveryAt) {
-          // A cloud retry can outlast a session pump pass. Keep it single-flight
-          // without delaying run recovery or dispatch.
-          nextCompanionRecoveryAt = performance.now() + 5_000;
-          companionRecovery = (async () => {
-            const actor = await resolveActor();
-            if (actor?.ownerId) await migration.recover({ ...actor, ownerId: actor.ownerId });
-          })()
-            .catch((err: unknown) => app.log.warn({ err }, 'companion goal recovery failed'))
-            .finally(() => {
-              companionRecovery = undefined;
-            });
-        }
         // Keep slow session capability recovery & document revision reads off the ready-run dispatch path.
         if (localSessionCapabilities || revisionTasks) {
           capabilityRevisionWork ??= (async () => {
@@ -10587,13 +10392,6 @@ export async function startPersonalLocal(
               capabilityRevisionWork = undefined;
             });
         }
-        // Keep desktop notification IPC off the ready-run dispatch path.
-        companionNotificationPump ??= companionNotifications
-          .pump()
-          .catch((err: unknown) => app.log.warn({ err }, 'companion notification pump failed'))
-          .finally(() => {
-            companionNotificationPump = undefined;
-          });
       },
       ...(localSessionCapabilities ? { artifacts: localSessionCapabilities.artifacts } : {}),
       ...(localSteer ? { steer: localSteer } : {}),
@@ -10617,22 +10415,24 @@ export async function startPersonalLocal(
     sessionLoop.start();
     sessionLoop.kick();
   }
+  const requestFilesAuthority = (request: FastifyRequest) => {
+    const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+    if (!localFileAdmission || principal?.kind !== 'local-owner')
+      throw Object.assign(new Error('文件服务暂不可用。'), {
+        statusCode: 503,
+        applicationPublicMessage: '文件服务暂不可用。'
+      });
+    return { admission: localFileAdmission, invocation: { kind: 'human' as const, principal } };
+  };
   mountLocalArtifactRoutes(app, {
     service: artifacts,
     forRequest: (request, actor) => {
-      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-      if (!localFileAdmission || principal?.kind !== 'local-owner')
-        throw Object.assign(new Error('文件服务暂不可用。'), {
-          statusCode: 503,
-          applicationPublicMessage: '文件服务暂不可用。'
-        });
-      return localFileArtifacts(
-        artifacts,
-        meta,
-        localFileAdmission,
-        { kind: 'human', principal },
-        actor
-      );
+      const { admission, invocation } = requestFilesAuthority(request);
+      return localFileArtifacts(artifacts, meta, admission, invocation, actor);
+    },
+    withReportRead: (request, actor, id, read) => {
+      const { admission, invocation } = requestFilesAuthority(request);
+      return readLocalReport(meta, admission, invocation, actor, id, read);
     }
   });
   mountLocalAgentAttachments(
@@ -10728,25 +10528,6 @@ export async function startPersonalLocal(
   if (secrets) {
     const catalog = runtime.context.personalLocalModelCatalog.catalog;
     const modelService = localModelService!;
-    companionModels = async (accountId, selection) => {
-      const actor = await resolveActor();
-      if (!actor || actor.ownerId !== accountId) return null;
-      const catalogActor = { ...actor, admin: false };
-      const id =
-        selection.mode === 'fixed'
-          ? selection.modelId
-          : (await connectedModels.defaultView(catalogActor, modelService, catalog))
-              .effectiveModelId;
-      if (!id) return null;
-      const rows = [
-        ...(await modelService.listModelsForUser(catalogActor, 'execution', 'language')),
-        ...(await connectedModels.views(
-          { tenantId: actor.tenantId, userId: actor.userId },
-          'language'
-        ))
-      ];
-      return rows.some((row) => row.id === id || row.modelId === id) ? id : null;
-    };
     registerRuntimeModeRoutes(app, {
       resolveActor: (request) => request.localActor,
       resolveReadiness: async (actor) =>
@@ -10918,43 +10699,6 @@ export async function startPersonalLocal(
       ? {}
       : { timeoutMs: options.outboundEnrollment.timeoutMs })
   });
-  companionGoalMigration = new LocalCompanionGoalMigration({
-    db: database,
-    sessions: sessions.store,
-    settings: companionStore,
-    links: new SqliteAccountConnections(database, outboundSealer),
-    credentials: deviceTrust,
-    assertIdle: async (actor, id) => {
-      if (!runtime.context.personalLocalRuns)
-        throw new CompanionResidencyError('companion_goal_unsettled');
-      try {
-        await runtime.context.personalLocalRuns.store.assertSessionAuthorityHandoffReady(
-          actor.tenantId,
-          id
-        );
-      } catch {
-        throw new CompanionResidencyError('companion_goal_unsettled');
-      }
-    },
-    capture: async (actor, id) => {
-      const session = await sessions.store.getSession(actor, id);
-      const members = await sessions.store.listMemberships(actor, id);
-      const position = session && readingPositionOf(session, members, 'human', actor.userId);
-      if (!position) throw new CompanionResidencyError('companion_goal_not_migratable');
-      const snapshot = await sessionContext.buildSnapshot(actor, id, { position });
-      const content = await sessionContentReferences(snapshot.sections, (attachment) =>
-        sessionAttachments.metadata(actor, attachment)
-      );
-      if (content.contentRefs.length)
-        throw new CompanionResidencyError('companion_goal_dependencies_unavailable');
-      return content.sections.map((section) => `[${section.role}]\n${section.text}`).join('\n\n');
-    },
-    ...(options.outboundEnrollment?.fetchImpl
-      ? { fetchImpl: options.outboundEnrollment.fetchImpl }
-      : {})
-  });
-  await companionGoalMigration.initialize();
-  registerLocalCompanionGoals(app, companionGoalMigration);
   registerLocalAccountConnection(app, {
     flow: () => {
       if (!runtime.context.enterpriseLink) throw new PluginUnavailableError('KeeCo 企业连接');
@@ -11694,9 +11438,6 @@ export async function startPersonalLocal(
         // before the runtime closes it — a pass in flight is waited out, and
         // its half-written pair can never outlive the process.
         await maintenance.stop();
-        // Kee owns an asynchronous inbox drain on the owner database. Stop it
-        // before HTTP/plugin teardown and the runtime's storage owner disposal.
-        await keeFiber.dispose();
         await app.close();
         if (delegationAuthorization !== null) {
           delegationAuthorization.close();

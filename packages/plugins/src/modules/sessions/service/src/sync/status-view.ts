@@ -72,7 +72,7 @@ export interface SyncCheckpointView {
   readonly cursorAuthorizationGeneration: string | null;
   /** Committed watermark, for display only; never trusted as authority. */
   readonly watermark: string | null;
-  /** Current-generation mismatch: the next pull will rebuild (S05/S15). */
+  /** Current-generation mismatch: the next pull will rebuild. */
   readonly stale: boolean;
   readonly undecodable: boolean;
   /**
@@ -82,7 +82,7 @@ export interface SyncCheckpointView {
   readonly lastCommittedAt: string | null;
   /**
    * Older than tombstone retention, so the swept deletions can no longer be
-   * delivered incrementally; the next pull must rebuild from a snapshot (S06).
+   * delivered incrementally; the next pull must rebuild from a snapshot.
    */
   readonly expired: boolean;
   readonly offlineWindow: {

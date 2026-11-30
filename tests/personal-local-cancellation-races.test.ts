@@ -39,7 +39,7 @@ const iso = (date: Date) => date.toISOString();
  *
  * Store-level cancel convergence (canceling → canceled receipt on the legacy
  * dispatch loop) is asserted in tests/personal-local-run-store.test.ts; the
- * delegation cancel-first barrier (R17) in tests/personal-local-delegation-inbox.test.ts.
+ * delegation cancel-first barrier in tests/personal-local-delegation-inbox.test.ts.
  */
 describe('execution: personal local cancellation races (bridge takeover, receipts, approvals)', () => {
   let directory: string;
@@ -115,8 +115,8 @@ describe('execution: personal local cancellation races (bridge takeover, receipt
     directory = await mkdtemp(join(tmpdir(), 'keeco-cancel-races-'));
     database = await SqliteDatabase.open(join(directory, 'authority.db'));
     store = await SqliteRunStore.open(database);
-    // A03's session-log tables (verbatim) so revalidateRun's h2h EXISTS
-    // resolves at prepare time — the port fails closed without them.
+    // A03's session-log tables (verbatim) so revalidateRun's agent-execution
+    // alias lookup resolves at prepare time — the port fails closed without them.
     await database.transaction([
       {
         sql: `CREATE TABLE IF NOT EXISTS runtime_sessions (

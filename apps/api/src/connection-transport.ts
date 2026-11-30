@@ -235,7 +235,7 @@ export function registerConnectionTransportRoutes(
         deviceKey: body.deviceKey,
         metadata: body.metadata,
         // endpointHint passthrough (A02 batch 8 ruling (b), 03b wiring): the
-        // port validates it before the attempt burn (H07) and learns it as
+        // port validates it before the attempt burn and learns it as
         // source='pairing' with the identity it creates — the route never
         // interprets the value, it only forwards it.
         ...(body.endpointHint === undefined ? {} : { endpointHint: body.endpointHint })
@@ -290,7 +290,7 @@ export function registerConnectionTransportRoutes(
     const body = parse(request, reply, deviceCredentialStatusRequestSchema, request.body);
     if (!body) return reply;
     try {
-      // Unknown key ⇒ null with 200: no existence leak either way (I07).
+      // Unknown key ⇒ null with 200: no existence leak either way.
       return await deviceTrust.deviceCredentialStatus({ deviceKey: body.deviceKey });
     } catch (error) {
       failWith(request, reply, error);

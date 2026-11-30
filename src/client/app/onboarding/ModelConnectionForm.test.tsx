@@ -9,6 +9,7 @@ import {
 } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { ApiError } from '@keeco/shared/api/errors';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
 
@@ -216,14 +217,17 @@ it('uses the visible protocol choice for discovery and verification without losi
     'anthropic.messages'
   );
   fireEvent.click(screen.getByText('Friendly · model-a'));
-  // Stop at catalog creation. This test only checks the submitted configuration.
-  vi.mocked(selfMaasCatalogApi.create).mockRejectedValueOnce(new Error('catalog unavailable'));
+  vi.mocked(selfMaasCatalogApi.create).mockRejectedValueOnce(
+    new ApiError(503, 'catalog unavailable')
+  );
   fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
       expect.objectContaining({ protocol: 'anthropic.messages', upstreamModelId: 'model-a' })
     )
   );
+  await screen.findByText(/添加模型.*HTTP 503/);
+  expect(checkModelReadiness).not.toHaveBeenCalled();
 });
 
 it('shows an empty directory distinctly and leaves manual entry available', async () => {
@@ -474,6 +478,36 @@ it('shows a clicked provider as a connection panel with its known models', async
   const created = vi.mocked(selfMaasCatalogApi.create).mock.calls[0]?.[0];
   expect(created).not.toHaveProperty('contextLength');
   expect(created).not.toHaveProperty('protocolCapabilities');
+});
+
+it('verifies the enabled model from the provider panel without a model input field', async () => {
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
+  vi.mocked(checkModelReadiness).mockResolvedValueOnce({ status: 'unavailable' } as ModelReadiness);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          chatSetup
+          fixedChoice="custom"
+          embedded
+          existingProvider={provider}
+          storageKey="provider-panel-chat"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('switch', { name: '启用 model-b' }));
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  await waitFor(() => expect(checkModelReadiness).toHaveBeenCalledWith('catalog-1'));
+  expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+    expect.objectContaining({ upstreamModelId: 'model-b' })
+  );
 });
 
 it('updates switch state on a saved connection without creating another provider', async () => {

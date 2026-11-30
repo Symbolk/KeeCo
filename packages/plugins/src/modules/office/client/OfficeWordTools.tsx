@@ -83,6 +83,8 @@ export function OfficeWordTools({
   tocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  viewLayout,
+  onViewLayout,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -110,6 +112,9 @@ export function OfficeWordTools({
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  /** Reading layout of the page canvas; the saved document is unaffected. */
+  viewLayout?: 'pages' | 'continuous' | 'web';
+  onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -350,9 +355,24 @@ export function OfficeWordTools({
         label: interfaceCopy('视图'),
         children: [
           { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
-          { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
-          { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
-          { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
+          {
+            key: 'layout:web',
+            label: (viewLayout === 'web' ? '✓ ' : '') + interfaceCopy('Web版式'),
+            icon: Globe,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:continuous',
+            label: (viewLayout === 'continuous' ? '✓ ' : '') + interfaceCopy('连页视图'),
+            icon: Files,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:pages',
+            label: (viewLayout === 'pages' ? '✓ ' : '') + interfaceCopy('分页视图'),
+            icon: File,
+            disabled: !onViewLayout
+          },
           {
             key: 'outline',
             label: expanded
@@ -387,6 +407,10 @@ export function OfficeWordTools({
         return;
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key.startsWith('layout:')) {
+        onViewLayout?.(key.slice('layout:'.length) as 'pages' | 'continuous' | 'web');
+        return;
+      }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (locked) return;
       const [kind, value] = key.split(':');

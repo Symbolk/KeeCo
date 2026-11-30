@@ -2,6 +2,7 @@ import { Blob as NodeBlob } from 'node:buffer';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
+  FileTextPreview,
   FileVisualPreview,
   parseDelimitedText
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
@@ -252,11 +253,34 @@ it('reports large files before loading and handles quoted CSV cells and multilin
   );
   await waitFor(() => expect(failure).toHaveBeenCalled());
   expect(load).not.toHaveBeenCalled();
-  expect(parseDelimitedText('name,value\r\n"a,b","one\ntwo"\r\nlast,"say ""hi"""')).toEqual([
-    ['name', 'value'],
+  expect(
+    parseDelimitedText('\uFEFF"name, label",value\r\n"a,b","one\ntwo"\r\nlast,"say ""hi"""')
+  ).toEqual([
+    ['name, label', 'value'],
     ['a,b', 'one\ntwo'],
     ['last', 'say "hi"']
   ]);
+});
+
+it('keeps literal quotes and subsequent rows visible in TSV preview', () => {
+  render(
+    <FileTextPreview
+      name="inventory.tsv"
+      kind="table"
+      text={'item\tstatus\n15" monitor\tin stock\nkeyboard\tsold out'}
+    />
+  );
+
+  expect(screen.getAllByRole('row')).toHaveLength(3);
+  expect(screen.getByRole('cell', { name: '15" monitor' })).toBeTruthy();
+  expect(screen.getByRole('cell', { name: 'sold out' })).toBeTruthy();
+});
+
+it('renders a final CSV row containing an empty quoted field', () => {
+  render(<FileTextPreview name="notes.csv" kind="table" text={'note\r\n""'} />);
+
+  expect(screen.getAllByRole('row')).toHaveLength(2);
+  expect(screen.getByRole('cell').textContent).toBe('');
 });
 
 it('opens mutable Markdown in the shared editor even when the directory includes a preview snippet', async () => {

@@ -2,8 +2,13 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { sessionPluginLifecycleSchema } from '@keeco/contracts';
 import { discussionAuthor } from './discussionAuthor';
-import { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
+import {
+  memberActivityRows,
+  MemberJoinCard,
+  type MemberActivityRow
+} from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
@@ -17,7 +22,15 @@ import {
   sessionCapabilityRefusalText,
   toolFailureText
 } from './executionFailure';
-import { callFamily, record, savedPageMessages } from './callPresentation';
+import {
+  callFamily,
+  decodeCallValue,
+  officeCallReceipt,
+  officeFileName,
+  record,
+  savedPageMessages
+} from './callPresentation';
+import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
@@ -67,11 +80,12 @@ import {
 import {
   ConversationAssembler,
   ConversationRegistry,
-  type ConversationDefinition
+  type ConversationDefinition,
+  type ConversationNode
 } from '@keeco/session/conversation';
 import { ProcessNodeContent } from './ProcessNodeContent';
 import { PluginProcessRow } from './PluginProcessRow';
-import { sessionPluginRows } from './pluginSessionModel';
+import { sessionPluginRows, type SessionPluginRow } from './pluginSessionModel';
 import {
   ArrowDown,
   CircleAlert,
@@ -85,7 +99,12 @@ import {
 } from 'lucide-react';
 import RunTree from './RunTree';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
-import { parallelDelegations, presentCall, directCallChildren } from './callPresentation';
+import {
+  parallelDelegations,
+  presentCall,
+  directCallChildren,
+  hasPendingApproval
+} from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
 import ConversationProcessFlow from './ConversationProcessFlow';
 import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
@@ -95,7 +114,7 @@ import {
   ToolDraftCard,
   TurnLiveStatus,
   TurnTokenUsage,
-  turnRuntimeInfo
+  type TurnRuntimeSummary
 } from './LiveActivity';
 import {
   presentationEntries,
@@ -162,6 +181,8 @@ interface SessionTimelineProps {
   connectionRequests?: readonly ConnectionInteractionView[];
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
+  approvalsByItemId?: ReadonlyMap<string, readonly ApprovalRequest[]>;
+  renderApprovalInteraction?: (approvals: readonly ApprovalRequest[]) => ReactNode;
   renderInteraction?: (itemId: string) => ReactNode;
   /** Whether plugins may show their own view below a call row. */
   callExtensions?: boolean;
@@ -1122,6 +1143,7 @@ function AgentTurn({
   toolPreviews,
   projectId,
   onOpenArtifact,
+  runtime,
   background = false,
   compact = false,
   hoistLivePlan = false,
@@ -1133,6 +1155,7 @@ function AgentTurn({
   showInlineProgress?: boolean;
   profile?: { name: string; avatarUrl?: string };
   toolPreviews?: ReadonlySet<string>;
+  runtime?: TurnRuntimeSummary | undefined;
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry, projectFileAction?: ProjectFileAction) => JSX.Element | null;
   projectId?: string | null | undefined;
@@ -1172,6 +1195,7 @@ function AgentTurn({
       live={live}
       startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
+      runtime={runtime ?? EMPTY_TURN_RUNTIME}
       state={state}
       items={items}
     />
@@ -1283,71 +1307,427 @@ const readingAnchorAttributes = ['data-process-item-id', 'data-item-id', 'data-c
 const readingAnchorSelector = readingAnchorAttributes
   .map((attribute) => `[${attribute}]`)
   .join(', ');
-const EMPTY_MEMBER_ROWS: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]> =
-  new Map();
+const EMPTY_MEMBER_ROWS: ReadonlyMap<string, MemberActivityRow> = new Map();
 const EMPTY_TOOL_PREVIEWS: ReadonlySet<string> = new Set();
+const EMPTY_CONVERSATION_BY_ID: ReadonlyMap<string, ConversationNode> = new Map();
+const EMPTY_PLUGINS_BY_ITEM_ID: ReadonlyMap<string, SessionPluginRow> = new Map();
+interface RoundFailureCards {
+  retained: ReadonlySet<string>;
+  runs: ReadonlySet<string>;
+  taskReports: ReadonlyMap<string, 'delivered' | 'missing'>;
+}
+const EMPTY_FAILURE_CARDS: RoundFailureCards = {
+  retained: new Set(),
+  runs: new Set(),
+  taskReports: new Map()
+};
+const EMPTY_ITEM_MAP: ReadonlyMap<string, SessionItemView> = new Map();
+const EMPTY_DELIVERED_FILES_BY_RUN: ReadonlyMap<string, string[]> = new Map();
+const EMPTY_SAVED_PAGES: ReadonlyMap<string, string> = new Map();
+const EMPTY_PARALLEL: ReadonlySet<string> = new Set();
+const EMPTY_APPROVALS_BY_ITEM_ID: ReadonlyMap<string, readonly ApprovalRequest[]> = new Map();
+const EMPTY_RUN_STATES: ReadonlyMap<string, boolean> = new Map();
+const EMPTY_RUNTIME_BY_TURN_KEY: ReadonlyMap<string, TurnRuntimeSummary> = new Map();
+const EMPTY_TURN_RUNTIME: TurnRuntimeSummary = {};
+const EMPTY_SETTLED_STATE_BASE: SessionViewState = {
+  status: 'ready',
+  session: null,
+  control: null,
+  role: null,
+  inputs: [],
+  liveRun: null,
+  eventHead: 0,
+  items: {},
+  itemOrder: [],
+  itemsBehind: false,
+  previews: {},
+  policyRevision: 0,
+  connection: 'live',
+  needsResync: false
+};
+const EMPTY_FORK_ORIGIN: NonNullable<SessionView['forkOrigin']> = {
+  sourceSessionId: null,
+  sourceTitle: null,
+  throughSeq: 0,
+  inheritedMessages: 0
+};
+const AUTOMATION_TASK_LOOKUP_TOOLS = new Set([
+  'automation.get',
+  'automation.list',
+  'automation.create',
+  'automation.update',
+  'automation.pause',
+  'automation.resume'
+]);
+const AUTOMATION_MUTATING_TASK_TOOLS = new Set([
+  'automation.update',
+  'automation.pause',
+  'automation.resume',
+  'automation.delete'
+]);
+const SUCCEEDED_CALL_STATUSES = new Set(['succeeded', 'completed', 'ok']);
 
-interface PreviewTargetFacts {
-  hasAny: boolean;
-  ids: Set<string>;
-  anchors: Set<string>;
-  runIds: Set<string>;
-  hasUnscopedTool: boolean;
+interface RunRuntimeRecord {
+  modelName?: string | undefined;
+  modelOrder: number;
+  inputTokens?: number | undefined;
+  outputTokens?: number | undefined;
 }
 
-function collectPreviewTargetFacts(previews: SessionViewState['previews']): PreviewTargetFacts {
-  const ids = new Set<string>();
-  const anchors = new Set<string>();
-  const runIds = new Set<string>();
-  let hasUnscopedTool = false;
-  for (const [id, preview] of Object.entries(previews)) {
-    if (preview.modelRetry !== undefined) continue;
-    ids.add(id);
-    if (preview.anchorItemId) anchors.add(preview.anchorItemId);
-    if (preview.runId) runIds.add(preview.runId);
-    if (preview.tool && !preview.runId && !preview.anchorItemId) hasUnscopedTool = true;
-  }
-  return { hasAny: ids.size > 0, ids, anchors, runIds, hasUnscopedTool };
+interface RoundLookupIndex {
+  officeName(sessionId: string, documentId: string): string | undefined;
+  readonly indexByItemId: ReadonlyMap<string, number>;
+  readonly profileItemByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>;
+  readonly lastFailedToolByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly savedReadByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly childrenByParentId: ReadonlyMap<string, readonly SessionItemView[]>;
+  readonly runControlByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly callLookupRefsByItemId: ReadonlyMap<string, readonly SessionItemView[]>;
 }
 
-function entryTouchesPreview(entry: PresentationEntry, facts: PreviewTargetFacts): boolean {
-  if (entry.kind === 'preview') return true;
-  if (entry.kind === 'item') {
-    if (!facts.hasAny) return false;
-    const itemId = entry.item.itemId;
-    if (facts.ids.has(itemId) || facts.anchors.has(itemId)) return true;
-    const runId = payloadOf(entry.item).runId;
-    return typeof runId === 'string' && facts.runIds.has(runId);
+function summarizeTurnRuntime(
+  runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>,
+  runIds: readonly string[]
+): TurnRuntimeSummary | undefined {
+  if (runIds.length === 0) return undefined;
+  let modelName: string | undefined;
+  let modelOrder = -1;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+  const seenRunIds = new Set<string>();
+  for (const runId of runIds) {
+    if (seenRunIds.has(runId)) continue;
+    seenRunIds.add(runId);
+    const entry = runtimeByRunId.get(runId);
+    if (!entry) continue;
+    if (entry.modelName !== undefined && entry.modelOrder > modelOrder) {
+      modelOrder = entry.modelOrder;
+      modelName = entry.modelName;
+    }
+    if (entry.inputTokens !== undefined) {
+      inputTokens = (inputTokens ?? 0) + entry.inputTokens;
+    }
+    if (entry.outputTokens !== undefined) {
+      outputTokens = (outputTokens ?? 0) + entry.outputTokens;
+    }
   }
-  if (entry.running) return true;
-  if (!facts.hasAny) return false;
-  if (facts.hasUnscopedTool && !entry.process?.settled) return true;
-  if (entry.runIds?.some((id) => facts.runIds.has(id))) return true;
-  if (entry.answer && entryTouchesPreview(entry.answer, facts)) return true;
+  if (modelName === undefined && inputTokens === undefined && outputTokens === undefined) {
+    return undefined;
+  }
+  return {
+    ...(modelName !== undefined ? { modelName } : {}),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {})
+  };
+}
+
+function sameTurnRuntimeSummary(
+  a: TurnRuntimeSummary | undefined,
+  b: TurnRuntimeSummary | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a && !b) return true;
+  if (!a || !b) return false;
   return (
-    entry.inline.some((item) => entryTouchesPreview(item, facts)) ||
-    (entry.process?.entries.some((item) => entryTouchesPreview(item, facts)) ?? false) ||
-    entry.surfaces.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.files.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.notices.some((item) => entryTouchesPreview(item, facts))
+    a.modelName === b.modelName &&
+    a.inputTokens === b.inputTokens &&
+    a.outputTokens === b.outputTokens
   );
+}
+
+function unwrapAutomationOutput(item: SessionItemView, tool: string) {
+  const payload = record(item.payload);
+  if (
+    item.kind !== 'call' ||
+    payload?.tool !== tool ||
+    !SUCCEEDED_CALL_STATUSES.has(String(payload.status).toLowerCase())
+  )
+    return undefined;
+  const receipt = record(decodeCallValue(payload.receipt ?? payload.detail));
+  const output = record(decodeCallValue(receipt?.output));
+  if (output?.isError === true) return undefined;
+  return output && typeof output.isError === 'boolean' && Object.hasOwn(output, 'value')
+    ? record(decodeCallValue(output.value))
+    : output;
+}
+
+function buildRoundLookupIndex(
+  items: readonly SessionItemView[],
+  interfaceLanguage: string
+): RoundLookupIndex {
+  const indexByItemId = new Map<string, number>();
+  const profileItemByRunId = new Map<string, SessionItemView>();
+  const runtimeByRunId = new Map<string, RunRuntimeRecord>();
+  const lastFailedToolByRunId = new Map<string, SessionItemView>();
+  const savedReadByRunId = new Map<string, SessionItemView>();
+  const childrenByParentId = new Map<string, SessionItemView[]>();
+  const runControlByRunId = new Map<string, SessionItemView>();
+  const firstPluginByProvider = new Map<string, SessionItemView>();
+  const latestOfficeDocByKey = new Map<string, { item: SessionItemView; name: string }>();
+  const latestAutomationTaskByKey = new Map<string, SessionItemView>();
+  const latestAutomationAgentByKey = new Map<string, SessionItemView>();
+  const latestAutomationResourcesBySession = new Map<string, SessionItemView>();
+  const callItems: SessionItemView[] = [];
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
+    if (!indexByItemId.has(item.itemId)) indexByItemId.set(item.itemId, index);
+    const payload = record(item.payload);
+    if (typeof payload?.runId === 'string') {
+      const runId = payload.runId;
+      if (item.itemId === `run:${runId}`) {
+        runControlByRunId.set(runId, item);
+      }
+      if (!profileItemByRunId.has(runId)) {
+        if (record(payload.externalActivity)) {
+          profileItemByRunId.set(runId, item);
+        } else {
+          const profile = record(payload.agentProfile);
+          if (
+            typeof profile?.agentId === 'string' &&
+            typeof profile.name === 'string' &&
+            profile.name.trim()
+          ) {
+            profileItemByRunId.set(runId, item);
+          }
+        }
+      }
+    }
+    if (item.parentItemId) {
+      const children = childrenByParentId.get(item.parentItemId);
+      if (children) children.push(item);
+      else childrenByParentId.set(item.parentItemId, [item]);
+    }
+
+    if (payload?.pluginLifecycle !== undefined || payload?.lastEventType === 'plugin.applied') {
+      const title = typeof payload.title === 'string' ? payload.title : '';
+      const name = title.replace(/^(?:载入插件|加载插件|加载)\s*/, '');
+      if (title !== name && name && !firstPluginByProvider.has(name)) {
+        firstPluginByProvider.set(name, item);
+      }
+      const lifecycle = sessionPluginLifecycleSchema.safeParse(payload.pluginLifecycle);
+      const product = lifecycle.success ? lifecycle.data.product : undefined;
+      if (product) {
+        if (product.name && !firstPluginByProvider.has(product.name)) {
+          firstPluginByProvider.set(product.name, item);
+        }
+        if (product.packageKey && !firstPluginByProvider.has(product.packageKey)) {
+          firstPluginByProvider.set(product.packageKey, item);
+        }
+      }
+    }
+
+    if (item.kind !== 'call') continue;
+    callItems.push(item);
+
+    if (typeof payload?.runId === 'string') {
+      const callRunId = payload.runId;
+      const detail =
+        record(decodeCallValue(payload.receipt)) ?? record(decodeCallValue(payload.detail));
+      if (
+        payload.kind === 'model' ||
+        detail?.kind === 'model' ||
+        payload.tool === 'model.generate'
+      ) {
+        const modelName =
+          typeof payload.modelName === 'string' && payload.modelName.trim()
+            ? payload.modelName
+            : undefined;
+        const usage = record(detail?.usage);
+        const prompt = usage?.promptTokens;
+        const completion = usage?.completionTokens;
+        const input =
+          typeof prompt === 'number' && Number.isFinite(prompt) && prompt >= 0 ? prompt : undefined;
+        const output =
+          typeof completion === 'number' && Number.isFinite(completion) && completion >= 0
+            ? completion
+            : undefined;
+        if (modelName !== undefined || input !== undefined || output !== undefined) {
+          const existing = runtimeByRunId.get(callRunId);
+          if (existing) {
+            if (modelName !== undefined) {
+              existing.modelName = modelName;
+              existing.modelOrder = index;
+            }
+            if (input !== undefined) existing.inputTokens = (existing.inputTokens ?? 0) + input;
+            if (output !== undefined) existing.outputTokens = (existing.outputTokens ?? 0) + output;
+          } else {
+            runtimeByRunId.set(callRunId, {
+              ...(modelName !== undefined ? { modelName, modelOrder: index } : { modelOrder: -1 }),
+              ...(input !== undefined ? { inputTokens: input } : {}),
+              ...(output !== undefined ? { outputTokens: output } : {})
+            });
+          }
+        }
+      }
+      const callView = presentCall(item.payload);
+      if (callView.category !== 'model' && callView.status === 'failed')
+        lastFailedToolByRunId.set(callRunId, item);
+      if (
+        callView.identity === 'browser.read' &&
+        callView.status === 'succeeded' &&
+        typeof record(callView.output)?.text === 'string' &&
+        !!record(callView.output)?.text &&
+        !!payload.callId
+      ) {
+        savedReadByRunId.set(callRunId, item);
+      }
+    }
+
+    const statusLower = String(payload?.status).toLowerCase();
+    if (!SUCCEEDED_CALL_STATUSES.has(statusLower)) continue;
+
+    const officeReceipt = officeCallReceipt(payload);
+    if (officeReceipt) {
+      const output = record(officeReceipt.output);
+      const name = officeFileName(output);
+      if (typeof output?.documentId === 'string' && name) {
+        latestOfficeDocByKey.set(`${item.sessionId}\0${output.documentId}`, { item, name });
+      }
+    }
+
+    const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+    if (tool && AUTOMATION_TASK_LOOKUP_TOOLS.has(tool)) {
+      const output = unwrapAutomationOutput(item, tool);
+      if (output) {
+        const candidates = [output.task, ...(Array.isArray(output.tasks) ? output.tasks : [])];
+        for (const candidate of candidates) {
+          const task = record(candidate);
+          if (
+            typeof task?.id === 'string' &&
+            typeof task.definitionDigest === 'string' &&
+            typeof task.name === 'string' &&
+            task.name.trim()
+          ) {
+            latestAutomationTaskByKey.set(
+              `${item.sessionId}\0${task.id}\0${task.definitionDigest}`,
+              item
+            );
+          }
+        }
+      }
+    }
+
+    if (tool === 'automation.catalog') {
+      const output = unwrapAutomationOutput(item, 'automation.catalog');
+      if (Array.isArray(output?.agents)) {
+        for (const entry of output.agents) {
+          const agent = record(entry);
+          if (
+            typeof agent?.agentId === 'string' &&
+            typeof agent.name === 'string' &&
+            agent.name.trim()
+          ) {
+            latestAutomationAgentByKey.set(`${item.sessionId}\0${agent.agentId}`, item);
+          }
+        }
+      }
+      if (Array.isArray(output?.resources)) {
+        latestAutomationResourcesBySession.set(item.sessionId, item);
+      }
+    }
+  }
+
+  const callLookupRefsByItemId = new Map<string, readonly SessionItemView[]>();
+  const hasAutomationOrPluginOrOffice =
+    firstPluginByProvider.size > 0 ||
+    latestOfficeDocByKey.size > 0 ||
+    latestAutomationTaskByKey.size > 0 ||
+    latestAutomationAgentByKey.size > 0 ||
+    latestAutomationResourcesBySession.size > 0;
+
+  if (hasAutomationOrPluginOrOffice) {
+    for (const item of callItems) {
+      const payload = record(item.payload);
+      const refs: SessionItemView[] = [];
+      const seenRef = new Set<string>();
+      const pushRef = (candidate: SessionItemView | undefined) => {
+        if (!candidate || candidate === item || seenRef.has(candidate.itemId)) return;
+        seenRef.add(candidate.itemId);
+        refs.push(candidate);
+      };
+
+      const office = officeCallReceipt(payload);
+      if (office && latestOfficeDocByKey.size > 0) {
+        const params = record(decodeCallValue(office.parameters.arguments)) ?? office.parameters;
+        const documentId = params.documentId;
+        if (typeof documentId === 'string') {
+          pushRef(latestOfficeDocByKey.get(`${item.sessionId}\0${documentId}`)?.item);
+        }
+      }
+
+      if (
+        firstPluginByProvider.size > 0 &&
+        (payload?.toolDisplay !== undefined || payload?.activity !== undefined)
+      ) {
+        const provider = presentCall(item.payload, interfaceLanguage).provider;
+        if (provider) pushRef(firstPluginByProvider.get(provider));
+      }
+
+      const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+      if (
+        tool &&
+        (tool === 'automation.create' || AUTOMATION_MUTATING_TASK_TOOLS.has(tool)) &&
+        (approvalResultStatus(item.payload) !== null || hasPendingApproval(item.payload))
+      ) {
+        const viewInput = record(presentCall(item.payload, interfaceLanguage).input);
+        if (AUTOMATION_MUTATING_TASK_TOOLS.has(tool) && viewInput) {
+          if (
+            typeof viewInput.taskId === 'string' &&
+            typeof viewInput.expectedDefinitionDigest === 'string'
+          ) {
+            pushRef(
+              latestAutomationTaskByKey.get(
+                `${item.sessionId}\0${viewInput.taskId}\0${viewInput.expectedDefinitionDigest}`
+              )
+            );
+          }
+          if (tool === 'automation.update') {
+            const changes = record(viewInput.changes);
+            if (typeof changes?.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${changes.agentId}`));
+            }
+            if (Array.isArray(changes?.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        } else if (tool === 'automation.create') {
+          const task = record(viewInput?.task);
+          if (task) {
+            if (typeof task.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${task.agentId}`));
+            }
+            if (Array.isArray(task.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        }
+      }
+
+      if (refs.length > 0) callLookupRefsByItemId.set(item.itemId, refs);
+    }
+  }
+
+  return {
+    officeName(sessionId, documentId) {
+      return latestOfficeDocByKey.get(`${sessionId}\0${documentId}`)?.name;
+    },
+    indexByItemId,
+    profileItemByRunId,
+    runtimeByRunId,
+    savedReadByRunId,
+    lastFailedToolByRunId,
+    childrenByParentId,
+    runControlByRunId,
+    callLookupRefsByItemId
+  };
 }
 
 interface TimelineRoundData {
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
-}
-
-function roundIsLive(
-  round: TimelineRoundData,
-  awaitingTurn: TurnEntry | undefined,
-  isLastRound: boolean,
-  facts: PreviewTargetFacts
-): boolean {
-  if (isLastRound && awaitingTurn) return true;
-  if (facts.hasAny && round.head && facts.anchors.has(round.head.itemId)) return true;
-  return round.entries.some((entry) => entryTouchesPreview(entry, facts));
 }
 
 function renderBranchButton(params: {
@@ -1447,7 +1827,7 @@ function renderUserActions(params: {
 function renderTurnActions(params: {
   turn: TurnEntry;
   presentation: 'full' | 'assistant' | 'member';
-  items: readonly SessionItemView[];
+  runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
   onBranch?: ((from: BranchFrom) => void) | undefined;
   draft: boolean;
@@ -1455,8 +1835,17 @@ function renderTurnActions(params: {
   branching?: string | undefined;
   restoring?: number | undefined;
 }): ReactNode {
-  const { turn, presentation, items, state, onBranch, draft, remoteSession, branching, restoring } =
-    params;
+  const {
+    turn,
+    presentation,
+    runtime,
+    state,
+    onBranch,
+    draft,
+    remoteSession,
+    branching,
+    restoring
+  } = params;
   if (presentation === 'assistant') return null;
   const reply = turn.answer?.kind === 'item' ? turn.answer.item : undefined;
   const answer = reply && payloadOf(reply);
@@ -1464,7 +1853,7 @@ function renderTurnActions(params: {
   const feedbackItemId =
     (reply?.process?.kind === 'run' && reply.process.resultItemId) || reply?.itemId;
   const text = answer?.text ?? answer?.summary;
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.usageRunIds ?? []);
+  const { modelName, inputTokens, outputTokens } = runtime ?? {};
   const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
   const usage = hasUsage ? (
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1509,6 +1898,7 @@ function renderTurnActions(params: {
 }
 
 interface SessionRoundRowProps {
+  officeName: RoundLookupIndex['officeName'] | undefined;
   round: TimelineRoundData;
   sessionKey: string;
   showPin: boolean;
@@ -1518,26 +1908,20 @@ interface SessionRoundRowProps {
   items: readonly SessionItemView[];
   receivedPreviews: Record<string, string>;
   toolPreviews: ReadonlySet<string>;
-  conversationById: ReadonlyMap<
-    string,
-    ReturnType<typeof assembleSessionConversation>['nodes'][number]
-  >;
-  pluginsByItemId: ReadonlyMap<string, ReturnType<typeof sessionPluginRows>[number]>;
-  failureCards: {
-    retained: ReadonlySet<string>;
-    runs: ReadonlySet<string>;
-    taskReports: ReadonlyMap<string, 'delivered' | 'missing'>;
-  };
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
   memberRequests: ReadonlyMap<string, SessionItemView>;
   deliveredFilesByRun: ReadonlyMap<string, string[]>;
   savedPages: ReadonlyMap<string, string>;
   parallel: ReadonlySet<string>;
-  memberRowsByKey: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]>;
-  collaborationMembers?: readonly SessionAgentMember[] | undefined;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  hasCollaboration: boolean;
   collaborationOnOpen?: ((key: string, name: string) => void) | undefined;
-  connectionRequests: readonly ConnectionInteractionView[];
   backgroundRunIds: readonly string[];
-  processDefinitions?: readonly ConversationDefinition[] | undefined;
+  usageByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  runtimeByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  mainRunRuntime: TurnRuntimeSummary | undefined;
   presentation: 'full' | 'assistant' | 'member';
   hoistLivePlan: boolean;
   runningTurnKey?: string | undefined;
@@ -1552,6 +1936,8 @@ interface SessionRoundRowProps {
   branching?: string | undefined;
   restoring?: number | undefined;
   restoreDisabled?: boolean | undefined;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+  renderApprovalInteraction?: ((approvals: readonly ApprovalRequest[]) => ReactNode) | undefined;
   renderInteraction?: ((itemId: string) => ReactNode) | undefined;
   onLoadOlder?: (() => Promise<void>) | undefined;
   onSurfaceApplied: () => void;
@@ -1620,6 +2006,7 @@ function sameTimelineEntry(a: TimelineEntry, b: TimelineEntry): boolean {
         a.item.itemId === b.item.itemId &&
         a.item.revision === b.item.revision &&
         a.item.kind === b.item.kind &&
+        a.item.process?.runId === b.item.process?.runId &&
         record(a.item.payload)?.timelineAt === record(b.item.payload)?.timelineAt
       );
     return false;
@@ -1660,7 +2047,6 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.inputSeq === b.inputSeq &&
     a.throughInputSeq === b.throughInputSeq &&
     sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
-    sameStringArray(a.usageRunIds ?? [], b.usageRunIds ?? []) &&
     (a.answer === b.answer ||
       (!!a.answer && !!b.answer && sameTimelineEntry(a.answer, b.answer))) &&
     (a.plan === b.plan || (!!a.plan && !!b.plan && sameTimelineEntry(a.plan, b.plan))) &&
@@ -1669,7 +2055,11 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     sameTimelineEntryArray(a.files, b.files) &&
     sameProjectFiles(a.projectFiles, b.projectFiles) &&
     sameTimelineEntryArray(a.notices, b.notices) &&
-    a.incomplete === b.incomplete &&
+    (a.incomplete === b.incomplete ||
+      (!!a.incomplete &&
+        !!b.incomplete &&
+        a.incomplete.notice === b.incomplete.notice &&
+        sameTimelineEntryArray(a.incomplete.steps, b.incomplete.steps))) &&
     a.process?.key === b.process?.key &&
     a.process?.settled === b.process?.settled &&
     a.process?.running === b.process?.running &&
@@ -1678,6 +2068,11 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.process?.observation === b.process?.observation &&
     a.process?.duration === b.process?.duration &&
     a.process?.currentRunId === b.process?.currentRunId &&
+    sameMapEntries(
+      a.process?.runStates ?? EMPTY_RUN_STATES,
+      b.process?.runStates ?? EMPTY_RUN_STATES,
+      Object.is
+    ) &&
     sameTimelineEntryArray(a.process?.entries ?? [], b.process?.entries ?? [])
   );
 }
@@ -1692,6 +2087,493 @@ function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean 
 
 const EMPTY_RECEIVED_PREVIEWS: Record<string, string> = {};
 
+function sameItemArray(
+  a: readonly SessionItemView[] | undefined,
+  b: readonly SessionItemView[] | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameConversationNode(
+  a: ConversationNode | undefined,
+  b: ConversationNode | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.key === b.key &&
+    a.item === b.item &&
+    a.transient === b.transient &&
+    a.eventId === b.eventId &&
+    a.eventSeq === b.eventSeq &&
+    a.projectionError === b.projectionError &&
+    a.process.kind === b.process.kind &&
+    a.process.title === b.process.title &&
+    a.process.summary === b.process.summary &&
+    a.process.status === b.process.status &&
+    a.process.outcome === b.process.outcome &&
+    a.process.nextStep === b.process.nextStep &&
+    a.process.endedAt === b.process.endedAt
+  );
+}
+
+function samePluginRow(a: SessionPluginRow | undefined, b: SessionPluginRow | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aDeps = a.lifecycle?.dependencies;
+  const bDeps = b.lifecycle?.dependencies;
+  if ((aDeps?.length ?? 0) !== (bDeps?.length ?? 0)) return false;
+  if (aDeps && bDeps) {
+    for (let i = 0; i < aDeps.length; i++) {
+      if (aDeps[i]!.name !== bDeps[i]!.name || aDeps[i]!.satisfied !== bDeps[i]!.satisfied)
+        return false;
+    }
+  }
+  return (
+    a.itemId === b.itemId &&
+    a.runId === b.runId &&
+    a.name === b.name &&
+    a.standing === b.standing &&
+    a.phase === b.phase &&
+    a.error === b.error &&
+    a.onDemand === b.onDemand &&
+    a.calls === b.calls &&
+    a.lifecycle?.state === b.lifecycle?.state &&
+    a.lifecycle?.phase === b.lifecycle?.phase &&
+    a.lifecycle?.error === b.lifecycle?.error &&
+    a.lifecycle?.pluginId === b.lifecycle?.pluginId &&
+    a.lifecycle?.installationId === b.lifecycle?.installationId &&
+    a.lifecycle?.packageVersion === b.lifecycle?.packageVersion &&
+    a.lifecycle?.effects.capabilities === b.lifecycle?.effects.capabilities &&
+    sameStringArray(a.lifecycle?.effects.provided ?? [], b.lifecycle?.effects.provided ?? []) &&
+    a.product?.packageKey === b.product?.packageKey &&
+    a.product?.name === b.product?.name &&
+    a.product?.publisher === b.product?.publisher &&
+    a.product?.icon === b.product?.icon
+  );
+}
+
+function sameMemberActivityRow(
+  a: MemberActivityRow | undefined,
+  b: MemberActivityRow | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.key === b.key &&
+    a.name === b.name &&
+    a.source === b.source &&
+    a.task === b.task &&
+    a.status === b.status &&
+    a.startedAt === b.startedAt &&
+    a.endedAt === b.endedAt
+  );
+}
+
+function sameMapEntries<K, V>(
+  a: ReadonlyMap<K, V>,
+  b: ReadonlyMap<K, V>,
+  equal: (left: V, right: V) => boolean
+): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (!b.has(key) || !equal(value, b.get(key)!)) return false;
+  }
+  return true;
+}
+
+function sameSetEntries<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const value of a) {
+    if (!b.has(value)) return false;
+  }
+  return true;
+}
+
+function sameRecordEntries<T>(
+  a: Readonly<Record<string, T>>,
+  b: Readonly<Record<string, T>>
+): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.hasOwn(b, key) || a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function sameApprovalRequestList(
+  a: readonly ApprovalRequest[],
+  b: readonly ApprovalRequest[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (left === right) continue;
+    if (
+      left.itemId !== right.itemId ||
+      left.runId !== right.runId ||
+      left.callId !== right.callId ||
+      left.requestDigest !== right.requestDigest ||
+      left.action !== right.action ||
+      left.unavailable !== right.unavailable ||
+      left.executor !== right.executor ||
+      left.target !== right.target ||
+      left.category !== right.category ||
+      left.mode !== right.mode ||
+      left.reason !== right.reason ||
+      !sameStringArray(left.changes, right.changes) ||
+      left.fileChange?.before !== right.fileChange?.before ||
+      left.fileChange?.after !== right.fileChange?.after ||
+      left.fileContent !== right.fileContent ||
+      left.contentLabel !== right.contentLabel ||
+      left.more !== right.more
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface RoundSlice {
+  isLive: boolean;
+  items: readonly SessionItemView[];
+  state: SessionViewState;
+  receivedPreviews: Record<string, string>;
+  toolPreviews: ReadonlySet<string>;
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
+  deliveredFilesByRun: ReadonlyMap<string, string[]>;
+  savedPages: ReadonlyMap<string, string>;
+  parallel: ReadonlySet<string>;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  backgroundRunIds: readonly string[];
+  usageByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  runtimeByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  mainRunRuntime: TurnRuntimeSummary | undefined;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+}
+
+function buildRoundSlice(params: {
+  round: TimelineRoundData;
+  awaitingTurn: TurnEntry | undefined;
+  roundLookup: RoundLookupIndex;
+  settledStateBase: SessionViewState;
+  mainRunId: string | null | undefined;
+  stateItems: SessionViewState['items'];
+  statePreviews: SessionViewState['previews'];
+  receivedPreviews: Record<string, string>;
+  toolPreviews: ReadonlySet<string>;
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
+  deliveredFilesByRun: ReadonlyMap<string, string[]>;
+  savedPages: ReadonlyMap<string, string>;
+  parallel: ReadonlySet<string>;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  backgroundRuns: ReadonlySet<string>;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+}): RoundSlice {
+  const {
+    round,
+    awaitingTurn,
+    roundLookup,
+    settledStateBase,
+    mainRunId,
+    stateItems,
+    statePreviews,
+    receivedPreviews,
+    toolPreviews,
+    conversationById,
+    pluginsByItemId,
+    failureCards,
+    memberRequests,
+    deliveredFilesByRun,
+    savedPages,
+    parallel,
+    memberRowsByKey,
+    backgroundRuns,
+    approvalsByItemId
+  } = params;
+
+  const roundItemsById = new Map<string, SessionItemView>();
+  const descendantQueue: string[] = [];
+  const runIds = new Set<string>();
+  const recoveryRunIds = new Set<string>();
+  const toolRecoveryRunIds = new Set<string>();
+  const contributionRunIds = new Set<string>();
+  const savedPageKeys = new Set<string>();
+  const memberArrivalKeys = new Set<string>();
+  const callIds = new Set<string>();
+  const previewIds = new Set<string>();
+  const interactionItemIds = new Set<string>();
+
+  const collectItem = (item: SessionItemView, enqueueDescendants: boolean) => {
+    if (!roundItemsById.has(item.itemId)) {
+      roundItemsById.set(item.itemId, item);
+      if (enqueueDescendants) descendantQueue.push(item.itemId);
+    }
+    const payload = payloadOf(item);
+    if (typeof payload.runId === 'string') {
+      runIds.add(payload.runId);
+      if (isToolRecoveryExhausted(payload)) toolRecoveryRunIds.add(payload.runId);
+      if (payload.failure?.code === 'recovery_unavailable') {
+        recoveryRunIds.add(payload.runId);
+      }
+    }
+    if (typeof item.process?.runId === 'string') runIds.add(item.process.runId);
+    if (item.contribution?.runId) {
+      runIds.add(item.contribution.runId);
+      contributionRunIds.add(item.contribution.runId);
+    }
+    if (item.kind === 'agent_message' && payload.callId) {
+      savedPageKeys.add(JSON.stringify([payload.runId, payload.callId]));
+    }
+    if (item.kind === 'call') {
+      callIds.add(item.itemId);
+      interactionItemIds.add(item.itemId);
+    }
+    if (item.kind === 'question') {
+      interactionItemIds.add(item.itemId);
+    }
+  };
+
+  const visitTimelineEntry = (entry: TimelineEntry) => {
+    if (entry.kind === 'preview') {
+      previewIds.add(entry.itemId);
+      if (entry.runId) {
+        runIds.add(entry.runId);
+      }
+      return;
+    }
+    if (entry.kind !== 'item') return;
+    if (entry.memberArrival) {
+      memberArrivalKeys.add(entry.memberArrival);
+      return;
+    }
+    collectItem(entry.item, true);
+  };
+
+  if (round.head) collectItem(round.head, true);
+  if (awaitingTurn) {
+    for (const runId of awaitingTurn.runIds ?? []) {
+      runIds.add(runId);
+    }
+  }
+  for (const entry of round.entries) {
+    if (entry.kind !== 'turn') {
+      visitTimelineEntry(entry);
+      continue;
+    }
+    for (const runId of entry.runIds ?? []) {
+      runIds.add(runId);
+    }
+    if (entry.answer) visitTimelineEntry(entry.answer);
+    if (entry.plan) visitTimelineEntry(entry.plan);
+    for (const step of entry.inline) visitTimelineEntry(step);
+    for (const step of entry.process?.entries ?? []) visitTimelineEntry(step);
+    for (const step of entry.incomplete?.steps ?? []) visitTimelineEntry(step);
+    for (const step of entry.surfaces) visitTimelineEntry(step);
+    for (const step of entry.files) visitTimelineEntry(step);
+    for (const step of entry.notices) visitTimelineEntry(step);
+  }
+
+  // Presentation has already placed each preview in its owning turn, including steers sharing a run.
+  const isLive =
+    !!awaitingTurn ||
+    previewIds.size > 0 ||
+    round.entries.some((entry) => entry.kind === 'turn' && entry.running);
+
+  for (let i = 0; i < descendantQueue.length; i++) {
+    const parentId = descendantQueue[i]!;
+    for (const child of roundLookup.childrenByParentId.get(parentId) ?? []) {
+      collectItem(child, true);
+    }
+  }
+
+  // Snapshot round-local item IDs before merging cross-round lookup references.
+  const ownItemIds = [...roundItemsById.keys()];
+  const scopedConversation = new Map<string, ConversationNode>();
+  const scopedPlugins = new Map<string, SessionPluginRow>();
+  const scopedRetained = new Set<string>();
+  const scopedTaskReports = new Map<string, 'delivered' | 'missing'>();
+  for (const itemId of ownItemIds) {
+    const node = conversationById.get(itemId);
+    if (node) scopedConversation.set(itemId, node);
+    const plugin = pluginsByItemId.get(itemId);
+    if (plugin) scopedPlugins.set(itemId, plugin);
+    if (failureCards.retained.has(itemId)) scopedRetained.add(itemId);
+    const taskReport = failureCards.taskReports.get(itemId);
+    if (taskReport) scopedTaskReports.set(itemId, taskReport);
+  }
+
+  const addLookupRef = (ref: SessionItemView | undefined) => {
+    if (ref && !roundItemsById.has(ref.itemId)) roundItemsById.set(ref.itemId, ref);
+  };
+  for (const callId of callIds) {
+    for (const ref of roundLookup.callLookupRefsByItemId.get(callId) ?? []) {
+      addLookupRef(ref);
+    }
+  }
+  for (const runId of runIds) {
+    addLookupRef(roundLookup.profileItemByRunId.get(runId));
+  }
+  for (const runId of toolRecoveryRunIds) {
+    addLookupRef(roundLookup.lastFailedToolByRunId.get(runId));
+  }
+  for (const runId of recoveryRunIds) {
+    addLookupRef(roundLookup.savedReadByRunId.get(runId));
+  }
+
+  const usageByTurnKey = new Map<string, TurnRuntimeSummary>();
+  const scopedRuntimeByTurnKey = new Map<string, TurnRuntimeSummary>();
+  for (const entry of round.entries) {
+    if (entry.kind !== 'turn' || !entry.runIds?.length) continue;
+    const usage = summarizeTurnRuntime(roundLookup.runtimeByRunId, entry.usageRunIds ?? []);
+    if (usage) usageByTurnKey.set(entry.key, usage);
+    if (!entry.running) continue;
+    const summary = summarizeTurnRuntime(roundLookup.runtimeByRunId, entry.runIds);
+    if (summary) scopedRuntimeByTurnKey.set(entry.key, summary);
+  }
+  if (awaitingTurn?.runIds?.length) {
+    const summary = summarizeTurnRuntime(roundLookup.runtimeByRunId, awaitingTurn.runIds);
+    if (summary) scopedRuntimeByTurnKey.set(awaitingTurn.key, summary);
+  }
+  const mainRunRuntime =
+    isLive && mainRunId ? summarizeTurnRuntime(roundLookup.runtimeByRunId, [mainRunId]) : undefined;
+
+  const roundControlItems: Record<string, SessionItemView> = {};
+  for (const runId of runIds) {
+    const runItemId = `run:${runId}`;
+    const runItem = stateItems[runItemId] ?? roundLookup.runControlByRunId.get(runId);
+    if (runItem) roundControlItems[runItemId] = runItem;
+  }
+
+  let scopedPreviews: SessionViewState['previews'] = EMPTY_SETTLED_STATE_BASE.previews;
+  let scopedReceivedPreviews: Record<string, string> = EMPTY_RECEIVED_PREVIEWS;
+  let scopedToolPreviews: ReadonlySet<string> = EMPTY_TOOL_PREVIEWS;
+  if (previewIds.size) {
+    const previewMap: Record<string, SessionViewState['previews'][string]> = {};
+    const receivedMap: Record<string, string> = {};
+    const toolIds = new Set<string>();
+    for (const id of previewIds) {
+      const preview = statePreviews[id];
+      if (!preview) continue;
+      previewMap[id] = preview;
+      if (preview.anchorItemId && stateItems[preview.anchorItemId]) {
+        roundControlItems[preview.anchorItemId] = stateItems[preview.anchorItemId]!;
+      }
+      for (const kind of ['text', 'reasoning_summary', 'tool'] as const) {
+        const key = `${id}:${kind}`;
+        if (key in receivedPreviews) receivedMap[key] = receivedPreviews[key]!;
+      }
+      if (toolPreviews.has(id)) toolIds.add(id);
+    }
+    if (Object.keys(previewMap).length > 0) {
+      scopedPreviews = previewMap;
+      scopedReceivedPreviews = receivedMap;
+    }
+    if (toolIds.size > 0) {
+      scopedToolPreviews = toolIds;
+    }
+  }
+
+  const slicedItems = [...roundItemsById.values()].sort(
+    (a, b) =>
+      (roundLookup.indexByItemId.get(a.itemId) ?? Number.MAX_SAFE_INTEGER) -
+      (roundLookup.indexByItemId.get(b.itemId) ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const scopedFailureRuns = new Set<string>();
+  const scopedDeliveredFiles = new Map<string, string[]>();
+  for (const runId of runIds) {
+    if (failureCards.runs.has(runId)) scopedFailureRuns.add(runId);
+    const files = deliveredFilesByRun.get(runId);
+    if (files) scopedDeliveredFiles.set(runId, files);
+  }
+
+  const scopedMemberRequests = new Map<string, SessionItemView>();
+  for (const runId of contributionRunIds) {
+    const request = memberRequests.get(runId);
+    if (request) scopedMemberRequests.set(runId, request);
+  }
+
+  const scopedSavedPages = new Map<string, string>();
+  for (const key of savedPageKeys) {
+    const label = savedPages.get(key);
+    if (label !== undefined) scopedSavedPages.set(key, label);
+  }
+
+  const scopedParallel = new Set<string>();
+  for (const callId of callIds) {
+    if (parallel.has(callId)) scopedParallel.add(callId);
+  }
+
+  const scopedMemberRows = new Map<string, MemberActivityRow>();
+  for (const key of memberArrivalKeys) {
+    const row = memberRowsByKey.get(key);
+    if (row) scopedMemberRows.set(key, row);
+  }
+
+  const scopedApprovals = new Map<string, readonly ApprovalRequest[]>();
+  for (const itemId of interactionItemIds) {
+    const list = approvalsByItemId.get(itemId);
+    if (list?.length) scopedApprovals.set(itemId, list);
+  }
+
+  const scopedBackgroundRuns = [...runIds].filter((runId) => backgroundRuns.has(runId));
+
+  const sliceSession =
+    isLive && settledStateBase.session && mainRunId !== undefined
+      ? { ...settledStateBase.session, mainRunId }
+      : settledStateBase.session;
+
+  return {
+    isLive,
+    items: slicedItems,
+    state: {
+      ...settledStateBase,
+      session: sliceSession,
+      previews: scopedPreviews,
+      items: roundControlItems
+    },
+    receivedPreviews: scopedReceivedPreviews,
+    toolPreviews: scopedToolPreviews,
+    conversationById: scopedConversation.size ? scopedConversation : EMPTY_CONVERSATION_BY_ID,
+    pluginsByItemId: scopedPlugins.size ? scopedPlugins : EMPTY_PLUGINS_BY_ITEM_ID,
+    failureCards:
+      scopedRetained.size || scopedFailureRuns.size || scopedTaskReports.size
+        ? { retained: scopedRetained, runs: scopedFailureRuns, taskReports: scopedTaskReports }
+        : EMPTY_FAILURE_CARDS,
+    memberRequests: scopedMemberRequests.size ? scopedMemberRequests : EMPTY_ITEM_MAP,
+    deliveredFilesByRun: scopedDeliveredFiles.size
+      ? scopedDeliveredFiles
+      : EMPTY_DELIVERED_FILES_BY_RUN,
+    savedPages: scopedSavedPages.size ? scopedSavedPages : EMPTY_SAVED_PAGES,
+    parallel: scopedParallel.size ? scopedParallel : EMPTY_PARALLEL,
+    memberRowsByKey: scopedMemberRows.size ? scopedMemberRows : EMPTY_MEMBER_ROWS,
+    backgroundRunIds: scopedBackgroundRuns.length ? scopedBackgroundRuns : EMPTY_BACKGROUND_RUN_IDS,
+    usageByTurnKey: usageByTurnKey.size ? usageByTurnKey : EMPTY_RUNTIME_BY_TURN_KEY,
+    runtimeByTurnKey: scopedRuntimeByTurnKey.size
+      ? scopedRuntimeByTurnKey
+      : EMPTY_RUNTIME_BY_TURN_KEY,
+    mainRunRuntime,
+    approvalsByItemId: scopedApprovals.size ? scopedApprovals : EMPTY_APPROVALS_BY_ITEM_ID
+  };
+}
+
 function areSessionRoundPropsEqual(
   prev: SessionRoundRowProps,
   next: SessionRoundRowProps
@@ -1699,23 +2581,37 @@ function areSessionRoundPropsEqual(
   if (prev.isLive || next.isLive) return false;
   return (
     sameTimelineRound(prev.round, next.round) &&
+    prev.officeName === next.officeName &&
     prev.sessionKey === next.sessionKey &&
     prev.showPin === next.showPin &&
     prev.awaitingTurn === next.awaitingTurn &&
-    prev.items === next.items &&
-    prev.state.inputs === next.state.inputs &&
-    prev.state.liveRun === next.state.liveRun &&
-    prev.state.conversationEvents === next.state.conversationEvents &&
-    prev.state.session === next.state.session &&
-    prev.state.policyRevision === next.state.policyRevision &&
     prev.state.status === next.state.status &&
     prev.state.connection === next.state.connection &&
-    sameConnectionRequests(prev.connectionRequests, next.connectionRequests) &&
-    prev.collaborationMembers === next.collaborationMembers &&
+    prev.state.policyRevision === next.state.policyRevision &&
+    prev.state.session?.id === next.state.session?.id &&
+    prev.state.session?.projectId === next.state.session?.projectId &&
+    Boolean(prev.state.session?.forkOrigin) === Boolean(next.state.session?.forkOrigin) &&
+    prev.state.session?.stopEpoch === next.state.session?.stopEpoch &&
+    sameRecordEntries(prev.state.items, next.state.items) &&
+    sameItemArray(prev.items, next.items) &&
+    sameMapEntries(prev.conversationById, next.conversationById, sameConversationNode) &&
+    sameMapEntries(prev.pluginsByItemId, next.pluginsByItemId, samePluginRow) &&
+    sameSetEntries(prev.failureCards.retained, next.failureCards.retained) &&
+    sameMapEntries(prev.failureCards.taskReports, next.failureCards.taskReports, Object.is) &&
+    sameSetEntries(prev.failureCards.runs, next.failureCards.runs) &&
+    sameMapEntries(prev.memberRequests, next.memberRequests, Object.is) &&
+    sameMapEntries(prev.deliveredFilesByRun, next.deliveredFilesByRun, sameStringArray) &&
+    sameMapEntries(prev.savedPages, next.savedPages, Object.is) &&
+    sameSetEntries(prev.parallel, next.parallel) &&
+    sameMapEntries(prev.memberRowsByKey, next.memberRowsByKey, sameMemberActivityRow) &&
+    prev.hasCollaboration === next.hasCollaboration &&
     prev.collaborationOnOpen === next.collaborationOnOpen &&
     sameStringArray(prev.backgroundRunIds, next.backgroundRunIds) &&
-    prev.memberRowsByKey === next.memberRowsByKey &&
-    sameProcessDefinitions(prev.processDefinitions, next.processDefinitions) &&
+    sameMapEntries(prev.usageByTurnKey, next.usageByTurnKey, sameTurnRuntimeSummary) &&
+    sameMapEntries(prev.runtimeByTurnKey, next.runtimeByTurnKey, sameTurnRuntimeSummary) &&
+    sameTurnRuntimeSummary(prev.mainRunRuntime, next.mainRunRuntime) &&
+    sameMapEntries(prev.approvalsByItemId, next.approvalsByItemId, sameApprovalRequestList) &&
+    prev.renderApprovalInteraction === next.renderApprovalInteraction &&
     prev.branching === next.branching &&
     prev.restoring === next.restoring &&
     prev.restoreDisabled === next.restoreDisabled &&
@@ -1758,9 +2654,12 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     savedPages,
     parallel,
     memberRowsByKey,
-    collaborationMembers,
+    hasCollaboration,
     collaborationOnOpen,
     backgroundRunIds,
+    usageByTurnKey,
+    runtimeByTurnKey,
+    mainRunRuntime,
     presentation,
     hoistLivePlan,
     runningTurnKey,
@@ -1774,6 +2673,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     branching,
     restoring,
     restoreDisabled,
+    approvalsByItemId,
+    renderApprovalInteraction,
     renderInteraction,
     onLoadOlder,
     onSurfaceApplied,
@@ -1783,12 +2684,21 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     onRestore
   } = props;
 
+  const effectiveRenderInteraction =
+    renderInteraction ??
+    (renderApprovalInteraction
+      ? (itemId: string) => {
+          const list = approvalsByItemId.get(itemId);
+          return list?.length ? renderApprovalInteraction(list) : null;
+        }
+      : undefined);
+
   const renderEntry = (
     entry: PresentationEntry,
     projectFileAction?: ProjectFileAction
   ): JSX.Element | null => {
     if (entry.kind === 'item') {
-      if (entry.memberArrival && collaborationMembers && collaborationOnOpen) {
+      if (entry.memberArrival && hasCollaboration && collaborationOnOpen) {
         const row = memberRowsByKey.get(entry.memberArrival);
         return row ? (
           <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaborationOnOpen} />
@@ -1804,7 +2714,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       )
         return <ProcessNodeContent key={node.key} node={node} />;
     }
-    if (entry.kind === 'turn')
+    if (entry.kind === 'turn') {
+      const turnRuntime = runtimeByTurnKey.get(entry.key);
       return (
         <AgentTurn
           key={entry.key}
@@ -1828,10 +2739,11 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           state={state}
           items={items}
           toolPreviews={toolPreviews}
+          runtime={entry.runIds ? turnRuntime : mainRunRuntime}
           actions={renderTurnActions({
             turn: entry,
             presentation,
-            items,
+            runtime: usageByTurnKey.get(entry.key),
             state,
             onBranch,
             draft,
@@ -1841,8 +2753,16 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           })}
         />
       );
+    }
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
-      return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
+      return (
+        <ToolDraftCard
+          key={entry.itemId}
+          state={state}
+          itemId={entry.itemId}
+          nameOf={(id) => props.officeName?.(state.session?.id ?? '', id)}
+        />
+      );
     if (entry.kind === 'preview') {
       const preview = state.previews[entry.itemId];
       return preview ? (
@@ -1969,7 +2889,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         return (
           <Fragment key={item.itemId}>
             <RunTree
-              renderInteraction={renderInteraction}
+              renderInteraction={effectiveRenderInteraction}
               callExtensions={callExtensions && presentation !== 'assistant'}
               openBrowserResource={openBrowserResource}
               executionRelation
@@ -1998,7 +2918,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         // DSH question takeover owns the composer seat; the transcript receives
         // only the durable answer. Approval interactions stay at their call.
         if (!answered && !stopped)
-          return <Fragment key={item.itemId}>{renderInteraction?.(item.itemId)}</Fragment>;
+          return <Fragment key={item.itemId}>{effectiveRenderInteraction?.(item.itemId)}</Fragment>;
         return (
           <HostQuestionReply
             itemId={item.itemId}
@@ -2275,6 +3195,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           state={state}
           items={items}
           toolPreviews={toolPreviews}
+          runtime={awaitingTurn.runIds ? runtimeByTurnKey.get(awaitingTurn.key) : mainRunRuntime}
         />
       ) : null}
     </TimelineRound>
@@ -2291,6 +3212,8 @@ export default function SessionTimeline({
   agentProfile,
   supplementalEntries = EMPTY_SUPPLEMENTAL_ENTRIES,
   processDefinitions,
+  approvalsByItemId = EMPTY_APPROVALS_BY_ITEM_ID,
+  renderApprovalInteraction,
   renderInteraction,
   callExtensions,
   openBrowserResource,
@@ -2532,6 +3455,10 @@ export default function SessionTimeline({
   };
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const roundLookup = useMemo(
+    () => buildRoundLookupIndex(items, interfaceLanguage),
+    [items, interfaceLanguage]
+  );
   const pluginsByItemId = useMemo(
     () => new Map(sessionPluginRows(items).map((row) => [row.itemId, row] as const)),
     [items]
@@ -2772,6 +3699,7 @@ export default function SessionTimeline({
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
+  const backgroundRuns = useMemo(() => new Set(backgroundRunIds), [backgroundRunIds]);
   const activeTurn = tail
     ? (awaitingTurn ??
       entries.findLast(
@@ -2781,7 +3709,7 @@ export default function SessionTimeline({
           (awaitingRunId
             ? !!entry.runIds?.includes(awaitingRunId)
             : entry.foregroundContinuation ||
-              (!entry.background && !backgroundRunIds.some((id) => entry.runIds?.includes(id))))
+              (!entry.background && !entry.runIds?.some((id) => backgroundRuns.has(id))))
       ))
     : undefined;
   const runningTurn =
@@ -3116,7 +4044,39 @@ export default function SessionTimeline({
     };
   }, [questionKeys, sessionKey]);
 
-  const previewTargets = useMemo(() => collectPreviewTargetFacts(state.previews), [state.previews]);
+  const settledStateBase = useMemo<SessionViewState>(() => {
+    const sessionSummary: SessionView | null = state.session
+      ? {
+          id: state.session.id,
+          projectId: state.session.projectId ?? null,
+          title: '',
+          lifecycle: 'open',
+          revision: 0,
+          controlRevision: 0,
+          policyRevision: state.policyRevision,
+          stopEpoch: state.session.stopEpoch,
+          mainRunId: null,
+          createdAt: '',
+          updatedAt: '',
+          ...(state.session.forkOrigin ? { forkOrigin: EMPTY_FORK_ORIGIN } : {})
+        }
+      : null;
+    return {
+      ...EMPTY_SETTLED_STATE_BASE,
+      status: state.status,
+      connection: state.connection,
+      policyRevision: state.policyRevision,
+      session: sessionSummary
+    };
+  }, [
+    state.status,
+    state.connection,
+    state.policyRevision,
+    state.session?.id,
+    state.session?.projectId,
+    state.session?.stopEpoch,
+    Boolean(state.session?.forkOrigin)
+  ]);
   const visibleRounds = presentation === 'assistant' ? rounds.slice(-1) : rounds;
   const lastRoundKey = rounds.at(-1)?.key;
   const openingHistory =
@@ -3329,7 +4289,27 @@ export default function SessionTimeline({
               ...visibleRounds.map((round) => {
                 const isLastRound = round.key === lastRoundKey;
                 const roundAwaitingTurn = isLastRound ? awaitingTurn : undefined;
-                const isLive = roundIsLive(round, roundAwaitingTurn, isLastRound, previewTargets);
+                const slice = buildRoundSlice({
+                  round,
+                  awaitingTurn: roundAwaitingTurn,
+                  roundLookup,
+                  settledStateBase,
+                  mainRunId: state.session?.mainRunId,
+                  stateItems: state.items,
+                  statePreviews: state.previews,
+                  receivedPreviews,
+                  toolPreviews,
+                  conversationById: conversation.byId,
+                  pluginsByItemId,
+                  failureCards,
+                  memberRequests,
+                  deliveredFilesByRun,
+                  savedPages,
+                  parallel,
+                  memberRowsByKey,
+                  backgroundRuns,
+                  approvalsByItemId
+                });
                 return {
                   key: round.key,
                   at: String(
@@ -3350,29 +4330,33 @@ export default function SessionTimeline({
                       sessionKey={sessionKey}
                       showPin={pinnedQuestion === round.key}
                       awaitingTurn={roundAwaitingTurn}
-                      isLive={isLive}
-                      state={state}
-                      items={items}
-                      receivedPreviews={isLive ? receivedPreviews : EMPTY_RECEIVED_PREVIEWS}
-                      toolPreviews={isLive ? toolPreviews : EMPTY_TOOL_PREVIEWS}
-                      conversationById={conversation.byId}
-                      pluginsByItemId={pluginsByItemId}
-                      failureCards={failureCards}
-                      memberRequests={memberRequests}
-                      deliveredFilesByRun={deliveredFilesByRun}
-                      savedPages={savedPages}
-                      parallel={parallel}
-                      memberRowsByKey={memberRowsByKey}
-                      collaborationMembers={collaboration?.members}
+                      isLive={slice.isLive}
+                      state={slice.state}
+                      items={slice.items}
+                      receivedPreviews={slice.receivedPreviews}
+                      officeName={slice.toolPreviews.size ? roundLookup.officeName : undefined}
+                      toolPreviews={slice.toolPreviews}
+                      conversationById={slice.conversationById}
+                      pluginsByItemId={slice.pluginsByItemId}
+                      failureCards={slice.failureCards}
+                      memberRequests={slice.memberRequests}
+                      deliveredFilesByRun={slice.deliveredFilesByRun}
+                      savedPages={slice.savedPages}
+                      parallel={slice.parallel}
+                      memberRowsByKey={slice.memberRowsByKey}
+                      hasCollaboration={Boolean(collaboration?.members)}
                       collaborationOnOpen={
                         collaboration?.onOpen ? handleCollaborationOpen : undefined
                       }
-                      connectionRequests={connectionRequests}
-                      backgroundRunIds={backgroundRunIds}
-                      processDefinitions={processDefinitions}
+                      backgroundRunIds={slice.backgroundRunIds}
+                      usageByTurnKey={slice.usageByTurnKey}
+                      runtimeByTurnKey={slice.runtimeByTurnKey}
+                      mainRunRuntime={slice.mainRunRuntime}
+                      approvalsByItemId={slice.approvalsByItemId}
+                      renderApprovalInteraction={renderApprovalInteraction}
                       presentation={presentation}
                       hoistLivePlan={hoistLivePlan}
-                      runningTurnKey={runningTurn?.key}
+                      runningTurnKey={slice.isLive ? runningTurn?.key : undefined}
                       agentProfile={agentProfile}
                       callExtensions={callExtensions}
                       openBrowserResource={

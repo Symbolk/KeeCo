@@ -2,46 +2,43 @@ import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useState, type JSX } from 'react';
-import { decodeCallValue, officeDocumentName, record } from './callPresentation';
+import { decodeCallValue, officeCallReceipt, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureText } from './executionFailure';
-import { describeToolDraft, type ToolDraftView } from './toolDraft';
+import { describeToolDraft } from './toolDraft';
 import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
 
-function draftView(
-  state: SessionViewState,
-  itemId: string,
-  items: readonly SessionItemView[]
-): ToolDraftView {
-  const sessionId = state.session?.id ?? '';
-  const raw = previewText(state, itemId, 'tool');
-  return describeToolDraft(state.previews[itemId]?.tool?.name, raw, (id) =>
-    officeDocumentName(id, sessionId, items)
-  );
+export interface TurnRuntimeSummary {
+  readonly modelName?: string | undefined;
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
 }
 
 /** A tool call the model is still writing, e.g. a page being authored. */
 export function ToolDraftCard({
   state,
   itemId,
-  items
+  nameOf
 }: {
   state: SessionViewState;
   itemId: string;
-  items: readonly SessionItemView[];
+  nameOf: (documentId: string) => string | undefined;
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const view = draftView(state, itemId, items);
+  const tool = state.previews[itemId]?.tool?.name;
+  const view = describeToolDraft(tool, previewText(state, itemId, 'tool'), nameOf);
+  const title =
+    view.target && officeCallReceipt({ tool }) ? `${view.headline} ${view.target}` : view.headline;
   const Icon = toolIcon(view.category);
   return (
-    <section className="sess-draft sess-dsh" aria-label={view.headline}>
+    <section className="sess-draft sess-dsh" aria-label={title}>
       <DisclosureRow
         icon={<Icon size={16} aria-hidden />}
-        title={view.headline}
+        title={title}
         running
         open={false}
         expandable={false}
@@ -180,16 +177,18 @@ export function TurnLiveStatus({
   live,
   startedAt,
   runIds,
+  runtime,
   state,
-  items
+  items = []
 }: {
   compact?: boolean;
   showProgress?: boolean;
   live: LiveActivity;
   startedAt?: number;
   runIds?: readonly string[];
+  runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
-  items: readonly SessionItemView[];
+  items?: readonly SessionItemView[];
 }): JSX.Element | null {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -232,10 +231,9 @@ export function TurnLiveStatus({
               ? interfaceCopy('等待你决定下一步')
               : undefined;
   if (compact && !showProgress && !label) return null;
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
-    items,
-    runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
-  );
+  const { modelName, inputTokens, outputTokens } =
+    runtime ??
+    turnRuntimeInfo(items, runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : []));
   return (
     <div
       className="sess-live"

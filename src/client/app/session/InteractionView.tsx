@@ -1440,9 +1440,9 @@ export function InteractionView({
 
   /** dom 目标标注：有画面帧时同时绑定帧的 transformRevision。 */
   const handleAnnotate = useCallback(
-    async (mark: { targetRef: string; targetName: string; note: string }) => {
+    (mark: { targetRef: string; targetName: string; note: string }) => {
       const transformRevision = frame?.transformRevision;
-      await recordAnnotation({
+      return recordAnnotation({
         ...mark,
         ...(transformRevision === undefined ? {} : { transformRevision })
       });
@@ -1463,12 +1463,12 @@ export function InteractionView({
         setPendingImagePoint(null);
         setImageAnnotateMode(false);
         setLastOutcome('画面已断开，位置标注未记录——请重新进入位置标注。');
-        return;
+        return false;
       }
       if (current.transformRevision !== point.transformRevision) {
         setPendingImagePoint(null);
         setLastOutcome('画面尺寸或拓扑已变化，位置标注未记录——请重新点选位置。');
-        return;
+        return false;
       }
       const recorded = await recordAnnotation({
         targetRef: imageTargetRef(point.x, point.y),
@@ -1478,6 +1478,7 @@ export function InteractionView({
       });
       setPendingImagePoint(null);
       if (recorded) setImageAnnotateMode(false);
+      return recorded;
     },
     [frame, recordAnnotation]
   );
@@ -2760,7 +2761,7 @@ export function InteractionView({
           dom={observation?.dom ?? null}
           controllerToken={controllerToken ?? ''}
           onSubmit={(action) => void handleSubmit(action)}
-          onAnnotate={onAnnotate ? (mark) => void handleAnnotate(mark) : undefined}
+          onAnnotate={onAnnotate ? handleAnnotate : undefined}
           annotating={annotating}
           lastOutcome={lastOutcome ?? undefined}
           imageMode={imageAnnotateMode}
@@ -2774,9 +2775,7 @@ export function InteractionView({
           }
           frameAvailable={frame !== null && frame.logicalWidth > 0 && frame.logicalHeight > 0}
           pendingImagePoint={pendingImagePoint}
-          onAnnotateImage={
-            onAnnotate ? (point, note) => void handleAnnotateImage(point, note) : undefined
-          }
+          onAnnotateImage={onAnnotate ? handleAnnotateImage : undefined}
         />
       </Disclosure>
       <section className="sess-ix-deliveries" aria-label={interfaceCopy('已交付文件')}>

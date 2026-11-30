@@ -197,6 +197,58 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('lists every bookmark and jumps to its paragraph from the Page menu', async () => {
+  const focus = vi.fn();
+  const bookmarked = {
+    ...session,
+    document: {
+      documentId: 'word',
+      result: {
+        inspect: {
+          blocks: [
+            {
+              blockId: 'p1',
+              type: 'paragraph',
+              text: '第一章',
+              editable: true,
+              bookmarks: [{ name: 'Intro', start: 0, end: 3 }]
+            },
+            {
+              blockId: 'p2',
+              type: 'paragraph',
+              text: '正文',
+              editable: true,
+              bookmarks: [{ name: 'Body', start: 0, end: 2 }]
+            }
+          ]
+        }
+      }
+    }
+  } as unknown as OfficeSession;
+  render(<OfficeWordTools session={bookmarked} onFocusBlock={focus} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '查看全部书签' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(entry);
+  const panel = await screen.findByRole('navigation', { name: '文档书签' });
+  expect(
+    within(panel)
+      .getAllByRole('button')
+      .map((item) => item.textContent)
+  ).toEqual(['Intro', 'Body']);
+  fireEvent.click(within(panel).getByRole('button', { name: 'Body' }));
+  expect(focus).toHaveBeenCalledWith('p2');
+});
+
+it('keeps the bookmark list disabled when the document has none', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '查看全部书签' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).toBe('true');
+});
+
 it('opens header and footer text from the compact Page menu', async () => {
   const header = vi.fn();
   const footer = vi.fn();

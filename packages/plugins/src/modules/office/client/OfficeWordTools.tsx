@@ -160,7 +160,7 @@ export function OfficeWordTools({
   }, [expanded, session.document?.documentId]);
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
-  const [panel, setPanel] = useState<'find' | 'outline' | undefined>();
+  const [panel, setPanel] = useState<'find' | 'outline' | 'bookmarks' | undefined>();
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
   const blocks = wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks;
@@ -169,6 +169,11 @@ export function OfficeWordTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const textOf = (block: DocxBlock) => wordDraftText(block, session.values);
+  // Every bookmark the engine reports, paired with the paragraph that holds it
+  // so the panel can jump to the anchor.
+  const bookmarks = blocks.flatMap((block) =>
+    (block.bookmarks ?? []).map((bookmark) => ({ block, bookmark }))
+  );
   const matches = query
     ? blocks.filter((block) => block.text !== undefined && textOf(block).includes(query))
     : [];
@@ -424,6 +429,7 @@ export function OfficeWordTools({
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
@@ -467,7 +473,12 @@ export function OfficeWordTools({
           disabled: true
         },
         { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
-        { key: 'bookmarks', label: interfaceCopy('查看全部书签'), icon: Bookmark, disabled: true },
+        {
+          key: 'bookmarks',
+          label: interfaceCopy('查看全部书签'),
+          icon: Bookmark,
+          disabled: !bookmarks.length
+        },
         {
           key: 'page-settings',
           label: interfaceCopy('页面设置'),
@@ -735,6 +746,24 @@ export function OfficeWordTools({
                   {textOf(block) || interfaceCopy('空标题')}
                 </OutlineButton>
               ))}
+          </nav>
+        ) : null}
+        {panel === 'bookmarks' ? (
+          <nav className="office-word-outline" aria-label={interfaceCopy('文档书签')}>
+            <strong>{interfaceCopy('书签')}</strong>
+            {bookmarks.map(({ block, bookmark }) => (
+              <OutlineButton
+                autoInsertSpace={false}
+                htmlType="button"
+                key={`${block.blockId}:${bookmark.name}`}
+                aria-current={activeBlock === block.blockId ? 'location' : undefined}
+                onClick={() => onFocusBlock(block.blockId)}
+                title={interfaceCopy('跳转到 {{v0}}', { v0: bookmark.name })}
+                type="text"
+              >
+                {bookmark.name}
+              </OutlineButton>
+            ))}
           </nav>
         ) : null}
         {panel === 'find' ? (

@@ -529,18 +529,9 @@
 }
 
 .about-settings-update-value {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--keeco-space-3);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
-}
-
-.about-settings-update-value a {
-  color: var(--keeco-color-primary);
 }
 
 .about-settings-update .desktop-update-details {

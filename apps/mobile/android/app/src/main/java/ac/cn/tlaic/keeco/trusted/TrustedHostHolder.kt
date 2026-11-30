@@ -124,9 +124,11 @@ object TrustedHostHolder {
         if (owner.isCloseStarted) return null
         return { entry, payload ->
             if (owner.isCloseStarted) null else try {
-                if (entry == "model.check" || entry == "model.provider.discover")
-                    owner.invoke(entry, payload, 35_000L)
-                else owner.invoke(entry, payload)
+                when (entry) {
+                    "model.check", "model.provider.discover" -> owner.invoke(entry, payload, 35_000L)
+                    "account.resources" -> owner.invoke(entry, payload, 130_000L)
+                    else -> owner.invoke(entry, payload)
+                }
             } catch (_: Exception) { null }
         }
     }

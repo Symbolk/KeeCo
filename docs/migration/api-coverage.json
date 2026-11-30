@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-29T17:22:17.860Z",
+  "updatedAt": "2026-11-30T00:49:38.657Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -4464,7 +4464,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 968,
+          "line": 970,
           "group": "literal:comparison"
         }
       ],
@@ -7596,7 +7596,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1748,
+          "line": 1772,
           "group": "literal:comparison"
         }
       ],
@@ -7832,7 +7832,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1719,
+          "line": 1743,
           "group": "literal:comparison"
         }
       ],
@@ -7925,7 +7925,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1694,
+          "line": 1718,
           "group": "literal:comparison"
         }
       ],
@@ -11179,7 +11179,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-account-resources.ts:48",
+        "locator": "apps/api/src/local-account-resources.ts:49",
         "route": "POST /api/v1/account/resources/{action}"
       },
       "evidence": [
@@ -11218,7 +11218,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-account-resources.ts:48",
+        "locator": "apps/api/src/local-account-resources.ts:49",
         "route": "POST /api/v1/account/resources/{action}"
       },
       "evidence": [
@@ -13437,7 +13437,7 @@
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1054,
+          "line": 1056,
           "group": "literal:comparison"
         }
       ],
@@ -13538,7 +13538,7 @@
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1054,
+          "line": 1056,
           "group": "literal:comparison"
         }
       ],
@@ -15738,7 +15738,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 777,
+          "line": 794,
           "group": "literal:call-argument"
         }
       ],
@@ -15881,7 +15881,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 989,
+          "line": 991,
           "group": "literal:comparison"
         }
       ],
@@ -15916,7 +15916,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 990,
+          "line": 992,
           "group": "literal:comparison"
         }
       ],
@@ -15951,12 +15951,12 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 988,
+          "line": 990,
           "group": "literal:call-argument"
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1000,
+          "line": 1002,
           "group": "literal:other"
         },
         {
@@ -17594,7 +17594,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 737,
+          "line": 738,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -22947,7 +22947,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1529,
+          "line": 1553,
           "group": "literal:comparison"
         }
       ],
@@ -23095,7 +23095,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1588,
+          "line": 1612,
           "group": "literal:comparison"
         }
       ],
@@ -26990,7 +26990,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1014,
+          "line": 1016,
           "group": "literal:comparison"
         }
       ],
@@ -28779,7 +28779,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1415,
+          "line": 1417,
           "group": "literal:comparison"
         }
       ],
@@ -29204,7 +29204,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1024,
+          "line": 1026,
           "group": "literal:comparison"
         }
       ],
@@ -29746,12 +29746,12 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 779,
+          "line": 796,
           "group": "literal:comparison"
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1356,
+          "line": 1358,
           "group": "literal:comparison"
         }
       ],
@@ -29931,12 +29931,12 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 778,
+          "line": 795,
           "group": "literal:comparison"
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1361,
+          "line": 1363,
           "group": "literal:comparison"
         }
       ],
@@ -30205,12 +30205,12 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1399,
+          "line": 1401,
           "group": "literal:call-argument"
         },
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 1400,
+          "line": 1402,
           "group": "literal:other"
         }
       ],
@@ -34416,7 +34416,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/mobileNativeTransport.ts",
-          "line": 861,
+          "line": 863,
           "group": "literal:call-argument"
         }
       ],
@@ -34467,7 +34467,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 433,
+          "line": 436,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/builtins/"
         }
@@ -34779,7 +34779,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 632,
+          "line": 635,
           "group": "cordisQuery",
           "anchor": "/api/v1/standard-plugins/cordis"
         }
@@ -36110,7 +36110,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3225",
+        "locator": "apps/api/src/local-entry.ts:3224",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [

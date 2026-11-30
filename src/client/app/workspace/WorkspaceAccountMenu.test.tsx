@@ -207,7 +207,7 @@ it('keeps a refused navigation in place and preserves the file location when set
   expect(screen.getByLabelText('当前位置').getAttribute('data-return')).toBe('/files?q=doc');
 });
 
-it('opens Web systems on hover and navigates installer choices and back by keyboard', async () => {
+it('opens download choices on hover and supports keyboard navigation to mobile releases', async () => {
   const origin = 'https://downloads.example.test';
   const url = origin + '/downloads/desktop/v1.2.3/KeeCo-1.2.3-mac-arm64.dmg';
   const fetcher = vi
@@ -242,21 +242,23 @@ it('opens Web systems on hover and navigates installer choices and back by keybo
   const apps = await screen.findByRole('menuitem', { name: '应用程序' });
   expect(fetcher).not.toHaveBeenCalled();
   fireEvent.mouseEnter(apps);
-  const mac = await screen.findByRole('menuitem', { name: 'macOS' });
-  for (const name of ['Windows', 'Linux', 'Android', 'iOS'])
-    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
-  fireEvent.keyDown(apps, { key: 'ArrowRight' });
-  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Windows' }));
-  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(mac);
-  fireEvent.keyDown(mac, { key: 'ArrowRight' });
-  const installer = await screen.findByRole('menuitem', { name: /Apple 芯片.*1\.2\.3/ });
-  expect(installer.textContent).toBe('下载');
+  const installer = await screen.findByRole('menuitem', { name: '下载 macOS Apple 芯片' });
+  const android = screen.getByRole('menuitem', { name: 'Android' });
   expect(installer.getAttribute('href')).toBe(url);
+  expect((screen.getByRole('menuitem', { name: /Windows/ }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.keyDown(apps, { key: 'ArrowRight' });
   expect(document.activeElement).toBe(installer);
-  fireEvent.keyDown(installer, { key: 'ArrowLeft' });
-  expect(document.activeElement).toBe(mac);
-  fireEvent.keyDown(mac, { key: 'Escape' });
+  fireEvent.keyDown(installer, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(android);
+  fireEvent.keyDown(android, { key: 'ArrowRight' });
+  const release = await screen.findByRole('menuitem', { name: 'Android 下载二维码' });
+  expect(release.getAttribute('href')).toBe(origin + '/downloads/mobile/android/');
+  expect(document.activeElement).toBe(release);
+  fireEvent.keyDown(release, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(android);
+  fireEvent.keyDown(android, { key: 'Escape' });
   expect(document.activeElement).toBe(apps);
   expect(apps.getAttribute('aria-expanded')).toBe('false');
 });
@@ -275,12 +277,11 @@ it('offers only mobile releases inside the desktop host and skips the desktop ca
   fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '应用程序' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Android' }));
-  const release = await screen.findByRole('menuitem', { name: /APK 发布页/ });
+  const release = await screen.findByRole('menuitem', { name: 'Android 下载二维码' });
   expect(release.getAttribute('href')).toBe(origin + '/downloads/mobile/android/');
   expect(release.querySelector('.keeco-qr')).toBeTruthy();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'iOS' }));
-  await screen.findByText('暂未提供');
-  expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
+  expect((screen.getByRole('menuitem', { name: /iOS/ }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux/ })).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 

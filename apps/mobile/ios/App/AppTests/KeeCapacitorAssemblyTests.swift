@@ -289,14 +289,21 @@ final class KeeCapacitorAssemblyTests: XCTestCase {
       "the first navigation must target the pinned local host")
     var readyState: String?
     var readyError: Error?
-    let domReady = expectation(description: "entry document DOM readiness")
-    web.evaluateJavaScript("document.readyState") { result, error in
-      readyState = result as? String
-      readyError = error
-      domReady.fulfill()
-    }
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [domReady], timeout: 10), .completed,
+    var evaluatingReadyState = false
+    let domReady = spinMainLoop(until: {
+      if readyState == "complete" || readyError != nil { return true }
+      if !evaluatingReadyState {
+        evaluatingReadyState = true
+        web.evaluateJavaScript("document.readyState") { result, error in
+          readyState = result as? String
+          readyError = error
+          evaluatingReadyState = false
+        }
+      }
+      return false
+    }, timeout: 10)
+    XCTAssertTrue(
+      domReady,
       "DOM readiness was never observable — the entry document did not finish loading")
     XCTAssertNil(readyError, "evaluating readyState in the entry document failed")
     XCTAssertEqual(

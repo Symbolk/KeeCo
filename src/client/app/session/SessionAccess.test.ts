@@ -144,9 +144,12 @@ it('keeps sustained preview polling below the peer request budget', async () => 
     vi.useRealTimers();
   }
 });
-it('does not share drafts across devices or send persistent approval grants', async () => {
+it('keeps drafts scoped to the exact device grant and refuses persistent approvals', async () => {
   expect(remoteSessionKey(target)).not.toBe(
     remoteSessionKey({ ...target, deviceId: '019a1234-0000-7000-8000-000000000005' })
+  );
+  expect(remoteSessionKey(target)).not.toBe(
+    remoteSessionKey({ ...target, grantId: '019a1234-0000-7000-8000-000000000006' })
   );
   const api = createRemoteSessionApi(target);
   await expect(

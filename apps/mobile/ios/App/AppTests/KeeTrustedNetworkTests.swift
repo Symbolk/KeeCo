@@ -394,11 +394,12 @@ final class KeeTrustedChatTests: XCTestCase {
     var input: [String: Any] = ["sessionId": sessionId]
     if let cursor = realCursors[sessionId] { input["cursor"] = cursor }
     if let seq = realPreviewSeq[sessionId] { input["previewSeq"] = seq }
-    let page = try await invoke(engine, "session.events.poll", input)
+    var page = try await invoke(engine, "session.events.poll", input)
     realCursors[sessionId] = page["cursor"] as? String
     realPreviewSeq[sessionId] = page["nextPreviewSeq"] as? Int
     realEvents[sessionId, default: []].append(contentsOf: page["events"] as? [[String: Any]] ?? [])
-    return ["events": realEvents[sessionId] ?? []]
+    page["events"] = realEvents[sessionId] ?? []
+    return page
   }
 
   func testAuthorizedRealAudioMeeting() async throws {

@@ -979,8 +979,8 @@ public final class KeeTrustedRuntime {
      *  LIVE admission and native-derived capabilities cross to the carrier
      *  at dispatch time through the engine's bridge-context seam, so the
      *  shared dispatcher's built-in `host.describe` handshake stays served
-     *  while suspended/unready while domain handlers are omitted unless
-     *  admission is `active` right then (the dispatcher then answers
+     *  while suspended/unready while domain handlers require a ready owner
+     *  and active admission (the dispatcher then answers
      *  `operation_unavailable`). */
     case nativeBridgeEnvelope
   }
@@ -1008,8 +1008,7 @@ public final class KeeTrustedRuntime {
    *   the LIVE admission and native-derived capabilities cross to the
    *   carrier at dispatch time, so `host.describe` answers truthfully while
    *   identity is unready or admission is suspended, while every DOMAIN
-   *   operation is omitted from the handler map unless admission is
-   *   `active` at that moment (the dispatcher answers
+   *   operation requires a ready owner and active admission (the dispatcher answers
    *   `operation_unavailable` — never a fake value, never execution).
    * - on success the completion receives the dispatcher's response envelope
    *   JSON (a shared `result` or `failure` envelope); a trusted-level
@@ -1021,6 +1020,7 @@ public final class KeeTrustedRuntime {
   public func submitNativeBridgeEnvelope(
     _ envelopeJSON: String,
     deadlineMs: Int = KeeTrustedRuntime.invokeDeadlineMs,
+    waitForStartup: Bool = false,
     resultTransferCleanup: ((@escaping ResultTransferRelease) -> Void)? = nil,
     completion: @escaping (Result<String, KeeCoHostError>) -> Void
   ) -> RequestToken {
@@ -1037,31 +1037,34 @@ public final class KeeTrustedRuntime {
       }
       return token
     }
-    submitAdmittedInvoke(
-      token: token,
-      entry: Self.nativeBridgeEntry,
-      payloadJSON: envelopeJSON,
-      deadlineAt: DispatchTime.now() + .milliseconds(deadlineMs),
-      gate: .nativeBridgeEnvelope,
-      resultTransferCleanup: resultTransferCleanup
-    ) { result in
-      switch result {
-      case .failure(let error):
-        completion(.failure(error))
-      case .success(let json):
-        if let json {
+    let deadlineAt = DispatchTime.now() + .milliseconds(deadlineMs)
+    let submit = {
+      self.submitAdmittedInvoke(
+        token: token,
+        entry: Self.nativeBridgeEntry,
+        payloadJSON: envelopeJSON,
+        deadlineAt: deadlineAt,
+        gate: .nativeBridgeEnvelope,
+        resultTransferCleanup: resultTransferCleanup
+      ) { result in
+        switch result {
+        case .failure(let error):
+          completion(.failure(error))
+        case .success(let json?):
           completion(.success(json))
-        } else {
-          // A successful settlement with no result cannot happen for this
-          // entry (the carrier always wraps a dispatcher answer); refuse
-          // honestly rather than fabricate an envelope.
+        case .success(nil):
           completion(
-            .failure(
-              KeeCoHostError(code: .runtimeUnavailable, detail: "bridge_dispatch_absent")
-            )
+            .failure(KeeCoHostError(code: .runtimeUnavailable, detail: "bridge_dispatch_absent"))
           )
         }
       }
+    }
+    // The first handshake can arrive before JavaScriptCore has installed its dispatcher.
+    // Join the bounded startup wait without resetting the request deadline.
+    if waitForStartup && facts().phase == Phase.starting.rawValue {
+      start { _ in submit() }
+    } else {
+      submit()
     }
     return token
   }
@@ -1092,7 +1095,7 @@ public final class KeeTrustedRuntime {
       "local_execution": false
     ]
     let context: [String: Any] = [
-      "admissible": facts.admission == KeeCoAdmissionState.active.rawValue,
+      "admissible": verifiedMobileRuntime,
       "capabilities": capabilities
     ]
     guard

@@ -73,7 +73,9 @@ export function bundledMeetingUIPlugin() {
               <MeetingRuntimeProvider runtime={runtime} resident={false}>
                 <SpeechComposerAction
                   {...owner}
-                  actions={owner.actions.filter((action) => action.id === 'keeco.meeting')}
+                  actions={owner.actions.filter(
+                    (action) => (action.contributionKey ?? action.id) === 'keeco.meeting'
+                  )}
                 />
               </MeetingRuntimeProvider>
             </SpeechServicesContext.Provider>

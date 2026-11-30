@@ -608,7 +608,12 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
           case '/api/v1/device-access/revoke':
             return { status: 200, json: {} };
           case '/api/v1/device-resources/catalog':
-            return { status: 200, json: { accountId: ACCOUNT_ID, models: [CONNECTED_MODEL] } };
+            return {
+              status: 200,
+              json: { accountId: ACCOUNT_ID, models: [CONNECTED_MODEL], agents: [] }
+            };
+          case '/api/v1/device-resources/model':
+            return { status: 200, json: { text: ANSWER, receipts: [] } };
           case '/api/v1/device-resources/conversation':
             return {
               status: 200,
@@ -628,6 +633,24 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         state.authorizationState = 'approved';
         const status = await ok(engine.host, 'account.connection.authorization.status', null);
         expect(status['state']).toBe('connected');
+        const list = await ok(engine.host, 'account.connection.list', null);
+        const connectionId = String((list['connections'] as Record<string, unknown>[])[0]!['id']);
+        const catalogCommand = { action: 'catalog', connectionId, input: {} };
+        expect(await ok(engine.host, 'account.resources', catalogCommand)).toMatchObject({
+          status: 200,
+          body: { accountId: ACCOUNT_ID, models: [CONNECTED_MODEL], agents: [] }
+        });
+        expect(
+          await ok(engine.host, 'account.resources', {
+            action: 'model',
+            connectionId,
+            input: {
+              tenantId: TENANT_ID,
+              resourceId: CONNECTED_MODEL.id,
+              messages: [{ role: 'user', text: USER_TEXT }]
+            }
+          })
+        ).toMatchObject({ status: 200, body: { text: ANSWER } });
 
         // ENTERPRISE-ONLY CATALOG — no personal provider exists anywhere in
         // this database. The desktop merge condition, verbatim:
@@ -724,8 +747,6 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         expect(JSON.stringify(conversations[0]!.body['transcript'])).toContain(USER_TEXT);
 
         // REVOKE: the durable truth updates everywhere on the next read.
-        const list = await ok(engine.host, 'account.connection.list', null);
-        const connectionId = String((list['connections'] as Record<string, unknown>[])[0]!['id']);
         const enterprise = await findLinkPlugin(engine.host, 'enterprise-link');
         const stopped = await ok(engine.host, 'plugin.installations.control', {
           id: enterprise.id,
@@ -736,6 +757,10 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         expect(
           await raw(engine.host, 'account.connection.authorization.start', { origin: ORIGIN })
         ).toMatchObject({ ok: true, result: { status: 503, code: 'plugin_unavailable' } });
+        expect(await raw(engine.host, 'account.resources', catalogCommand)).toMatchObject({
+          ok: true,
+          result: { status: 503, code: 'plugin_unavailable' }
+        });
         expect(engine.http.calls).toHaveLength(remoteCalls);
         await ok(engine.host, 'plugin.installations.control', {
           id: enterprise.id,
@@ -747,6 +772,12 @@ describe('trusted enterprise model vertical (phase 5d, full bundle + routed remo
         });
         const revoked = await ok(engine.host, 'account.connection.revoke', { connectionId });
         expect(revoked).toMatchObject({ state: 'revoked' });
+        const callsAfterRevoke = engine.http.calls.length;
+        expect(await ok(engine.host, 'account.resources', catalogCommand)).toMatchObject({
+          status: 403,
+          body: { error: { code: 'device_access_revoked' } }
+        });
+        expect(engine.http.calls).toHaveLength(callsAfterRevoke);
 
         const afterRevoke = await ok(engine.host, 'model.default.get', null);
         expect(afterRevoke).toMatchObject({

@@ -50,7 +50,7 @@ export function useRemoteSession() {
   return useContext(Context)?.target ?? null;
 }
 export function remoteSessionKey(target: RemoteSessionTarget) {
-  return `${target.deviceId}:${target.pairingId}:${target.sessionId}`;
+  return `${target.deviceId}:${target.pairingId}:${target.sessionId}:${target.grantId}`;
 }
 export function remoteSessionLink(target: RemoteSessionTarget) {
   return `/session/${target.sessionId}?${new URLSearchParams({ device: target.deviceId, pairing: target.pairingId, grant: target.grantId })}`;
@@ -212,7 +212,7 @@ export function SessionAccessProvider({ children }: { children: ReactNode }) {
       <div
         className="sess-access-root"
         style={{ display: 'contents' }}
-        key={value.target ? remoteSessionKey(value.target) + value.target.grantId : 'local'}
+        key={value.target ? remoteSessionKey(value.target) : 'local'}
       >
         {children}
       </div>

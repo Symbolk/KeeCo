@@ -253,6 +253,7 @@ const BRIDGE_DOMAIN_OPERATIONS: readonly string[] = [
   'account.connection.preview',
   'account.connection.connect',
   'account.connection.revoke',
+  'account.resources',
   'agent.catalog'
 ];
 

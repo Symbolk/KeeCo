@@ -803,7 +803,11 @@ function SessionLayoutHost({
     >
       <BrowserActivityProvider
         key={identity}
-        enabled={status === 'authenticated' && historyAvailable}
+        enabled={
+          status === 'authenticated' &&
+          historyAvailable &&
+          !user?.unavailableFeatures?.includes('interactionResources')
+        }
       >
         <SessionActivityProvider
           key={identity}

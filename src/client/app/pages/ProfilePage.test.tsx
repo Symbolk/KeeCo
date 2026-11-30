@@ -786,29 +786,8 @@ describe('ProfilePage', () => {
 
   it('removes the retired personal-center navigation', () => {
     renderProfile();
-    for (const name of ['任务委托', '委托与预算', '退出与迁移', '退出云端'])
+    for (const name of ['任务委托', '委托与预算', '退出与迁移', '退出云端', '下载应用'])
       expect(screen.queryByRole('link', { name })).toBeNull();
-  });
-
-  it('keeps downloads available for local and connected accounts on Web and desktop', () => {
-    try {
-      vi.stubGlobal('keecoHost', undefined);
-      for (const mode of ['cloud', 'local']) {
-        connectionMock.mockReturnValue({ data: { mode, connections: [] } });
-        const view = renderProfile('/profile');
-        expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
-          '/profile/downloads'
-        );
-        view.unmount();
-      }
-      vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-      renderProfile();
-      expect(screen.getByRole('link', { name: '下载应用' }).getAttribute('href')).toBe(
-        '/profile/downloads'
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   it.each([

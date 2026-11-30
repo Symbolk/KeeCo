@@ -2,7 +2,13 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import type { ComposerActionsOwner } from '@keeco/client-ui';
-import { Button, Dropdown, IconButton, Popover } from '@keeco/components/basic';
+import {
+  Button,
+  Dropdown,
+  IconButton,
+  Popover,
+  viewportPopupPlacements
+} from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
@@ -104,7 +110,40 @@ export function SpeechComposerAction({
   ]);
 
   return (
-    <>
+    <Popover
+      open={voiceHelpOpen || Boolean(voice.error)}
+      placement="topRight"
+      builtinPlacements={viewportPopupPlacements}
+      arrow={false}
+      content={
+        <StatusNotice
+          tone="error"
+          className="speech-input-notice"
+          actions={
+            <>
+              <Button
+                onClick={() => {
+                  setVoiceHelpOpen(false);
+                  voice.clearError();
+                }}
+              >
+                {interfaceCopy('关闭')}
+              </Button>
+              {onConfigure ? (
+                <Button onClick={onConfigure}>{interfaceCopy('语音设置')}</Button>
+              ) : (
+                <Button href="/settings/models?tab=voice">{interfaceCopy('语音设置')}</Button>
+              )}
+            </>
+          }
+        >
+          {voice.error ||
+            (voiceUnsupportedReason === 'local'
+              ? interfaceCopy('当前设备的语音服务不可用，请检查设备连接。')
+              : streamingSpeechCaptureUnsupportedMessage())}
+        </StatusNotice>
+      }
+    >
       <div className="speech-composer-actions" role="group" aria-label={menuLabel}>
         <Dropdown
           trigger={['click']}
@@ -185,41 +224,6 @@ export function SpeechComposerAction({
           />
         </Dropdown>
       </div>
-
-      <Popover
-        open={voiceHelpOpen || Boolean(voice.error)}
-        placement="topRight"
-        arrow={false}
-        content={
-          <StatusNotice as="div" tone="error" className="speech-input-notice" role="alert">
-            <p>
-              {voice.error ||
-                (voiceUnsupportedReason === 'local'
-                  ? interfaceCopy('当前设备的语音服务不可用，请检查设备连接。')
-                  : streamingSpeechCaptureUnsupportedMessage())}
-            </p>
-            <div>
-              <Button
-                onClick={() => {
-                  setVoiceHelpOpen(false);
-                  voice.clearError();
-                }}
-              >
-                {interfaceCopy('关闭')}
-              </Button>
-              {onConfigure ? (
-                <Button onClick={onConfigure}>{interfaceCopy('打开语音插件')}</Button>
-              ) : (
-                <a href="/market/plugins?plugin=%40keeco%2Fplugins%2Fmeeting">
-                  {interfaceCopy('打开语音插件')}
-                </a>
-              )}
-            </div>
-          </StatusNotice>
-        }
-      >
-        <span className="speech-input-notice-anchor" />
-      </Popover>
-    </>
+    </Popover>
   );
 }

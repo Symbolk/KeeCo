@@ -603,6 +603,7 @@ export * from './personal-agenda.js';
 export * from './todo-sharing.js';
 
 export * from './device-model-conversation.js';
+export * from './account-resources.js';
 export * from './feishu-permissions.js';
 export * from './mcp-registry.js';
 export * from './installed-skill-catalog.js';

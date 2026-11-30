@@ -383,12 +383,9 @@ function AboutSettingsPanel() {
           <DesktopUpdateButton details />
         ) : (
           <span className="about-settings-update-value">
-            {appVersion ? (
-              <span>{interfaceCopy('版本 {{v0}}', { v0: appVersion })}</span>
-            ) : (
-              <span>{interfaceCopy('版本信息暂不可用')}</span>
-            )}
-            <Link to="/download">{interfaceCopy('下载应用')}</Link>
+            {appVersion
+              ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
+              : interfaceCopy('版本信息暂不可用')}
           </span>
         )}
       </section>

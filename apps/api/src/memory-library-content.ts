@@ -29,6 +29,7 @@ const commands = {
   neighbors: 'graph_neighbors',
   memories: 'memory_recall',
   documents: 'kb_list_documents',
+  document: 'raw_file_read',
   passages: 'kb_search'
 } as const;
 
@@ -38,12 +39,16 @@ export function libraryAccess(tools: ReadonlySet<string>): LibraryAccess {
   const sections: LibrarySection[] = [];
   if (scoped(commands.graph, commands.entities, commands.neighbors)) sections.push('graph');
   if (tools.has(commands.memories)) sections.push('memories');
-  if (scoped(commands.documents, commands.passages)) sections.push('passages');
+  const searchDocuments = scoped(commands.documents, commands.passages);
+  const readDocuments = scoped(commands.documents, commands.document);
+  if (searchDocuments || readDocuments) sections.push('passages');
   if (scoped(...experienceOperations.list)) sections.push('experiences');
   if (scoped(...experienceOperations.skills, ...experienceOperations.skill))
     sections.push('skills');
   return {
     sections,
+    ...(readDocuments ? { readDocuments: true as const } : {}),
+    ...(readDocuments && !searchDocuments ? { searchDocuments: false as const } : {}),
     createExperience: scoped(...experienceOperations.create),
     saveSkill: scoped(...experienceOperations.saveSkill)
   };
@@ -139,18 +144,18 @@ export async function readMemoryLibrary(
   const scoped = read.view !== 'memories';
   const operations = scoped ? ['operation_begin', command, 'operation_close'] : [command];
   const documentSearch = read.view === 'passages' && !!read.source;
-  if (documentSearch) operations.push(commands.documents);
+  if (documentSearch || read.view === 'document') operations.push(commands.documents);
   const { call, documentSourceConnection } = await authorizeLibraryTools(
     session,
     actor,
     id,
     source,
     operations,
-    documentSearch ? ['raw_file_read'] : []
+    documentSearch ? [commands.document] : []
   );
   if (read.view === 'memories')
     return projectLibraryContent(read.view, await call(command, { query: read.query, top_k: 20 }));
-  if (read.view === 'passages' && read.source) {
+  if (read.view === 'document' || (read.view === 'passages' && read.source)) {
     const selectedSource = read.source;
     return withLibraryOperation(call, 'read', async (invoke, profile) => {
       const docs = projectLibraryContent('documents', await invoke(commands.documents, {}));
@@ -162,10 +167,27 @@ export async function readMemoryLibrary(
         selected.source,
         items.filter((item) => item.path.startsWith('uploads/')).map((item) => item.source),
         invoke,
-        documentSourceConnection
+        read.view === 'passages' && documentSourceConnection
           ? { owner: session, connection: documentSourceConnection }
           : undefined
       );
+      if (read.view === 'document') {
+        if (!absolute) throw new McpBoundaryError('document_source_unavailable');
+        const offset = read.cursor?.offset ?? 0;
+        const page = await invoke(commands.document, { path: absolute, offset, max_chars: 20_000 });
+        // A vanished document can resolve to a same-name upload on the server.
+        if (page.path !== absolute) throw new McpBoundaryError('document_source_unavailable');
+        const content = projectLibraryContent('document', page);
+        if (
+          content.view !== 'document' ||
+          content.offset !== offset ||
+          (content.next && content.next.offset <= offset)
+        )
+          throw new McpBoundaryError('library_read_failed');
+        if (read.cursor && content.version !== read.cursor.version)
+          throw new McpBoundaryError('document_changed');
+        return content;
+      }
       const sources = absolute ? [selected.source, absolute] : [selected.source];
       const hits = projectLibraryPassages(
         await invoke(command, {
@@ -217,7 +239,11 @@ export function registerMemoryLibraryContent(
           return reply.code(404).send({ error: { code: 'library_not_found' } });
         if (
           error instanceof McpBoundaryError &&
-          ['document_source_unavailable', 'library_index_rebuild_required'].includes(error.code)
+          [
+            'document_source_unavailable',
+            'document_changed',
+            'library_index_rebuild_required'
+          ].includes(error.code)
         )
           return reply.code(409).send({ error: { code: error.code } });
         if (error instanceof McpBoundaryError && error.code !== 'library_read_failed')

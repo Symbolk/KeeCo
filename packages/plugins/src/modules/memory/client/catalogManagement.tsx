@@ -5,7 +5,7 @@ import type {
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { MemoryConnectionPanel } from './MemoryConnectionPanel';
 import { MemoryLibraryTools } from './MemoryLibraryTools';
-import { isLinkeeMemRegistration, memoryManagement, linkeeMemWorkspaceHref } from '../public';
+import { isLinkeeMemRegistration, linkeeMemPluginHref, memoryManagement } from '../public';
 
 export const memoryConnectionPresentation: CatalogConnectionPresentation = {
   key: 'memory',
@@ -82,6 +82,14 @@ export function memoryCatalogConnection(packageKey: string, componentId: string)
     ? memoryConnectionPresentation
     : undefined;
 }
+
+export function memoryConnectionManagementHref(
+  packageKey: string,
+  componentId: string,
+  installationId: string
+) {
+  if (isLinkeeMemRegistration(packageKey, componentId)) return linkeeMemPluginHref(installationId);
+}
 export function memoryMemberIdentity(
   pkg: { packageKey: string; builtin?: string },
   installation?: { memoryEndpoint?: string }
@@ -117,16 +125,6 @@ export function memoryCatalogSelection(
       ? 'linkeemem'
       : requested;
 }
-export function memoryRegistryWorkspace(entry: {
-  kind: string;
-  memoryLibrary?: boolean;
-  installationId?: string;
-}) {
-  return entry.kind === 'connection' && entry.memoryLibrary
-    ? linkeeMemWorkspaceHref(entry.installationId)
-    : undefined;
-}
-
 export function memoryHiddenCatalogPackages(
   installations: readonly { memoryEndpoint?: string; revision: { packageKey: string } }[]
 ) {

@@ -49,6 +49,7 @@ import {
 } from '@keeco/shared/api/installedSkillCatalog';
 import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
+import { runtimePluginControlsKey, runtimePluginsApi } from '@keeco/shared/api/runtimePlugins';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { useAuth } from '@keeco/shared/auth';
@@ -62,6 +63,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
 import {
+  catalogConnectionManagementHref,
   catalogHiddenPackages,
   catalogPackageSelection
 } from '../plugins/catalog/managementContributions';
@@ -597,7 +599,8 @@ export function PluginLibraryPage({
     selectedPackage && !selectedPackage.resource ? releaseMembers(selectedPackage) : [];
   const inventoryHref = (row: InventoryRow) =>
     row.standaloneMcp && row.installationId && row.member
-      ? registeredMcpHref(row.installationId, row.member.key)
+      ? (catalogConnectionManagementHref(row.pkg.packageKey, row.member.key, row.installationId) ??
+        registeredMcpHref(row.installationId, row.member.key))
       : capabilityHref(
           params,
           {
@@ -650,7 +653,9 @@ export function PluginLibraryPage({
               (row) => row.revision.packageKey === pkg.packageKey
             ) ?? []);
   const installed = catalog.filter(
-    (pkg) => (!inventoryCategory || pkg.resource) && (pkg.platformState || installs(pkg).length)
+    (pkg) =>
+      (!inventoryCategory || pkg.resource) &&
+      (pkg.platformState || pkg.runtimeControl || installs(pkg).length)
   );
   const search = params.get('q') ?? params.get('search') ?? '';
   const skillRecords = useSkillRegistry(
@@ -662,6 +667,37 @@ export function PluginLibraryPage({
   const isPluginDirectory = category === 'plugins';
   const pluginSettings =
     isPluginDirectory && !!requestedPackage && params.get('panel') === 'settings';
+  const builtinEnablement = (pkg: Package, name: string) => {
+    if (!isPluginDirectory || management) return;
+    const control = pkg.runtimeControl;
+    if (control)
+      return (
+        <CatalogEnableSwitch
+          name={name}
+          checked={control.active}
+          busy={busy || control.status === 'changing'}
+          disabled={query.isError}
+          onChange={(enabled) =>
+            void operate(async () => {
+              try {
+                const result = await runtimePluginsApi.change({
+                  key: control.key,
+                  enabled,
+                  expectedRevision: control.revision,
+                  idempotencyKey: createClientIdempotencyKey('runtime-plugin-control')
+                });
+                if (result.status !== (enabled ? 'enabled' : 'disabled'))
+                  throw new ApiError(503, copy('操作未确认，请刷新状态后重试。'), {
+                    error: { code: 'plugin_control_unsettled' }
+                  });
+              } finally {
+                await client.invalidateQueries({ queryKey: runtimePluginControlsKey });
+              }
+            }, pkg)
+          }
+        />
+      );
+  };
   const status = browsing ? (params.get('status') ?? '') : '';
   const readCordis =
     isPluginDirectory && !management && !community && !!selected?.startsWith('cordis:');
@@ -1133,7 +1169,16 @@ export function PluginLibraryPage({
     const component = standaloneMcp && detail.components.find((c) => c.kind === 'mcp-server');
     if (standaloneMcp && component)
       return (
-        <Navigate replace to={registeredMcpHref(standaloneMcp.installation.id, component.id)} />
+        <Navigate
+          replace
+          to={
+            catalogConnectionManagementHref(
+              detail.packageKey,
+              component.id,
+              standaloneMcp.installation.id
+            ) ?? registeredMcpHref(standaloneMcp.installation.id, component.id)
+          }
+        />
       );
     if (isLocalSkillPackage(detail.packageKey))
       return (
@@ -1153,7 +1198,7 @@ export function PluginLibraryPage({
     pinned.installationId &&
     pinned.member
   )
-    return <Navigate replace to={registeredMcpHref(pinned.installationId, pinned.member.key)} />;
+    return <Navigate replace to={inventoryHref(pinned)} />;
   if (
     inventoryCategory &&
     detail &&
@@ -1619,6 +1664,7 @@ export function PluginLibraryPage({
             onManage={() => (isPluginDirectory ? change({ panel: 'settings' }) : manage(detail))}
             onDetail={() => navigate(detail.packageKey)}
             onInstall={(endpoint) => void installPackage(detail, endpoint)}
+            builtinEnablement={builtinEnablement(detail, pluginName(detail, language))}
             enablement={
               !management && !detail.resource && preferredInstall(installs(detail))
                 ? describeInstall(preferredInstall(installs(detail))!, detail.hostRequirement)
@@ -1939,6 +1985,7 @@ export function PluginLibraryPage({
                           : packageKeywords(pkg, category, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
+                      const enablement = builtinEnablement(pkg, name);
                       const updateAvailable = updateKeys.has(pkg.packageKey);
                       const panelPlugin = {
                         packageKey: pkg.packageKey,
@@ -2020,10 +2067,12 @@ export function PluginLibraryPage({
                                     icon={pkg.icon}
                                   />
                                 )}
-                              {pkg.platformState && (
-                                <PluginCatalogStatus state={pkg.platformState} />
-                              )}
-                              {!pkg.platformState && !hasInstall && (
+                              {pkg.platformState &&
+                                (!enablement ||
+                                  !['active', 'installed_disabled'].includes(
+                                    pkg.platformState
+                                  )) && <PluginCatalogStatus state={pkg.platformState} />}
+                              {!pkg.platformState && !hasInstall && !enablement && (
                                 <IconButton
                                   label={copy('安装{{v0}}', { v0: name })}
                                   icon={<Plus size={18} />}
@@ -2035,7 +2084,9 @@ export function PluginLibraryPage({
                                   }
                                 />
                               )}
+                              {enablement}
                               {!pkg.resource &&
+                                !enablement &&
                                 !bundledCatalogOwnsLifecycle(pkg) &&
                                 preferredInstall(installations) && (
                                   <PluginEnableSwitch

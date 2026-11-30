@@ -39,6 +39,7 @@ import {
 export async function openLocalPluginHost(options: {
   workspaceId?: string;
   app: FastifyInstance;
+  runtimeControls?: NonNullable<StandardPluginRoutesOptions['runtimeControls']>;
   cordisInventory?: NonNullable<StandardPluginRoutesOptions['cordisInventory']>;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
@@ -186,6 +187,7 @@ export async function openLocalPluginHost(options: {
   );
   registerStandardPluginRoutes(options.app, {
     platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
+    ...(options.runtimeControls ? { runtimeControls: options.runtimeControls } : {}),
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
     ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),

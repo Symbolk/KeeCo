@@ -27,7 +27,11 @@ import {
   type StandardPluginService
 } from '@keeco/plugin-platform';
 import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
-import { platformCatalogBundles, type Composition } from '@keeco/plugins/composition';
+import {
+  platformCatalogBundles,
+  type Composition,
+  type RuntimePluginControls
+} from '@keeco/plugins/composition';
 import {
   installedPreviousLinkeeMem,
   isShippedLinkeeMemDigest,
@@ -37,6 +41,7 @@ import { memoryRegistryProjection } from '@keeco/plugins/memory/host/registry';
 import {
   hostedMemoryDeclaration,
   linkeeMemConnection,
+  memoryManagement,
   type MemoryLibraryRegistration,
   type MemoryServerStatus
 } from '@keeco/plugins/memory/public';
@@ -88,6 +93,7 @@ export interface StandardPluginRoutesOptions {
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
   platformEntries?(actor: StandardActor): ReturnType<Composition['snapshot']>;
+  runtimeControls?: Pick<RuntimePluginControls, 'view'>;
   cordisInventory?(
     actor: StandardActor
   ): Promise<import('@keeco/contracts').CordisInventoryEntry[]>;
@@ -375,6 +381,23 @@ export function registerStandardPluginRoutes(
       );
       const previousMemory =
         coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
+      const mounted = options.platformEntries?.(actor) ?? [];
+      const runtimeControl = async (key: string) => {
+        const control = await options.runtimeControls?.view(key);
+        if (control?.available)
+          return {
+            key: control.key,
+            revision: control.revision,
+            active: control.active,
+            status: control.status
+          };
+      };
+      const memoryControl =
+        coreOffer &&
+        mounted.some((row) => row.registered && row.runtime?.key === memoryManagement.key)
+          ? await runtimeControl(memoryManagement.key)
+          : undefined;
+      const memoryLifecycle = memoryControl ? { runtimeControl: memoryControl } : {};
       // Developing a package is a fact about the package: a release imported plainly later keeps it.
       const authored = new Set(
         revisions
@@ -417,6 +440,7 @@ export function registerStandardPluginRoutes(
             ...(host
               ? {
                   ...host.managedService?.catalog,
+                  ...(host === coreOffer ? memoryLifecycle : {}),
                   builtin: host.key,
                   ...(await host.presentation?.(actor))
                 }
@@ -425,19 +449,31 @@ export function registerStandardPluginRoutes(
           };
         })
       );
-      const mounted = options.platformEntries?.(actor) ?? [];
-      const platformPlugins = platformProducts.flatMap(({ entries, inactiveState, product }) => {
-        const roots = entries.map((entry) =>
-          mounted.find((row) => row.id === entry.id && row.name === entry.name)
-        );
-        if (!roots.every((root) => root?.registered)) return [];
-        return [
-          {
-            ...product,
-            platformState: roots.every((root) => root?.active) ? 'active' : inactiveState
-          }
-        ];
-      });
+      const platformPlugins = (
+        await Promise.all(
+          platformProducts.map(async ({ entries, inactiveState, product }) => {
+            const roots = entries.map((entry) =>
+              mounted.find((row) => row.id === entry.id && row.name === entry.name)
+            );
+            if (!roots.every((root) => root?.registered)) return null;
+            const runtime = roots.length === 1 ? roots[0]?.runtime : undefined;
+            const control = runtime?.management ? await runtimeControl(runtime.key) : undefined;
+            const platformState =
+              control?.status === 'disabled'
+                ? 'installed_disabled'
+                : control?.status === 'failed'
+                  ? 'failed'
+                  : (control?.active ?? roots.every((root) => root?.active))
+                    ? 'active'
+                    : inactiveState;
+            return {
+              ...product,
+              platformState,
+              ...(control ? { runtimeControl: control } : {})
+            };
+          })
+        )
+      ).filter((product) => product !== null);
       // Which connection plugins run for this user decides which sources the catalog offers.
       const connections = capabilityConnections(await options.service.listInstallations(actor));
       return {
@@ -451,6 +487,7 @@ export function registerStandardPluginRoutes(
                 return {
                   ...standardPluginCatalogEntry(revision, bundles, supply),
                   ...managedService?.catalog,
+                  ...(key === coreOffer?.key ? memoryLifecycle : {}),
                   key,
                   packageKey: revision.packageKey,
                   digest: revision.digest,

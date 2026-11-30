@@ -80,9 +80,9 @@ it.each([true, false])(
       return { state: 'stopped' } as never;
     });
     mount();
-    const toggle = await screen.findByRole('switch', { name: '启用本机记忆服务', checked: true });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(true));
+    const stopButton = await screen.findByRole('button', { name: '停止服务端' });
+    fireEvent.click(stopButton);
+    await waitFor(() => expect(stopButton.hasAttribute('disabled')).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
     await screen.findByRole('dialog', { name: '正在停止记忆服务…' }, { timeout: 4000 });
     expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
@@ -91,8 +91,10 @@ it.each([true, false])(
     );
     finish();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(toggle.getAttribute('aria-checked')).toBe(String(!success));
-    expect(toggle.hasAttribute('disabled')).toBe(false);
+    const action = await screen.findByRole('button', {
+      name: success ? '启动服务端' : '停止服务端'
+    });
+    expect(action.hasAttribute('disabled')).toBe(false);
     if (!success) expect((await screen.findByRole('alert')).textContent).toContain('停止服务失败');
   }
 );

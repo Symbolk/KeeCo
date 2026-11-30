@@ -17,7 +17,6 @@
   gap: var(--keeco-space-1);
   max-inline-size: 100%;
   min-inline-size: 0;
-  border-inline-width: 0;
   cursor: pointer;
 }
 .sess-plugin-trigger > .sess-plugin-tag {

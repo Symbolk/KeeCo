@@ -57,6 +57,8 @@ export function standardPluginFailure(reason: string | null | undefined): string
       return interfaceCopy('操作已中止。请恢复安装后再试。');
     case 'cas_conflict':
       return interfaceCopy('安装状态已变化。请按刷新后的状态继续操作。');
+    case 'plugin_control_unsettled':
+      return interfaceCopy('操作未确认，请刷新状态后重试。');
     case 'operation_pending':
       return interfaceCopy('插件仍有未结束的安装操作。请先恢复安装。');
     default:

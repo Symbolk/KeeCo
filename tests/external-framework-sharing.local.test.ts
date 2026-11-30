@@ -553,12 +553,12 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
     });
     expect(stopped.statusCode, stopped.body).toBe(200);
     const list = async () => (await f.get(path + '?integration=linkeemem')).json().connections;
-    const memoryClientActive = async () => {
+    const memoryActive = async (key: string) => {
       const response = await f.get('/api/v1/ui-plugins');
       expect(response.statusCode, response.body).toBe(200);
       return response
         .json<{ bindings: { pluginKey: string; active: boolean }[] }>()
-        .bindings.some((row) => row.pluginKey === 'linkeemem' && row.active);
+        .bindings.some((row) => row.pluginKey === key && row.active);
     };
     const guides = async () => {
       const response = await f.post('/api/v1/session-catalog/search', {
@@ -609,7 +609,7 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
       }
     });
     expect(changed.statusCode).toBe(409);
-    expect(await memoryClientActive()).toBe(false);
+    expect(await memoryActive('linkeemem')).toBe(false);
     expect(await guides()).toEqual([]);
     const grants: { installationId: string; packageDigest: string; expectedRevision: number }[] =
       [];
@@ -652,7 +652,7 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
         expectedControlVersion: installation.controlVersion
       });
       expect(enabled.statusCode, enabled.body).toBe(200);
-      expect(await memoryClientActive()).toBe(true);
+      expect(await memoryActive('linkeemem')).toBe(true);
       expect(await guides()).toEqual([
         expect.objectContaining({
           name: '灵玑众忆记忆使用指南',
@@ -660,23 +660,28 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
           url: '/market/plugins?plugin=linkeemem&panel=skill&member=skill%3Alinkeemem'
         })
       ]);
-      const read = await f.post(path + '/' + plugin.installationId + '/library-content', {
-        view: 'memories',
-        query: 'fixture'
-      });
-      expect(read.statusCode, read.body).toBe(200);
-      expect(read.json()).toMatchObject({
-        view: 'memories',
-        results: [
-          {
-            content: name === 'linkeemem' ? 'Personal memory fixture' : 'Enterprise memory fixture'
-          }
-        ]
-      });
-      expect(new Set(peer.authorizations.filter(Boolean))).toEqual(
-        new Set([config.headers.Authorization])
-      );
     }
+    const [guide] = await guides();
+    const enabled = await f.post(controls, {
+      key: engine.key,
+      enabled: true,
+      expectedRevision: stopped.json().revision,
+      idempotencyKey: 'use-two-memory-libraries'
+    });
+    expect(enabled.statusCode, enabled.body).toBe(200);
+    expect((await f.get(api + '/packages')).json().builtins).toContainEqual(
+      expect.objectContaining({
+        key: 'memory',
+        runtimeControl: expect.objectContaining({
+          key: engine.key,
+          active: true,
+          status: 'enabled'
+        })
+      })
+    );
+    expect(await memoryActive('keeco.memory')).toBe(true);
+    expect(await memoryActive('linkeemem')).toBe(false);
+    expect(await guides()).toEqual([guide]);
     expect(await list()).toEqual(
       expect.arrayContaining(
         plugins.map((row) =>
@@ -692,14 +697,32 @@ it('imports two LinkeeMem entries and opens each memory library with its own app
     expect((await f.get(api + '/builtins/memory/server')).json()).toMatchObject({
       state: 'stopped'
     });
-    const [guide] = await guides();
+    for (const plugin of plugins) {
+      const name = plugin.name as keyof typeof peers;
+      const read = await f.post(path + '/' + plugin.installationId + '/library-content', {
+        view: 'memories',
+        query: 'fixture'
+      });
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.json()).toMatchObject({
+        view: 'memories',
+        results: [
+          {
+            content: name === 'linkeemem' ? 'Personal memory fixture' : 'Enterprise memory fixture'
+          }
+        ]
+      });
+      expect(new Set(peers[name].authorizations.filter(Boolean))).toEqual(
+        new Set([body.mcpServers[name]!.headers.Authorization])
+      );
+    }
     for (const [index, grant] of grants.entries()) {
       const revoked = await f.post('/api/v1/mcp/approvals/revoke', {
         ...grant,
         componentId: 'mcp:linkeemem'
       });
       expect(revoked.statusCode, revoked.body).toBe(200);
-      expect(await memoryClientActive()).toBe(index === 0);
+      expect(await memoryActive('keeco.memory')).toBe(true);
       expect(await guides()).toEqual(index === 0 ? [guide] : []);
     }
   } finally {
@@ -740,6 +763,7 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
       endpoint: peer.url,
       installationId: id
     });
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(200);
     expect(peer.lists).toBeGreaterThan(0);
     const registry = async () => (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
     const serviceRows = (await registry()).entries.filter(
@@ -781,6 +805,7 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
     expect(stopped.statusCode, stopped.body).toBe(200);
     expect(stopped.json()).toMatchObject({ state: 'connected', endpoint: peer.url });
     expect(stopped.json().localServer).toBeUndefined();
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(200);
     await peer.close();
     peerClosed = true;
     await f.restart();
@@ -891,8 +916,8 @@ it('reports a busy MCP listener independently of installation and retries the sa
     const failed = await attempt();
     expect(failed.statusCode, failed.body).toBe(503);
     expect(failed.json().error.code).toBe('memory_listener_failed');
-    const status = async () =>
-      (await f.get('/api/v1/standard-plugins/builtins/memory/server')).json();
+    const server = '/api/v1/standard-plugins/builtins/memory/server';
+    const status = async () => (await f.get(server)).json();
     expect(await status()).toMatchObject({ state: 'failed', reason: 'listener' });
     const closed = once(occupied, 'close');
     occupied.close();
@@ -922,13 +947,21 @@ it('reports a busy MCP listener independently of installation and retries the sa
       idempotencyKey: 'stop-isolated-engine'
     });
     expect(stop.statusCode, stop.body).toBe(200);
-    expect(await status()).toMatchObject({ state: 'stopped', reason: 'engine' });
-    expect((await attempt()).json().id).toBe(retry.json().id);
-    expect(await status()).toMatchObject({ state: 'running' });
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(503);
+    expect(await status()).toMatchObject({ state: 'running', origin: running.origin });
+    const stopped = await f.post(server + '/stop', {});
+    expect(stopped.statusCode, stopped.body).toBe(200);
+    expect(await status()).toMatchObject({ state: 'stopped' });
+    const restarted = await attempt();
+    expect(restarted.statusCode, restarted.body).toBe(200);
+    expect(restarted.json().id).toBe(retry.json().id);
+    expect(await status()).toMatchObject({ state: 'running', origin: running.origin });
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(503);
     await checkListener();
     listeners = [peer.url];
     await f.restart();
     await expect.poll(status, { timeout: 45_000 }).toMatchObject({ state: 'running' });
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(503);
     await checkListener();
   } finally {
     if (occupied.listening) occupied.close();
@@ -1122,6 +1155,30 @@ it('grants LinkeeMem per client, operation and concrete scope, and attributes re
     expect(
       (await fetch(writer.url, { headers: { authorization: 'Bearer ' + writer.token } })).status
     ).toBe(403);
+    const currentReader = await grant('Project reader', { read: true, write: false }, projectScope);
+    for (const c of clients.splice(0)) await c.close();
+    const server = '/api/v1/standard-plugins/builtins/memory';
+    const stoppedServer = await f.post(server + '/server/stop', {});
+    expect(stoppedServer.statusCode, stoppedServer.body).toBe(200);
+    expect(stoppedServer.json()).toMatchObject({ state: 'stopped' });
+    expect((await f.get('/api/v1/memory/scopes')).statusCode).toBe(200);
+    const startedServer = await f.post(server + '/install', {
+      mode: 'server',
+      idempotencyKey: 'restart-shared-server'
+    });
+    expect(startedServer.statusCode, startedServer.body).toBe(200);
+    expect(startedServer.json().server).toMatchObject({ state: 'running' });
+    expect(
+      (
+        await fetch(currentReader.url, {
+          headers: { authorization: 'Bearer ' + currentReader.token }
+        })
+      ).status
+    ).toBe(403);
+    const nextReader = await grant('Project reader', { read: true, write: false }, projectScope);
+    expect((await nextReader.client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'memory.read'
+    ]);
     const scan = registry + '/framework';
     await writeFile(
       join(f.home, '.codex/config.toml'),

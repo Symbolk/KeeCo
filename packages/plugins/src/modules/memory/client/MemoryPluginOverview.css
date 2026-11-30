@@ -215,7 +215,6 @@ button.memory-setting-row .plugin-connection-icon {
   background: var(--keeco-color-bg-fill);
 }
 .memory-service-meta,
-.memory-core-controls,
 .memory-open-action {
   display: flex;
   align-items: center;
@@ -240,9 +239,6 @@ button.memory-setting-row .plugin-connection-icon {
   font-size: var(--keeco-font-caption);
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
-}
-.memory-core-controls {
-  gap: var(--keeco-space-2);
 }
 .memory-core .plugin-account-box > .memory-setting-row {
   flex-direction: row;

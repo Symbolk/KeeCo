@@ -175,7 +175,7 @@ export class NativeAgentTools implements ExecutionTarget {
   private sessionOwners: (() => NativeSessionCapabilities | null) | undefined;
   private readonly controllers = new Set<AbortController>();
   private readonly jobs = new Set<Promise<unknown>>();
-  private readonly capabilityRegistrations = new Set<() => void>();
+  private readonly capabilityRegistrations = new Map<() => void, (tool: Tool) => void>();
   private readonly registrationsByTool = new Map<Tool, Set<() => void>>();
   private readonly ownerListeners = new Map<Tool, () => void>();
   private ownerContext: Context | undefined;
@@ -298,13 +298,36 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!tool.lifecycle || this.ownerListeners.has(tool)) continue;
       this.ownerListeners.set(
         tool,
-        tool.lifecycle.onDispose(() => {
-          this.tools = this.tools.filter((entry) => entry !== tool);
-          this.indexTools();
-          for (const retract of [...(this.registrationsByTool.get(tool) ?? [])]) retract();
-          this.registrationsByTool.delete(tool);
-        })
+        tool.lifecycle.onDispose(() => this.removeOwnedTool(tool))
       );
+    }
+  }
+
+  private removeOwnedTool(tool: Tool): void {
+    this.ownerListeners.get(tool)?.();
+    this.ownerListeners.delete(tool);
+    this.tools = this.tools.filter((entry) => entry !== tool);
+    this.indexTools();
+    for (const retract of [...(this.registrationsByTool.get(tool) ?? [])]) retract();
+  }
+
+  registerOwnedContributions(tools: readonly NativeAgentToolContribution[]): void {
+    if (this.closed) throw new Error('native_tool_owner_closed');
+    if (tools.some((tool) => !tool.lifecycle?.active))
+      throw new Error('native_tool_owner_unavailable');
+    for (const tool of tools) assertSessionToolNamespace(tool.id);
+    const next = [...this.tools, ...tools];
+    if (new Set(next.map((tool) => tool.id)).size !== next.length)
+      throw new Error('native_tool_contribution_conflict');
+    this.tools = next;
+    this.indexTools();
+    this.watchOwners(tools);
+    try {
+      for (const register of this.capabilityRegistrations.values())
+        for (const tool of tools) register(tool);
+    } catch (error) {
+      for (const tool of tools) this.removeOwnedTool(tool);
+      throw error;
     }
   }
 
@@ -529,7 +552,7 @@ export class NativeAgentTools implements ExecutionTarget {
     for (const remove of this.ownerListeners.values()) remove();
     this.ownerListeners.clear();
     const failures: unknown[] = [];
-    for (const dispose of [...this.capabilityRegistrations]) {
+    for (const dispose of [...this.capabilityRegistrations.keys()]) {
       try {
         dispose();
       } catch (error) {
@@ -560,10 +583,10 @@ export class NativeAgentTools implements ExecutionTarget {
     childWaitOf?: NativeToolBridgeInput['childWaitOf'];
   }): () => void {
     if (this.closed) throw new Error('native_tool_owner_closed');
-    const handles: (() => void)[] = [];
+    const handles = new Set<() => void>();
     const dispose = () => {
       const errors: unknown[] = [];
-      for (const retract of handles.splice(0)) {
+      for (const retract of handles) {
         try {
           retract();
         } catch (error) {
@@ -574,13 +597,12 @@ export class NativeAgentTools implements ExecutionTarget {
       if (errors.length)
         throw new AggregateError(errors, 'native_tool_registration_cleanup_failed');
     };
-    const specs = new Map(this.toolSpecs().map((spec) => [spec.id, spec]));
     try {
-      for (const tool of this.tools) {
+      const register = (tool: Tool) => {
         const definitions = defineNativeToolDefinitions({
           specs: [
             {
-              ...specs.get(tool.id)!,
+              ...this.toolSpec(tool),
               ...(tool.activity ? { activity: tool.activity } : {}),
               ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
               ...(tool.streamingRead ? { streamingRead: true } : {})
@@ -674,20 +696,22 @@ export class NativeAgentTools implements ExecutionTarget {
         const release = () => {
           if (!active) return;
           active = false;
+          handles.delete(release);
           entries.delete(release);
           if (!entries.size) this.registrationsByTool.delete(tool);
           retract();
         };
         entries.add(release);
         this.registrationsByTool.set(tool, entries);
-        handles.push(release);
-      }
+        handles.add(release);
+      };
+      for (const tool of this.tools) register(tool);
+      this.capabilityRegistrations.set(dispose, register);
+      return dispose;
     } catch (error) {
       dispose();
       throw error;
     }
-    this.capabilityRegistrations.add(dispose);
-    return dispose;
   }
 
   /**
@@ -704,17 +728,19 @@ export class NativeAgentTools implements ExecutionTarget {
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
   }[] {
-    return (this.closed ? [] : this.tools).map((tool) => {
-      const display = capabilityDisplay(tool.id, tool.display, tool.description);
-      return {
-        id: tool.id,
-        ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
-        ...(display ? { display } : {}),
-        description: tool.description,
-        schema: this.schemaFor(tool),
-        sideEffect: tool.sideEffect ?? 'none'
-      };
-    });
+    return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
+  }
+
+  private toolSpec(tool: Tool) {
+    const display = capabilityDisplay(tool.id, tool.display, tool.description);
+    return {
+      id: tool.id,
+      ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
+      ...(display ? { display } : {}),
+      description: tool.description,
+      schema: this.schemaFor(tool),
+      sideEffect: tool.sideEffect ?? 'none'
+    };
   }
 
   /**

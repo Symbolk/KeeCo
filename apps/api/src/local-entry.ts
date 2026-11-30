@@ -3524,27 +3524,24 @@ export async function startPersonalLocal(
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
     options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
-  const pluginMcpSharing =
-    options.hostProfile !== 'mobile'
-      ? await registerPluginMcpSharing(app, {
-          frameworkHome,
-          codexProfile: frameworkCodexProfile,
-          db: database,
-          current: () => owners.current(),
-          authorization: runtime.context.authorization,
-          principal: async (owner) => ({
-            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-            kind: 'local-owner',
-            scope: { tenantId: owner.tenantId, userId: owner.userId }
-          }),
-          memory: sharedMemoryMcp(database, runtimePluginControls, () =>
-            !memoryTarget?.clientOnly() && runtime.context.get('memory')?.available
-              ? localMemory?.core
-              : undefined
-          ),
-          plugins: sharedPlugins
-        })
-      : undefined;
+  const pluginMcpSharing = memoryTarget
+    ? await registerPluginMcpSharing(app, {
+        frameworkHome,
+        codexProfile: frameworkCodexProfile,
+        db: database,
+        current: () => owners.current(),
+        authorization: runtime.context.authorization,
+        principal: async (owner) => ({
+          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+          kind: 'local-owner',
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }),
+        memory: sharedMemoryMcp(database, runtimePluginControls, memoryTarget.serverControl, () =>
+          runtime.context.get('memory')?.available ? localMemory?.core : undefined
+        ),
+        plugins: sharedPlugins
+      })
+    : undefined;
   const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(database)
     : undefined;
@@ -5531,11 +5528,10 @@ export async function startPersonalLocal(
     : undefined;
   if (hostedMemory) app.addHook('onClose', () => hostedMemory.close());
   const memoryServer =
-    pluginMcpSharing && memoryTarget
+    pluginMcpSharing && memoryTarget && hostedMemory
       ? createMemoryServerHost({
           target: memoryTarget,
           hosted: hostedMemory,
-          controls: runtimePluginControls,
           listener: pluginMcpSharing,
           currentOwner: () => owners.current(),
           coordinate: database.coordinate.bind(database),
@@ -5551,7 +5547,9 @@ export async function startPersonalLocal(
             localMcp?.memoryConnectionIssue(actor, id, url),
           connect: async (actor, id, url, consent, version) =>
             localMcp?.connectMemory(actor, id, url, consent, version),
-          engineAvailable: () => !!runtime.context.get('memory')?.available,
+          available: () => !!localMcp,
+          legacyCoreActive: async () =>
+            (await runtimePluginControls.view(memoryProjection.key)).active,
           restoreFailed: (error, step) => {
             const { code } = (error ?? {}) as { code?: unknown };
             app.log.warn(
@@ -5570,6 +5568,7 @@ export async function startPersonalLocal(
   ) => {
     pluginPlatform = await openLocalPluginHost({
       workspaceId: config.runtime.workspaceId,
+      runtimeControls: runtimePluginControls,
       mcpRegistry: {
         outbound: (actor) =>
           recentRegistryCalls(
@@ -7578,6 +7577,11 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        controls: runtimePluginControls,
+        publishCreationTools: (tools) => {
+          if (tools.length) localTools?.registerOwnedContributions(tools);
+          sessionPluginContexts.invalidate();
+        },
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
           connectedModels,

@@ -20,18 +20,10 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
-import { Database, Plug, Settings2 } from 'lucide-react';
+import { Plug, Settings2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import {
-  Link,
-  Navigate,
-  useHref,
-  useLinkClickHandler,
-  useLocation,
-  useSearchParams
-} from 'react-router-dom';
-import { catalogRegistryWorkspace } from '../plugins/catalog/managementContributions';
-import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { catalogConnectionManagementHref } from '../plugins/catalog/managementContributions';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import './McpRegistry.css';
@@ -65,31 +57,19 @@ export function useMcpRegistry(enabled: boolean) {
 function pluginServiceHref(entry: ManagedService) {
   if (entry.kind === 'embedded')
     return entry.serviceKey === 'keeco.memory' ? pluginMemberHref('linkeemem', 'sharing') : null;
-  if (entry.kind === 'connection' && entry.standaloneMcp && !entry.coreMemoryClient) return null;
-  const owner =
-    entry.kind === 'connection' && entry.coreMemoryClient ? 'linkeemem' : entry.packageKey;
-  return pluginMemberHref(owner, entry.kind === 'publication' ? 'sharing' : 'mcp', {
+  if (entry.kind === 'connection') {
+    const href = catalogConnectionManagementHref(
+      entry.packageKey,
+      entry.componentId,
+      entry.installationId
+    );
+    if (href || entry.standaloneMcp) return href;
+  }
+  return pluginMemberHref(entry.packageKey, entry.kind === 'publication' ? 'sharing' : 'mcp', {
     member: entry.kind === 'connection' ? entry.componentId : null,
     installation: entry.installationId,
     digest: entry.packageSource?.digest
   });
-}
-
-function MemoryLibraryLink({ to }: { to: string }) {
-  const { pathname, search } = useLocation();
-  const href = useHref(to);
-  const openLibrary = useLinkClickHandler(to, {
-    state: { mcpRegistryReturn: pathname + search }
-  });
-  return (
-    <IconButton
-      type="default"
-      label={copy('打开记忆库')}
-      icon={<Database size={16} aria-hidden />}
-      href={href}
-      onClick={openLibrary}
-    />
-  );
 }
 
 export function McpRegistry({
@@ -119,17 +99,6 @@ export function McpRegistry({
   const location = useLocation();
   const { user } = useAuth();
   const ownerKey = JSON.stringify([authSubjectId(user), user?.tenantId]);
-  const sessionCatalog = useSessionPluginCatalog(
-    view === 'registry' &&
-      group !== 'sources' &&
-      !!registry.data?.entries.some(
-        (entry) =>
-          entry.kind === 'connection' &&
-          entry.standaloneMcp &&
-          entry.memoryLibrary &&
-          entry.connected
-      )
-  );
   const [params, setParams] = useSearchParams();
   const managedKey = params.get('manage');
   const setManagedKey = (value: string | null) => {
@@ -254,18 +223,26 @@ export function McpRegistry({
         )
       : undefined);
   const redirect = managed && pluginServiceHref(managed);
-  if (redirect) return <Navigate replace to={redirect} />;
-  const manageAction = (entry: Extract<ManagedService, { kind: 'connection' }>) => (
-    <>
-      <IconButton
-        type="default"
-        label={copy('连接设置')}
-        icon={<Settings2 size={16} aria-hidden />}
-        onClick={() => setManagedKey(serviceIdentifier(entry))}
-      />
-      {connectedOnly && renderConnectionControl(entry)}
-    </>
-  );
+  if (redirect) return <Navigate replace to={redirect} state={location.state} />;
+  const manageAction = (entry: Extract<ManagedService, { kind: 'connection' }>) => {
+    const href = catalogConnectionManagementHref(
+      entry.packageKey,
+      entry.componentId,
+      entry.installationId
+    );
+    if (href) return <Link to={href}>{copy('在插件中管理')}</Link>;
+    return (
+      <>
+        <IconButton
+          type="default"
+          label={copy('连接设置')}
+          icon={<Settings2 size={16} aria-hidden />}
+          onClick={() => setManagedKey(serviceIdentifier(entry))}
+        />
+        {connectedOnly && renderConnectionControl(entry)}
+      </>
+    );
+  };
   return (
     <div className="mcp-registry" aria-label={copy('MCP 注册中心')}>
       {refreshError}
@@ -306,7 +283,6 @@ export function McpRegistry({
                   : undefined;
             const listener = registry.data?.local?.listeners.find((s) => s.url === listenerUrl);
             const key = serviceIdentifier(entry);
-            const memoryHref = catalogRegistryWorkspace(entry);
             const standalone = entry.kind === 'connection' && entry.standaloneMcp;
             const identifier =
               entry.kind === 'discovered'
@@ -319,20 +295,6 @@ export function McpRegistry({
                 ? '等待连接授权'
                 : '本机 MCP 握手'
               : '实例配置';
-            const connection =
-              entry.kind === 'connection' && entry.connected && memoryHref ? entry : null;
-            const recall = connection && `${connection.componentId}#memory_recall`;
-            const selection =
-              recall && !sessionCatalog.isError
-                ? sessionCatalog.data?.items?.find(
-                    ({ selectable, selection }) =>
-                      selectable &&
-                      selection &&
-                      'installationId' in selection &&
-                      selection.installationId === connection.installationId &&
-                      selection.operations.includes(recall)
-                  )?.selection
-                : undefined;
             return (
               <CapabilityListItem
                 key={key}
@@ -368,19 +330,6 @@ export function McpRegistry({
                       />
                     )}
                     {entry.kind === 'connection' && manageAction(entry)}
-                    {memoryHref && <MemoryLibraryLink to={memoryHref} />}
-                    {recall && selection && 'installationId' in selection && (
-                      <Link
-                        to="/session"
-                        state={{
-                          sessionPlugins: [
-                            { ...selection, versionPolicy: 'pinned', operations: [recall] }
-                          ]
-                        }}
-                      >
-                        {copy('在会话中使用')}
-                      </Link>
-                    )}
                   </>
                 }
               >

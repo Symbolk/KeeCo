@@ -176,12 +176,13 @@ export async function registerPluginMcpSharing(
   };
   const resolve = async (owner: Owner, key: string, id: string) => {
     if (key === options.memory.key) {
-      const binding = await options.memory.resolve(id);
+      const binding = await options.memory.resolve(id, owner.ownerId);
       if (!binding) return null;
       return {
         binding: binding as Binding,
         tools: options.memory.tools,
-        commit: <T>(work: () => Promise<T>) => options.memory.withCommit(binding, work)
+        commit: <T>(work: () => Promise<T>) =>
+          options.memory.withCommit(owner.ownerId, binding, work)
       };
     }
     const plugin = options.plugins.find((p) => p.key === key);

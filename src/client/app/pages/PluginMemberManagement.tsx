@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useContext, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
+  catalogConnectionManagementHref,
   catalogConnectionPresentation,
   catalogMemberIdentity
 } from '../plugins/catalog/managementContributions';
@@ -176,7 +177,15 @@ export function PluginMemberManagement({
       </p>
     ));
   } else if (server && install?.standaloneMcp) {
-    body = <Navigate replace to={registeredMcpHref(install.installation.id, server.key)} />;
+    body = (
+      <Navigate
+        replace
+        to={
+          catalogConnectionManagementHref(pkg.packageKey, server.key, install.installation.id) ??
+          registeredMcpHref(install.installation.id, server.key)
+        }
+      />
+    );
   } else if (embedded || (sharing && install)) {
     const target = embedded ? identity.embeddedService! : install!.installation.id;
     body =

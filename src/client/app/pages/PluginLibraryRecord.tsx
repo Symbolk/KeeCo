@@ -17,7 +17,7 @@ import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
@@ -68,6 +68,7 @@ export function PluginLibraryRecord({
   onInstall,
   onSetEnabled,
   enablement,
+  builtinEnablement,
   busy
 }: {
   pkg: PluginPackage;
@@ -81,6 +82,7 @@ export function PluginLibraryRecord({
   onInstall: (endpoint?: string) => void;
   onSetEnabled?: (enabled: boolean) => void;
   enablement?: PluginInstallControl;
+  builtinEnablement?: ReactNode;
   busy: boolean;
 }) {
   const labels = catalogCopy[category];
@@ -109,9 +111,9 @@ export function PluginLibraryRecord({
     pkg,
     serverIds: servers.map((s) => s.key),
     matchingIds: matching.map((row) => row.installation.id),
-    installed: !!pkg.platformState || installations.length > 0,
+    installed: !!(pkg.platformState || pkg.runtimeControl) || installations.length > 0,
     enabledId: enabled?.installation.id,
-    active: pkg.platformState === 'active' || !!active,
+    active: pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active),
     localOwner: user?.kind === 'local-owner',
     management,
     manageAccounts: accountManagement,
@@ -162,7 +164,7 @@ export function PluginLibraryRecord({
       {copy('安装插件')}
     </Button>
   );
-  const skills = pluginMembers(pkg, 'skills');
+  const skills = detail.hideSkills ? [] : pluginMembers(pkg, 'skills');
   const agents = pluginMembers(pkg, 'agents');
   const listedServers = servers.filter((s) => !detail.representedServers?.includes(s.key));
   const workflows = pluginMembers(pkg, 'workflows');
@@ -254,7 +256,7 @@ export function PluginLibraryRecord({
       : undefined;
   const statusState = catalogStatus(installations, pkg);
   const status =
-    headerEnablement &&
+    (headerEnablement || (!management && builtinEnablement)) &&
     (statusState === 'active' || statusState === 'installed_disabled') ? null : (
       <PluginCatalogStatus state={statusState} />
     );
@@ -520,6 +522,7 @@ export function PluginLibraryRecord({
           actions={
             installations.length ? (
               <>
+                {builtinEnablement}
                 {headerEnablement && (
                   <PluginEnableSwitch
                     row={headerEnablement}
@@ -547,11 +550,10 @@ export function PluginLibraryRecord({
                       </Button>
                     )}
               </>
-            ) : detail.ownsLifecycle || servicePanel ? (
-              showMoreActions && moreActions
             ) : (
               <>
-                {install}
+                {builtinEnablement}
+                {!builtinEnablement && !detail.ownsLifecycle && !servicePanel && install}
                 {showMoreActions && moreActions}
               </>
             )
@@ -596,13 +598,18 @@ export function PluginLibraryRecord({
         )}
         actions={
           <>
+            {builtinEnablement}
             <div className="plugin-header-install-slot" ref={setHeaderActions} />
             {category !== 'plugins' && (
               <Button variant="outlined" icon={<BookOpen size={16} />} onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
             )}
-            {!detail.ownsLifecycle && !servicePanel && !installations.length && install}
+            {!builtinEnablement &&
+              !detail.ownsLifecycle &&
+              !servicePanel &&
+              !installations.length &&
+              install}
             {showMoreActions && moreActions}
           </>
         }

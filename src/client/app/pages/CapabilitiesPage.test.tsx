@@ -1096,7 +1096,7 @@ it('groups plugins into presentation shelves and keeps the source off the cards'
   fireEvent.click(memoryPlugin);
   expect(await screen.findByRole('heading', { name: '灵玑众忆' })).toBeTruthy();
   expect(screen.getByText('插件声明的共享记忆介绍')).toBeTruthy();
-  expect(screen.getByRole('heading', { name: '技能' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: '技能' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'MCP 注册中心' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   fireEvent.click(
@@ -1662,10 +1662,130 @@ it('groups catalog and plugin read failures, keeps usable controls and retries o
   expect(pluginApiGet).toHaveBeenCalledTimes(1);
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
-it('starts the full local engine and shows its graph in the same workspace', async () => {
+it('uses the same switches in the catalog and detail to control the host plugins', async () => {
+  const memory = {
+    key: 'memory',
+    packageKey: 'linkeemem',
+    name: '灵玑众忆',
+    digest: 'memory-release',
+    version: '0.1.0'
+  };
+  const creation = {
+    key: 'keeco-creation',
+    packageKey: '@keeco/plugins/authoring',
+    digest: 'creation-release',
+    version: '0.1.0'
+  };
+  let memoryRunning = true;
+  const runtime = {
+    'keeco.memory': { active: true, revision: 0 },
+    'keeco.creation': { active: true, revision: 0 }
+  };
+  const view = (key: keyof typeof runtime) => ({
+    key,
+    ...runtime[key],
+    status: runtime[key].active ? 'enabled' : 'disabled'
+  });
+  const remoteId = id(422);
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/packages'))
+      return {
+        packages: [],
+        builtins: [{ ...memory, runtimeControl: view('keeco.memory') }],
+        platformPlugins: [
+          {
+            ...creation,
+            platformState: runtime['keeco.creation'].active ? 'active' : 'installed_disabled',
+            runtimeControl: view('keeco.creation')
+          }
+        ]
+      } as never;
+    if (path.endsWith('/memory/server'))
+      return { state: memoryRunning ? 'running' : 'stopped' } as never;
+    if (path.endsWith('/mcp-registrations'))
+      return {
+        connections: [
+          { installationId: remoteId, name: '远程记忆库', status: 'active', canBrowse: true }
+        ]
+      } as never;
+    return fallback(path, options);
+  });
+  vi.mocked(pluginApiCommand).mockImplementation(async (path) => {
+    expect(path).toBe('/api/v1/standard-plugins/builtins/memory/server/stop');
+    memoryRunning = false;
+    return { state: 'stopped' } as never;
+  });
+  vi.mocked(runtimePluginsApi.change).mockImplementation(async (command) => {
+    expect(Object.hasOwn(runtime, command.key)).toBe(true);
+    const state = runtime[command.key as keyof typeof runtime];
+    expect(command.expectedRevision).toBe(state.revision);
+    state.active = command.enabled;
+    state.revision++;
+    return { status: state.active ? 'enabled' : 'disabled' };
+  });
+  mount('/market/plugins');
+  const memorySwitch = { name: '启用 灵玑众忆' };
+  const creationSwitch = { name: '启用 KeeCo 创作' };
+  fireEvent.click(await screen.findByRole('switch', { ...memorySwitch, checked: true }));
+  await screen.findByRole('switch', { ...memorySwitch, checked: false });
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+  const list = await screen.findByLabelText('插件库');
+  fireEvent.click(await within(list).findByRole('link', { name: /^灵玑众忆/ }));
+  const memoryHeader = (await screen.findByRole('heading', { name: '灵玑众忆' })).closest(
+    'header'
+  )!;
+  const memoryToggle = within(memoryHeader).getByRole('switch', {
+    ...memorySwitch,
+    checked: false
+  });
+  expect(screen.getAllByRole('switch', memorySwitch)).toHaveLength(1);
+  await screen.findByRole('button', { name: '停止服务端' });
+  fireEvent.click(memoryToggle);
+  const activeMemoryToggle = await within(memoryHeader).findByRole('switch', {
+    ...memorySwitch,
+    checked: true
+  });
+  const stopButton = screen.getByRole('button', { name: '停止服务端' });
+  await waitFor(() => expect(stopButton.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(stopButton);
+  await screen.findByRole('button', { name: '启动服务端' });
+  expect(activeMemoryToggle.getAttribute('aria-checked')).toBe('true');
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: '打开记忆' }).getAttribute('href')).toBe(
+      '/market/plugins?plugin=linkeemem&panel=memory&library=' + remoteId
+    )
+  );
+  fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
+  const creationToggle = await screen.findByRole('switch', { ...creationSwitch, checked: true });
+  await waitFor(() => expect(creationToggle.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(creationToggle);
+  await screen.findByRole('switch', { ...creationSwitch, checked: false });
+  fireEvent.click(
+    within(await screen.findByLabelText('插件库')).getByRole('link', { name: /^KeeCo 创作/ })
+  );
+  const creationHeader = (await screen.findByRole('heading', { name: 'KeeCo 创作' })).closest(
+    'header'
+  )!;
+  fireEvent.click(
+    within(creationHeader).getByRole('switch', { ...creationSwitch, checked: false })
+  );
+  await within(creationHeader).findByRole('switch', { ...creationSwitch, checked: true });
+  expect(
+    vi.mocked(runtimePluginsApi.change).mock.calls.map(([{ key, enabled }]) => [key, enabled])
+  ).toEqual([
+    ['keeco.memory', false],
+    ['keeco.memory', true],
+    ['keeco.creation', false],
+    ['keeco.creation', true]
+  ]);
+  expect(screen.queryByRole('button', { name: '安装插件' })).toBeNull();
+});
+
+it('starts the full local engine and opens its graph from the workspace link', async () => {
   const pkg = {
     packageKey: 'linkeemem',
-    name: 'LinkeeMem',
+    name: '灵玑众忆',
     builtin: 'memory',
     digest: 'core-digest',
     originalVersion: '0.1.0',
@@ -1732,7 +1852,10 @@ it('starts the full local engine and shows its graph in the same workspace', asy
   expect(await screen.findByText('对外服务启动失败')).toBeTruthy();
   expect(screen.queryByRole('heading', { name: '客户端' })).toBeNull();
   expect(scopes).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('switch', { name: '启用本机记忆服务' }));
+  fireEvent.click(screen.getByRole('button', { name: '启动服务端' }));
+  const openMemory = await screen.findByRole('link', { name: '打开记忆' });
+  expect(screen.getByLabelText('location').textContent).toBe('/market/plugins?plugin=linkeemem');
+  fireEvent.click(openMemory);
   const workspace = '/market/plugins?plugin=linkeemem&panel=memory';
   expect((await screen.findByRole('link', { name: '个人记忆' })).getAttribute('href')).toBe(
     workspace + '&section=personal&scope=owner-one'
@@ -1772,7 +1895,7 @@ it('opens an authorized library view within LinkeeMem without an embedded engine
   );
   expect(screen.getByRole('tab', { name: '文档' }).getAttribute('aria-selected')).toBe('true');
   expect(screen.queryByRole('tab', { name: '经验' })).toBeNull();
-  expect(screen.getByRole('link', { name: 'LinkeeMem' }).getAttribute('href')).toBe(
+  expect(screen.getByRole('link', { name: '众忆插件' }).getAttribute('href')).toBe(
     '/market/plugins?plugin=linkeemem'
   );
   expect(pluginApiCommand).toHaveBeenCalledWith(
@@ -3333,7 +3456,7 @@ it.each(['agent', 'skill'] as const)(
   }
 );
 
-it('separates hosted memory from an independently deployed endpoint and opens client configuration', async () => {
+it('keeps external LinkeeMem in the registry and links its settings to the plugin', async () => {
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path.endsWith('/packages')) return { packages: [] } as never;
     if (path.endsWith('/installations')) return [] as never;
@@ -3378,10 +3501,10 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
   expect(within(separate).getByText('memory.example.org', { exact: true })).toBeTruthy();
   expect(within(separate).queryByText(/custom-mcp-/)).toBeNull();
   expect(within(separate).queryByText('Server')).toBeNull();
-  fireEvent.click(within(separate).getByRole('button', { name: '连接设置' }));
-  expect(await screen.findByRole('dialog')).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).toContain('/market/mcp?manage=');
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /close|关闭/i }));
+  expect(within(separate).queryByRole('button', { name: '连接设置' })).toBeNull();
+  expect(within(separate).getByRole('link', { name: '在插件中管理' }).getAttribute('href')).toBe(
+    '/market/plugins?plugin=linkeemem&connection=' + id(401)
+  );
   const external = screen.getByText('独立记忆', { exact: true }).closest('li')!;
   expect(within(external).getByText('Client')).toBeTruthy();
   expect(within(external).queryByText('Server')).toBeNull();
@@ -3399,7 +3522,7 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
-it('names each connected library and starts a session with the selected recall operation', async () => {
+it('opens the selected LinkeeMem connection from its card and sidebar shortcut', async () => {
   const personal = {
     name: 'LinkeeMem',
     installationId: id(421),
@@ -3410,13 +3533,17 @@ it('names each connected library and starts a session with the selected recall o
     installationId: id(422),
     packageKey: 'custom-mcp-' + 'b'.repeat(40)
   };
-  const hosted = {
-    ...personal,
-    installationId: id(423),
-    packageKey: 'custom-mcp-' + 'c'.repeat(40)
+  const memory = {
+    packageKey: 'linkeemem',
+    name: '灵玑众忆',
+    builtin: 'memory',
+    digest: 'core-digest',
+    originalVersion: '0.1.0',
+    packageId: id(423),
+    components: []
   };
   const componentId = 'mcp:linkeemem';
-  const installed = [personal, enterprise, hosted].map(({ name, installationId, packageKey }) => ({
+  const installed = [personal, enterprise].map(({ name, installationId, packageKey }) => ({
     standaloneMcp: true,
     installation: { id: installationId, observedState: 'active', controlVersion: 2 },
     revision: {
@@ -3427,8 +3554,13 @@ it('names each connected library and starts a session with the selected recall o
     },
     connectedComponentIds: [componentId]
   }));
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
-    if (path.endsWith('/packages')) return { packages: [] } as never;
+    if (path.endsWith('/packages'))
+      return {
+        packages: [memory],
+        builtins: [{ ...memory, key: 'memory', version: '0.1.0' }]
+      } as never;
     if (path.endsWith('/installations')) return installed as never;
     if (path.endsWith('/mcp-registry'))
       return {
@@ -3443,18 +3575,19 @@ it('names each connected library and starts a session with the selected recall o
           serverOrigin: 'https://memory.example.org'
         }))
       } as never;
-    if (path.endsWith('/session-plugins'))
+    if (path.endsWith('/memory/server')) return { state: 'stopped' } as never;
+    if (path.endsWith('/mcp-registrations'))
       return {
-        items: [personal, enterprise].map(({ installationId }) => ({
-          selectable: true,
-          selection: {
-            installationId,
-            controlVersion: 2,
-            operations: [componentId + '#memory_recall', componentId + '#memory_save']
-          }
+        connections: [personal, enterprise].map((entry) => ({
+          ...entry,
+          status: 'active',
+          canBrowse: true,
+          availableToolCount: entry === personal ? 4 : 8,
+          access: { sections: ['memories'] },
+          serverOrigin: 'https://memory.example.org'
         }))
       } as never;
-    return { import: true, catalog: true } as never;
+    return fallback(path);
   });
 
   mount('/market/mcp');
@@ -3462,22 +3595,22 @@ it('names each connected library and starts a session with the selected recall o
   expect(region.getByText(personal.name)).toBeTruthy();
   const card = region.getByText(enterprise.name).closest('li')!;
   const sidebar = within(await screen.findByRole('navigation', { name: '已连接' }));
-  expect(sidebar.getAllByRole('link').map((link) => link.textContent)).toEqual([
-    personal.name,
-    enterprise.name
-  ]);
-  fireEvent.click(await within(card).findByRole('link', { name: '在会话中使用' }));
-  expect(screen.getByLabelText('location').textContent).toBe('/session');
-  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toEqual({
-    sessionPlugins: [
-      {
-        installationId: enterprise.installationId,
-        controlVersion: 2,
-        versionPolicy: 'pinned',
-        operations: [componentId + '#memory_recall']
-      }
-    ]
-  });
+  const href = (id: string) => '/market/plugins?plugin=linkeemem&connection=' + id;
+  expect(sidebar.getByRole('link', { name: personal.name }).getAttribute('href')).toBe(
+    href(personal.installationId)
+  );
+  expect(sidebar.getByRole('link', { name: enterprise.name }).getAttribute('href')).toBe(
+    href(enterprise.installationId)
+  );
+  expect(within(card).queryByRole('link', { name: '在会话中使用' })).toBeNull();
+  expect(within(card).queryByRole('link', { name: '打开记忆库' })).toBeNull();
+  expect(
+    vi.mocked(pluginApiGet).mock.calls.some(([path]) => path.endsWith('/session-plugins'))
+  ).toBe(false);
+  fireEvent.click(within(card).getByRole('link', { name: '在插件中管理' }));
+  expect(screen.getByLabelText('location').textContent).toBe(href(enterprise.installationId));
+  const settings = await screen.findByRole('dialog', { name: '连接设置' });
+  expect(within(settings).getByText('服务已连接，可用工具 8 个。')).toBeTruthy();
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 

@@ -16,6 +16,7 @@ export type ManagedMcpComponent = {
   };
 };
 export type ManagedPluginSnapshot = {
+  localFilesRemovable?: boolean;
   memoryEndpoint?: string;
   managedRevisionDigest?: string;
   codeApproved?: boolean;

@@ -11490,5 +11490,12 @@
   "重新签发后，现有连接和授权将失效。请重新连接设备。": "Reissuing the certificate invalidates existing connections and permissions. Reconnect your devices afterward.",
   "授权仅限所选会话。附件和其他资源需单独授权。": "Access is limited to the selected conversations. Attachments and other resources require separate access.",
   "文件需单独授权。任务使用本机模型额度，费用按用量计算。": "Files require separate access. Tasks use this device's model quota and are billed by usage.",
-  "此设备只能审批已授权任务中的操作。": "This device can only approve actions in tasks it can access."
+  "此设备只能审批已授权任务中的操作。": "This device can only approve actions in tasks it can access.",
+  "覆盖导入": "Replace with this package",
+  "所选安装包与已安装的插件完全一致。": "The selected package matches the installed plugin exactly.",
+  "已有同名插件，导入发生冲突。请选择覆盖导入或取消。": "A plugin with this package name already exists. Replace it or cancel.",
+  "插件已导入。正在等待当前任务结束，随后替换安装。": "Plugin imported. The installation will be replaced when current tasks finish.",
+  "插件已导入。现有安装已变化，请重新打开导入窗口确认覆盖。": "Plugin imported. The existing installation changed. Reopen import to confirm replacement.",
+  "同时删除 KeeCo 中的本地安装包和缓存文件": "Also delete the local package and cache files stored by KeeCo",
+  "还有其他安装在使用这些本地文件。请保留文件卸载，或先移除相关安装。": "Another installation uses these local files. Keep the files when uninstalling, or remove the other installation first."
 }

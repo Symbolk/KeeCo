@@ -1,6 +1,6 @@
 import { App, ConfigProvider } from '@keeco/components/basic';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
@@ -507,5 +507,32 @@ it('takes a partially active memory plugin through disable, explicit authorizati
   expect(apiCommand).toHaveBeenLastCalledWith(
     '/api/v1/standard-plugins/installations/installation/enable',
     { expectedControlVersion: 4 }
+  );
+});
+
+it('only requests deletion of local package files after the user selects it', async () => {
+  const fallback = vi.mocked(apiGet).getMockImplementation()!;
+  vi.mocked(apiGet).mockImplementation((path, options) =>
+    path === '/api/v1/standard-plugins/installations'
+      ? Promise.resolve([{ ...snapshot, localFilesRemovable: true }] as never)
+      : fallback(path, options)
+  );
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: '移除安装' }));
+  const dialog = within(await screen.findByRole('dialog', { name: '移除安装' }));
+  const removeFiles = dialog.getByRole('checkbox', {
+    name: '同时删除 KeeCo 中的本地安装包和缓存文件'
+  }) as HTMLInputElement;
+  expect(removeFiles.checked).toBe(false);
+  fireEvent.click(removeFiles);
+  fireEvent.click(dialog.getByRole('button', { name: '移除安装' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      '/api/v1/standard-plugins/installations/installation/revoke',
+      {
+        expectedControlVersion: 3,
+        removeLocalFiles: true
+      }
+    )
   );
 });

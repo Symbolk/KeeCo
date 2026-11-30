@@ -1,5 +1,5 @@
 import { Blob as NodeBlob } from 'node:buffer';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   FileVisualPreview,
@@ -83,6 +83,7 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
 );
 it('renders existing PDF bytes through the shared canvas engine with contextual page controls', async () => {
   const failure = vi.fn();
+  const secondPage = Promise.withResolvers<void>();
   const fetchAgain = vi.fn().mockRejectedValue(new Error('Blob URL fetch unavailable'));
   vi.stubGlobal('fetch', fetchAgain);
   vi.stubGlobal(
@@ -103,12 +104,15 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
     destroy: pdfEngine.destroy,
     promise: Promise.resolve({
       numPages: 2,
-      getPage: async () => ({
+      getPage: async (page: number) => ({
         getViewport: ({ scale }: { scale: number }) => ({
           width: 600 * scale,
           height: 400 * scale
         }),
-        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() })
+        render: () => ({
+          promise: page === 2 ? secondPage.promise : Promise.resolve(),
+          cancel: vi.fn()
+        })
       })
     })
   });
@@ -130,6 +134,9 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   );
   expect(screen.queryByRole('button', { name: 'PDF 上一页' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'PDF 下一页' }));
+  expect(screen.queryByRole('img', { name: 'PDF 第 2 页' })).toBeNull();
+  expect(screen.getByText('正在载入 PDF 页面…')).toBeTruthy();
+  await act(async () => secondPage.resolve());
   await waitFor(() =>
     expect(screen.getByRole('img', { name: 'PDF 第 2 页' }).getAttribute('aria-busy')).toBe('false')
   );

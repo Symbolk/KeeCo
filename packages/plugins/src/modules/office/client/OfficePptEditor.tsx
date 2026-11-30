@@ -64,6 +64,7 @@ import {
   type OfficeThemeInfo
 } from '@keeco/shared/api/types/office';
 import { OfficePptScene } from './OfficePptScene';
+import { OfficePptRuler } from './OfficePptRuler';
 import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import {
@@ -377,6 +378,9 @@ const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
+// The slide ruler is a reading aid; it never changes the file.
+const pptViewSchema = z.object({ ruler: z.boolean().optional() });
+const emptyPptView: z.infer<typeof pptViewSchema> = {};
 
 export function OfficePptEditor({
   session,
@@ -410,6 +414,13 @@ export function OfficePptEditor({
     emptySelectedObjects,
     selectedObjectsSchema
   );
+  const [pptView, setPptView] = useOfficeViewState(
+    session.document?.documentId,
+    'ppt-view',
+    emptyPptView,
+    pptViewSchema
+  );
+  const rulerVisible = pptView.ruler === true;
   const active = useContext(OfficeViewActive);
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
@@ -1995,6 +2006,10 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        ruler={rulerVisible}
+        onToggleRuler={() =>
+          setPptView((current) => ({ ...current, ruler: current.ruler !== true }))
+        }
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
@@ -2271,6 +2286,7 @@ export function OfficePptEditor({
             aspectRatio: `${pageWidth}/${pageHeight}`
           }}
         >
+          {rulerVisible ? <OfficePptRuler widthEmu={pageWidth} /> : null}
           <OfficePptScene
             svg={draftSvg}
             label={label}

@@ -1972,6 +1972,20 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
+it('shows a slide ruler from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  expect(container.querySelector('.office-ppt-ruler')).toBeNull();
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).not.toBeNull());
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).toBeNull());
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {
   render(workspace());
   fireEvent.click(object('说明'));

@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  ruler,
+  onToggleRuler,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -188,6 +190,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -345,6 +350,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                ruler={ruler}
+                onToggleRuler={onToggleRuler}
               />
             ) : null}
           </OfficeToolbarTabs>

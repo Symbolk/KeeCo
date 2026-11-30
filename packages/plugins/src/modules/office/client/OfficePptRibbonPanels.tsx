@@ -116,7 +116,9 @@ export function OfficePptRibbonPanels({
   presentDisabled,
   onPresent,
   notesOpen,
-  onNotes
+  onNotes,
+  ruler,
+  onToggleRuler
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -134,6 +136,9 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -286,7 +291,15 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('普通视图')} icon={Monitor} />
           <OfficePendingCommand label={interfaceCopy('幻灯片母版')} icon={LayoutTemplate} />
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('标尺')} />
+            {onToggleRuler ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(ruler)} onChange={onToggleRuler}>
+                  {interfaceCopy('标尺')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('标尺')} />
+            )}
             <PendingCheck label={interfaceCopy('参考线')} />
           </div>
           <div className="office-ppt-two-row">

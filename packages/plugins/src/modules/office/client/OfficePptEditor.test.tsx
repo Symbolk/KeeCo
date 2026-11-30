@@ -1972,6 +1972,23 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
+it('overlays a drawing grid from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-grid')).toBe(false);
+
+  const toggle = await screen.findByRole('checkbox', { name: '网格线' });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '网格线' }));
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(false));
+  // The grid is a pure overlay: no command is ever sent to the engine.
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {
   render(workspace());
   fireEvent.click(object('说明'));

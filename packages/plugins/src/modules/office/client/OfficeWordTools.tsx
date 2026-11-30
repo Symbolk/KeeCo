@@ -83,6 +83,8 @@ export function OfficeWordTools({
   tocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  headerTool,
+  footerTool,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -110,6 +112,8 @@ export function OfficeWordTools({
   tocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  headerTool?: ReactNode;
+  footerTool?: ReactNode;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -189,7 +193,9 @@ export function OfficeWordTools({
           dividerTool,
           tocTool,
           pageNumberTool,
-          pageNumberHeaderTool
+          pageNumberHeaderTool,
+          headerTool,
+          footerTool
         })
       },
       {
@@ -465,7 +471,7 @@ export function OfficeWordTools({
           key: 'header-footer',
           label: interfaceCopy('页眉页脚'),
           icon: PanelTop,
-          children: wordHeaderFooterItems
+          children: wordHeaderFooterItems({ header: headerTool, footer: footerTool })
         }
       ]
     },

@@ -264,6 +264,41 @@ it('enables the footer page number entry only when a page number tool is supplie
   expect(insert).toHaveBeenCalledTimes(2);
 });
 
+it('enables the header and footer entries only when their tools are supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页眉页脚' }));
+  let stories = await screen.findByRole('group', { name: '页眉页脚选项' });
+  expect(
+    within(stories)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([true, true]);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          headerTool: <button onClick={insert}>插入页眉</button>,
+          footerTool: <button onClick={insert}>插入页脚</button>
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页眉页脚' }));
+  stories = await screen.findByRole('group', { name: '页眉页脚选项' });
+  fireEvent.click(within(stories).getByRole('button', { name: '插入页眉' }));
+  fireEvent.click(within(stories).getByRole('button', { name: '插入页脚' }));
+  expect(insert).toHaveBeenCalledTimes(2);
+});
+
 it('applies a column count from the Page menu', async () => {
   render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: '菜单' }));

@@ -1175,7 +1175,7 @@ interface PageLayoutCommand {
   };
 }
 
-type PageNumberCommand =
+type PageStoryCommand =
   | {
       type: 'insertPageNumber';
       /** Default header or footer story; both write a real PAGE field. */
@@ -1184,6 +1184,12 @@ type PageNumberCommand =
   | {
       type: 'removePageNumber';
       target: 'header' | 'footer';
+    }
+  | {
+      /** Append one free-text paragraph to the default header/footer story. */
+      type: 'insertHeaderFooter';
+      target: 'header' | 'footer';
+      text: string;
     };
 
 interface RunStyleFields {
@@ -1245,7 +1251,7 @@ type WordCommand =
   | InsertTableCommand
   | SetBookmarkCommand
   | PageLayoutCommand
-  | PageNumberCommand
+  | PageStoryCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1708,7 +1714,22 @@ function textCommands(raw: unknown): WordCommand[] {
           'operationInvalid',
           'Word page number requires target "header" or "footer".'
         );
-      parsed.push(command as unknown as PageNumberCommand);
+      parsed.push(command as unknown as PageStoryCommand);
+      continue;
+    }
+    if (command['type'] === 'insertHeaderFooter') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target', 'text'].includes(key)) ||
+        (command['target'] !== 'footer' && command['target'] !== 'header') ||
+        typeof command['text'] !== 'string' ||
+        command['text'].length < 1 ||
+        command['text'].length > 1024
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word header/footer text requires target "header" or "footer" and 1-1024 characters.'
+        );
+      parsed.push(command as unknown as PageStoryCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -3010,9 +3031,8 @@ function applySectionBreak(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
-/** A header/footer story holding a single centered `PAGE` field, mirroring the
- *  authoritative markup shipped with the Word themes. */
-function pageNumberStoryXml(story: 'header' | 'footer'): string {
+/** A standalone header/footer story wrapping the supplied paragraph markup. */
+function storyXml(story: 'header' | 'footer', paragraphXml: string): string {
   // The story is a standalone part, so it declares its own `w` prefix rather
   // than inheriting the document's; this keeps it valid even for a document
   // that uses a default (unprefixed) Word namespace.
@@ -3020,7 +3040,7 @@ function pageNumberStoryXml(story: 'header' | 'footer'): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}">` +
-    pageNumberParagraphXml() +
+    paragraphXml +
     `</${n(story === 'footer' ? 'ftr' : 'hdr')}>`
   );
 }
@@ -3034,6 +3054,29 @@ function pageNumberParagraphXml(): string {
     '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
     '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
   );
+}
+
+function textParagraphXml(text: string): string {
+  // Single-line free text centered in the story. Runs carry their own `w:`
+  // prefix declaration so appending to externally authored stories works.
+  return (
+    `<w:p xmlns:w="${WORD}"><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r></w:p>`
+  );
+}
+
+/** Append one free-text paragraph to the default header or footer story. */
+function applyHeaderFooterText(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  text: string
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: textParagraphXml(text),
+    // Free text always appends (the user may add several header lines).
+    alreadyPresent: () => false
+  });
 }
 
 /** True when the header/footer part already renders an automatic page number. */
@@ -3153,6 +3196,24 @@ function applyDefaultPageNumber(
   documentPart: Uint8Array,
   target: 'header' | 'footer'
 ): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: pageNumberParagraphXml(),
+    // A story that already renders a page number is left untouched.
+    alreadyPresent: (part) => storyHasPageField(archive, part)
+  });
+}
+
+/** Append one paragraph to the default header/footer story, creating the story,
+ *  its sectPr reference, content-type override and relationship when absent.
+ *  Shared shell for page numbers and free-text header/footer content; the caller
+ *  supplies the paragraph markup and an `alreadyPresent` predicate so a repeated
+ *  insert is a no-op. */
+function applyStoryParagraph(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  insert: { paragraphXml: string; alreadyPresent: (part: string) => boolean }
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const root = parseXml(documentPart);
   const body = child(root, 'body');
@@ -3177,10 +3238,10 @@ function applyDefaultPageNumber(
       const story = parseXml(content);
       if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
         throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
-      if (storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
       return {
         document: documentPart,
-        parts: { [part]: appendXmlChild(content, story, pageNumberParagraphXml()) }
+        parts: { [part]: appendXmlChild(content, story, insert.paragraphXml) }
       };
     }
   }
@@ -3276,7 +3337,7 @@ function applyDefaultPageNumber(
   return {
     document: updatedDocument,
     parts: {
-      [partName]: encode(pageNumberStoryXml(target)),
+      [partName]: encode(storyXml(target, insert.paragraphXml)),
       '[Content_Types].xml': contentTypes,
       'word/_rels/document.xml.rels': updatedRelations
     }
@@ -4733,6 +4794,7 @@ export class DocxFormatEngine {
         'insertTableOfContents',
         'insertPageNumber',
         'removePageNumber',
+        'insertHeaderFooter',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4790,6 +4852,18 @@ export class DocxFormatEngine {
           properties: {
             type: { const: 'insertPageNumber' },
             target: { type: 'string', enum: ['header', 'footer'] }
+          }
+        },
+        insertHeaderFooter: {
+          type: 'object',
+          required: ['type', 'target', 'text'],
+          additionalProperties: false,
+          description:
+            'Append a centered free-text paragraph to the default header or footer story (target "header" or "footer"). Existing story content is preserved; each call adds a line, so the document keeps the text editable and repeatable.',
+          properties: {
+            type: { const: 'insertHeaderFooter' },
+            target: { type: 'string', enum: ['header', 'footer'] },
+            text: { type: 'string', minLength: 1, maxLength: 1024 }
           }
         },
         setPageLayout: {
@@ -5361,6 +5435,12 @@ export class DocxFormatEngine {
           command.type === 'removePageNumber'
             ? removeDefaultPageNumber(archive, documentPart, command.target)
             : applyDefaultPageNumber(archive, documentPart, command.target);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
+      if (command.type === 'insertHeaderFooter') {
+        const updated = applyHeaderFooterText(archive, documentPart, command.target, command.text);
         documentPart = updated.document;
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;

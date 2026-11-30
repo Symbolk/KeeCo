@@ -2296,6 +2296,31 @@ describe('XLSX worksheet structure edits', () => {
     ]);
   });
 
+  test('keeps pronunciation annotations out of displayed shared and inline cell text', () => {
+    const annotated = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh>';
+    const source = new OoxmlPackage(
+      fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is>${annotated}</is></c><c r="C1" t="s"><v>1</v></c></row></sheetData></worksheet>`
+      )
+    ).replaceParts({
+      'xl/sharedStrings.xml': bytes(
+        `<sst xmlns="${SHEET}"><si>${annotated}</si><si><r><t>Caf</t></r><r><t>é</t></r></si></sst>`
+      )
+    });
+    const view = new XlsxFormatEngine().inspect(source).metadata;
+    expect(view).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '東京', displayValue: '東京', rawValue: '0' },
+            { cell: 'B1', value: '東京', displayValue: '東京' },
+            { cell: 'C1', value: 'Café', displayValue: 'Café', rawValue: '1' }
+          ]
+        }
+      ]
+    });
+  });
+
   test('internal hyperlink locations follow sheet renames and invalidate on delete', () => {
     const engine = new XlsxFormatEngine();
     const source = externallyReferencedWorkbook();

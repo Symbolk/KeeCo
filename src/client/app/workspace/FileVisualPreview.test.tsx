@@ -83,7 +83,10 @@ it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
 );
 it('renders existing PDF bytes through the shared canvas engine with contextual page controls', async () => {
   const failure = vi.fn();
-  const secondPage = Promise.withResolvers<void>();
+  let finishSecondPage!: () => void;
+  const secondPage = new Promise<void>((resolve) => {
+    finishSecondPage = resolve;
+  });
   const fetchAgain = vi.fn().mockRejectedValue(new Error('Blob URL fetch unavailable'));
   vi.stubGlobal('fetch', fetchAgain);
   vi.stubGlobal(
@@ -110,7 +113,7 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
           height: 400 * scale
         }),
         render: () => ({
-          promise: page === 2 ? secondPage.promise : Promise.resolve(),
+          promise: page === 2 ? secondPage : Promise.resolve(),
           cancel: vi.fn()
         })
       })
@@ -136,7 +139,7 @@ it('renders existing PDF bytes through the shared canvas engine with contextual 
   fireEvent.click(screen.getByRole('button', { name: 'PDF 下一页' }));
   expect(screen.queryByRole('img', { name: 'PDF 第 2 页' })).toBeNull();
   expect(screen.getByText('正在载入 PDF 页面…')).toBeTruthy();
-  await act(async () => secondPage.resolve());
+  await act(async () => finishSecondPage());
   await waitFor(() =>
     expect(screen.getByRole('img', { name: 'PDF 第 2 页' }).getAttribute('aria-busy')).toBe('false')
   );

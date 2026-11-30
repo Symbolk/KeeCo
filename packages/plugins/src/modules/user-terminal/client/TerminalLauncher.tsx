@@ -43,6 +43,8 @@ export function TerminalLauncher({
     setEnvironment(undefined);
     const check = () => {
       setChecking(true);
+      // A stale refusal must not sit under the re-check indicator.
+      setFailure('');
       void apiQuery<UserTerminalEnvironment>('/api/v1/user-terminals/environment', {
         query: { ...target }
       })
@@ -219,11 +221,13 @@ export function TerminalLauncher({
           tone="error"
           role="status"
           className="workspace-terminal-unavailable"
+          actions={
+            <Button type="text" size="small" onClick={() => setRefresh((value) => value + 1)}>
+              {interfaceCopy('重新检查')}
+            </Button>
+          }
         >
           <span>{failure}</span>
-          <Button type="text" size="small" onClick={() => setRefresh((value) => value + 1)}>
-            {interfaceCopy('重新检查')}
-          </Button>
         </StatusNotice>
       ) : null}
     </div>

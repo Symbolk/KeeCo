@@ -10,7 +10,6 @@ import {
   viewportPopupPlacements
 } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { useStreamingSpeechInput } from './useStreamingSpeechInput';
 import { useMeetingCaptureActive } from '../../meeting/client/resident';
@@ -67,15 +66,13 @@ export function SpeechComposerAction({
   );
   const voice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
   const asrAvailable = useHostFeature('asr');
-  const desktopHost = Boolean(readHostBridge());
-  const voiceUnsupportedReason =
-    desktopHost && !asrAvailable
-      ? 'local'
-      : !voice.supported
-        ? typeof window !== 'undefined' && !window.isSecureContext
-          ? 'insecure'
-          : 'browser'
-        : undefined;
+  const voiceUnsupportedReason = !asrAvailable
+    ? 'service'
+    : !voice.supported
+      ? typeof window !== 'undefined' && !window.isSecureContext
+        ? 'insecure'
+        : 'browser'
+      : undefined;
   const capturing = voice.status === 'listening' || voice.status === 'transcribing';
 
   useEffect(() => {
@@ -138,7 +135,7 @@ export function SpeechComposerAction({
           }
         >
           {voice.error ||
-            (voiceUnsupportedReason === 'local'
+            (voiceUnsupportedReason === 'service'
               ? interfaceCopy('当前设备的语音服务不可用，请检查设备连接。')
               : streamingSpeechCaptureUnsupportedMessage())}
         </StatusNotice>

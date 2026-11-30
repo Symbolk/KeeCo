@@ -11,15 +11,19 @@ import {
   modelFacingToolSchema,
   executionValueDigest
 } from '@keeco/agent-runtime';
-import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
+import { SqliteRunLedgerPort, SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { NativeToolDispatchReference } from '@keeco/contracts';
+import { connectorToolCapabilities } from '@keeco/connections';
 import {
   AgentRunBridge,
+  CapabilityPermissions,
   ConnectorConnectionInteractions,
   ConnectorToolPreparation,
   ConnectorToolTarget,
   HarnessBootstrap,
+  SystemCapabilityCatalog,
   createConnectorRunAuthority,
+  createRunToolApprovalPolicy,
   sessionPluginComposition,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
@@ -168,7 +172,7 @@ async function fixture() {
     })
   ).toMatchObject({ state: 'new' });
   expect(await store.listCalls(runId)).toEqual([]);
-  return { db, store, ledger, ownership, reference, binding, intent, capability, root };
+  return { db, store, ledger, ownership, reference, binding, intent, capability, principal, root };
 }
 it('reads only an admitted native connector dispatch under its original live writer', async () => {
   const f = await fixture();
@@ -624,21 +628,22 @@ async function nativeTargetFixture(unknownEffect = false) {
       obligations: []
     })
   });
+  const hostFacts = {
+    profile: 'desktop',
+    platform: 'darwin',
+    arch: 'arm64',
+    clis: {},
+    publicIngress: false,
+    loopbackCallback: true,
+    keystore: 'keychain'
+  } as const;
   const lane = new ConnectionInvocationService({
     registry,
     store: core,
     credentials: new InMemoryCredentialStore(),
     egress: new EgressService(ctx),
     authorization,
-    hostFacts: {
-      profile: 'desktop',
-      platform: 'darwin',
-      arch: 'arm64',
-      clis: {},
-      publicIngress: false,
-      loopbackCallback: true,
-      keystore: 'keychain'
-    }
+    hostFacts
   });
   const target = new ConnectorToolTarget({
     store: f.store,
@@ -656,6 +661,7 @@ async function nativeTargetFixture(unknownEffect = false) {
     executions: () => executions,
     authorization,
     lane,
+    hostFacts,
     registry,
     authority
   };
@@ -746,6 +752,7 @@ it.each([false, true])(
       idempotencyDigest: runId,
       prompt: '',
       tools: [f.capability],
+      approvalMode: unknownEffect ? 'full_access' : 'on_risk',
       budget: f.run.budget,
       binding: f.binding,
       principal: f.run.input.principal!,
@@ -786,12 +793,40 @@ it.each([false, true])(
       principalOf: (runId) => f.authority.principalOf(runId),
       pollIntervalMs: 10
     });
+    const catalog = new SystemCapabilityCatalog(undefined, () =>
+      connectorToolCapabilities(f.registry, f.hostFacts)
+    );
+    const permissions = new CapabilityPermissions(
+      {
+        identity: async () => ({
+          accountId: f.principal.accountAuthentication.accountId,
+          contexts: [
+            {
+              id: f.principal.subject.id,
+              tenantId: f.principal.tenantId,
+              name: 'Test account',
+              kind: 'personal',
+              state: 'active',
+              requiresEnterpriseAuthentication: false
+            }
+          ]
+        }),
+        settings: async () => [],
+        policies: async () => [],
+        updateSettings: vi.fn(),
+        executors: async () => [],
+        list: async () => [],
+        getRun: (id) => f.store.getRun(id)
+      },
+      catalog.list
+    );
+    const approvals = new SqliteRunToolApprovalPort(f.db);
     const bridge = new AgentRunBridge(
       generation,
       f.ledger,
       {
-        port: {} as never,
-        policy: async () => ({ kind: 'allow' })
+        port: approvals,
+        policy: createRunToolApprovalPolicy(f.store, { waiver: async () => null }, permissions)
       },
       undefined,
       undefined,
@@ -861,6 +896,11 @@ it.each([false, true])(
       })
     ).not.toBeNull();
     const result = await running;
+    expect(result, JSON.stringify(result)).toMatchObject(
+      unknownEffect
+        ? { isError: true, error: { info: { code: 'EXTERNAL_UNKNOWN' } } }
+        : { isError: false }
+    );
     const recorded = (
       await f.db.query(
         'SELECT dispatch_state,receipt FROM agent_call_correlations WHERE run_id=? AND call_id=?',
@@ -870,11 +910,6 @@ it.each([false, true])(
     expect(recorded.dispatch_state).toBe(unknownEffect ? 'external-unknown' : 'completed');
     expect(JSON.parse(String(recorded.receipt)).outcome).toBe(
       unknownEffect ? 'external-unknown' : 'succeeded'
-    );
-    expect(result, JSON.stringify(result)).toMatchObject(
-      unknownEffect
-        ? { isError: true, error: { info: { code: 'EXTERNAL_UNKNOWN' } } }
-        : { isError: false }
     );
     expect(f.executions()).toBe(1);
     expect(await f.store.getRunConnection(f.run.id, 'fixture')).toEqual({
@@ -886,6 +921,16 @@ it.each([false, true])(
     else expect(replay).toEqual(result);
     expect(f.executions()).toBe(1);
     expect(await f.store.listCalls(f.run.id)).toEqual([]);
+    if (!unknownEffect) {
+      expect(
+        await tools.execute({ ...input, callId: 'already-connected-read' as never })
+      ).toMatchObject({ isError: false });
+      expect(f.executions()).toBe(2);
+      expect(
+        await f.db.query('SELECT id FROM agent_run_connection_requests WHERE run_id=?', [f.run.id])
+      ).toMatchObject({ rows: [expect.anything()] });
+    }
+    expect(await approvals.listApprovals(f.run.id)).toEqual([]);
   }
 );
 

@@ -7,7 +7,7 @@ import {
 } from './channel-binding.js';
 
 /**
- * PostgreSQL-backed external identity binding repository (P19 batch 41) —
+ * PostgreSQL-backed external identity binding repository —
  * the durable single source of truth behind the channel binding plane, over
  * the existing identity_external_identities table (0008; no new migration).
  *

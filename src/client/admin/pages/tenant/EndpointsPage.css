@@ -304,3 +304,25 @@
 .console-workspace:has(.provider-inline-detail) > .admin-page-tabs {
   display: none;
 }
+
+.provider-model-batch {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--keeco-space-3);
+}
+.provider-model-batch > label {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.provider-model-batch-actions,
+.provider-batch-note {
+  grid-column: 1 / -1;
+}
+.provider-model-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+}

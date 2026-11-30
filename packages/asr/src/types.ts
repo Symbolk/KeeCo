@@ -1,5 +1,5 @@
 /**
- * ASR domain (P15 batch 4), ported from the legacy Go `asr/domain`.
+ * ASR domain, ported from the legacy Go `asr/domain`.
  * Streaming Speech Recognition bridging: per-tenant provider settings and
  * per-user recognition mode preferences. Provider credential fields are
  * sealed at rest and never returned in cleartext by any API.

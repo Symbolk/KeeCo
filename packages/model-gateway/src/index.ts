@@ -231,7 +231,7 @@ export { readModelContentPolicy } from './model-content-policy.js';
 
 export { resolveDefaultModelIdentifier } from './default-model.js';
 
-// Stage A local persistence (A03): SQLite catalog and publication-revision
+// Stage A local persistence: SQLite catalog and publication-revision
 // stores over the same neutral ports (interfaces.md §4).
 export * from './catalog/sqlite.js';
 export * from './catalog/revisions-sqlite.js';

@@ -6,7 +6,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SessionDelivery, SqliteSessionResourceStore, SqliteSessionStore } from '@keeco/session';
 
 /**
- * Desktop resource/surface/delivery store (US09). Relations live here and
+ * Desktop resource/surface/delivery store. Relations live here and
  * bytes never do: a link is an immutable (resourceId, versionRef, sourceRef)
  * fact, unbinding stamps `unlinked_at` without rewriting it, validation is
  * per fixed version, and a superseded dependency flips verified dependents to

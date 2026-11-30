@@ -200,7 +200,7 @@ describe('task flow store over the Skill system', () => {
     expect(effective.revisionId).toBe(v1.revision.id);
     expect(effective.profile.instructions).toBe(profile.instructions);
     // … the pinned read still serves the revoked v2's FROZEN bytes to the
-    // run that sealed them (B07/V92) …
+    // run that sealed them …
     const frozen = await flows.readTaskFlow({
       tenantId: TENANT,
       skillId,

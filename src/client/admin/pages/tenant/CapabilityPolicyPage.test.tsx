@@ -66,7 +66,7 @@ afterEach(cleanup);
 it('edits the enterprise rule and reports the constrained resource and operations', async () => {
   render(<CapabilityPolicyPage />);
   fireEvent.click(await screen.findByRole('button', { name: '知识库检索' }));
-  await choose('允许持续授权', '禁止');
+  await choose('允许保留企业资源授权', '禁止');
   expect(command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '保存策略' }));
   await waitFor(() =>
@@ -78,7 +78,7 @@ it('edits the enterprise rule and reports the constrained resource and operation
   );
   expect(await screen.findByText('企业策略已保存')).toBeTruthy();
   expect(screen.getByText('星河科技提供的知识库')).toBeTruthy();
-  expect(screen.getByText('允许持续授权').parentElement?.textContent).toContain('禁止');
+  expect(screen.getByText('允许保留企业资源授权').parentElement?.textContent).toContain('禁止');
   expect(screen.getByText('后续使用按新策略检查；此回执不表示已有运行已经停止。')).toBeTruthy();
 });
 
@@ -110,7 +110,7 @@ it('keeps the draft after a conflict until the latest rule is reread', async () 
   command.mockRejectedValueOnce({ status: 409 });
   render(<CapabilityPolicyPage />);
   fireEvent.click(await screen.findByRole('button', { name: '知识库检索' }));
-  await choose('允许持续授权', '禁止');
+  await choose('允许保留企业资源授权', '禁止');
   fireEvent.click(screen.getByRole('button', { name: '保存策略' }));
   const reload = await screen.findByRole('button', { name: '重新读取' });
   expect(screen.queryByRole('button', { name: '保存策略' })).toBeNull();

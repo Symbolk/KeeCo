@@ -121,7 +121,7 @@ export {
   isSqliteOwnerErrorCode
 } from './sqlite-errors.js';
 export type { SqliteOwnerErrorCode } from './sqlite-errors.js';
-// Restart-safe domain migration orchestration (A01 ruling 2026-10-18) —
+// Restart-safe domain migration orchestration —
 // typed over the port vocabulary above (its only import is a type-only one
 // back into this file, so zero runtime dependencies), re-exported here so
 // every domain's migration entry — including mobile-closed ones like

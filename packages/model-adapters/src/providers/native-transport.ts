@@ -5,7 +5,7 @@ import { geminiBase } from './gemini.js';
 import { classifyAbort, ProviderHttpError } from './errors.js';
 import { asRecord, usageFromUnknown } from './parse.js';
 import type { ProviderUsage, ResolvedModelBinding } from './types.js';
-import { applyProviderRequestCompatibility } from './compatibility.js';
+import { applyProviderRequestCompatibility, publishesChatReasoning } from './compatibility.js';
 import type { ModelUnitUsage } from '@keeco/contracts/model-usage';
 import { estimateNativeUnitUsage } from './unit-usage.js';
 
@@ -28,6 +28,7 @@ class UsageObserver {
   private decoder = new TextDecoder();
   private frame: string[] = [];
   private frameLength = 0;
+  private eventType = '';
   private anthropicUsage: Record<string, unknown> | undefined;
   usage: ProviderUsage | undefined;
   finalUsage = false;
@@ -40,9 +41,10 @@ class UsageObserver {
     private json: boolean
   ) {}
 
-  private inspect(value: unknown): void {
+  private inspect(value: unknown, eventType?: string): void {
     const body = asRecord(value);
     if (!body) return;
+    const type = eventType && eventType !== 'message' ? eventType : body['type'];
     if (
       this.protocol.startsWith('openai.images.') &&
       Array.isArray(body['data']) &&
@@ -69,18 +71,16 @@ class UsageObserver {
     }
     const record = asRecord(body['response']) ?? asRecord(body['message']) ?? body;
     if (this.protocol === 'openai.responses') {
-      if (body['type'] === 'response.completed' && record['status'] === 'completed') {
+      if (type === 'response.completed' && record['status'] === 'completed') {
         this.terminalStatus = 'succeeded';
         this.terminalError = undefined;
-      } else if (body['type'] === 'response.failed' || body['type'] === 'response.incomplete') {
-        this.terminalStatus = body['type'] === 'response.incomplete' ? 'truncated' : 'failed';
+      } else if (type === 'response.failed' || type === 'response.incomplete') {
+        this.terminalStatus = type === 'response.incomplete' ? 'truncated' : 'failed';
         this.terminalError =
-          body['type'] === 'response.incomplete'
-            ? 'provider_truncated'
-            : 'provider_response_failed';
+          type === 'response.incomplete' ? 'provider_truncated' : 'provider_response_failed';
       }
     }
-    if (this.protocol === 'anthropic.messages' && body['type'] === 'message_stop')
+    if (this.protocol === 'anthropic.messages' && type === 'message_stop')
       this.terminalStatus = 'succeeded';
     const kind =
       this.protocol === 'anthropic.messages'
@@ -93,8 +93,7 @@ class UsageObserver {
     if (kind === 'anthropic') {
       // Standard deltas carry only output tokens; compatibility providers may
       // also replace estimated input/cache buckets with final authoritative counts.
-      rawUsage =
-        body['type'] === 'message_delta' ? { ...this.anthropicUsage, ...rawUsage } : rawUsage;
+      rawUsage = type === 'message_delta' ? { ...this.anthropicUsage, ...rawUsage } : rawUsage;
       this.anthropicUsage = rawUsage;
     }
     const usage = usageFromUnknown(rawUsage, kind);
@@ -103,10 +102,9 @@ class UsageObserver {
       this.finalUsage =
         !this.sse ||
         (kind === 'anthropic'
-          ? body['type'] === 'message_delta' &&
-            typeof asRecord(body['delta'])?.['stop_reason'] === 'string'
+          ? type === 'message_delta' && typeof asRecord(body['delta'])?.['stop_reason'] === 'string'
           : this.protocol === 'openai.responses'
-            ? ['response.completed', 'response.incomplete'].includes(String(body['type']))
+            ? type === 'response.completed' || type === 'response.incomplete'
             : true);
     }
   }
@@ -127,14 +125,17 @@ class UsageObserver {
               if (this.usage) this.finalUsage = true;
             }
             try {
-              this.inspect(JSON.parse(data));
+              this.inspect(JSON.parse(data), this.eventType);
             } catch {
               /* non-JSON event */
             }
           }
           this.frame = [];
           this.frameLength = 0;
+          this.eventType = '';
           this.overflow = false;
+        } else if (!this.overflow && line.startsWith('event:')) {
+          this.eventType = line.slice(6).trim();
         } else if (!this.overflow && line.startsWith('data:')) {
           this.frameLength += line.length;
           if (this.frameLength > 1024 * 1024) {
@@ -390,6 +391,9 @@ export async function executeNativeModel(input: {
   return {
     status: response.status,
     headers: outputHeaders,
+    ...(binding.protocol === 'openai.chat' && publishesChatReasoning(url, binding.model)
+      ? { publishedChatReasoning: true }
+      : {}),
     body: new ReadableStream<Uint8Array>({
       async pull(controller) {
         try {

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
+import type { SessionCatalogItem } from '@keeco/contracts';
 import {
   BUILTIN_OPERATION_BASELINE,
   builtinModule,
@@ -69,6 +70,7 @@ import {
 } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
 import { InMemoryDocumentStore } from '@keeco/document';
+import { OFFICE_TOOLS } from '@keeco/office';
 import { Context } from '@keeco/cordis';
 import { skillCreatorTools, skillOptimizerTools, skillTools } from '@keeco/plugins/skills';
 import {
@@ -728,10 +730,15 @@ describe('builtin session runtime tools', () => {
     const search = tools.find((tool) => tool.id === 'catalog.search')!;
     const load = tools.find((tool) => tool.id === 'tools.load')!;
     const invoke = (run: RunRecord) => search.run(search.schema.parse({ query: 'example' }), run);
-    await expect(invoke(runRecord())).resolves.toMatchObject({
+    const unbound = await invoke(runRecord());
+    expect(unbound).toMatchObject({
       items: products.map(({ kind, id, status }) => ({ kind, id, status }))
     });
-    expect(JSON.stringify(await invoke(runRecord()))).not.toContain('tools.load');
+    expect(unbound).not.toHaveProperty('operations');
+    for (const item of unbound.items as SessionCatalogItem[]) {
+      expect(item).not.toHaveProperty('use');
+      expect(item).not.toHaveProperty('additionalUses');
+    }
     const bound = {
       ...runRecord(),
       binding: {
@@ -769,12 +776,13 @@ describe('builtin session runtime tools', () => {
         tools: operations.map((capability) => ({ ...bound.binding!.tools[1]!, capability }))
       }
     });
-    const items = many.items as import('@keeco/contracts').SessionCatalogItem[];
+    const items = many.items as SessionCatalogItem[];
     const item = items.find((entry) => entry.id === 'selected-mcp');
     if (item?.use?.tool !== 'tools.load') throw new Error('Missing tools.load recommendation');
     const loads = [item.use, ...(item.additionalUses ?? [])];
     for (const { names } of loads) expect(load.schema.parse({ names })).toEqual({ names });
-    expect(loads.map((entry) => entry.names.length)).toEqual([20, 20, 5]);
+    // The first batch is small: one step should not pay for a whole product's definitions.
+    expect(loads.map((entry) => entry.names.length)).toEqual([8, 20, 17]);
     expect(loads.flatMap((entry) => entry.names)).toEqual(operations);
     denied.add('example.read');
     denied.add('mcp.example.echo');
@@ -1967,33 +1975,15 @@ describe('builtin computer module', () => {
 });
 
 describe('builtin office module', () => {
-  const operations = [
-    'capabilities',
-    'compose',
-    'confirm',
-    'create',
-    'export',
-    'generatepage',
-    'inspect',
-    'listproposals',
-    'open',
-    'propose',
-    'reject',
-    'render',
-    'startgeneration',
-    'transact',
-    'undo',
-    'updateoutline'
-  ];
+  const operations = OFFICE_TOOLS.map((tool) => tool.name);
 
-  it('keeps the sixteen office operations plus the session surface', () => {
+  it('declares every shipped Office operation plus the session surface', () => {
     const entry = builtinModule('office')!;
     expect(entry.status).toBe('migrated');
-    expect(entry.operationCount).toBe(17);
-    expect(entry.capabilities).toEqual([
-      ...operations.map((operation) => `office.${operation}`),
-      'office.use'
-    ]);
+    expect(entry.operationCount).toBe(operations.length + 1);
+    expect(new Set(entry.capabilities)).toEqual(
+      new Set([...operations.map((operation) => `office.${operation}`), 'office.use'])
+    );
     expect(operations.every((operation) => isOfficeOperation(operation))).toBe(true);
     // The session surface is a capability, never an Office operation.
     expect(isOfficeOperation('office.use')).toBe(false);

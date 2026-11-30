@@ -30,7 +30,7 @@ import {
 } from '@keeco/channels/delivery';
 
 /**
- * WeCom channel adapter (P19 batch 36) — a fidelity port of the legacy Go
+ * WeCom channel adapter — a fidelity port of the legacy Go
  * `plugins/builtin/channel/wecom` (crypto.go + main.go handleDecode /
  * handleVerify). The WeCom callback contract differs from Lark's:
  *
@@ -58,7 +58,7 @@ import {
  * verification_token = callback Token, encrypt_key = EncodingAESKey,
  * agent_id = legacy AgentID (outbound only). Missing material fails closed
  * (channel_event_credentials → 503). Identity resolution and conversation
- * start remain deliberately unwired ports (P01/P12).
+ * start remain deliberately unwired ports.
  */
 
 export interface WecomCredentials {

@@ -175,7 +175,7 @@ export class MaterialTransfer {
         'This material stays under the source authority; transfer only a reference'
       );
 
-    // Cheap conflict check before any bytes move (S03).
+    // Cheap conflict check before any bytes move.
     const existing = await this.sink.findByIdempotencyKey(input.descriptor.tenantId, requestKey);
     if (
       existing &&

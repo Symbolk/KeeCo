@@ -18,7 +18,7 @@
  *   facts (`delegation.agent_refused`), and a failing/absent inline hook
  *   never fails the accepted input.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts';

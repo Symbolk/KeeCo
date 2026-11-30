@@ -9,7 +9,7 @@ import type {
 import type { ObserveRequest, TrustedExecutionEnvelope, ValidatedAction } from './provider.js';
 
 /**
- * The four stable ports — plugin-system design §3.2 (WP02).
+ * The four stable ports — plugin-system design §3.2.
  *
  * Client form (desktop/web/mobile/CLI), task authority, execution node and
  * operated surface are four independent dimensions. Nothing below may decide
@@ -69,7 +69,7 @@ export interface ExecutionPort {
   /** Persistently accept + dedupe (same key/digest returns the old receipt). */
   accept(command: ExecutionCommand): Promise<AcceptResult>;
   execute(command: ExecutionCommand, signal: AbortSignal): Promise<ActionReceipt>;
-  /** Query the journal for outcomes unknown after crash/ACK loss (§9.3). */
+  /** Query the journal for outcomes unknown after crash/ACK loss. */
   queryReceipt(operationId: string): Promise<ActionReceipt | null>;
   /** High-priority cancel: writes a cancellation tombstone, stops new input. */
   cancel(operationId: string, reason: string): Promise<CancelResult>;
@@ -245,13 +245,13 @@ export interface ViewSession {
   /** Short-lived view ticket; bound to account/resource/audience/fence. */
   ticketRef: string;
   expiresAt: string;
-  /** Presentation-only features; never widens grants (§3.3). */
+  /** Presentation-only features; never widens grants. */
   presentationFeatures: string[];
 }
 
 export interface TakeoverResult {
   controlMode: 'human';
-  /** True only after the node confirmed input stop (§12.2). */
+  /** True only after the node confirmed input stop. */
   nodeConfirmed: boolean;
   inFlightUnknown: string[];
 }

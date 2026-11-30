@@ -1,5 +1,5 @@
 /**
- * Types for the acceptance matrix runner (A05). Declarations only: the runner
+ * Types for the acceptance matrix runner. Declarations only: the runner
  * stays a plain `.mjs` script executable without a build step.
  */
 

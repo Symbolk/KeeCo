@@ -41,10 +41,21 @@ it.each([{ local: true }, { native: true }, { native: true, local: true }])(
     expect(destinations).not.toContain('/profile/api-keys');
     expect(destinations).not.toContain('/profile/token');
     expect(destinations).not.toContain('/profile/billing');
-    expect(destinations).not.toContain('/profile/devices');
+    expect(destinations.includes('/profile/devices')).toBe(
+      !('native' in options && options.native)
+    );
     expect(destinations).not.toContain('/profile/connections');
   }
 );
+
+it.each([false, true])('routes to an available management scope with local=%s', (local) => {
+  const adminLink = (tenantId: string) =>
+    translatedSettingsGroups({ local, managementScopes: [{ tenantId }] })
+      .flatMap((group) => group.items)
+      .find((item) => item.id === 'management')?.href;
+  expect(adminLink('')).toBe('/platform');
+  expect(adminLink('tenant')).toBe('/console');
+});
 
 it('keeps the account and account resource destinations for Web', () => {
   const destinations = translatedSettingsGroups().flatMap((group) =>

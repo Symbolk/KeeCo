@@ -1,5 +1,5 @@
 /**
- * Enterprise attach endpoints (WP12 step 1, design §13.1/A23) — the
+ * Enterprise attach endpoints — the
  * DB-backed enterprise profile overlay for browser attach:
  *
  *   GET    /api/v1/interactions/enterprise-attach-endpoints       member discovery
@@ -28,7 +28,7 @@ import type { EnterpriseAttachEndpointStore } from '@keeco/interaction-runtime';
 import type { EnterpriseAttachResolver } from '@keeco/plugins/browser';
 import type { AccountEnterpriseContext } from '@keeco/identity';
 
-/** Same ref/URL grammar as the config attachEndpoints (§10.3). */
+/** Same ref/URL grammar as the config attachEndpoints. */
 const endpointBodySchema = z.strictObject({
   expectedTenantId: z.string().min(1).optional(),
   ref: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),

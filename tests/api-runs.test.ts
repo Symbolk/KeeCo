@@ -28,7 +28,7 @@ interface SubmitResponse {
 }
 
 /**
- * Submission is a durable accept (R09): execution happens on the background
+ * Submission is a durable accept: execution happens on the background
  * pump, so tests poll the run view until the ledger reaches a terminal state.
  */
 async function waitForRun(

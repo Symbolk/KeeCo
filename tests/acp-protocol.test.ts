@@ -67,7 +67,7 @@ function capturingModel(replyOf: (prompt: string, index: number) => string): {
       async generate(request) {
         transcripts.push(request.transcript.map((entry) => ({ ...entry })));
         // The LAST user entry is THIS run's own prompt; earlier ones are
-        // run-history context (H2).
+        // run-history context.
         const users = request.transcript.filter((entry) => entry.role === 'user');
         const user = users[users.length - 1]?.content ?? '';
         prompts.push(user);

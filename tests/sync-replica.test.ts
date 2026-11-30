@@ -3,7 +3,7 @@ import { SyncReplica, SyncReplicaError, type SyncReplicaBatch } from '@keeco/plu
 
 /**
  * Sync replica walker (EC-05b client half, protocol §5.1 page+ack) —
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  * Pure logic against a scripted transport: no HTTP, no timers, no storage;
  * every scripted response body is shaped to pass the frozen contracts DTOs.
  */

@@ -26,7 +26,7 @@ import {
 } from '../apps/api/src/protocol-authentication.js';
 
 /**
- * P01c C5 (+ round 2 §4/§5): the MachineCredentialAuthority adapter over the
+ * P01c C5: the MachineCredentialAuthority adapter over the
  * real C1/C2 services. Invariants: the subject is the ACCOUNT
  * (`{kind:'service', id}`), never the owner; the account is re-read per
  * authentication (disabled account, suspended owner, revoked/expired/

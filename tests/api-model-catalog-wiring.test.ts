@@ -17,7 +17,7 @@ import { buildApp } from '../apps/api/src/app.js';
  * schema, route registration behind the session guard, role-derived admin
  * bit, and one full "database-resolved model → run" loop against a loopback
  * mock provider. The catalog domain itself is covered by
- * tests/model-catalog.test.ts and tests/api-model-catalog.test.ts (P03).
+ * tests/model-catalog.test.ts and tests/api-model-catalog.test.ts.
  */
 
 // Standard base64 of 32 bytes (01 02 … 20) — a test fixture, not a real key.

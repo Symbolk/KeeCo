@@ -19,11 +19,11 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP06 ClientPort composition (§3.2) — the object the API routes drive,
+ * WP06 ClientPort composition — the object the API routes drive,
  * built from the real store/lease/gateway/control components. Verifies the
  * full client-facing surface: state facts with resync fields, cursor-paged
  * events, view tickets, the takeover→resume→stale-token sequence, honest
- * refusals when a fact is not derivable (A28), and stop semantics (A08).
+ * refusals when a fact is not derivable, and stop semantics.
  */
 
 const RUN_A = { kind: 'run' as const, runId: '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192' };
@@ -585,7 +585,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
   it('refuses unwired capabilities precisely instead of faking them', async () => {
     const { resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);
-    // Deliveries/annotations are real faces now (WP09 step 4): unknown ids
+    // Deliveries/annotations are real faces now: unknown ids
     // and shape violations refuse precisely — never a fake record.
     await expect(port.receiveFiles('d1')).rejects.toMatchObject({
       code: 'delivery_not_found'

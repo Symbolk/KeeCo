@@ -5,7 +5,7 @@
  * (rename) so interrupted uploads never appear as complete objects; staging
  * leftovers are garbage-collected via `listStaging`.
  */
-/** Cancellation context for byte reads (E01 round-7). */
+/** Cancellation context for byte reads. */
 export interface ByteReadContext {
   /**
    * Aborting destroys the UNDERLYING byte source: a pending next() settles
@@ -56,8 +56,8 @@ export interface ArtifactBlobStore {
   scanBlobs(): AsyncIterableIterator<string>;
   /**
    * Optional metadata-only presence probe for reconciliation. Absent means the
-   * adapter cannot answer without opening bytes; callers then fall back to
-   * openRead() and treat a failed open as absent.
+   * adapter cannot answer without opening bytes; callers then open and close
+   * a byte reader.
    */
   blobInfo?(blobKey: string): Promise<{ sizeBytes: number } | null>;
   /**

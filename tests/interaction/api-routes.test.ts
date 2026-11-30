@@ -86,7 +86,7 @@ async function routesWithProvisionedResource(extra?: {
   const resources = new ResourceManager({ store, provider: new DeterministicProvider() });
   const provisioned = await resources.provision({
     scope: testScope(),
-    // The session principal is ACCOUNT (A11): the resource must be theirs or
+    // The session principal is ACCOUNT: the resource must be theirs or
     // every port face correctly refuses with resource_not_found.
     ownerSubjectId: ACCOUNT,
     spec: makeSpec(),

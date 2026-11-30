@@ -1,7 +1,7 @@
 /**
  * V01–V16 verification cases: dependencies, packages and configuration
  * (handoff §21.1). WRITTEN, NOT RUN — unified verification executes these
- * after §19.2's development checklist completes (§0.2.8).
+ * after §19.2's development checklist completes.
  *
  * Invariant references (I-xx) map to handoff §4; scenario ids to §21.1.
  */

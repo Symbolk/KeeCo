@@ -190,6 +190,7 @@ export class PluginLifecycleWriter {
             controlVersion: prior.controlVersion,
             ...(prior.packageVersion !== undefined ? { packageVersion: prior.packageVersion } : {}),
             ...(prior.product ? { product: prior.product } : {}),
+            ...(prior.catalogKind ? { catalogKind: prior.catalogKind } : {}),
             dependencies: prior.dependencies.map((service) => ({ ...service, satisfied: false })),
             effects: prior.effects
           };

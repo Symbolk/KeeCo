@@ -46,7 +46,14 @@
   justify-self: end;
 }
 
+.declared-grant-back {
+  margin-block-end: var(--keeco-space-3);
+}
+.query-state:has(> .declared-grant-fields) {
+  min-block-size: 0;
+}
 .declared-grant-fields,
+.declared-grant-scopes,
 .declared-grant-permission,
 .declared-grant-fields label {
   display: grid;
@@ -56,20 +63,57 @@
 .declared-grant-fields {
   gap: var(--keeco-space-4);
 }
-.declared-grant-permission {
-  padding: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
-}
 .declared-grant-fields p {
   margin: 0;
 }
-.declared-grant-fields [role='status'] {
-  color: var(--keeco-color-text-secondary);
+.declared-grant-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
 }
-.declared-grant-permission > p {
+.declared-grant-status {
+  display: grid;
+  justify-items: end;
+  gap: var(--keeco-space-1);
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.declared-grant-state {
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
   font-weight: var(--keeco-weight-medium);
 }
-.declared-grant-permission > button {
-  justify-self: end;
+.declared-grant-state[data-tone='success'] {
+  background: var(--keeco-color-success-soft);
+}
+.declared-grant-state[data-tone='warning'] {
+  background: var(--keeco-color-warning-soft);
+}
+.declared-grant-description {
+  color: var(--keeco-color-text-secondary);
+}
+.declared-grant-description,
+.declared-grant-permission > p {
+  overflow-wrap: anywhere;
+}
+.declared-grant-fields .declared-grant-expiry {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
+  align-items: center;
+}
+.declared-grant-account {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.declared-grant-account > label {
+  flex: 1 1 13rem;
+}
+.declared-grant-actions {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-4);
 }

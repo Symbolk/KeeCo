@@ -365,7 +365,7 @@ export class InteractionState implements InteractionStore {
         return { outcome: 'refused', reason: 'transfer-stale' as const };
       if (resource.quiescentPending)
         return { outcome: 'refused', reason: 'quiescent-pending' as const };
-      // One writable lease per activation (§9.2), checked before the wider
+      // One writable lease per activation, checked before the wider
       // surface scan so the same-surface refusal carries the exact reason.
       for (const lease of this.leases.values())
         if (lease.activationId === activation.id && lease.status === 'active')

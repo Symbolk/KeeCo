@@ -2,7 +2,6 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button } from '@keeco/components/basic';
 import { Bold, ChevronDown, Italic, Strikethrough, Underline } from 'lucide-react';
 import type { XlsxCellFormat } from '@keeco/shared/api/types/office';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
 export function OfficeSheetFontTools({
@@ -81,11 +80,17 @@ export function OfficeSheetFontTools({
           >
             <Underline size={14} aria-hidden />
           </Button>
-          <OfficePendingCommand
-            label={interfaceCopy('单元格删除线')}
-            icon={Strikethrough}
-            compact
-          />
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格删除线')}
+            title={interfaceCopy('删除线')}
+            aria-pressed={Boolean(format.strike)}
+            disabled={disabled}
+            onClick={() => onChange({ strike: !format.strike })}
+          >
+            <Strikethrough size={14} aria-hidden />
+          </Button>
         </div>
       </OfficeToolbarPopover>
     </span>

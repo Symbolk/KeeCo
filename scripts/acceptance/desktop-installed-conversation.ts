@@ -449,19 +449,6 @@ try {
       enabled: true,
       private: true
     });
-    const permissions = await api<{
-      capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-    }>('/api/v1/account/capability-authorizations');
-    const readMemory = permissions.capabilities.find(
-      (capability) => capability.id === 'memory.read'
-    );
-    assert(readMemory, 'The installed catalog must contain the canonical memory.read capability');
-    await api('/api/v1/account/capability-settings/mode', {
-      capability: readMemory.id,
-      revision: readMemory.settingsRevision,
-      definitionDigest: readMemory.definitionDigest,
-      mode: 'ask'
-    });
     await page!.reload();
     await page!
       .getByRole('navigation', { name: '主导航', exact: true })
@@ -483,6 +470,8 @@ try {
       );
     });
     assert.equal(await input.isEditable(), true);
+    await page!.getByRole('button', { name: '选择执行权限' }).click();
+    await page!.getByRole('menuitemradio', { name: /始终询问/ }).click();
     await input.fill(prompt);
     assert.equal(await input.inputValue(), prompt);
     await page!.locator('.agent-home-send:visible').click();

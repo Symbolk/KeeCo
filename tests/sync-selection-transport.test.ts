@@ -13,7 +13,7 @@
  * The authority here is a fake implementing the frozen port (R35/R36 own the
  * real semantics and storage); this suite pins the ROUTE contract only.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05); it
+ * WRITTEN, NOT RUN — executed in the unified verification phase; it
  * depends on A01's `sync-transport.ts` selection wiring landing in the same
  * freeze step.
  */

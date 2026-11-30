@@ -525,25 +525,21 @@ try {
           const url = '/api/v1/runs/' + report.runId + '/approvals/' + encodeURIComponent(a.callId);
           const { offer, offerDigest } = await api<{
             offer: {
-              canAllowTask: boolean;
               taskScope?: { title: string };
               scope: {
                 recipient?: { kind: string; id: string; revision: string; inputDigest: string };
               };
             };
             offerDigest: string;
-          }>(url + '/persistent-offer');
+          }>(url + '/task-authorization');
           assert(
-            offer.canAllowTask &&
-              offer.taskScope &&
+            offer?.taskScope &&
               offer.scope.recipient?.kind === (task === 'delegate' ? 'agent' : 'skill')
           );
           report.confirmations.push(a.capabilityId);
-          await api(url + '/remember', {
-            decision: 'approved',
+          await api(url + '/task-authorization', {
             requestDigest: a.requestDigest,
-            offerDigest,
-            taskOnly: true
+            offerDigest
           });
           continue;
         }
@@ -560,21 +556,19 @@ try {
         if (task === 'reconcile' || task === 'workspace-skill') {
           const url = '/api/v1/runs/' + report.runId + '/approvals/' + encodeURIComponent(a.callId);
           const { offer, offerDigest } = await api<{
-            offer: { canAllowTask: boolean; scope: { taskRead?: { resourceId: string } } };
+            offer: { taskScope: unknown; scope: { taskRead?: { resourceId: string } } };
             offerDigest: string;
-          }>(url + '/persistent-offer');
+          }>(url + '/task-authorization');
           report.confirmations.push(a.capabilityId);
           assert.equal(
             offer?.scope.taskRead?.resourceId,
             folderId(),
             'expected folder read scope for ' + a.capabilityId
           );
-          assert.equal(offer.canAllowTask, true);
-          await api(url + '/remember', {
-            decision: 'approved',
+          assert(offer.taskScope, 'expected a bounded task authorization');
+          await api(url + '/task-authorization', {
             requestDigest: a.requestDigest,
-            offerDigest,
-            taskOnly: true
+            offerDigest
           });
           continue;
         }

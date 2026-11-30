@@ -9,7 +9,7 @@ import type {
 import type { RouteDecision } from './route.js';
 
 /**
- * Consumer-owned ports for the Conversion service (P21e), ported from the
+ * Consumer-owned ports for the Conversion service, ported from the
  * legacy Go `capabilityconversion/service/ports.go`. Every dependency is
  * nullable at construction; a missing dependency is a rejection (503-class),
  * never a silent success. Cross-module authorities (attachments, Matter

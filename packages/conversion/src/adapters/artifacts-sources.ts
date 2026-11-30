@@ -3,7 +3,7 @@ import type { ConversionSourceResolver, SourceDocument } from '../ports.js';
 import { ConversionError } from '../types.js';
 
 /**
- * Real `sources` port over the artifacts plane (P21e round 2): owner-checked
+ * Real `sources` port over the artifacts plane: owner-checked
  * reads of tenant artifacts with their verified content digests. Mirrors the
  * legacy orchestration AgentAttachmentService contract: the platform resolves
  * attachment ids server-side, construction receives content, never a

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 /**
- * Channel domain (P15 batch 2), ported from the legacy Go `messaging/domain`.
+ * Channel domain, ported from the legacy Go `messaging/domain`.
  * The package is provider-neutral: provider-specific signature verification,
  * decoding and sending live behind the ChannelRegistry seam (batch 3) and are
  * contributed by channel plugins in the legacy deployment.

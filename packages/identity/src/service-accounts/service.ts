@@ -13,7 +13,7 @@ import type { ServiceAccountRecord, ServiceAccountWriteInput } from './types.js'
 import { ServiceAccountError, cleanScopeStrings, normalizeServiceAccountStatus } from './types.js';
 
 /**
- * Service-account governance (P01c, C1). Legacy parity:
+ * Service-account governance. Legacy parity:
  *
  * - every operation is gated `api.manage` through the identity permission
  *   authority (the legacy handler gate + the AuthorizeKeyManagement check);
@@ -223,7 +223,7 @@ export class ServiceAccountService {
   }
 
   /**
-   * Machine-credential read port (plan §4): the composite tenant+subject
+   * Machine-credential read port: the composite tenant+subject
    * lookup through the store's `readPrincipal`, re-read on EVERY call, so a
    * disabled account, a stale revision or a suspended owner is visible to
    * the next authentication/revalidation. Not user-facing — no api.manage

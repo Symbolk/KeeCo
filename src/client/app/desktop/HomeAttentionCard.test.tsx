@@ -201,29 +201,24 @@ it('only retries a failure through an offered authoritative choice', async () =>
   );
 });
 
-it('uses authoritative task and persistent offers instead of a separate home approval action', async () => {
+it('submits bounded task approval from the shared home approval card', async () => {
   api.get.mockResolvedValue({
     offerDigest: 'sha256:offer',
     offer: {
       title: '读取项目文件',
       scopeLabel: '当前项目目录',
-      canRemember: true,
-      canAllowTask: true,
-      accountAuthorized: false,
-      confirmationRequired: false,
+      taskScope: { expiresAt: '2099-01-01T12:00:00.000Z' },
       capability: 'project.files.read',
-      executorKey: 'native',
       executorName: 'KeeCo'
     }
   });
   api.decide.mockResolvedValue({ outcome: 'accepted' });
   const changed = setup(base);
-  await screen.findByRole('button', { name: '允许本轮任务' });
-  expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
+  const allow = await screen.findByRole('button', { name: '允许本任务' });
+  expect(screen.getByRole('button', { name: '仅本次允许' })).toBeTruthy();
   fireEvent.click(screen.getByText('授权范围'));
   expect(screen.getByText(/当前项目目录/)).toBeTruthy();
-  expect(screen.getByRole('button', { name: '允许并记住此能力' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '允许本轮任务' }));
+  fireEvent.click(allow);
   await waitFor(() => expect(changed).toHaveBeenCalledOnce());
   expect(api.decide).toHaveBeenCalledWith('run', 'call', {
     requestDigest: 'sha256:actual',

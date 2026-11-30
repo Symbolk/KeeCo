@@ -4,7 +4,7 @@
  * submitRun 之上"). Everything durable lives in the DelegationInboxStore
  * (delegation-inbox*.ts); everything executable lives behind
  * RemoteDelegationExecutionPort; this facade only ORCHESTRATES, so the same
- * service runs on a personal SQLite target (A2) and, with a PG inbox twin +
+ * service runs on a personal SQLite target and, with a PG inbox twin +
  * PG execution port, on a cloud target (delivery §2: a target with an
  * existing PG execution port implements no second local Run).
  *
@@ -265,7 +265,7 @@ export class RemoteDelegationService {
     }
     // A replay of an order still sitting in `received` re-drives admission —
     // the initiator's retry IS the recovery trigger for the crash window
-    // between the durable receive and the accept (R02/R23); every other
+    // between the durable receive and the accept; every other
     // state answers with its standing durable fact.
     if (received.outcome === 'replay' && received.receipt.state === 'received') {
       return this.admit(tenantId, identity.orderKey);
@@ -273,7 +273,7 @@ export class RemoteDelegationService {
     return { kind: 'receipt', receipt: received.receipt };
   }
 
-  /** Cancel intake — barrier first, facts second (R17/R05). */
+  /** Cancel intake — barrier first, facts second. */
   async receiveCancel(
     tenantId: string,
     orderKey: string,
@@ -304,7 +304,7 @@ export class RemoteDelegationService {
     return receipt;
   }
 
-  /** Result payload inside the retention window (R20). */
+  /** Result payload inside the retention window. */
   async readResult(tenantId: string, orderKey: string): Promise<unknown> {
     const receipt = await this.options.inbox.getReceipt(tenantId, orderKey);
     if (
@@ -345,7 +345,7 @@ export class RemoteDelegationService {
   /** Recovery pass: crash windows converge here — never a silent path.
    *  `received` rows re-admit (idempotent submit ⇒ same run, R01/R23);
    *  `accepted`/`canceling` rows settle from the run's terminal facts
-   *  (R03/R05); `completed` rows past retention expire (R20). */
+   *  (R03/R05); `completed` rows past retention expire. */
   async recover(tenantId: string, limit: number): Promise<readonly RemoteRecoveryOutcome[]> {
     const results: RemoteRecoveryOutcome[] = [];
     // Tenant-scoped scan: a global LIMIT followed by a tenant filter can be
@@ -512,7 +512,7 @@ export class RemoteDelegationService {
   ): Promise<RemoteOrderResult> {
     const receipt = await this.options.inbox.getReceipt(tenantId, orderKey);
     if (receipt) return { kind: fallbackKind, receipt };
-    // Watermark-rejected orders have no row by design (R18): answer with the
+    // Watermark-rejected orders have no row by design: answer with the
     // minimal receipt shape rather than inventing durable state.
     return {
       kind: fallbackKind,
@@ -528,7 +528,7 @@ export class RemoteDelegationService {
   }
 
   /** Durable `received` → submit → accept CAS. Deadline re-checked at submit
-   *  (R06); submit idempotent on the order key (R01); refusal durably
+   *  (R06); submit idempotent on the order key; refusal durably
    *  rejected (never queued, never assumed). */
   private async admit(tenantId: string, orderKey: string): Promise<RemoteOrderResult> {
     const order = await this.options.inbox.getOrder(tenantId, orderKey);

@@ -760,7 +760,7 @@ describe('unified permission delegation boundary', () => {
 });
 
 it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
-  'respects the session confirmation policy after account authorization in %s',
+  'respects the session confirmation policy after resource authorization in %s',
   async (mode) => {
     const h = await fixture(mode, true, {
       offer: async () => ({
@@ -787,19 +787,30 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
 );
 
 it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
-  'asks for an unconfigured capability in %s and never executes before its exact approval',
+  'asks before sharing with a selected recipient in %s and waits for exact approval',
   async (mode) => {
+    let approved = false;
     const h = await fixture(mode, true, {
       offer: async () => ({
         capability: 'knowledge.search',
         title: '检索知识',
         executorKey: 'account:agents',
-        scope: { kind: 'resources', contextIds: ['personal'] },
+        scope: {
+          kind: 'resources',
+          contextIds: ['personal'],
+          recipient: {
+            kind: 'agent',
+            id: 'recipient',
+            revision: 'sealed',
+            inputDigest: 'input',
+            expiresAt: new Date(Date.now() + 60_000).toISOString()
+          }
+        },
         scopeLabel: '个人资料',
         canRemember: false,
         accountAuthorized: false
       }),
-      allows: async () => false
+      allows: async () => approved
     });
     try {
       const tool = native(h, 'none', 'knowledge.search');
@@ -808,6 +819,7 @@ it.each(['always_ask', 'on_demand', 'on_risk', 'full_access'] as const)(
       expect(tool.body).not.toHaveBeenCalled();
       const row = [...h.port.rows.values()][0]!;
       expect(row).not.toHaveProperty('policyRevision');
+      approved = true;
       h.port.decide('approved');
       expect((await pending).isError).toBe(false);
       expect(tool.body).toHaveBeenCalledOnce();

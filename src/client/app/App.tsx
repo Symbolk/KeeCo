@@ -4,6 +4,9 @@ import { useAuth } from '@keeco/shared/auth';
 import {
   readStoredCustomThemeColor,
   customThemePreferenceChanged,
+  readStoredThemePackageId,
+  themePackagePreferenceChanged,
+  writeStoredThemePackageId,
   writeCustomThemeColor
 } from '@keeco/shared/theme';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
@@ -19,11 +22,9 @@ import {
   createTypographyCssVars,
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
-  defaultThemePackageId,
   isThemeMode,
   normalizeAppearanceFontId,
   normalizeAppearanceFontSizeLevel,
-  normalizeThemeSelectionId,
   resolveAppearanceFontSizePx,
   resolveAppearanceFontStack,
   resolveThemeMode,
@@ -56,9 +57,6 @@ import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
-const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
-const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
-const LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY = 'tlaic.app.themePaletteVersion';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
 const ConnectionConfirmation = lazy(() =>
@@ -78,22 +76,6 @@ function readStoredThemeMode(): ThemeMode {
     return isThemeMode(value) ? value : 'system';
   } catch {
     return 'system';
-  }
-}
-
-function readStoredThemePackageId(): ThemeSelectionId {
-  if (typeof window === 'undefined') return defaultThemePackageId;
-  try {
-    // Legacy palette preference is ignored; fall back to the platform default
-    // package, which carries the neutral product palette.
-    window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-    window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
-    return (
-      normalizeThemeSelectionId(window.localStorage.getItem(THEME_PACKAGE_STORAGE_KEY)) ??
-      defaultThemePackageId
-    );
-  } catch {
-    return defaultThemePackageId;
   }
 }
 
@@ -173,11 +155,15 @@ export default function AppRoot() {
   const systemPrefersDark = useSystemPrefersDark();
   const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
   const { profile: branding } = useBranding();
-  const themePalette = resolveAppThemePalette(
-    themePackageId,
-    customThemeColor,
-    resolvedThemeMode,
-    branding.themeColor
+  const themePalette = useMemo(
+    () =>
+      resolveAppThemePalette(
+        themePackageId,
+        customThemeColor,
+        resolvedThemeMode,
+        branding.themeColor
+      ),
+    [branding.themeColor, customThemeColor, resolvedThemeMode, themePackageId]
   );
   const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
     ? (i18n.language as LanguageCode)
@@ -187,7 +173,7 @@ export default function AppRoot() {
     const reloadPreference = (event: StorageEvent) => {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
-      if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
+      if (themePackagePreferenceChanged(event)) setThemePackageId(readStoredThemePackageId());
       if (customThemePreferenceChanged(event)) setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
@@ -205,13 +191,7 @@ export default function AppRoot() {
   }, [themeMode]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(THEME_PACKAGE_STORAGE_KEY, themePackageId);
-      window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-      window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
-    } catch {
-      // Storage can be unavailable in private browsing; the live preference still applies.
-    }
+    writeStoredThemePackageId(themePackageId);
   }, [themePackageId]);
 
   useEffect(() => {
@@ -272,6 +252,7 @@ export default function AppRoot() {
           colorPrimary: themePalette.primary,
           colorPrimaryHover: themeCssVars['--keeco-color-primary-hover'],
           colorPrimaryBg: themeCssVars['--keeco-color-primary-soft'],
+          colorPrimaryBgHover: themeCssVars['--keeco-color-primary-soft'],
           colorPrimaryActive: themeCssVars['--keeco-color-primary-active'],
           colorPrimaryBorder: themeCssVars['--keeco-color-primary-border'],
           colorFillTertiary: themeCssVars['--keeco-color-bg-fill'],

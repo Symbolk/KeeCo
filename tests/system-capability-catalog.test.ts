@@ -247,9 +247,9 @@ it('records a persistent grant as an approval for an effectful operation', () =>
     sideEffect: 'external-unknown',
     createdAt: now
   } as never;
-  expect(createCallApproval(run, call, 'persistent-grant')).toMatchObject({
+  expect(createCallApproval(run, call, 'resource-authorized')).toMatchObject({
     status: 'approved',
-    decidedBy: 'policy:persistent-grant'
+    decidedBy: 'policy:resource-authorized'
   });
   // A mandatory confirmation still wins over a persistent grant.
   expect(createCallApproval(run, call, 'confirmation-required')).toMatchObject({

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * HTTP-facing schemas for the gateway key management surface (P09 batch 3).
+ * HTTP-facing schemas for the gateway key management surface.
  * Scopes stay an open record (endpoint/model/workspace keys are enforced by
  * the gateway call path, not at key creation).
  */

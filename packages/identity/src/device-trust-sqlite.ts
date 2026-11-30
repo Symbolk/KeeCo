@@ -202,7 +202,7 @@ export class SqliteDeviceTrustStore
   }
 
   /**
-   * Sealing helpers (P1 repair). The AAD binds each ciphertext to its row's
+   * Sealing helpers. The AAD binds each ciphertext to its row's
    * targetScope, so a blob copied between rows fails authentication instead
    * of silently naming the wrong target. Sealer errors are mapped here — one
    * place, no key material in messages — and the absence of a sealer is a
@@ -340,7 +340,7 @@ export class SqliteDeviceTrustStore
     const maxAttempts = input.maxAttempts ?? this.pairingMaxAttempts;
     const invitationId = newEntityId();
     // The raw value exists only in this response; storage keeps its hash, so a
-    // relay that observes traffic never holds a usable credential (H07).
+    // relay that observes traffic never holds a usable credential.
     const code = `pair_${this.identityCrypto.randomUrlSafeToken()}`;
     await this.db.coordinate('identity-pairing', async () => {
       await this.db.transaction([
@@ -373,7 +373,7 @@ export class SqliteDeviceTrustStore
     const now = effective;
     await this.db.coordinate('identity-pairing', async () => {
       // account_id in the guard: a foreign invitation is indistinguishable
-      // from a missing one — no cross-account existence leak (I07). An
+      // from a missing one — no cross-account existence leak. An
       // already-revoked invitation still matches (COALESCE keeps the original
       // timestamp), making revoke idempotent.
       const [, revoked] = await this.db.transaction([
@@ -409,7 +409,7 @@ export class SqliteDeviceTrustStore
   }): Promise<PairingConsumed> {
     if (!input.code || !input.deviceKey) throw new DeviceTrustError('PAIRING_NOT_FOUND', 404);
     // Validate BEFORE the attempt-burning batch: a malformed hint must not
-    // cost the invitation one of its hostile-confirmations budget (H07).
+    // cost the invitation one of its hostile-confirmations budget.
     const endpointBaseUrl =
       input.endpointHint === undefined ? null : validateEndpointBaseUrl(input.endpointHint);
     return this.db.coordinate('identity-pairing', async () => {
@@ -427,8 +427,8 @@ export class SqliteDeviceTrustStore
       }
       // Batch A — burn one attempt under every validity condition. Committed
       // on its own: a failed bind below still spends the attempt, so repeated
-      // hostile confirmations exhaust the invitation (H07). It also ratchets
-      // the trust clock floor (H14).
+      // hostile confirmations exhaust the invitation. It also ratchets
+      // the trust clock floor.
       await this.db.transaction([
         {
           sql: 'UPDATE identity_pairing_invitations SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>? AND attempts<max_attempts',
@@ -446,7 +446,7 @@ export class SqliteDeviceTrustStore
         await this.db.transaction([
           {
             // is_primary=0: the issuing device keeps primary; pairing never
-            // disturbs the issuer or any other legitimate device (I15).
+            // disturbs the issuer or any other legitimate device.
             sql: 'INSERT INTO identity_login_devices(id,account_id,key_hash,user_agent,first_ip,last_ip,first_login_at,last_login_at,last_seen_at,is_primary) VALUES (?,?,?,?,?,?,?,?,?,0)',
             params: [
               deviceId,
@@ -504,7 +504,7 @@ export class SqliteDeviceTrustStore
           isUniqueViolation(error, 'identity_device_credential_generations')
         ) {
           // The presented key already names a device identity somewhere — it
-          // cannot be re-registered through pairing (I05/I07).
+          // cannot be re-registered through pairing.
           throw new DeviceTrustError('DEVICE_KEY_ALREADY_BOUND');
         }
         throw error;
@@ -629,7 +629,7 @@ export class SqliteDeviceTrustStore
           },
           {
             // Keep the devices row in sync as the active-generation holder;
-            // sessions are deliberately untouched (I15).
+            // sessions are deliberately untouched.
             sql: 'UPDATE identity_login_devices SET key_hash=?,last_seen_at=? WHERE id=? AND blocked_at IS NULL',
             params: [keyHash, now, deviceId],
             expectRows: 1
@@ -865,7 +865,7 @@ export class SqliteDeviceTrustStore
     await this.db.coordinate('identity-pairing', async () => {
       // Ownership pre-check inside the serialized window: a foreign device is
       // indistinguishable from a missing one — no cross-account existence
-      // leak (I07) — and the DELETE+INSERT below then run only on proven-own
+      // leak — and the DELETE+INSERT below then run only on proven-own
       // rows (no fragile post-hoc row-count forensics: a FIRST endpoint set
       // legitimately deletes nothing).
       const owned = (
@@ -1179,7 +1179,7 @@ export class SqliteDeviceTrustStore
       row['expires_at'] === null || row['expires_at'] === undefined
         ? null
         : String(row['expires_at']);
-    // Floored-time judgement lives HERE (H14): the row stays on disk answering
+    // Floored-time judgement lives HERE: the row stays on disk answering
     // `unavailable`, so a rolled-back clock cannot revive the deadline and a
     // later rotation can still recover the enrollment. Persist the observed
     // expiry when rejecting so clock rollback after restart stays closed even
@@ -1188,7 +1188,7 @@ export class SqliteDeviceTrustStore
       await checkpointObservedExpiries(this.db, trustTime, [expiresAt]);
       return { kind: 'unavailable', reason: '该目标凭据已过离线硬期限，需轮换后恢复。' };
     }
-    // Sealed-at-rest discipline (P1 repair): a row without a keyring id is
+    // Sealed-at-rest discipline: a row without a keyring id is
     // legacy plaintext and must not be handed out as if it were sealed; a
     // blob that fails authentication (tamper / missing retired key) refuses
     // loudly. Neither path falls back to plaintext.
@@ -1272,7 +1272,7 @@ export class SqliteDeviceTrustStore
     return { baseUrl: String(row['base_url']), tenantId: String(row['target_tenant_id']) };
   }
 
-  // ---- Sealing migration + keyring rotation (P1 repair, 2026-10-18) -------
+  // ---- Sealing migration + keyring rotation -------
 
   async sealLegacyOutboundCredentials(): Promise<OutboundSealMigrationResult> {
     // Fail fast (even on an empty table) when the host has no USABLE keyring:

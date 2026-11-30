@@ -5,10 +5,11 @@ import { copyTextToClipboard } from './copyText';
 
 vi.mock('./copyText', () => ({ copyTextToClipboard: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
-it('honors an explicit outline for independent secondary commands', () => {
+it('outlines independent commands by default and honors an explicit outline', () => {
   render(
     <>
-      <Button variant="outlined">验证配置</Button>
+      <Button>验证配置</Button>
+      <Button type="default">编辑配置</Button>
       <Button variant="outlined" danger>
         撤销授权
       </Button>
@@ -17,20 +18,24 @@ it('honors an explicit outline for independent secondary commands', () => {
   const verify = screen.getByRole('button', { name: '验证配置' });
   expect(verify.classList.contains('ant-btn-variant-outlined')).toBe(true);
   expect(verify.classList.contains('ant-btn-color-default')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '编辑配置' }).classList.contains('ant-btn-variant-outlined')
+  ).toBe(true);
   const revoke = screen.getByRole('button', { name: '撤销授权' });
   expect(revoke.classList.contains('ant-btn-variant-outlined')).toBe(true);
   expect(revoke.classList.contains('ant-btn-dangerous')).toBe(true);
 });
 
-it('keeps ordinary and inline actions as text and fills only the primary action', () => {
+it('resolves explicit, inline, icon and navigation appearances', () => {
   render(
     <>
-      <Button>返回</Button>
-      <Button type="default">取消编辑</Button>
+      <Button type="text">返回</Button>
+      <Button inline>取消编辑</Button>
       <Button type="dashed">添加条目</Button>
+      <Button href="/docs">说明文档</Button>
       <SaveButton />
       <SaveButton variant="solid">保存组合</SaveButton>
-      <SaveButton>保存草稿</SaveButton>
+      <SaveButton variant="text">保存草稿</SaveButton>
       <Button type="primary">提交</Button>
       <Button type="primary" variant="solid">
         登录
@@ -39,20 +44,31 @@ it('keeps ordinary and inline actions as text and fills only the primary action'
         危险操作
       </Button>
       <IconButton label="复制链接" icon={<span />} />
+      <Button role="tab">预览</Button>
     </>
   );
   expect(screen.getByRole('button', { name: '返回' }).classList.contains('ant-btn-text')).toBe(
     true
   );
-  for (const name of ['取消编辑', '添加条目'])
+  for (const name of ['取消编辑', '复制链接'])
     expect(screen.getByRole('button', { name }).classList.contains('ant-btn-variant-text')).toBe(
       true
     );
-  for (const name of ['保存', '保存草稿']) {
-    const button = screen.getByRole('button', { name });
-    expect(button.classList.contains('ant-btn-color-primary')).toBe(true);
-    expect(button.classList.contains('ant-btn-variant-text')).toBe(true);
-  }
+  expect(
+    screen.getByRole('button', { name: '添加条目' }).classList.contains('ant-btn-variant-dashed')
+  ).toBe(true);
+  expect(screen.getByRole('tab', { name: '预览' }).classList.contains('ant-btn-variant-text')).toBe(
+    true
+  );
+  const link = screen.getByRole('link', { name: '说明文档' });
+  expect(link.getAttribute('href')).toBe('/docs');
+  expect(link.classList.contains('ant-btn-variant-link')).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '保存' }).classList.contains('ant-btn-variant-outlined')
+  ).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '保存草稿' }).classList.contains('ant-btn-variant-text')
+  ).toBe(true);
   for (const name of ['保存组合', '提交']) {
     const button = screen.getByRole('button', { name });
     expect(button.classList.contains('ant-btn-color-primary')).toBe(true);
@@ -61,9 +77,6 @@ it('keeps ordinary and inline actions as text and fills only the primary action'
   const danger = screen.getByRole('button', { name: '危险操作' });
   expect(danger.classList.contains('ant-btn-color-dangerous')).toBe(true);
   expect(danger.classList.contains('ant-btn-variant-solid')).toBe(true);
-  expect(screen.getByRole('button', { name: '保存草稿' }).classList.contains('ant-btn-text')).toBe(
-    true
-  );
   expect(screen.getByRole('button', { name: '复制链接' }).getAttribute('title')).toBe('复制链接');
   expect(
     screen.getByRole('button', { name: '登录' }).classList.contains('ant-btn-variant-solid')

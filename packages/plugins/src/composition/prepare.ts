@@ -155,7 +155,7 @@ export async function preparePublishedComposition(
 ): Promise<{
   publicationId: string;
   composition: Composition;
-  /** Mounted fibers by entry id — the single instances consumers read services from (B01). */
+  /** Mounted fibers by entry id — the single instances consumers read services from. */
   fibers: ReadonlyMap<string, Fiber>;
 }> {
   const roleEntries = await verifyPublishedCode(profile, modules, verifyArtifact, role);

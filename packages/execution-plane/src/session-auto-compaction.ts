@@ -6,7 +6,12 @@ import {
 } from './session-maintenance-evidence.js';
 import { newEntityId } from '@keeco/ids';
 import { contextSummaryThreshold } from '@keeco/harness';
-import { logicalModelDigest, estimateSerializedTextTokens } from '@keeco/agent-protocol';
+import {
+  logicalModelDigest,
+  estimateSerializedTextTokens,
+  sessionToolEvidence
+} from '@keeco/agent-protocol';
+import { budgetedSessionResultView } from './tool-result-preview.js';
 import type { ExecutionBinding, ExecutionPrincipal } from '@keeco/agent-runtime';
 import {
   codingReceiptForCompaction,
@@ -76,6 +81,20 @@ export function sessionCompactionPlan(
   )
     return null;
   return { covered, throughSeq: latest - 1, budget };
+}
+
+function receiptPreview(section: ContextSection): ContextSection {
+  if (section.role !== 'notice' || section.text.length < 4096) return section;
+  const [evidence] = sessionToolEvidence([section]);
+  if (!evidence) return section;
+  const preview = budgetedSessionResultView(evidence);
+  if (!preview) return section;
+  const wrapper = JSON.parse(section.text);
+  const trace = typeof wrapper.trace === 'string' ? JSON.parse(wrapper.trace) : wrapper.trace;
+  // Keep invocation, outcome and original reference. Only the summarizer sees
+  // this partial receipt. All authorization and persistence use the full source.
+  const text = JSON.stringify({ ...wrapper, trace: { ...trace, result: JSON.parse(preview) } });
+  return text.length < section.text.length ? { ...section, text } : section;
 }
 
 function chunks(sections: readonly ContextSection[], limit: number): string[] {
@@ -249,7 +268,12 @@ export function createSessionAutoCompaction(
           if (input.trigger === 'manual') throw new Error('session_compaction_window_too_small');
           return null;
         }
-        const parts = chunks(covered, historyLimit);
+        let parts = chunks(covered, historyLimit);
+        if (parts.length > 64) {
+          const previews = covered.map(receiptPreview);
+          if (previews.some((section, index) => section !== covered[index]))
+            parts = chunks(previews, historyLimit);
+        }
         // Same planning-stage skip as the window gate above: exceeding the
         // compaction pass's own cost bound (64 chunks) is a property of the
         // history size, not a retriable fault, and must not kill the input.

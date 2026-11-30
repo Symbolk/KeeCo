@@ -80,9 +80,9 @@ it.each([true, false])(
       return { state: 'stopped' } as never;
     });
     mount();
-    const toggle = await screen.findByRole('switch', { name: '启用本机记忆服务', checked: true });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.hasAttribute('disabled')).toBe(true));
+    const stopButton = await screen.findByRole('button', { name: '停止服务端' });
+    fireEvent.click(stopButton);
+    await waitFor(() => expect(stopButton.hasAttribute('disabled')).toBe(true));
     expect(screen.queryByRole('dialog')).toBeNull();
     await screen.findByRole('dialog', { name: '正在停止记忆服务…' }, { timeout: 4000 });
     expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
@@ -91,8 +91,10 @@ it.each([true, false])(
     );
     finish();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(toggle.getAttribute('aria-checked')).toBe(String(!success));
-    expect(toggle.hasAttribute('disabled')).toBe(false);
+    const action = await screen.findByRole('button', {
+      name: success ? '启动服务端' : '停止服务端'
+    });
+    expect(action.hasAttribute('disabled')).toBe(false);
     if (!success) expect((await screen.findByRole('alert')).textContent).toContain('停止服务失败');
   }
 );
@@ -105,7 +107,8 @@ it.each(['discovery', 'manual'])(
     const packageKey = 'custom-mcp-' + 'a'.repeat(40);
     const installationId = 'owned';
     const componentId = 'mcp:linkeemem';
-    const plugin = { installationId, packageKey, name: 'LinkeeMem' };
+    const plugin = { installationId, packageId: 'package', packageKey, name: 'LinkeeMem' };
+    const config = { mcpServers: { LinkeeMem: { type: 'streamableHttp', url: endpoint } } };
     const addresses = [action === 'discovery' ? '127.0.0.1' : '203.0.113.1'];
     let approved = false;
     let active = false;
@@ -121,6 +124,7 @@ it.each(['discovery', 'manual'])(
               observedState: active ? 'active' : 'installed_disabled'
             },
             revision: {
+              packageId: plugin.packageId,
               packageKey,
               digest: 'digest',
               originalVersion: '1.0',
@@ -154,13 +158,22 @@ it.each(['discovery', 'manual'])(
         } as never;
       return {
         connections: active
-          ? [{ ...plugin, status: 'active', availableToolCount: 2, canBrowse: true }]
+          ? [
+              {
+                ...plugin,
+                status: 'active',
+                availableToolCount: 2,
+                canBrowse: true,
+                serverOrigin: new URL(endpoint).origin
+              }
+            ]
           : []
       } as never;
     });
     vi.mocked(apiCommand).mockImplementation(async (path) => {
-      if (path.endsWith('/mcp-registrations')) return { plugin } as never;
-      if (path.endsWith('/endpoint-addresses')) return { data: { addresses } } as never;
+      if (path.endsWith('/mcp-registrations')) return { plugins: [plugin] } as never;
+      if (path.endsWith('/endpoint-addresses'))
+        return { data: { addresses, privateNetwork: action === 'discovery' } } as never;
       if (path.endsWith('/approvals')) approved = true;
       if (path.endsWith('/enable')) active = true;
       return {} as never;
@@ -169,47 +182,66 @@ it.each(['discovery', 'manual'])(
     await screen.findByText('记忆服务尚未启动');
     fireEvent.click(screen.getByRole('button', { name: /连接其他服务端/ }));
     const picker = within(await screen.findByRole('dialog', { name: '连接其他服务端' }));
-    const address = picker.getByRole('textbox', { name: 'MCP 服务地址' });
+    const input = picker.getByRole<HTMLTextAreaElement>('textbox', { name: 'MCP 配置（JSON）' });
+    const save = picker.getByRole<HTMLButtonElement>('button', { name: '保存并配置授权' });
+    const detect = picker.getByRole('button', { name: '检测本机服务' });
+    expect(save.form).toBe(input.form);
+    expect(detect.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     if (action === 'discovery') {
-      fireEvent.click(picker.getByRole('button', { name: '检测本机服务' }));
+      fireEvent.click(detect);
       fireEvent.click(await picker.findByRole('button', { name: new RegExp('选用') }));
-      expect((address as HTMLInputElement).value).toBe(endpoint);
+      expect(JSON.parse(input.value)).toEqual(config);
     } else {
-      fireEvent.change(address, { target: { value: 'https://user:password@example.com/mcp' } });
-      fireEvent.click(picker.getByRole('button', { name: '保存并配置授权' }));
+      fireEvent.change(input, { target: { value: endpoint } });
+      fireEvent.click(save);
       await picker.findByRole('alert');
-      fireEvent.change(address, { target: { value: endpoint } });
+      fireEvent.change(input, {
+        target: {
+          value: JSON.stringify({
+            mcpServers: {
+              LinkeeMem: {
+                ...config.mcpServers.LinkeeMem,
+                headers: { Authorization: 'Bearer fixture-only' }
+              }
+            }
+          })
+        }
+      });
     }
     expect(apiCommand).not.toHaveBeenCalled();
-    fireEvent.click(picker.getByRole('button', { name: '保存并配置授权' }));
+    fireEvent.click(save);
     const editor = within(await screen.findByRole('dialog', { name: '连接设置' }));
-    const token = await editor.findByLabelText('LinkeeMem 连接凭据');
+    const editorConfig = await editor.findByLabelText<HTMLTextAreaElement>('MCP 配置（JSON）');
     expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
       '/api/v1/standard-plugins/mcp-registrations',
       {
-        url: endpoint,
+        ...config,
         integration: 'linkeemem',
-        transport: 'streamable-http',
-        name: 'LinkeeMem · ' + new URL(endpoint).host,
         idempotencyKey: expect.any(String)
       }
     );
-    fireEvent.click(editor.getByRole('button', { name: '解析地址' }));
-    await waitFor(() =>
-      expect((editor.getByLabelText('LinkeeMem 允许的 IP 地址') as HTMLInputElement).value).toBe(
-        addresses[0]
-      )
-    );
-    if (action === 'discovery')
-      fireEvent.click(editor.getByRole('checkbox', { name: '允许访问私有网络' }));
-    fireEvent.change(token, { target: { value: 'fixture-only' } });
+    expect(editor.queryByLabelText(/允许的 IP 地址/)).toBeNull();
+    const headers = { Authorization: 'Bearer fixture-only' };
+    if (action === 'discovery') {
+      fireEvent.change(editorConfig, {
+        target: {
+          value: JSON.stringify({
+            mcpServers: { LinkeeMem: { ...config.mcpServers.LinkeeMem, headers } }
+          })
+        }
+      });
+      fireEvent.click(editor.getByRole('button', { name: '保存连接配置' }));
+      fireEvent.click(await editor.findByRole('checkbox', { name: '允许访问私有网络' }));
+    } else {
+      expect(JSON.parse(editorConfig.value).mcpServers.LinkeeMem.headers).toEqual(headers);
+    }
     fireEvent.click(editor.getByRole('button', { name: '保存连接配置' }));
     await editor.findByRole('heading', { name: '授权已保存' });
     expect(apiCommand).toHaveBeenCalledWith(
       '/api/v1/mcp/approvals',
       expect.objectContaining({
         url: endpoint,
-        headers: { Authorization: 'Bearer fixture-only' },
+        headers,
         addresses,
         allowPrivateNetwork: action === 'discovery'
       })
@@ -217,10 +249,15 @@ it.each(['discovery', 'manual'])(
     expect(editor.queryByText(/服务已连接/)).toBeNull();
     fireEvent.click(editor.getByRole('button', { name: '启用服务' }));
     expect(await editor.findByText('服务已连接，可用工具 2 个。')).toBeTruthy();
+    const library = await screen.findByText('外部记忆库');
+    expect(within(library.closest('a')!).getByText('已连接 · LinkeeMem')).toBeTruthy();
     expect(screen.getByLabelText('当前位置').textContent).toBe('/market/plugins?plugin=linkeemem');
     fireEvent.click(editor.getByRole('button', { name: '返回服务列表' }));
     const list = within(await screen.findByRole('dialog', { name: '连接其他服务端' }));
-    fireEvent.click(await list.findByRole('button', { name: 'LinkeeMem' }));
+    const services = within(await list.findByRole('region', { name: '已配置的服务' }));
+    const connected = services.getByRole('button', { name: 'LinkeeMem', description: '已连接' });
+    expect(within(connected).getByText(new URL(endpoint).host)).toBeTruthy();
+    fireEvent.click(connected);
     await screen.findByRole('dialog', { name: '连接设置' });
     expect(screen.getByLabelText('当前位置').textContent).toBe('/market/plugins?plugin=linkeemem');
   }

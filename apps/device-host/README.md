@@ -1,6 +1,6 @@
 # @keeco/device-host
 
-Restricted-device / wearable-IoT gateway host (A05, design E/07).
+Restricted-device / wearable-IoT gateway host.
 
 This workspace is the **small** host: unlike the desktop host it has no
 business runtime, no Cordis Context, no agent execution and no authority of
@@ -21,15 +21,12 @@ pairing handshake or exceeds the line limit is disconnected.
 
 ## Status
 
-Source only, **unverified**. Per the workspace development rule, no tests,
-builds or services are run during development; unified isolated verification
-happens only after A01 publishes `verification-authorized` in `gate.md`.
-`apps/device-host/package.json` and tsconfig/references registration are
-A01-owned; this workspace deliberately ships no simulated device or
-placeholder sensor so a deployment cannot mistake fixture data for a real
-connection. No wearable/IoT hardware, firmware image or vendor SDK is
-present, so no real-device behavior is verified; the checklist below is
-written down, not executed.
+Behavior is covered by `tests/device-host.test.ts` in the regular test lanes.
+This workspace deliberately ships no simulated device or placeholder sensor,
+so a deployment cannot mistake fixture data for a real connection. No
+wearable/IoT hardware, firmware image or vendor SDK is present, so no
+real-device behavior is verified; the checklist below is written down, not
+executed.
 
 ## Wiring
 
@@ -115,8 +112,8 @@ provided:
 
 ## Non-goals
 
-- No cloud identity, sync or authority migration here; those are B/C-phase
-  contracts owned by A01/A03.
+- No cloud identity, sync or authority migration here; those belong to the
+  account and sync domains.
 - No device firmware, no real sensor drivers, no production pairing records.
   Where a device action maps to an existing capability (for example a
   Browser/Computer-use port), the gateway supplies that port; this workspace

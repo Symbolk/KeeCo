@@ -15,7 +15,7 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP06 control transfer (§12.2/§9.2, A26/A27/A07) — the takeover → human
+ * WP06 control transfer — the takeover → human
  * input → handback sequence and the fence CAS that kills a superseded
  * controller's late input AT THE BOUNDARY, not by disabling a UI button.
  * Input logging is privacy-bounded: time, kind, target — never text or keys.

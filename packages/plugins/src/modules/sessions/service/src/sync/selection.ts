@@ -1,5 +1,5 @@
 /**
- * EC-05b explicit selection bounds (S09).
+ * EC-05b explicit selection bounds.
  *
  * "Sync everything the principal can read" is never the default a user chose.
  * A subscription names the exact resources (and, for sessions, the exact

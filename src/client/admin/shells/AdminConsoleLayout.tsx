@@ -320,6 +320,7 @@ function ScopedAdminConsoleLayout({
           activeKey={activeKey}
           labels={labels}
           detail={detailTitle}
+          compact={compact}
           homeHref={homeHref}
         />
         <main

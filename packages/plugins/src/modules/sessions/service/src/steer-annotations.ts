@@ -3,7 +3,7 @@
  * target mark from a live observation surface: it PRESERVES the source
  * observation (observationId + revision) and, when the mark came from a frame,
  * the capture's transform version, so a consumer can reject it against a newer
- * observation instead of trusting stale coordinates (A06).
+ * observation instead of trusting stale coordinates.
  *
  * Annotations ride the steer input's content object (`{ text, annotations }`)
  * and are validated at the submission boundary; the delivery seam renders the

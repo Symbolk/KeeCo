@@ -125,12 +125,7 @@ export function PluginCombinationModal({
         >
           <div className="plugin-combination-directory-heading">
             <strong>{interfaceCopy('已安装')}</strong>
-            <Button
-              href="/market/plugins?view=community"
-              target="_blank"
-              rel="noopener noreferrer"
-              type="link"
-            >
+            <Button href="/market/plugins?view=community" type="link">
               {interfaceCopy('社区发现')} <ExternalLink size={14} aria-hidden />
             </Button>
           </div>

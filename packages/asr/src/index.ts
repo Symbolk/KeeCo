@@ -1,5 +1,5 @@
 /**
- * @keeco/asr (P15 batch 4): streaming ASR bridging ported from the
+ * @keeco/asr: streaming ASR bridging ported from the
  * legacy Go `asr` module — tenant provider settings with credential sealing,
  * per-user recognition preferences, the provider-neutral stream client
  * contract, and the three upstream WebSocket dialers.

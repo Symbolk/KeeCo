@@ -137,7 +137,7 @@ const sameList = (left: readonly string[] | null, right: readonly string[] | nul
 };
 
 /**
- * Effective-change test (A01 ruling 2026-10-18): the normalized tuple —
+ * Effective-change test: the normalized tuple —
  * generation digest plus the three fields it digests — must be identical for
  * a write to be a no-op. Comparing raw JSON bytes would report a change for
  * a reordered allow-list that the projection generation treats as equal.

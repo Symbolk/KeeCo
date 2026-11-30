@@ -11,7 +11,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { PermissionLevel } from './PermissionLevel';
 import { PermissionLevels } from './PermissionLevels';
 import { PermissionRecordLink, permissionRecordsPath } from './PermissionRecordLink';
-export { PersistentPermissionAction } from './PersistentPermissionAction';
+export { TaskPermissionAction } from './TaskPermissionAction';
 
 export const permissionCatalogDetail: CatalogDetailProvider = ({ pkg, active, installed }) => {
   if (pkg.hostKey !== 'permission-control') return;

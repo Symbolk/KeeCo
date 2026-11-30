@@ -60,6 +60,7 @@ export async function openLocalAgents(options: {
   sessions: SessionStore;
   workspaceId: string;
   workflowExecutions?: WorkflowRouteOptions['executions'];
+  workflowUsage?: WorkflowRouteOptions['usage'];
   pluginCatalog?: StandardMcpPluginCatalog;
   skills: Awaited<ReturnType<typeof openLocalSkills>>;
   actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
@@ -211,7 +212,8 @@ export async function openLocalAgents(options: {
     lifecycle: workflowLifecycle,
     resolveActor,
     currentActor: options.actor,
-    ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {})
+    ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {}),
+    ...(options.workflowUsage ? { usage: options.workflowUsage } : {})
   });
   registerAgentPlatformRoutes(options.app, {
     modelPins: modelStore,

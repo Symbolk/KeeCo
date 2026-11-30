@@ -95,6 +95,7 @@ export interface StandardRevision {
   createdAt: string;
   /** How these bytes entered the host. Absent on revisions imported before channels were recorded. */
   acquisition?: PluginAcquisition;
+  localFilesDeleted?: true;
 }
 /** Only immutable copied bytes from the imports boundary, never a filesystem path to reopen. */
 export interface StandardPackageSupply {
@@ -218,6 +219,10 @@ export interface ManifestOrigin {
   namespace?: string;
 }
 export interface StandardControl {
+  localFileRemoval?: {
+    packageIds?: string[];
+    artifactIds?: string[];
+  };
   /** Historical closures are immutable, including after an upgrade or provider revocation. */
   manifestBindings?: InstalledManifestBinding[];
   pendingManifestBinding?: InstalledManifestBinding;
@@ -294,6 +299,10 @@ export type StandardResourceFailureReason =
   | 'connection_approval_required'
   | 'connection_approval_changed'
   | 'connection_failed'
+  | 'mcp_authentication_failed'
+  | 'mcp_access_denied'
+  | 'mcp_endpoint_invalid'
+  | 'mcp_service_unavailable'
   | 'protocol_incompatible'
   | 'capability_contract_mismatch'
   | 'manifest_plugin_declaration_unsupported'
@@ -303,6 +312,7 @@ export type StandardResourceFailureReason =
   | 'host_unavailable'
   | 'permission_denied'
   | 'package_changed'
+  | 'local_files_in_use'
   | 'cleanup_unconfirmed'
   | 'operation_canceled'
   | 'component_failed';

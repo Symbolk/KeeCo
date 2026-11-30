@@ -662,7 +662,7 @@ export class PgCollaborationStore implements CollaborationStore {
       values.push(options.memberId);
       clause += ` AND EXISTS (SELECT 1 FROM collaboration_participants p WHERE p.collaboration_id = collaborations.id AND p.principal_type = 'human' AND p.principal_id = $${values.length} AND p.status = 'active')`;
     }
-    // Session unification (U1): plain-form sessions (the assistant runtime
+    // Session unification: plain-form sessions (the assistant runtime
     // inside collaboration mode) exist as kind='conversation' rows. They list
     // through the session surface only — the legacy collaboration list never
     // shows them (its UI cannot render the plain form).

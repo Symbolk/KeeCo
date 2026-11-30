@@ -43,7 +43,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
   const { scopes } = useManagementScopes(user);
   const groups = translatedSettingsGroups({
-    management: scopes.length > 0,
+    managementScopes: scopes,
     native: nativeMobile,
     local: user?.kind === 'local-owner'
   })

@@ -249,7 +249,7 @@ export class GatewayKeyService {
   }
 
   /**
-   * Id-keyed revalidation read (plan §5): the CURRENT usability verdict for a
+   * Id-keyed revalidation read: the CURRENT usability verdict for a
    * credential REFERENCE (what a held binding carries), without any token.
    * Same conditions as verify, same distinct codes, same re-read semantics —
    * revoke/disable/expiry/overlap all land on the next call.
@@ -305,7 +305,7 @@ export class GatewayKeyService {
   }
 
   /**
-   * Long-run credential hand-over (plan §5): verify that the credential a
+   * Long-run credential hand-over: verify that the credential a
    * run HOLDS may move to the proposed replacement — same tenant, same
    * service subject, the exact successor recorded by the governed rotate,
    * no scope expansion per dimension, and the successor itself usable.

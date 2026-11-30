@@ -6,7 +6,7 @@ import {
 } from '@keeco/plugins/interactions';
 import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
 import { z } from 'zod';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import type { RunEventsPage, RunEvent, RunPublic } from '@keeco/contracts';
 import {
@@ -570,7 +570,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           .code(result.missing ? 404 : 409)
           .send({ error: { code: 'CONNECTION_RESPONSE_REFUSED', message: result.reason } });
   });
-  app.get('/api/v1/runs/:runId/approvals/:callId/persistent-offer', async (request, reply) => {
+  app.get('/api/v1/runs/:runId/approvals/:callId/task-authorization', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
     const run = await store.getRun(runId);
     if (!run || !visible(request, run) || !options.capabilityPermissions)
@@ -578,7 +578,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
     const record = (await options.bridgedApprovals?.listApprovals(runId))?.find(
       (r) => r.callId === callId
     );
-    if (run.status !== 'running' || run.barrier.active) return { offer: null };
+    if (run.status !== 'running' || run.barrier.active) return { offer: null, offerDigest: null };
     const legacy = record ? undefined : (await store.listCalls(runId)).find((c) => c.id === callId);
     if (
       record
@@ -588,7 +588,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           legacy.approval?.status !== 'pending' ||
           legacy.approval.requestDigest !== approvalDigest(run, legacy)
     )
-      return { offer: null };
+      return { offer: null, offerDigest: null };
     if ((record?.approvalReason ?? legacy?.approval?.reason) === 'mandatory-confirmation')
       return { offer: null, offerDigest: null };
     const args = record
@@ -601,26 +601,24 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       record?.toolName ?? legacy!.capabilityId,
       args
     );
-    const authorized =
-      offer && run.input.principal
-        ? await options.capabilityPermissions.allows(
-            permissionSource(run.input.principal),
-            offer,
-            run,
-            args
-          )
-        : false;
-    const executorName = offer
-      ? (
-          await options.capabilityPermissions.executors(permissionSource(run.input.principal!))
-        ).find((entry) => entry.key === offer.executorKey)?.name
-      : undefined;
+    if (!offer?.canAllowTask || !offer.taskScope || !run.input.principal)
+      return { offer: null, offerDigest: null };
+    const executorName = (
+      await options.capabilityPermissions.executors(permissionSource(run.input.principal))
+    ).find((entry) => entry.key === offer.executorKey)?.name;
     return {
-      offer: offer ? { ...offer, accountAuthorized: authorized, executorName } : null,
-      offerDigest: offer ? permissionDigest(offer) : null
+      offer: {
+        capability: offer.capability,
+        title: offer.title,
+        executorName,
+        scope: offer.scope,
+        scopeLabel: offer.scopeLabel,
+        taskScope: offer.taskScope
+      },
+      offerDigest: permissionDigest(offer)
     };
   });
-  app.post('/api/v1/runs/:runId/approvals/:callId/remember', async (request, reply) => {
+  app.post('/api/v1/runs/:runId/approvals/:callId/task-authorization', async (request, reply) => {
     const { runId, callId } = request.params as { runId: string; callId: string };
     const run = await store.getRun(runId),
       principal = principalOf?.(request);
@@ -628,19 +626,20 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
     if (run.input.sessionContext && !(await store.revalidateSessionRun?.(run.id))?.ok)
       return reply.code(409).send({ error: { code: 'SESSION_AUTHORIZATION_REVOKED' } });
-    const parsed = toolApprovalDecisionSchema
-      .extend({ offerDigest: z.string().regex(/^[a-f0-9]{64}$/), taskOnly: z.boolean().optional() })
+    const parsed = z
+      .strictObject({
+        requestDigest: toolApprovalDecisionSchema.shape.requestDigest,
+        offerDigest: z.string().regex(/^[a-f0-9]{64}$/)
+      })
       .safeParse(request.body);
-    if (!parsed.success || parsed.data.decision !== 'approved')
-      return reply.code(400).send({ error: { code: 'INVALID_APPROVAL' } });
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'INVALID_APPROVAL' } });
     try {
-      const authorization = await options.capabilityPermissions.remember(
+      const authorization = await options.capabilityPermissions.approveTask(
         run,
         callId,
         parsed.data.requestDigest,
         principal,
-        parsed.data.offerDigest,
-        parsed.data.taskOnly === true
+        parsed.data.offerDigest
       );
       kickExecution();
       await refreshApprovalActivity(run);
@@ -651,6 +650,15 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
       });
     }
   });
+  const retiredTaskAuthorization = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { runId } = request.params as { runId: string };
+    const run = await store.getRun(runId);
+    if (!run || !visible(request, run))
+      return reply.code(404).send({ error: { code: 'NOT_FOUND' } });
+    return reply.code(410).send({ error: { code: 'capability_settings_retired' } });
+  };
+  app.get('/api/v1/runs/:runId/approvals/:callId/persistent-offer', retiredTaskAuthorization);
+  app.post('/api/v1/runs/:runId/approvals/:callId/remember', retiredTaskAuthorization);
   if (options.bindInteractions !== false)
     genuiInteractions.bind({
       permission: async ({ runId, callId, requestDigest, decision, principal }) => {

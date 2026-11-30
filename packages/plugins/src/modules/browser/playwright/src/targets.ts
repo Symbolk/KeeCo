@@ -1,5 +1,5 @@
 /**
- * Target registry and surface revisions (WP05, design §10.2/A06).
+ * Target registry and surface revisions.
  *
  * `targetRef` values are opaque tokens THIS module mints during observation;
  * models can only quote refs a prior observation handed out. Every ref binds
@@ -13,7 +13,7 @@
  * per-frame: a sibling iframe settling late must not invalidate a stable
  * frame's refs.
  *
- * Revision never claims the DOM is frozen (§10.2): dynamic pages re-resolve
+ * Revision never claims the DOM is frozen: dynamic pages re-resolve
  * the locator at action time; ambiguity is surfaced as a precise error, not
  * an arbitrary pick.
  */
@@ -84,7 +84,7 @@ function descriptorKey(descriptor: ElementDescriptor): string {
 export class TargetRegistry {
   private readonly elements = new Map<string, TargetEntry>();
   /**
-   * Descriptor-keyed view for ref reuse (WP13 step 4): re-observing an
+   * Descriptor-keyed view for ref reuse: re-observing an
    * unchanged page must hand back the refs the previous observation already
    * minted, so repeated observations neither grow nor churn the bounded
    * registry — a "page unchanged" receipt stays honestly quotable.
@@ -135,7 +135,7 @@ export class TargetRegistry {
     this.noteViewportChanged();
   }
 
-  /** Viewport/DPI changes invalidate coordinate transforms (§8.4). */
+  /** Viewport/DPI changes invalidate coordinate transforms. */
   noteViewportChanged(): void {
     this.transformRevision = ++this.surfaceRevision;
   }
@@ -224,7 +224,7 @@ export class TargetRegistry {
    * the existing entry verbatim: an unchanged page observed twice quotes one
    * stable ref per element (never a fresh alias per poll), and the registry
    * does not grow with observation count. A revision bump always mints fresh
-   * — refs and the observation quoting them must agree (A06).
+   * — refs and the observation quoting them must agree.
    */
   registerElement(descriptor: ElementDescriptor, revision = this.snapshotRevision): TargetEntry {
     const key = descriptorKey(descriptor);
@@ -254,7 +254,7 @@ export class TargetRegistry {
 
   /**
    * Resolve a model-quoted observed target against current state, at action
-   * time. The refusal names the canonical lane (§17): reobserve for stale
+   * time. The refusal names the canonical lane: reobserve for stale
    * revisions and replaced targets alike — a fresh observation is the only
    * safe continuation either way.
    */

@@ -118,7 +118,7 @@ export const WORKFLOW_NODE_CATALOG_DEFINITIONS: readonly WorkflowNodeCatalogDefi
   {
     kind: 'AuthorizationProbe',
     title: '授权探针',
-    description: '验证能力调用是否经过全局授权边界',
+    description: '验证工具调用的权限检查',
     group: '安全'
   },
   {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Decision, Principal } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { ConnectionInvokeError } from '@keeco/connections';
+import { AuthMethodError, ConnectionInvokeError } from '@keeco/connections';
 import {
   registerConnectionsV1Routes,
   type ConnectionsV1Options
@@ -280,6 +280,44 @@ describe('connections remote routes (§7.5)', () => {
         payload: body
       });
       expect(response.statusCode).toBe(500);
+    });
+  });
+
+  describe('POST /api/v1/connections/attempts auth-method failures', () => {
+    async function injectBegin(error: AuthMethodError) {
+      principal = accountPrincipal;
+      const begin = vi.fn(async () => {
+        throw error;
+      });
+      app = Fastify({ logger: false });
+      registerConnectionsV1Routes(app, {
+        connections: {
+          auth: { begin, view: vi.fn() },
+          management: { authorizeBegin: vi.fn(async () => {}) }
+        } as unknown as ConnectionsV1Options['connections'],
+        principalOf: () => principal
+      });
+      return app.inject({
+        method: 'POST',
+        url: '/api/v1/connections/attempts',
+        payload: { providerId: 'github', requestedScopes: [] }
+      });
+    }
+
+    it('maps a rejected auth method to an actionable 400 with its stable code', async () => {
+      const response = await injectBegin(
+        new AuthMethodError('token_exchange_Not Found', '令牌端点返回 404')
+      );
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: 'token_exchange_Not Found' } });
+    });
+
+    it('maps a retryable transport failure to 503', async () => {
+      const response = await injectBegin(
+        new AuthMethodError('token_exchange_unavailable', '令牌端点暂不可用，请稍后重试', true)
+      );
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ error: { code: 'token_exchange_unavailable' } });
     });
   });
 });

@@ -60,7 +60,7 @@ import type {
 } from './workflow-lifecycle.js';
 
 /**
- * Agent platform persistence port (P12a). Implementations must enforce the
+ * Agent platform persistence port. Implementations must enforce the
  * CAS preconditions atomically (UPDATE ... WHERE version = expected) — the
  * service computes, the store guarantees. Revisions are append-only: this
  * port deliberately exposes no revision mutation.

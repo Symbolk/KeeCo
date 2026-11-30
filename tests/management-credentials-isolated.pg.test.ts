@@ -1,6 +1,7 @@
 import type { InjectOptions } from 'fastify';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+import { GatewayKeyService, PgGatewayApiKeyStore } from '@keeco/model-gateway';
 import { PgDeviceTrustStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -25,7 +26,12 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       world.pool.query('SELECT * FROM identity_account_memberships ORDER BY user_id')
     ]).then((results) => results.map((result) => result.rows));
   beforeAll(async () => {
-    world = await cloudCredentialWorld();
+    world = await cloudCredentialWorld({
+      modelProviderFetch: async (url) => {
+        expect(String(url)).toBe('https://batch.example.invalid/v1/models');
+        return Response.json({ data: [{ id: 'chat-a', context_length: 8192 }, { id: 'chat-b' }] });
+      }
+    });
     const registered = await world.app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -104,6 +110,183 @@ describe('cloud use and management credentials (isolated TEST)', () => {
       url,
       headers: { cookie: `${cookie}; ${management}`, 'x-keeco-credential-audience': 'management' }
     });
+
+  it('bulk enables discovered enterprise models and grants only the selected team, including on concurrent retry', async () => {
+    const cookie = await login();
+    const management = world.cookieOf(await issue(cookie), true);
+    const headers = {
+      cookie: `${cookie}; ${management}`,
+      'x-keeco-credential-audience': 'management'
+    };
+    const post = (url: string, payload: Record<string, unknown>) =>
+      world.app.inject({ method: 'POST', url, headers, payload });
+    const teamId = newEntityId();
+    await world.pool.query("INSERT INTO teams(id,tenant_id,name) VALUES($1,$2,'Batch team')", [
+      teamId,
+      tenantId
+    ]);
+    const createProvider = async (providerKey: string) => {
+      const response = await post('/api/v1/model-providers?enterpriseId=' + tenantId, {
+        providerKey,
+        name: providerKey,
+        baseUrl: 'https://batch.example.invalid/v1',
+        apiKey: 'test-connection'
+      });
+      expect(response.statusCode, response.body).toBe(201);
+      return response.json().data.id;
+    };
+    const providerId = await createProvider('batch');
+    const pricing = { currency: 'CNY', inputPer1k: '0.01', outputPer1k: '0.02' };
+    const prior = await post('/api/v1/models?enterpriseId=' + tenantId, {
+      providerId,
+      modelId: 'old-alias',
+      upstreamModelId: 'chat-a',
+      name: 'Custom name',
+      protocol: 'openai.responses',
+      pricing,
+      status: 'disabled'
+    });
+    expect(prior.statusCode, prior.body).toBe(201);
+    const endpoint = '/api/v1/model-providers/enable-for-team?enterpriseId=' + tenantId;
+    const batch = {
+      providerId,
+      teamId,
+      protocol: 'openai.chat',
+      upstreamModelIds: ['chat-a', 'chat-b', 'chat-b', 'retired']
+    };
+    expect((await post(endpoint, { ...batch, teamId: newEntityId() })).statusCode).toBe(400);
+    expect((await post(endpoint + '&scope=own', batch)).statusCode).toBe(403);
+    expect(
+      (
+        await world.app.inject({
+          method: 'POST',
+          url: endpoint,
+          headers: { cookie },
+          payload: batch
+        })
+      ).statusCode
+    ).toBe(403);
+    expect(
+      (await world.pool.query('SELECT id FROM model_grants WHERE subject_id=$1', [teamId])).rowCount
+    ).toBe(0);
+    const results = await Promise.all([post(endpoint, batch), post(endpoint, batch)]);
+    for (const response of results) {
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().results).toEqual([
+        { upstreamModelId: 'chat-a', modelCatalogId: prior.json().data.id, needsPricing: false },
+        { upstreamModelId: 'chat-b', modelCatalogId: expect.any(String), needsPricing: true },
+        { upstreamModelId: 'retired', error: expect.any(String) }
+      ]);
+    }
+    const imported = results[0]!.json().results[1].modelCatalogId;
+    expect(results[1]!.json().results[1].modelCatalogId).toBe(imported);
+    const rows = (
+      await world.pool.query(
+        'SELECT m.id,m.model_id,m.context_length,m.pricing,m.status,r.protocol FROM models m JOIN model_routes r ON r.model_catalog_id=m.id WHERE m.provider_id=$1 ORDER BY m.upstream_model_id',
+        [providerId]
+      )
+    ).rows;
+    expect(rows).toMatchObject([
+      {
+        id: prior.json().data.id,
+        model_id: 'old-alias',
+        pricing,
+        status: 'enabled',
+        protocol: 'openai.responses'
+      },
+      {
+        id: imported,
+        model_id: 'batch:chat-b',
+        pricing: null,
+        status: 'enabled',
+        protocol: 'openai.chat'
+      }
+    ]);
+    const visibleIds = async () =>
+      (await world.app.inject({ url: '/api/self/v1/models?view=execution', headers: { cookie } }))
+        .json()
+        .data.map((m: { id: string }) => m.id);
+    const keys = new GatewayKeyService(new PgGatewayApiKeyStore(world.pool));
+    const { token } = await keys.create({
+      tenantId,
+      userId: memberId,
+      name: 'Team directory',
+      scopes: { models: ['batch:chat-b'] }
+    });
+    const listed = async () => {
+      const response = await world.app.inject({
+        url: '/api/gateway/v1/models',
+        headers: { authorization: 'Bearer ' + token }
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json().data.map((model: { id: string }) => model.id);
+    };
+    expect(await listed()).toEqual([]);
+    expect(await visibleIds()).not.toContain(imported);
+    await world.pool.query('INSERT INTO team_members(team_id,user_id) VALUES($1,$2)', [
+      teamId,
+      memberId
+    ]);
+    try {
+      expect(await visibleIds()).toEqual(expect.arrayContaining([imported, prior.json().data.id]));
+      expect(await listed()).toEqual(['batch:chat-b']);
+      const other = await createProvider('batch-other');
+      const prepared = await post('/api/v1/model-providers/enable?enterpriseId=' + tenantId, {
+        providerId: other,
+        protocol: 'openai.chat',
+        upstreamModelIds: ['chat-b']
+      });
+      expect(prepared.statusCode, prepared.body).toBe(200);
+      const preparedId = prepared.json().results[0].modelCatalogId;
+      expect(preparedId).toEqual(expect.any(String));
+      expect(await visibleIds()).not.toContain(preparedId);
+      expect(
+        (
+          await world.pool.query('SELECT id FROM model_grants WHERE model_catalog_id=$1', [
+            preparedId
+          ])
+        ).rowCount
+      ).toBe(0);
+      const second = await post(endpoint, {
+        ...batch,
+        providerId: other,
+        upstreamModelIds: ['chat-b']
+      });
+      expect(second.statusCode, second.body).toBe(200);
+      expect(second.json().results[0].modelCatalogId).toBe(preparedId);
+      expect(preparedId).not.toBe(imported);
+      expect(await visibleIds()).toContain(preparedId);
+      expect(
+        (
+          await world.pool.query(
+            'SELECT id FROM model_grants WHERE subject_id=$1 AND NOT deleted',
+            [teamId]
+          )
+        ).rowCount
+      ).toBe(3);
+      const manual = await post('/api/v1/models', {
+        providerId: other,
+        modelId: 'batch-other:private-preview',
+        upstreamModelId: 'private-preview',
+        name: 'Private preview',
+        protocol: 'openai.responses',
+        modelTypes: ['text']
+      });
+      expect(manual.statusCode, manual.body).toBe(201);
+      const manualId = manual.json().data.id;
+      expect(await visibleIds()).not.toContain(manualId);
+      const granted = await post('/api/v1/model-grants?enterpriseId=' + tenantId, {
+        modelCatalogId: manualId,
+        scope: 'team',
+        subjectId: teamId
+      });
+      expect(granted.statusCode, granted.body).toBe(201);
+      expect(await visibleIds()).toContain(manualId);
+    } finally {
+      await world.pool.query('DELETE FROM team_members WHERE team_id=$1', [teamId]);
+    }
+    expect(await listed()).toEqual([]);
+  });
 
   it('isolates tab cookies and rejects stale implicit reads and writes before dispatch', async () => {
     const cookie = await login();

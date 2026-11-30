@@ -6,7 +6,149 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { PeerGrantView, PeerSessionDirectoryGroup } from '@keeco/contracts';
+import { nodePeerPlatform, PeerConnectionsCore, PeerSessions } from '@keeco/connections';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
+
+it('allows a client-only paired device to use the desktop owner identity after one confirmation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-owner-peer-'));
+  const hosts: Awaited<ReturnType<typeof createIsolatedPeerHost>>[] = [];
+  let client: PeerConnectionsCore | undefined;
+  try {
+    const reader = await createIsolatedPeerHost(root, 'reader');
+    hosts.push(reader);
+    const owner = await createIsolatedPeerHost(root, 'owner');
+    hosts.push(owner);
+    await reader.service.close();
+    const listen = vi.fn(nodePeerPlatform.listen);
+    client = new PeerConnectionsCore(
+      { ...nodePeerPlatform, listen },
+      reader.service.trust,
+      reader.runtime.runtime.context.hostNetwork,
+      undefined,
+      undefined,
+      { clientOnly: true }
+    );
+    client.attachSessions(new PeerSessions(client, undefined));
+    await client.restore();
+    const local = client;
+    const command = (action: string, input: unknown = {}) =>
+      local.command(reader.token, action, input);
+    const invitation = await owner.command<{ code: string }>('invite');
+    await command('prepare', { code: invitation.code });
+    expect(await command('status')).toMatchObject({ clientOnly: true, listener: 'off' });
+    await expect(command('invite')).rejects.toMatchObject({ code: 'peer_listener_required' });
+    const { pairingId } = (await command('join', { code: invitation.code })) as {
+      pairingId: string;
+    };
+    await owner.command('decide', { pairingId, approve: true, useOwnerSessions: true });
+    await command('sync', { pairingId });
+    expect(listen).not.toHaveBeenCalled();
+    expect((await owner.status()).pairs).toEqual([
+      expect.objectContaining({ id: pairingId, endpoint: null, useOwnerSessions: true })
+    ]);
+    const pair = await local.trust.owned(reader.token, pairingId);
+    const actor = await owner.runtime.owners.current();
+    if (!actor) throw new Error('Missing desktop owner');
+    const store = owner.runtime.runtime.context.personalLocalSessions.store;
+    const create = (title: string, ownerId: string) =>
+      store.createSession({
+        sessionId: newEntityId(),
+        tenantId: actor.tenantId,
+        workspaceId: configSchema.parse({}).runtime.workspaceId,
+        ownerType: 'human',
+        ownerId,
+        title,
+        now: new Date()
+      });
+    const session = await create('Desktop history', actor.userId);
+    const viewer = await create('Shared with me', newEntityId());
+    const privateSession = await create('Other user history', newEntityId());
+    await store.addMembership({
+      sessionId: viewer.id,
+      tenantId: actor.tenantId,
+      principalType: 'human',
+      principalId: actor.userId,
+      role: 'viewer',
+      historyGrant: true,
+      now: new Date()
+    });
+    const directory = (await command('sessions-list')) as { groups: PeerSessionDirectoryGroup[] };
+    expect(directory.groups[0]?.sessions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: session.id,
+          grantId: pairingId,
+          actions: expect.arrayContaining(['input.submit'])
+        }),
+        expect.objectContaining({ id: viewer.id, grantId: pairingId, actions: ['read'] })
+      ])
+    );
+    expect(directory.groups[0]?.sessions).toHaveLength(2);
+    expect(await owner.command('sessions-list')).toEqual({ groups: [] });
+    expect((await owner.status()).pairs[0]?.grants).toEqual([]);
+    const request = (path: string, sessionId = session.id, body?: object) =>
+      command('sessions-request', {
+        version: 1,
+        pairingId,
+        grantId: pairingId,
+        targetDeviceId: pair.peerDeviceId,
+        sessionId,
+        path,
+        method: body ? 'POST' : 'GET',
+        query: {},
+        ...(body ? { body } : {})
+      });
+    expect(await request(`/api/v1/sessions/${session.id}`)).toMatchObject({
+      status: 200,
+      body: { role: 'owner' }
+    });
+    await expect(
+      request(`/api/v1/sessions/${privateSession.id}`, privateSession.id)
+    ).rejects.toMatchObject({ statusCode: 403 });
+    await expect(
+      request('/api/v1/session-drafts', viewer.id, { sessionId: viewer.id })
+    ).rejects.toMatchObject({ statusCode: 403 });
+    const draft = (await request('/api/v1/session-drafts', session.id, {
+      sessionId: session.id
+    })) as {
+      status: number;
+      body: { submissionToken: string };
+    };
+    expect(draft.status).toBe(201);
+    const input = {
+      submissionToken: draft.body.submissionToken,
+      sessionId: session.id,
+      kind: 'context',
+      text: 'Context from my phone'
+    };
+    expect(await request('/api/v1/session-inputs', session.id, input)).toMatchObject({
+      status: 200,
+      body: { status: 'accepted', sessionId: session.id }
+    });
+    const db = owner.runtime.runtime.context.sqliteDatabase;
+    const row = (
+      await db.query('SELECT actor_id, authority_ceiling FROM session_inputs WHERE session_id=?', [
+        session.id
+      ])
+    ).rows[0]!;
+    expect(row.actor_id).toBe(actor.userId);
+    const evidence = JSON.parse(String(row.authority_ceiling)).peerAccess;
+    expect(await owner.service.authorization.permitsSession(evidence)).toBe(true);
+    await owner.command('revoke', { pairingId });
+    expect((await owner.status()).pairs[0]).toMatchObject({
+      state: 'revoked',
+      revocationPending: false
+    });
+    expect(await owner.service.authorization.permitsSession(evidence)).toBe(false);
+    await expect(request(`/api/v1/sessions/${session.id}`)).rejects.toMatchObject({
+      statusCode: 403
+    });
+  } finally {
+    await client?.close();
+    for (const host of hosts.reverse()) await host.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 120_000);
 
 it('reads authorized remote sessions through TLS, scopes original drafts, denies cross-session/config escalation and revocation', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-peer-session-'));

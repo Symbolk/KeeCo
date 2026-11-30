@@ -57,13 +57,14 @@ it('creates a local invitation with automatic network selection and lets the use
   );
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
-  await screen.findByRole('button', { name: '复制连接码' });
+  const copyCode = await screen.findByRole('button', { name: '复制连接码' });
+  expect(copyCode.classList.contains('ant-btn-variant-outlined')).toBe(true);
   expect(request.mock.calls[0]).toEqual([
     '/api/v1/connectors/devices/lan/prepare',
     { method: 'POST', body: { label: '我的电脑' } }
   ]);
   expect(screen.queryByText('网卡')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '作废连接码' }));
+  fireEvent.click(screen.getByRole('button', { name: '撤销连接码' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/cancel-invite', {
       method: 'POST',
@@ -106,13 +107,14 @@ it('keeps the outgoing request visible until the peer acknowledges pairing witho
   expect(request.mock.calls.some(([url]) => url.endsWith('/grant'))).toBe(false);
 });
 
-it('shows an incoming request over the invitation and requires explicit matching-code approval', async () => {
+it('includes own-session access in the matching-code approval for a personal device', async () => {
   let state = 'pending';
   request.mockImplementation(async (url: string) => {
     if (url.endsWith('/invite'))
       return { invitationId: 'current-invite', code: 'secret', expiresAt: '2030-01-01T00:00:00Z' };
     if (url.endsWith('/status'))
       return {
+        ownerSessionAccessAvailable: true,
         pairs: [
           {
             id: 'other',
@@ -142,11 +144,14 @@ it('shows an incoming request over the invitation and requires explicit matching
   await screen.findByText('请核对两台设备上的数字');
   expect(screen.queryByText('其他设备')).toBeNull();
   expect(request.mock.calls.some(([url]) => url.endsWith('/decide'))).toBe(false);
+  const ownDevice = screen.getByRole('checkbox', { name: '这是我的设备，可用我的账号访问会话' });
+  expect((ownDevice as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(ownDevice);
   fireEvent.click(screen.getByRole('button', { name: '一致，允许连接' }));
   await screen.findByText('等待另一台设备确认完成…');
   expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
     method: 'POST',
-    body: { pairingId: 'incoming', approve: true }
+    body: { pairingId: 'incoming', approve: true, useOwnerSessions: true }
   });
   expect(screen.queryByText('配对完成')).toBeNull();
 });
@@ -303,10 +308,10 @@ it('lists nearby discovery candidates without identity claims and identifies pai
   });
   expect(screen.getByText('版本不兼容')).toBeTruthy();
   // Assist actions keep the invitation handshake as the only pairing path.
-  fireEvent.click(screen.getByRole('button', { name: '让对方扫描此码' }));
+  fireEvent.click(screen.getByRole('button', { name: '显示连接码' }));
   await screen.findByRole('button', { name: '复制连接码' });
   fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
-  fireEvent.click(screen.getByRole('button', { name: '我有对方的连接码' }));
+  fireEvent.click(screen.getByRole('button', { name: '输入连接码' }));
   await screen.findByLabelText('连接码');
 });
 

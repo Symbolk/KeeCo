@@ -5,7 +5,7 @@
  * ownership) is the ONLY way a session enters a principal's stream, so a
  * revoked membership simply leaves the visible set and its removal is handled
  * by the authorization generation, not by leaking a "deleted by someone else"
- * fact (S17). Lifecycle `tombstoned` travels as a delete change — deletion is
+ * fact. Lifecycle `tombstoned` travels as a delete change — deletion is
  * a fact, not a cache clear.
  *
  * Boundary contract: the cursor's watermark is the maximum `updated_at` over
@@ -61,7 +61,7 @@ export interface SessionSyncDomainOptions extends SyncHorizonOptions {
   placeholder?: (index: number) => string;
   projectionGeneration?: string;
   /**
-   * Explicit selection (S09). `workspaceIds` is the project/workspace
+   * Explicit selection. `workspaceIds` is the project/workspace
    * allow-list; the composition root resolves a project to its workspaces.
    */
   selection?: SyncSelection;

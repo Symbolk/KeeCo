@@ -15,6 +15,8 @@ import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
 import { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { openTrustedTodos } from './trusted-todo-entries.js';
 import { openTrustedOffice } from './trusted-office-entries.js';
+import { buildTrustedFilesEntries } from './trusted-files-entries.js';
+import { DocumentContentStore, SqliteDocumentStore } from '@keeco/document/portable';
 import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';
 import { openTrustedDevice } from './trusted-device-entries.js';
@@ -290,12 +292,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
       if (sessionToken === null) return null;
       const principal = await requireOwners().resolve(sessionToken);
-      if (principal === null) {
-        // Missing/revoked/expired: no current owner, never a replacement.
-        sessionToken = null;
-        return null;
-      }
-      return sanitized(principal);
+      // Keep the prior token in the trusted realm for the foreground renewal proof.
+      return principal ? sanitized(principal) : null;
     };
 
     const bootstrap: TrustedEntryHandler = async (payload) => {
@@ -603,9 +601,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 }
               : null;
             if (facilities.socket) sockets = mobileSocketDialer(facilities.socket);
+            let documents: SqliteDocumentStore | undefined;
             if (facilities.files) {
               attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
               for (const [name, handler] of attachments.entries) entries.set(name, handler);
+              documents = new SqliteDocumentStore(
+                opened,
+                new DocumentContentStore(attachments.documentObjects)
+              );
+              for (const [name, handler] of buildTrustedFilesEntries(
+                opened,
+                documents,
+                resolveCurrent
+              ))
+                entries.set(name, handler);
             }
             if (facilities.device && attachments) {
               device = openTrustedDevice(
@@ -639,6 +648,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               businessComposition = openComposition(businessContext, mobileProfile);
               if (
                 attachments &&
+                documents &&
                 supportsHostPlatform(
                   await readHostBundle('documents'),
                   facilities.platform ?? 'mobile'
@@ -650,6 +660,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   composition: businessComposition,
                   driver: opened,
                   attachments,
+                  documents,
                   resolve: resolveCurrent
                 });
                 for (const [name, handler] of office.entries) entries.set(name, handler);
@@ -977,7 +988,6 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   chat: peerChat,
                   resolve: resolveCurrent,
                   token: () => sessionToken,
-                  workspaceId: 'personal',
                   ...(connectionServices ? { connections: connectionServices } : {}),
                   ...(facilities.socket ? { sockets: facilities.socket } : {})
                 });
@@ -1134,25 +1144,21 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           await reconcilePeers();
         },
         async onResume(): Promise<void> {
-          // Revalidate on resume through the authority itself. A revoked or
-          // expired session reads back as no-current-owner (no fallback);
-          // an authority ERROR fails the resume redacted with the cached
-          // session revoked and the engine left suspended (recoverable) —
-          // never a successful resume on unverifiable state.
           if (sessionToken === null || !owners) return;
           try {
             const principal = await owners.resolve(sessionToken);
-            if (principal === null) sessionToken = null;
-            else {
-              peerForeground = true;
-              await reconcilePeers();
-              await deviceExecution?.resume();
-              office?.resume();
-              chatServices?.resume();
-              await todoReminders?.tick();
+            if (!principal) {
+              const renewed = await owners.renewExpiredSession(sessionToken);
+              sessionToken = renewed?.token ?? null;
+              if (!renewed) return;
             }
+            peerForeground = true;
+            await reconcilePeers();
+            await deviceExecution?.resume();
+            office?.resume();
+            chatServices?.resume();
+            await todoReminders?.tick();
           } catch {
-            sessionToken = null;
             throw new TrustedEntryFailure(
               'trusted_entry_failed',
               'the session could not be revalidated on resume'

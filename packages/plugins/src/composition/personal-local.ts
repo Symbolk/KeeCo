@@ -48,7 +48,7 @@ import type { PluginRegistration } from './mount.js';
  * desktop/local host's data slice over the single SQLite owner. The A1 shape
  * mounts storage + session data adapters with honest no-ledger run ports —
  * drafts and pending input persist, submissions are refused, never accepted.
- * The A2 slice swaps the run ports for the real SQLite ledger (A04) and adds
+ * The A2 slice swaps the run ports for the real SQLite ledger and adds
  * the model catalog rows. One composition, one owner, no second registry.
  */
 
@@ -56,7 +56,7 @@ export interface PersonalLocalSessionServices {
   readonly store: SqliteSessionStore;
   readonly admission: SqliteSessionAdmission;
   readonly resources: SqliteSessionResourceStore;
-  /** EC-06a first slice: durable local delegation storage (A04). */
+  /** EC-06a first slice: durable local delegation storage. */
   readonly delegations: SqliteSessionDelegationStore;
 }
 
@@ -102,7 +102,7 @@ export class UnavailableSessionRunBindingPort implements SessionRunBindingPort {
  * A1 admission run port. Every value is a TRUE statement about a host without
  * a run ledger: nothing is live, no run exists, execution is not owned here.
  * `ownsExecution=false` keeps submission an honest refusal
- * (execution_service_conflict) instead of parking a fake accepted input (L10).
+ * (execution_service_conflict) instead of parking a fake accepted input.
  */
 export class UnavailableSessionAdmissionRunPort implements SessionAdmissionRunPort {
   async ownsExecution(): Promise<boolean> {
@@ -424,7 +424,7 @@ export function personalLocalRegistrations(
             options.runPorts ??
             (options.admissionRuns === true
               ? {
-                  // A2 real-ledger ports (A04 request 9): both over the SAME
+                  // A2 real-ledger ports: both over the SAME
                   // SQLite owner — binding CAS and admission share the
                   // agent-runtime tables, one live-root enforced by the v1
                   // partial unique index.

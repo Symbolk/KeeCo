@@ -36,7 +36,7 @@ export interface AgentSessionDebugPluginSelection {
   };
 }
 
-/** The reused candidate-resolution core, snapshot-sealing variant (T2). */
+/** The reused candidate-resolution core, snapshot-sealing variant. */
 export interface AgentSessionDebugPluginResolutionPort {
   resolveSnapshotPluginSeals(
     actor: { tenantId: string; userId: string },

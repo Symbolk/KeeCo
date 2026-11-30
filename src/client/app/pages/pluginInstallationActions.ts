@@ -20,9 +20,10 @@ export function removablePlugin(row: PluginInstallControl) {
   return !row.revision.components?.some((component) => component.kind === 'session-command');
 }
 
-export function revokePluginInstallation(row: PluginInstallControl) {
+export function revokePluginInstallation(row: PluginInstallControl, removeLocalFiles = false) {
   return apiCommand(`/api/v1/standard-plugins/installations/${row.installation.id}/revoke`, {
-    expectedControlVersion: row.installation.controlVersion
+    expectedControlVersion: row.installation.controlVersion,
+    ...(removeLocalFiles ? { removeLocalFiles: true } : {})
   });
 }
 

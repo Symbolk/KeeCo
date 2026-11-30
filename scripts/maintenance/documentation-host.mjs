@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import helmet from '@fastify/helmet';
 import { registerDocumentation } from '../../apps/api/dist/documentation.js';
@@ -39,7 +38,7 @@ export async function buildDocumentationHost({
       }
     }
   });
-  const unavailable = (request, reply, status = 503) =>
+  const unavailable = (request, reply, status = 503) => {
     reply.code(status).send({
       error: {
         code: status === 401 ? 'AUTHENTICATION_REQUIRED' : 'AUTHENTICATION_UNAVAILABLE',
@@ -47,33 +46,33 @@ export async function buildDocumentationHost({
         requestId: request.id
       }
     });
-  await registerDocumentation(app, resolve(directory), {
-    async require(request, reply) {
-      if (!request.headers.cookie) return unavailable(request, reply, 401);
-      let response;
-      try {
-        response = await fetch(new URL('/api/v1/me', origin), {
-          headers: { accept: 'application/json', cookie: request.headers.cookie },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(5000)
-        });
-        if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel();
-          return unavailable(request, reply, response.status);
-        }
-        const principal = await response.json();
-        if (
-          response.status !== 200 ||
-          typeof principal?.id !== 'string' ||
-          principal.status !== 'active'
-        ) {
-          return unavailable(request, reply);
-        }
-      } catch {
+    return false;
+  };
+  await registerDocumentation(app, resolve(directory), async (request, reply) => {
+    if (!request.headers.cookie) return unavailable(request, reply, 401);
+    let response;
+    try {
+      response = await fetch(new URL('/api/v1/me', origin), {
+        headers: { accept: 'application/json', cookie: request.headers.cookie },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000)
+      });
+      if (response.status === 401 || response.status === 403) {
+        await response.body?.cancel();
+        return unavailable(request, reply, response.status);
+      }
+      const principal = await response.json();
+      if (
+        response.status !== 200 ||
+        typeof principal?.id !== 'string' ||
+        principal.status !== 'active'
+      ) {
         return unavailable(request, reply);
       }
-      return null;
+    } catch {
+      return unavailable(request, reply);
     }
+    return true;
   });
   app.get('/health/ready', async (_request, reply) => {
     try {
@@ -91,7 +90,7 @@ export async function buildDocumentationHost({
   return app;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   const release = readCheckoutRelease({ fallback: 'development' });
   const directory = process.env.KEECO_DOCS_DIR ?? 'dist/documentation';
   const host = process.env.KEECO_DOCS_HOST ?? '0.0.0.0';

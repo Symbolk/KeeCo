@@ -17,7 +17,7 @@ export function parseAuthoringSpec<T>(value: unknown, parse: (input: unknown) =>
 }
 
 /**
- * Pure authoring entity semantics (P12a), ported from the legacy Go
+ * Pure authoring entity semantics, ported from the legacy Go
  * `agent/authoring.go`: trimming, idempotency pair validation, version CAS
  * preconditions, the editor zoom floor, and view digesting. Persistence is
  * the store port's job; these functions never touch I/O.
@@ -97,7 +97,7 @@ export function editorViewDigest(document: EditorDocument): string {
 const ATTACHMENT_AVATAR_REF = /^attachment:[0-9a-f][0-9a-f-]{35}$/;
 
 /**
- * Normalizes an avatar persistence reference (T1). `undefined` means "callers
+ * Normalizes an avatar persistence reference. `undefined` means "callers
  * left the field alone"; null/'' clears it back to the platform default.
  * Everything else must be a rooted static path or `attachment:<uuid>` — data
  * URLs are refused because uploaded bytes belong to the attachment plane.

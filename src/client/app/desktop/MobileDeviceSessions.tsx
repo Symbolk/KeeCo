@@ -19,7 +19,7 @@ import {
 } from '@keeco/plugins/connections/client/peerSessionPresentation';
 
 export function MobileDeviceSessions({ deviceId }: { deviceId: string }) {
-  const query = useRemoteSessionGroups();
+  const query = useRemoteSessionGroups(0, deviceId);
   const location = useLocation();
   const layout = useSharedSessionLayout();
   const group = query.data?.groups.find((item) => item.deviceId === deviceId);
@@ -114,7 +114,11 @@ export function MobileDeviceSessions({ deviceId }: { deviceId: string }) {
               tone="warning"
               role="status"
               actions={
-                <Button loading={refreshing} onClick={() => void query.refreshDevice(deviceId)}>
+                <Button
+                  variant="outlined"
+                  loading={refreshing}
+                  onClick={() => void query.refreshDevice(deviceId)}
+                >
                   {interfaceCopy('重试')}
                 </Button>
               }
@@ -144,6 +148,11 @@ export function MobileDeviceSessions({ deviceId }: { deviceId: string }) {
             ))}
           </ul>
         </>
+      )}
+      {query.hasOlder && (
+        <Button variant="outlined" loading={query.loadingOlder} onClick={query.loadOlder}>
+          {interfaceCopy(query.olderFailed ? '重新读取较早的会话' : '更多会话')}
+        </Button>
       )}
     </section>
   );

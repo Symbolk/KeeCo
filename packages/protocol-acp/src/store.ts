@@ -15,7 +15,7 @@ import type {
 import { isTerminalTurnState } from './types.js';
 
 /**
- * Protocol fact store port (P25c item 3): connections, sessions, turns and
+ * Protocol fact store port: connections, sessions, turns and
  * permission decisions. Memory and PG implementations must be behaviorally
  * identical — every claim below is ATOMIC (one transaction per call in the
  * PG candidate schema; one serialized critical section in memory). The run

@@ -95,7 +95,7 @@ function declaredPluginOperations(capability: {
  * stub them without a database, and this module never reaches into another
  * domain's private state or acquires a package dependency on it.
  *
- * Fail-closed everywhere (E01 round-4): a missing model authority refuses
+ * Fail-closed everywhere: a missing model authority refuses
  * every authenticated submission — the development echo stand-in exists only
  * in the documented trusted-local profile (no identity, no resolver), never
  * as an automatic downgrade of an authenticated deployment. Release
@@ -127,7 +127,7 @@ export interface AccountAuthority {
  * service-kind subject is refused explicitly instead of silently passing as a
  * "documented" bootstrap user.
  *
- * E01 round-9 (C3 / P01c §4): the port is SCOPE-AWARE — the read is
+ * E01 round-9: the port is SCOPE-AWARE — the read is
  * tenant-bound and returns the account's current five-dim scope ceiling, and
  * a credential-liveness probe answers whether the sealed non-secret
  * credential reference still authorizes the account. Identity's
@@ -181,7 +181,7 @@ export interface ReleaseSpecView {
     readonly deploymentTarget?: string;
     readonly sandboxProvider?: string;
     /**
-     * Graph definitions (P14/F06) carry their own wall-clock and node-run
+     * Graph definitions carry their own wall-clock and node-run
      * budgets plus an optional sandbox pin. graphPins compares this view
      * byte-for-byte against the sealed plan's definition, so a producer over
      * a graph spec must project them verbatim — never a filtered subset.
@@ -409,7 +409,7 @@ export interface SkillRevisionView extends AssetLocalization {
 }
 
 /**
- * Verified instruction CONTENT for assembly (E01 round-5): the entry document
+ * Verified instruction CONTENT for assembly: the entry document
  * the run actually executes — the v1 inline instructionTemplate, or the v2
  * entry asset bytes read through the authorized artifact plane with content,
  * size and closure digests re-verified at read time. Digests must equal the
@@ -564,15 +564,15 @@ export interface ExecutionBindingAuthorityDeps {
   /** Account liveness; null = identity unavailable, every run refuses. */
   readonly account: AccountAuthority | null;
   /**
-   * Service-account authorization (E01 round-5/9); null = no service profile
-   * is wired and every service-kind subject is refused (P25b/P01c).
+   * Service-account authorization; null = no service profile
+   * is wired and every service-kind subject is refused.
    */
   readonly services: ServiceAccountLivenessAuthority | null;
   /** Installed-agent release pins; null = no agent runs. */
   readonly agents: AgentPinAuthority | null;
   readonly agentDebug?: AgentDebugAuthority;
   /**
-   * REQUIRED (E01 round-4): null refuses every submission. An authenticated
+   * REQUIRED: null refuses every submission. An authenticated
    * deployment without a model authority must never fall back to the echo
    * dev stand-in.
    */
@@ -730,7 +730,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
     // Inheritance (retry / waiting_input resume / recovery / branch rebuild):
     // REVALIDATE the sealed binding and cross-check the continuation's
-    // principal/agent against the sealed ones (E01 round-4) — never re-resolve,
+    // principal/agent against the sealed ones — never re-resolve,
     // and never let a different principal or agent adopt an accepted request.
     if (existing) {
       if (stableJSON(existing.agentDebug ?? null) !== stableJSON(input.agentDebug ?? null))
@@ -1596,7 +1596,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   /**
    * Disabled, deleted or unprovable accounts block submission and every call.
    *
-   * E01 round-9 (C3): a machine-authorized service subject additionally
+   * E01 round-9: a machine-authorized service subject additionally
    * re-proves its CREDENTIAL (the sealed non-secret reference must still be
    * live and bound to this account) and its SCOPE CEILING (the account's
    * CURRENT five-dim arrays must still COVER the ceiling accepted at
@@ -1610,7 +1610,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       // trusted-local profile never reaches this authority (it has no
       // resolver); anything service-kind arriving here is a protocol-external
       // service account and must be authorized by a real service-account
-      // authority (P25b/P01c). None wired = explicit refusal.
+      // authority. None wired = explicit refusal.
       if (!this.deps.services)
         return refuse(
           'missing_service',
@@ -1704,7 +1704,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   /**
    * Fresh release resolution: the installation's releaseId pin decides which
    * release executes (never the latest live one), proven through the digest
-   * chain, then the RELEASE CONFIGURATION is honored (E01 round-4): the model
+   * chain, then the RELEASE CONFIGURATION is honored: the model
    * identifier comes from the durable configuration closure when the spec
    * declares a model dependency; skill dependencies become verified skill
    * pins; plugin bindings become plugin-backed tool facts with exactly the
@@ -2289,7 +2289,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   /**
    * Loads the verified entry document ONCE and cross-checks it against the
-   * pinned digests (E01 round-5). Missing bytes, bytes that fail their own
+   * pinned digests. Missing bytes, bytes that fail their own
    * digest, or a manifest that drifted are refusals — never silently
    * assembled content. The returned view's `text` is exactly the verified
    * bytes; there is deliberately no second read.
@@ -3532,7 +3532,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return { ok: true as const, ...document };
   }
 
-  // -- instruction assembly (E01 round-5) -------------------------------------
+  // -- instruction assembly -------------------------------------
 
   /**
    * Verified instruction content for a sealed binding's skill pins, in pin
@@ -3706,7 +3706,7 @@ function uncoveredScopeDimensions(
 // ---------------------------------------------------------------------------
 
 /**
- * Executor facts sealed with every plugin-backed tool (B03): the live
+ * Executor facts sealed with every plugin-backed tool: the live
  * registry's epoch (pinned dispatch) and a digest over the capability's
  * model-facing input schema. Both are omitted — never guessed — when no
  * target in the array exposes a registry, preserving the historical binding

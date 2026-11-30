@@ -8,7 +8,7 @@
  * build routing-only event carriers for that identity, and share the
  * insertion-ordered storage/effect-ownership tables scope-aware registries
  * are built on. Scope is a resource/visibility boundary, never a tenant
- * security sandbox (I05).
+ * security sandbox.
  *
  * Adoption record: logic and interface shapes ported verbatim from the
  * upstream compiled output (`dsh-scope/lib/index.js`); the only changes are
@@ -24,7 +24,7 @@ import { Context } from '@keeco/cordis';
  * Structurally `object`, deliberately not branded: keys are minted as plain
  * objects ({@link mintScope}) and an agent subject serves as its own key
  * ({@link agentCarrier}). Scope is a resource/visibility boundary, never a
- * tenant security sandbox (I05), so nominal typing would add no safety.
+ * tenant security sandbox, so nominal typing would add no safety.
  */
 export type ScopeKey = object;
 

@@ -3,15 +3,15 @@
  * their ACTUAL outcome and recorded separately from the settled business
  * receipt; authorization revocation is per installation and never closes
  * other installations' or the shared service's resources. WRITTEN, NOT RUN
- * (未运行) — the unified verification phase (§28.10) executes these.
+ * (未运行) — the unified verification phase executes these.
  *
- * Ownership classes under test (B05):
+ * Ownership classes under test:
  * - 共享连接 (shared): the root Office mount / Document store — never owned
  *   by a call, never closed by one installation's cleanup;
  * - 租户贡献/安装 (installation): installation authorization grants —
- *   revoked per installation at the next dispatch (V86);
+ *   revoked per installation at the next dispatch;
  * - 单次资源 (per-call): the per-call Cordis scope and call lease —
- *   released per call, with effect and failure recorded separately (V87).
+ *   released per call, with effect and failure recorded separately.
  */
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
@@ -288,7 +288,7 @@ describe('P12/B05 — one installation revocation never closes other resources (
       afterUninstall.authorize(requestOf('deployment:keeco.office.office'))
     ).resolves.toBe(true);
     expect(refusals.join('\n')).toMatch(/not a pinned first-party Office identity/);
-    // Deployment liveness is the one shared-wide switch (V86): a closed host
+    // Deployment liveness is the one shared-wide switch: a closed host
     // refuses every dispatch — that is a process fact, not a tenant action.
     const closedHost = firstPartyOfficeAuthorizer({
       installations: ['deployment:keeco.office.office'],

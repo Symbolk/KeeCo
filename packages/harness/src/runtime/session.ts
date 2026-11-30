@@ -1,5 +1,5 @@
 /**
- * Event-sourced session service (C10): the append-only session log, the
+ * Event-sourced session service: the append-only session log, the
  * in-memory store, the derived LLM message surface, request-header and
  * tool-history folds, crash/fork repair, fork seeds, the durable-persistence
  * contract, and the projection registry.

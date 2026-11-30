@@ -10,7 +10,7 @@ import type { CoordinateTransform, SemanticAction } from '@keeco/interaction-con
 import { newEntityId } from '@keeco/ids';
 
 /**
- * WP06 view authorization and live frames (§12.1/§13.4, A19/A27) —
+ * WP06 view authorization and live frames —
  * watching is NOT input: a watch ticket admits FRAMES to one audience and
  * dies with its fence or expiry; the frame channel is bounded (ring, ack
  * credit, keep-latest drops) and reconnects by cursor with a missed marker,

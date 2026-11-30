@@ -9,7 +9,7 @@ import {
 
 /**
  * Delegation read-view routes (interfaces.md §9.2, A05 desktop request) —
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  *
  * The wire contract only: these cases pin the two GET faces against the
  * contracts DTOs with A05's strict-client discipline (safeParse or nothing

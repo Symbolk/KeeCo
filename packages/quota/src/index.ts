@@ -1,6 +1,6 @@
 /**
  * @keeco/quota — tenant/request throttling on top of a fixed-window
- * rate primitive (P09). The package defines the port and the in-memory
+ * rate primitive. The package defines the port and the in-memory
  * fallback; the multi-node backend is P08's Redis RateLimiter, which
  * satisfies `RateWindow` structurally — no adapter, no hard dependency on
  * the redis package from core quota logic.
@@ -24,7 +24,7 @@ export interface RateWindowStatus extends RateWindowResult {
  * `RateLimiter.consume`; implementations must be atomic under concurrency
  * (the Redis backend is, via its Lua script).
  *
- * `amount` (P12/B04): a consume may spend more than one unit — token
+ * `amount`: a consume may spend more than one unit — token
  * accounting charges a whole call's `totalTokens` into the provider's TPM
  * window in one atomic step. Omitted means 1 (request counting).
  *
@@ -205,7 +205,7 @@ export class QuotaGuard {
   }
 
   /**
-   * Read-only peek (P12/B04): whether the next unit would be admitted,
+   * Read-only peek: whether the next unit would be admitted,
    * WITHOUT spending one — the token-window pre-call gate. Returns null when
    * the backend cannot report status; callers then decide policy (diagnose,
    * never silently treat as admitted-or-refused).

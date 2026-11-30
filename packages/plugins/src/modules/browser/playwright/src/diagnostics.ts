@@ -1,5 +1,5 @@
 /**
- * Resource-scoped diagnostics (WP05, design §10.5) — console summaries and
+ * Resource-scoped diagnostics — console summaries and
  * network request METADATA only. Request/response bodies and headers are
  * never captured (secrets, tokens and page content stay out); failures carry
  * their bounded error class. An optional Playwright trace is an explicit
@@ -140,7 +140,7 @@ export class DiagnosticsCollector {
   }
 
   /**
-   * Optional trace (§10.5): explicit opt-in per resource. Stops into the
+   * Optional trace: explicit opt-in per resource. Stops into the
    * session's artifacts directory with a size + digest record. Playwright
    * traces whole contexts, so an attached session (onlyPage scope, the user's
    * shared context) refuses — a trace there would capture other tabs.

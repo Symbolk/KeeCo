@@ -147,7 +147,7 @@ describe('data: personal local device trust pairing invitations', () => {
         generation: 1,
         expiresAt: null
       });
-      // The issuer keeps its own credential and its live session (I15).
+      // The issuer keeps its own credential and its live session.
       expect(await ctx.trust.deviceCredentialStatus({ deviceKey: 'issuer-key' })).toMatchObject({
         state: 'eligible',
         accountId
@@ -261,7 +261,7 @@ describe('data: personal local device trust pairing invitations', () => {
       await expect(
         ctx.trust.createPairingInvitation({
           token: issuer.login.token,
-          // Collaboration invitations are session participants (A03), never a
+          // Collaboration invitations are session participants, never a
           // pairing purpose on this port.
           purpose: 'collaboration-invite' as never
         })
@@ -430,7 +430,7 @@ describe('data: personal local device credential generations', () => {
         ])
       ).rows[0];
       expect(String(deviceRow?.['key_hash'])).toBe(hashSessionToken('with-key-next'));
-      // The account session this device was bound to is untouched (I15).
+      // The account session this device was bound to is untouched.
       expect((await ctx.accounts.resolve(issuer.login.token))?.authentication.accountId).toBe(
         accountId
       );
@@ -594,7 +594,7 @@ describe('data: personal local device connection leases', () => {
 describe('data: personal local device trust clock hardening (H14)', () => {
   // The trust clock floor is the highest timestamp any trust write committed.
   // A device that rolls its wall clock back mid-offline must not un-expire a
-  // credential, revive an invitation, or mint a longer deadline (H14). The
+  // credential, revive an invitation, or mint a longer deadline. The
   // lease writes below double as floor ratchets; the short invitation TTL and
   // the ±few-minute jumps keep the 10-minute session TTL intact.
 
@@ -734,7 +734,7 @@ describe('data: personal local identity exit facts (EC-05c/EC-08, I08)', () => {
 
       // Enterprise exit (membership left): the account leaves the org tenant's
       // facts — the organization keeps its resources — while the PERSONAL side
-      // is untouched: same tenant policy, session still resolves (I08).
+      // is untouched: same tenant policy, session still resolves.
       await ctx.db.transaction([
         {
           sql: "UPDATE identity_account_memberships SET status='left' WHERE tenant_id=? AND account_id=?",
@@ -761,7 +761,7 @@ describe('data: personal local identity exit facts (EC-05c/EC-08, I08)', () => {
 
 describe('data: personal local device connection view (A05 read-only listDevices)', () => {
   // Read-only face for the connection status view: the account comes from
-  // the presented session token (I07), never a caller-supplied id; the rows
+  // the presented session token, never a caller-supplied id; the rows
   // carry presentation facts only — no key hashes, no addresses. Status
   // precedence: blocked ⇒ revoked, live lease ⇒ active, recent presence ⇒
   // pending, otherwise expired; `degraded` stays a serving-side policy the
@@ -921,7 +921,7 @@ describe('data: personal local device connection view (A05 read-only listDevices
 
       // Roll the wall clock back before everything: the read must use the
       // effective floor (10:01:12 ⇒ expired), not the raw clock (10:00:20
-      // would show the 10:01:03 lease as live) — no time travel (H14).
+      // would show the 10:01:03 lease as live) — no time travel.
       ctx.advance(-52_000); // wall 10:00:20, floor 10:01:12
       expect((await primaryView())?.status).toBe('expired');
     } finally {
@@ -1100,7 +1100,7 @@ describe('data: personal local device endpoint registry (delegation routing fact
       expect((await ctx.trust.endpointOf(consumed.deviceId))?.source).toBe('pairing');
 
       // A foreign account's operator cannot aim traffic at that device — and
-      // cannot even learn whether it exists (I07).
+      // cannot even learn whether it exists.
       const stranger = await secondAccount(ctx);
       await expect(
         ctx.trust.setDeviceEndpoint({

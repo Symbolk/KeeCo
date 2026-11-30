@@ -790,7 +790,7 @@ export function buildExecutionBinding(
   resourceIdsSchema.shape.tenantId.parse(principal.tenantId);
   resourceIdsSchema.shape.workspaceId.parse(principal.workspaceId);
   assertOpaqueString(principal.subject.id, 'principal.subject.id', 1, 200);
-  // E01 round-9 (C3): the source is part of the frozen vocabulary, at BOTH
+  // E01 round-9: the source is part of the frozen vocabulary, at BOTH
   // the principal and its (optional) delegation level.
   if (!PRINCIPAL_SOURCES.includes(principal.source))
     throw new Error(
@@ -863,7 +863,7 @@ export function buildExecutionBinding(
     principal.accountAuthentication?.kind !== 'device-resource'
   )
     throw new Error('execution binding: device resource proof required');
-  // Machine provenance consistency (C3): a machine-channel principal MUST
+  // Machine provenance consistency: a machine-channel principal MUST
   // carry its non-secret authorization facts (source alone would dodge
   // credential/scope revalidation), they must name the SAME channel, and
   // only service subjects carry them. Legacy rows (no machine key) and user

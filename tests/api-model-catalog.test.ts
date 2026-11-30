@@ -11,7 +11,10 @@ import {
   TenantScopeModelAccessPolicy,
   type CatalogActor
 } from '@keeco/model-gateway';
-import { registerModelCatalogRoutes } from '../apps/api/src/model-catalog.js';
+import {
+  registerModelCatalogRoutes,
+  type ModelCatalogRouteOptions
+} from '../apps/api/src/model-catalog.js';
 
 /**
  * REST-surface tests for the model catalog. buildApp wiring belongs to P00,
@@ -30,7 +33,8 @@ function fixtureActor(header: string | undefined): CatalogActor {
 
 async function server(
   fakeFetch: { impl: typeof fetch } = { impl: fetch },
-  checkModel?: () => Promise<void>
+  checkModel?: () => Promise<void>,
+  batch?: Pick<ModelCatalogRouteOptions, 'canEnableProviderModels' | 'validateGrantSubject'>
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
   const store = new InMemoryModelCatalogStore();
@@ -52,6 +56,7 @@ async function server(
   registerModelCatalogRoutes(app, {
     service,
     ...(checkModel ? { checkModel } : {}),
+    ...batch,
     resolveActor: (request) => fixtureActor(request.headers['x-test-user'] as string | undefined)
   });
   return app;
@@ -796,6 +801,75 @@ describe('model catalog API', () => {
     await app.close();
   });
 
+  it('drops models that lose their execution routes when a personal service is deleted', async () => {
+    const app = await server();
+    const post = (url: string, payload?: object) =>
+      app.inject({ method: 'POST', url, headers: userA, ...(payload ? { payload } : {}) });
+    const create = async (url: string, payload: object) => {
+      const response = await post(url, payload);
+      expect(response.statusCode).toBe(201);
+      return response.json<{ data: { id: string } }>().data.id;
+    };
+    const listExecution = async (query = '') => {
+      const response = await app.inject({
+        url: `/api/self/v1/models?view=execution${query}`,
+        headers: userA
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ data: { id: string; nativeProtocols: string[] }[] }>().data;
+    };
+    try {
+      const providersUrl = '/api/self/v1/maas/providers';
+      const modelsUrl = '/api/self/v1/maas/models';
+      const defaultUrl = '/api/self/v1/models/default';
+      const removed = await create(providersUrl, {
+        providerKey: 'removed',
+        name: 'Removed service',
+        baseUrl: 'https://removed.example.test/v1',
+        apiKey: 'fixture'
+      });
+      const live = await create(providersUrl, {
+        providerKey: 'live',
+        name: 'Live service',
+        baseUrl: 'https://live.example.test/v1',
+        apiKey: 'fixture'
+      });
+      const register = (providerId: string, modelId: string) =>
+        create(modelsUrl, { providerId, modelId, name: modelId, upstreamModelId: 'chat-model' });
+      const orphaned = await register(removed, 'orphaned');
+      const rerouted = await register(removed, 'rerouted');
+      const independent = await register(live, 'independent');
+      await create(`/api/v1/models/routes?scope=own&id=${rerouted}`, {
+        providerId: live,
+        upstreamModelId: 'chat-model',
+        protocol: 'anthropic.messages'
+      });
+      expect((await post(defaultUrl, { defaultModelId: orphaned })).json()).toMatchObject({
+        available: true
+      });
+      expect((await listExecution()).map(({ id }) => id)).toEqual([
+        orphaned,
+        rerouted,
+        independent
+      ]);
+
+      expect((await post(`${providersUrl}/delete?id=${removed}`)).statusCode).toBe(200);
+
+      const survivors = [
+        expect.objectContaining({ id: rerouted, nativeProtocols: ['anthropic.messages'] }),
+        expect.objectContaining({ id: independent, nativeProtocols: ['openai.chat'] })
+      ];
+      expect(await listExecution()).toEqual(survivors);
+      expect(await listExecution('&operation=all')).toEqual(survivors);
+      expect((await app.inject({ url: defaultUrl, headers: userA })).json()).toMatchObject({
+        defaultModelId: orphaned,
+        available: false
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('owns the maas model lifecycle: create, list own, update and delete by query id', async () => {
     const app = await server();
     const provider = (
@@ -869,6 +943,119 @@ describe('model catalog API', () => {
     expect((removed.json() as { data: { status: string } }).data.status).toBe('deleted');
     await app.close();
   });
+
+  it('lets a catalog manager enable without grant permission and checks authorization before any team import', async () => {
+    const app = await server(
+      { impl: async () => Response.json({ data: [{ id: 'new-chat' }] }) },
+      undefined,
+      {
+        canEnableProviderModels: async (_actor, granting) => !granting,
+        validateGrantSubject: async () => true
+      }
+    );
+    try {
+      const post = (url: string, payload: object) =>
+        app.inject({ method: 'POST', url, payload, headers: admin });
+      const saved = await post('/api/v1/model-providers', {
+        providerKey: 'managed',
+        name: 'Managed',
+        baseUrl: 'https://example.invalid',
+        apiKey: 'fixture'
+      });
+      const body = {
+        providerId: saved.json().data.id,
+        protocol: 'openai.chat',
+        upstreamModelIds: ['new-chat']
+      };
+      const enable = '/api/v1/model-providers/enable?enterpriseId=t1';
+      expect((await post(enable, { ...body, teamId: 'team-1' })).statusCode).toBe(403);
+      expect((await app.inject({ url: '/api/v1/models', headers: admin })).json().data).toEqual([]);
+      expect(
+        (await post('/api/v1/model-providers/enable-for-team?enterpriseId=t1', body)).statusCode
+      ).toBe(400);
+      const prepared = await post(enable, body);
+      expect(prepared.statusCode, prepared.body).toBe(200);
+      expect(prepared.json().results).toMatchObject([
+        { upstreamModelId: 'new-chat', modelCatalogId: expect.any(String) }
+      ]);
+      expect(
+        (await app.inject({ url: '/api/v1/model-grants', headers: admin })).json().data
+      ).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(['anthropic.messages', 'gemini.generate_content'])(
+    'reads every %s discovery page before exposing the selection',
+    async (protocol) => {
+      const gemini = protocol === 'gemini.generate_content';
+      const baseUrl = 'https://example.invalid' + (gemini ? '/v1beta' : '/v1');
+      const cursor = 'next/1+';
+      const requests: URL[] = [];
+      const fakeFetch = {
+        impl: async (input: RequestInfo | URL) => {
+          const url = new URL(String(input));
+          requests.push(url);
+          const first = !url.search;
+          const ids = first ? ['m1'] : ['m1', 'm2'];
+          return Response.json(
+            gemini
+              ? {
+                  models: ids.map((id) => ({
+                    name: 'models/' + id,
+                    supportedGenerationMethods: ['generateContent']
+                  })),
+                  ...(first ? { nextPageToken: cursor } : {})
+                }
+              : { data: ids.map((id) => ({ id })), has_more: first, last_id: first ? cursor : 'm2' }
+          );
+        }
+      };
+      const app = await server(fakeFetch);
+      try {
+        const saved = await app.inject({
+          method: 'POST',
+          url: '/api/v1/model-providers',
+          headers: admin,
+          payload: { providerKey: 'paged', name: 'Paged', baseUrl, apiKey: 'fixture' }
+        });
+        expect(saved.statusCode).toBe(201);
+        const discover = () =>
+          app.inject({
+            method: 'POST',
+            url: '/api/v1/model-providers/discover-models',
+            headers: admin,
+            payload: { providerId: saved.json().data.id, protocol }
+          });
+        const result = await discover();
+        expect(result.statusCode, result.body).toBe(200);
+        expect(result.json().models.map((model: { id: string }) => model.id)).toEqual(['m1', 'm2']);
+        expect(result.json().pagination).toMatchObject({
+          pageSize: 1,
+          pagesFetched: 2,
+          total: 2,
+          hasMore: false,
+          truncated: false
+        });
+        expect(requests.map((url) => url.origin + url.pathname)).toEqual([
+          baseUrl + '/models',
+          baseUrl + '/models'
+        ]);
+        expect(requests[1]?.searchParams.get(gemini ? 'pageToken' : 'after_id')).toBe(cursor);
+
+        fakeFetch.impl = async () =>
+          Response.json(
+            gemini
+              ? { models: [], nextPageToken: cursor }
+              : { data: [], has_more: true, last_id: cursor }
+          );
+        expect((await discover()).statusCode).toBe(502);
+      } finally {
+        await app.close();
+      }
+    }
+  );
 
   it('runs discovery and protocol checks against the provider, recording evidence', async () => {
     const fakeFetch = { impl: fetch as typeof fetch };

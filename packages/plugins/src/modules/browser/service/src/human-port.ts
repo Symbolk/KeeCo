@@ -1,5 +1,5 @@
 /**
- * Human control port (WP06 slice 2) — adapts the browser driver into the
+ * Human control port — adapts the browser driver into the
  * ports ClientPortService requires: the control-channel executor that runs
  * CAS-admitted human input against the live browser, the fresh observation
  * after handback, view facts for negotiation and the live transform revision.
@@ -10,7 +10,7 @@
  * runId is a per-controller-lease session id minted on first use — it
  * identifies the human control stream, not an agent-runtime run. policyRevision
  * and grantRef name the actual authority for human input: the controller lease
- * at its fence (§12.2), not a run grant.
+ * at its fence, not a run grant.
  */
 
 import { newEntityId } from '@keeco/ids';
@@ -27,7 +27,7 @@ import type { BrowserDriverProvider } from '@keeco/interaction-runtime';
 import type { ControllerToken, ControlExecutor, TransformLookup } from '@keeco/interaction-view';
 import type { ViewFacts } from '@keeco/interaction-client';
 
-/** Presentation-only features the cdp-screencast transport grants (A25). */
+/** Presentation-only features the cdp-screencast transport grants. */
 const SCREENCEAST_PRESENTATION = ['zoom'];
 
 const HUMAN_ACTION_TIMEOUT_MS = 60_000;

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Personal-local persistence acceptance (A05).
+ * Personal-local persistence acceptance.
  *
  * Proves, against real processes and real storage, that KeeCo's local-first
  * desktop mode keeps one durable owner across restarts. It never touches
@@ -21,7 +21,7 @@
  *   data       identity + artifacts + restart persistence (no model call)
  *   execution  one Session input through the entry's own model binding; it is
  *              `blocked` while the personal-local entry reports `models`
- *              unavailable (A2 slice), instead of running elsewhere
+ *              unavailable, instead of running elsewhere
  *
  * Cloud/PostgreSQL contract comparison is a SEPARATE evidence section
  * (`--pg-contracts`): it migrates a throwaway TEST schema and records what
@@ -87,7 +87,7 @@ if (backendChoice.kind === 'blocked') {
   process.exit(3);
 }
 if (options.realModel) {
-  // Model binding in personal-local comes from the local catalog (A2), not
+  // Model binding in personal-local comes from the local catalog, not
   // from YAML: `config.models` is a standard-entry setting. Accepting a YAML
   // provider here would silently test nothing the product reads.
   console.log(
@@ -367,7 +367,7 @@ function renderConfig(layout, port) {
     'database: null',
     'artifacts: null',
     // Models are never configured through this file: the personal-local entry
-    // reads its local catalog (A2 slice), and `--real-model` is refused above.
+    // reads its local catalog, and `--real-model` is refused above.
     'models: null',
     ''
   ];

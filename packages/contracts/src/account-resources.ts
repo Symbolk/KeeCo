@@ -1,4 +1,32 @@
 import { z } from 'zod';
+import type { AssetPresentation, AssetText } from './asset-localization.js';
+
+export const enterpriseCapabilityKinds = ['agents', 'skills', 'plugins'] as const;
+export type EnterpriseCapabilityKind = (typeof enterpriseCapabilityKinds)[number];
+
+export interface AccountResourceCatalogEntry extends AssetPresentation {
+  id: string;
+  name: AssetText;
+  providerName?: AssetText | null;
+  source: { id: string; name: string; kind: string };
+}
+
+export interface AccountResourceCatalog {
+  models: AccountResourceCatalogEntry[];
+  agents: AccountResourceCatalogEntry[];
+  skills?: AccountResourceCatalogEntry[];
+  plugins?: AccountResourceCatalogEntry[];
+  workflows?: AccountResourceCatalogEntry[];
+  enterpriseCatalog?: Partial<
+    Record<
+      EnterpriseCapabilityKind,
+      {
+        denied?: string[];
+        unavailable?: string[];
+      }
+    >
+  >;
+}
 
 export const accountResourceActionSchema = z.enum([
   'catalog',

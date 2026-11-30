@@ -6,7 +6,7 @@ import { conversionProductName, conversionSkillKey } from '../identity.js';
 import { ConversionError, type ConversionJob, type ProductRef } from '../types.js';
 
 /**
- * Real `native` port over `@keeco/skills` (P21e round 2): the first-class
+ * Real `native` port over `@keeco/skills`: the first-class
  * skill-draft build path. It composes the real catalog calls — create the
  * skill under the deterministic `cvt-<alnum(jobId)>` key (conflict = replay
  * of the same deterministic create), then save the private draft with the

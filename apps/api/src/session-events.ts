@@ -447,7 +447,7 @@ export function registerSessionEventRoutes(
         message: '需要登录后使用会话。'
       });
     }
-    // Covers both the JSON page and the SSE subscription start (D14).
+    // Covers both the JSON page and the SSE subscription start.
     const denied = await applicationDenied(request, principal, ['sessions.read']);
     if (denied) return failure(request, reply, denied);
     const { sessionId } = request.params as { sessionId: string };

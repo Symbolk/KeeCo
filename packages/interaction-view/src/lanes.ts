@@ -1,5 +1,5 @@
 /**
- * Live-lane session state (WP06, design §12.1) — the transport-neutral core
+ * Live-lane session state — the transport-neutral core
  * behind the WSS route.
  *
  * One ViewLaneSession serves ONE client connection for ONE account. It parses
@@ -269,7 +269,7 @@ export class ViewLaneSession {
       resourceId: message.resourceId,
       admitted: true
     });
-    // Resume (A27): newest frame plus a missed marker, never a replay backlog.
+    // Resume: newest frame plus a missed marker, never a replay backlog.
     const snapshot = this.deps.hub.ring(message.resourceId)?.resume(message.cursor ?? null);
     if (snapshot && state.frames) {
       state.credit.offer(snapshot.frame.frameId);

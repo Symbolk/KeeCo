@@ -33,9 +33,9 @@ import { assertSqliteDriverShape, type SqliteDriverPort } from '@keeco/storage/d
 export interface MobileRunLedgerPorts {
   /** The neutral RunStore the rest of the runtime codes against. */
   readonly store: SqliteRunStore;
-  /** Call/intent/receipt authority (A04). */
+  /** Call/intent/receipt authority. */
   readonly ledger: SqliteRunLedgerPort;
-  /** Tool approval rows, polled by the host (A04/A02). */
+  /** Tool approval rows, polled by the host. */
   readonly approvals: SqliteRunToolApprovalPort;
 }
 

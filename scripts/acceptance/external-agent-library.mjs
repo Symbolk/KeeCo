@@ -190,14 +190,11 @@ try {
       report.nativeHistoryMessages = detail.session.nativeHistory.messages.length;
     }
     if (provider === 'deepseek-harness') {
-      const capabilities = await read('/api/v1/account/capability-authorizations');
-      const capability = capabilities.capabilities.find(
-        (entry) => entry.id === `external.${provider}.run`
-      );
-      assert.ok(capability?.registered);
-      const enabled = await context.request.post(`${origin}/api/v1/account/capability-settings`, {
+      const access = `/api/v1/external-agents/${provider}/enabled`;
+      const { revision } = await read(access);
+      const enabled = await context.request.post(origin + access, {
         headers: { origin },
-        data: { capability: capability.id, enabled: true, revision: capability.settingsRevision }
+        data: { enabled: true, revision }
       });
       assert.equal(enabled.status(), 200);
       const checked = await context.request.post(

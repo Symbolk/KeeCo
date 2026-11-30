@@ -30,7 +30,7 @@ const tpmLimitOf = (binding: AuthorizedNativeBinding): number | null => {
 };
 
 /**
- * Provider tpm pre-call gate (P12/B04): refuse BEFORE the provider call when
+ * Provider tpm pre-call gate: refuse BEFORE the provider call when
  * the tenant's provider token window is already over — a read-only peek, so
  * the gate never fabricates a consumed unit. When the backend cannot report
  * status the gate is skipped with a diagnosis (fail-visible, never silently
@@ -68,7 +68,7 @@ const spendLimitOf = (binding: AuthorizedNativeBinding): number | null => {
 };
 
 /**
- * Provider spend pre-call gate (P12/B04): the same read-only peek shape as
+ * Provider spend pre-call gate: the same read-only peek shape as
  * the tpm gate, over the tenant's provider spend window (micro-units, daily
  * sliding window). Already over the cap → refuse before the provider call; a
  * statusless backend → diagnosed skip, never a silent admission.
@@ -97,11 +97,11 @@ export async function enforceSpendGate(
 }
 
 /**
- * Provider spend post-call accounting (P12/B04): charge the call's METERED
+ * Provider spend post-call accounting: charge the call's METERED
  * cost (never a client claim) into the tenant's provider spend window, but
  * ONLY on a 'recorded' ledger outcome — a replayed requestId settles as
  * 'duplicate' and never re-charges the cap, so spend enforcement obeys the
- * same receipt idempotency as billing (V47). No pricing on record → null
+ * same receipt idempotency as billing. No pricing on record → null
  * cost → nothing to charge; an over-limit outcome refuses the NEXT call and
  * never falsifies the settled one. A cap-less provider gets the shared meter
  * back unwrapped.
@@ -173,7 +173,7 @@ export function createSpendCappedRecorder(
 }
 
 /**
- * Provider tpm post-call accounting (P12/B04): charge the call's real token
+ * Provider tpm post-call accounting: charge the call's real token
  * total into the tenant's provider window in one atomic weighted consume.
  * The settled result is ALWAYS propagated unchanged — the provider effect
  * already happened, so an over-limit outcome refuses the NEXT call, never

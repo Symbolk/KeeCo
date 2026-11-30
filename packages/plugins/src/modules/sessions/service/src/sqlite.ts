@@ -10,7 +10,7 @@ import { listedSessionSql } from './catalog-listing-sqlite.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 /**
- * Desktop-lite adapter for the unified Session domain (A03 T06). It implements
+ * Desktop-lite adapter for the unified Session domain. It implements
  * the same ports as PgSessionStore over the desktop's single SQLite owner.
  *
  * Run rows are NOT owned here: `agent_runs` belongs to the A04 run ledger. The
@@ -130,7 +130,7 @@ export type SessionRunBindingResult =
   | { outcome: 'run_already_bound'; sessionId: string };
 
 /**
- * Implemented by the desktop RunStore (A04). The failure outcomes are mapped
+ * Implemented by the desktop RunStore. The failure outcomes are mapped
  * to SessionError here so the port's error taxonomy stays in one place.
  */
 export interface SessionRunBindingPort {

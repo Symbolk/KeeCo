@@ -1,0 +1,8 @@
+{
+  "wechat": {
+    "exchange": {
+      "outbound": "messages.sendWechatMessage",
+      "inbound": "message-ingress.decodeWechatEvent"
+    }
+  }
+}

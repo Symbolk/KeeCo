@@ -25,7 +25,7 @@ import {
 import { validCodeArchive, validSvgPreview } from './document-archive.js';
 
 /**
- * Document Host callback surface (P14 batch 2), ported from the legacy Go
+ * Document Host callback surface, ported from the legacy Go
  * `document/transport/http` (host.go / invocation.go / host_preview.go),
  * mounted at /host/v1. Out-of-process editing plugins authenticate with the
  * short-lived bearer capability sealed by HostTokenSigner; every route

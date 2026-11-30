@@ -70,6 +70,43 @@
   font-weight: 500;
   color: var(--ant-color-text-secondary);
 }
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .keeco-sidebar-navigation--compact {
+    --keeco-sidebar-entry-indent: var(--keeco-space-8);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry {
+    min-height: var(--keeco-space-8);
+    padding-block: var(--keeco-space-1);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry:not([aria-current='page']) {
+    color: var(--keeco-color-text-secondary);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-body);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry.keeco-sidebar-link--nested {
+    padding-inline-start: var(--keeco-sidebar-entry-indent);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button.keeco-button.ant-btn {
+    --ant-btn-border-width: 0;
+    min-height: var(--keeco-space-8);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--disclosure.keeco-button.ant-btn {
+    gap: var(--keeco-space-2);
+    padding-inline-start: var(--keeco-space-2);
+    font-weight: var(--keeco-weight-medium);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--pagination.keeco-button.ant-btn {
+    padding: var(--keeco-space-1) var(--keeco-space-2);
+    color: var(--keeco-color-text-tertiary);
+    font-size: var(--keeco-font-label);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .keeco-sidebar-navigation--compact
+    .keeco-sidebar-item-button--pagination.keeco-button.ant-btn:not(:disabled):hover {
+    color: var(--keeco-color-text-body);
+  }
+}
 .keeco-sidebar-row {
   display: flex;
   align-items: center;

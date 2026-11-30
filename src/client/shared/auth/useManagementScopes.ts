@@ -4,7 +4,13 @@ import { MANAGEMENT_SESSION_EXPIRED } from '../api/credentialAudience';
 import type { AuthUser } from './AuthContext';
 import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 
-export type ManagementScope = { tenantId: string; userId: string; name: string; roles: string[] };
+export type ManagementScope = {
+  tenantId: string;
+  userId: string;
+  name: string;
+  roles: string[];
+  kind?: 'personal' | 'team' | 'organization';
+};
 
 /** Menu discovery uses the same live grants as management entry, never /me roles. */
 export function useManagementScopes(user: AuthUser | null) {

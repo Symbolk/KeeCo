@@ -1,7 +1,7 @@
 import { PluginPlatformError } from './types.js';
 
 /**
- * Bundle archive entry validation (P10): the path-safety predicate applied
+ * Bundle archive entry validation: the path-safety predicate applied
  * before any archive content is materialized. Mirrors the legacy rules —
  * every entry must be a clean relative POSIX path; traversal, absolute
  * paths, backslashes, NULs, drive letters and case-insensitive duplicates

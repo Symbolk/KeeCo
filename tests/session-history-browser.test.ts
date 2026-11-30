@@ -116,7 +116,7 @@ function transcript() {
 }
 
 async function openHistory(page: Page, alignPages = true, rows = transcript()) {
-  const reads: { end: number; start: number; firstRoundComplete: boolean }[] = [];
+  const reads: { end: number; start: number; bytes: number; firstRoundComplete: boolean }[] = [];
   let hold: { requested: () => void; released: Promise<void> } | undefined;
   await page.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -137,6 +137,7 @@ async function openHistory(page: Page, alignPages = true, rows = transcript()) {
       reads.push({
         end,
         start,
+        bytes: end - start,
         firstRoundComplete: rows.slice(start, end).some((row) => row.itemId === 'input:90')
       });
       if (hold && end < rows.length) {
@@ -289,6 +290,12 @@ it.each([false, true])(
       const requestsToQuestion = reads.findIndex((read) => read.firstRoundComplete) + 1;
       console.info('history first viewport', { alignPages, requestsToQuestion, ...bounds });
       expect(requestsToQuestion).toBe(alignPages ? 1 : 3);
+      if (alignPages) {
+        // Round 90 is 1 question + 95 tool steps + reply + settled = 98 rows. A
+        // round-aligned first read must carry the whole round in one page, not a
+        // fixed 40-item slice that truncates the question or the steps.
+        expect(reads[0]!.bytes).toBeGreaterThanOrEqual(98);
+      }
       expect(bounds.top).toBeGreaterThanOrEqual(-1);
       expect(bounds.bottom).toBeGreaterThanOrEqual(-1);
       await latest.getByText('第 90 轮回复', { exact: false }).first().waitFor();

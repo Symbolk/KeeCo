@@ -48,7 +48,7 @@ export function agentTurnSubmitKey(sessionKey: string, turnSeq: number): string 
 /**
  * Digest of the accepted prompt content for an agent-role turn (audit fact on
  * the protocol record). The RUN identity digest is the ledger's own domain —
- * it covers prompt, tools, principal AND the accepted-history digest (E01),
+ * it covers prompt, tools, principal AND the accepted-history digest,
  * and it is what makes same-key-different-history a conflict there.
  */
 export function agentTurnDigest(input: {

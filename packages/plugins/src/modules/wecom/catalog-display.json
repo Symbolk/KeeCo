@@ -1,0 +1,8 @@
+{
+  "wecom": {
+    "exchange": {
+      "outbound": "messages.sendWecomMessage",
+      "inbound": "message-ingress.decodeWecomEvent"
+    }
+  }
+}

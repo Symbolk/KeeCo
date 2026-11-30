@@ -263,3 +263,57 @@ it('local workflow HTTP: persistence, CAS, publication and owner boundaries', as
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// The list route surfaces per-workflow execution tallies through the `usage`
+// port; workflows without a tally omit the field (the client renders "尚未接入").
+it('local workflow HTTP: list surfaces per-workflow usage from the usage port', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-usage-route-'));
+  const db = await SqliteDatabase.open(join(root, 'usage-route.sqlite'));
+  const app = Fastify();
+  const actor = await ensureTestLocalOwner(db);
+  try {
+    const store = await SqliteAgentPlatformStore.open(db);
+    const service = new WorkflowAuthoringService(store);
+    const lifecycle = new WorkflowLifecycleService(store);
+    const requested: string[][] = [];
+    registerLocalWorkflowRoutes(app, {
+      db,
+      store,
+      service,
+      lifecycle,
+      resolveActor: async () => actor,
+      currentActor: async () => actor,
+      usage: async (_tenantId, workflowIds) => {
+        requested.push([...workflowIds]);
+        return new Map([[workflowIds[0]!, { total: 5, failed: 2, active: 1 }]]);
+      }
+    });
+    const spec = {
+      apiVersion: 'workflow.tlaic.io/v1alpha1',
+      kind: 'Workflow',
+      metadata: { key: 'usage-check', name: 'Usage check' },
+      graph: { nodes: [{ id: 'extract', kind: 'tool', name: 'Extract' }], controlEdges: [] },
+      triggerContract: { triggers: [{ id: 'manual', kind: 'manual' }] }
+    };
+    const created = await app.inject({
+      url: '/api/v1/workflows',
+      method: 'POST',
+      payload: { name: 'Usage check', spec, idempotencyKey: 'usage-create' }
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const workflowId = created.json().id as string;
+    const list = await app.inject({ url: '/api/v1/workflows', method: 'GET' });
+    expect(list.statusCode, list.body).toBe(200);
+    const rows = list.json() as Array<{ id: string; usage?: unknown }>;
+    expect(requested).toEqual([[workflowId]]);
+    expect(rows.find((row) => row.id === workflowId)?.usage).toEqual({
+      total: 5,
+      failed: 2,
+      active: 1
+    });
+  } finally {
+    await app.close();
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

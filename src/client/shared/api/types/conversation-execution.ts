@@ -105,7 +105,7 @@ export interface CollaborationRunOutputDeltaView {
   createdAt: string;
 }
 
-/** Per-agent (L1) usage: one step's folded billed share. */
+/** Per-agent usage: one step's folded billed share. */
 export interface CollaborationRunStepUsageView {
   tokens: number;
   costMicros: number;
@@ -125,7 +125,7 @@ export interface CollaborationRunUsageView {
   replans: number;
 }
 
-/** Per-call (L0) usage: one model call's billed split. */
+/** Per-call usage: one model call's billed split. */
 export interface CollaborationRunCallUsageView {
   promptTokens: number;
   completionTokens: number;

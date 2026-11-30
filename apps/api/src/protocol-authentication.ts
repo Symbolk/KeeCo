@@ -8,7 +8,7 @@ import type {
 } from '@keeco/model-gateway';
 
 /**
- * P01c C5 (+ round 2 §4/§5): `MachineCredentialAuthority` — the thin adapter
+ * P01c C5: `MachineCredentialAuthority` — the thin adapter
  * that turns a presented gateway bearer credential into a machine principal
  * for protocol boundaries (A2A/ACP/E01 consume this shape; they never touch
  * the key store themselves), plus the revalidation and long-run hand-over
@@ -155,7 +155,7 @@ export type CredentialReplacementDecision =
       readonly replacement: GatewayApiKeyView;
     }
   | {
-      /** Recoverable rejection: recorded, the run stays pending (plan §5). */
+      /** Recoverable rejection: recorded, the run stays pending. */
       readonly decision: 'rejected';
       readonly reason: string;
       readonly recorded: boolean;
@@ -188,7 +188,7 @@ function intersectDimensions(accountDim: readonly string[], keyDim: readonly str
 }
 
 /**
- * Bounded, sanitized authentication-failure log (plan §5): ids, codes and
+ * Bounded, sanitized authentication-failure log: ids, codes and
  * timestamps only — the presented token NEVER enters a record, and the ring
  * drops the oldest entry at capacity so a flood cannot grow it. This is
  * observability, not an authority: no decision reads it.
@@ -219,9 +219,9 @@ export class MachineCredentialFailureLog {
 }
 
 export function createMachineCredentialAuthority(deps: {
-  /** The one key authority (C2); already wired with the account reader. */
+  /** The one key authority; already wired with the account reader. */
   keys: Pick<GatewayKeyService, 'verify' | 'inspect' | 'verifyRotationLink'>;
-  /** Identity account facts, re-read per authentication (C1). */
+  /** Identity account facts, re-read per authentication. */
   accounts: ServiceAccountAuthority;
   /** Optional durable rejection recorder for the long-run hand-over. */
   governed?: Pick<GovernedGatewayKeyService, 'recordRotationLinkRejection'>;

@@ -186,10 +186,8 @@ describe('tagAccent（纯函数）', () => {
     expect(tagAccent({ colorHex: '', colorTheme: 'red' })).toBe('#f5222d');
   });
 
-  it('未知主题色时回退到系统主色（非空字符串）', () => {
-    const result = tagAccent({ colorHex: '', colorTheme: 'unknown' });
-    expect(typeof result).toBe('string');
-    expect(result).toBe('var(--keeco-color-primary)');
+  it.each(['system', 'primary', 'unknown'])('%s 使用共享标签色', (colorTheme) => {
+    expect(tagAccent({ colorHex: '', colorTheme })).toBe('var(--keeco-color-tag)');
   });
 });
 
@@ -198,8 +196,8 @@ describe('tagThemeLabel（纯函数）', () => {
     expect(tagThemeLabel({ colorHex: '#abc', colorTheme: 'red' })).toBe('自定义色');
   });
 
-  it('system 主题返回"系统主色"', () => {
-    expect(tagThemeLabel({ colorHex: '', colorTheme: 'system' })).toBe('系统主色');
+  it('system 主题返回"主题标签色"', () => {
+    expect(tagThemeLabel({ colorHex: '', colorTheme: 'system' })).toBe('主题标签色');
   });
 
   it('具名主题返回中文标签', () => {

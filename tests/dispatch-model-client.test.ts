@@ -1,7 +1,7 @@
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   InMemoryModelCatalogStore,
@@ -23,6 +23,7 @@ import {
   createContextPackManifest,
   parameterProfileDigest,
   type InvocationContext,
+  type ModelStreamDelta,
   type ModelGenerateRequest,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -131,7 +132,7 @@ async function makeCatalog(): Promise<{
 
 async function seed(
   service: ModelCatalogService,
-  provider: { baseUrl: string; apiKey: string; providerKey?: string }
+  provider: { baseUrl: string; apiKey: string; providerKey?: string; upstreamModelId?: string }
 ): Promise<void> {
   const created = await service.createProvider(ADMIN, {
     providerKey: provider.providerKey ?? 'loopback-main',
@@ -145,7 +146,7 @@ async function seed(
     providerId: created.id,
     modelId: 'gpt-loopback',
     legacyModelIds: [],
-    upstreamModelId: 'gpt-loopback-upstream',
+    upstreamModelId: provider.upstreamModelId ?? 'gpt-loopback-upstream',
     name: 'Loopback',
     protocol: 'openai.chat'
   });
@@ -211,6 +212,72 @@ const resolveDefault = async (store: ModelCatalogStore): Promise<string> => {
   if (!first) throw new Error('no enabled model in the harness catalog');
   return first.modelId;
 };
+
+it.each([
+  ['https://api.sophnet.com/v1', 'DeepSeek-Flash', true],
+  ['https://www.sophnet.com/api/open-apis/v1', 'sophnet/DeepSeek-Flash', true],
+  ['https://api.deepseek.com/v1', 'deepseek-flash', true],
+  ['https://proxy.example/v1', 'DeepSeek-Flash', false],
+  ['https://api.sophnet.com/v1', 'other-model', false]
+] as const)(
+  'uses the actual Chat route to decide thinking visibility (%s, %s)',
+  async (baseUrl, upstreamModelId, published) => {
+    const { store, service, credentials } = await makeCatalog();
+    await seed(service, { baseUrl, upstreamModelId, apiKey: 'fixture-key' });
+    const complete = Promise.withResolvers<void>();
+    const encode = (frame: object) =>
+      new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`);
+    const reasoning = '核对可用资料。';
+    const content = '结论';
+    const fetchImpl: typeof fetch = async (url, init) => {
+      expect(String(url)).toBe(`${baseUrl}/chat/completions`);
+      const body = JSON.parse(String(init?.body));
+      expect(body.model).toBe(upstreamModelId);
+      if (!body.stream)
+        return Response.json({
+          choices: [{ message: { content, reasoning_content: reasoning }, finish_reason: 'stop' }]
+        });
+      return new Response(
+        new ReadableStream({
+          async start(controller) {
+            controller.enqueue(encode({ choices: [{ delta: { reasoning_content: reasoning } }] }));
+            await complete.promise;
+            controller.enqueue(
+              encode({ choices: [{ delta: { content }, finish_reason: 'stop' }] })
+            );
+            controller.close();
+          }
+        }),
+        { headers: { 'content-type': 'text/event-stream' } }
+      );
+    };
+    const client = createDispatchModelClient({
+      store,
+      credentials,
+      policy: new TenantScopeModelAccessPolicy(store),
+      fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+      resolveDefaultIdentifier: resolveDefault,
+      fetchImpl
+    });
+    const input = { transcript: [{ role: 'user' as const, content: '整理资料。' }], tools: [] };
+    const deltas: ModelStreamDelta[] = [];
+    const result = client.generate({
+      ...input,
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    const thinking = { reasoning, ...(published ? { reasoningSummary: reasoning } : {}) };
+    try {
+      await vi.waitFor(() => expect(deltas).toEqual([thinking]));
+    } finally {
+      complete.resolve();
+    }
+    const expected = { content, finishReason: 'stop', toolCalls: [], ...thinking };
+    expect(await result).toEqual(expected);
+    expect(deltas).toEqual([thinking, { text: content }]);
+    expect(await client.generate(input)).toEqual(expected);
+  }
+);
 
 describe('dispatch model client: sealed semantics verified at the final resolution (round-4 defect 3)', () => {
   it.each(['same', 'copied', 'changed-principal'] as const)(

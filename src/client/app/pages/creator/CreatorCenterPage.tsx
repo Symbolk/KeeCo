@@ -261,7 +261,7 @@ export function CreatorCenterPage() {
     staleTime: 0,
     retry: false
   });
-  const skills = useSkillRegistry(!!user, scope, undefined, '');
+  const skills = useSkillRegistry(!!user, scope, '');
   const plugins = useQuery({
     queryKey: ['creator-works-plugins', authSubjectId(user), user?.tenantId],
     enabled: !!user,
@@ -501,7 +501,9 @@ export function CreatorCenterPage() {
             title={copy(term ? '没有匹配的结果' : kind ? kindEmpty[kind] : '还没有作品')}
             actions={
               term ? (
-                <Button onClick={() => change({ q: null })}>{copy('清除筛选')}</Button>
+                <Button type="text" onClick={() => change({ q: null })}>
+                  {copy('清除筛选')}
+                </Button>
               ) : (
                 <CreateMenu
                   onCreateSkill={createSkill}

@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { queryClient } from './queryClient';
 import { apiGet } from '../shared/api/client';
@@ -51,4 +51,24 @@ it('retains bounded native readiness retries because that path has no HTTP recov
   await vi.advanceTimersByTimeAsync(1000);
   expect(await result).toEqual({ ready: true });
   expect(queryFn).toHaveBeenCalledTimes(2);
+});
+
+it('can read the native owner while the WebView is offline', async () => {
+  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+  vi.resetModules();
+  const { queryClient: mobileClient } = await import('./queryClient');
+  onlineManager.setOnline(false);
+  try {
+    expect(mobileClient.getDefaultOptions().queries?.networkMode).toBe('always');
+    const read = vi.fn(async () => ({ projects: [] }));
+    await expect(
+      mobileClient.fetchQuery({ queryKey: ['projects'], queryFn: read })
+    ).resolves.toEqual({
+      projects: []
+    });
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    mobileClient.clear();
+    onlineManager.setOnline(true);
+  }
 });

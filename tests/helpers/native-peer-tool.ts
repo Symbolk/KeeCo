@@ -152,8 +152,7 @@ export async function invokeNativePeerTool(
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     if (host.installationId)
       capabilities.push(
         ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))
@@ -164,21 +163,6 @@ export async function invokeNativePeerTool(
     );
     expect(allowed).toHaveLength(names.length + 1);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
-    const configurable = allowed.filter(
-      (capability: { defaultAllowed: boolean; provider?: { kind: string } }) =>
-        !capability.defaultAllowed && capability.provider?.kind !== 'plugin'
-    );
-    if (!host.installationId && configurable.length)
-      await call('POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: configurable.map(
-          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          })
-        )
-      });
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       'POST',

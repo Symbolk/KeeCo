@@ -11,7 +11,7 @@ declare module '@keeco/cordis' {
 }
 
 /**
- * The single SQLite owner composition (T02). Every local profile (desktop-lite,
+ * The single SQLite owner composition. Every local profile (desktop-lite,
  * personal-local) mounts THIS module — never a second SqliteDatabase.open of
  * the same file — so the OS owner lock, command queue, domain migrations and
  * logical coordination keys all live in one process-wide authority.

@@ -332,7 +332,7 @@ export async function runCodingAcceptance(
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.id });
     const internal = await call<{
       capabilities: { id: string; registered: boolean; defaultAllowed: boolean }[];
-    }>('GET', '/api/v1/account/capability-authorizations');
+    }>('GET', '/api/v1/account/permission-activity');
     check(
       'session bookkeeping capabilities available',
       ['tools.load', 'agent.result', 'agent.plan', 'agent.finish'].every((id) =>

@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 
 /**
- * Service-account domain types (P01c), ported from the legacy gateway
+ * Service-account domain types, ported from the legacy gateway
  * governance contract (`internal/modules/gateway`):
  *
  * - A service account is a tenant-scoped machine identity. It owns NO
@@ -35,7 +35,7 @@ export interface ServiceAccountRecord {
   readonly workspaceScope: readonly string[];
   readonly ipAllowlist: readonly string[];
   /**
-   * Optimistic-concurrency counter (P01c round 2, plan §2.1): 1 at create,
+   * Optimistic-concurrency counter: 1 at create,
    * +1 per committed update. Consumers compare revisions to detect that the
    * facts behind an accepted authorization changed; it never gates by itself.
    */
@@ -45,7 +45,7 @@ export interface ServiceAccountRecord {
 }
 
 /**
- * Owner liveness fact for machine revalidation (plan §4). `status` is the
+ * Owner liveness fact for machine revalidation. `status` is the
  * owner USER's status; 'missing' means the owner no longer resolves inside
  * the account's tenant (deleted user, or the legacy import quarantined the
  * row) — a service account without a live owner fails revalidation.

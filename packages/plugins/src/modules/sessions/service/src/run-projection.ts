@@ -8,7 +8,7 @@ import { inputEventIdentity } from './input-event-identity.js';
  * NO state — every write goes through the existing session/admission stores,
  * and every event is idempotent by source event id (`run:{runId}:…`), so a
  * crash between the ledger write and this projection heals on the next pass
- * and a replay projects nothing new (R02/R03/R05).
+ * and a replay projects nothing new.
  */
 
 /** Terminal run facts as the execution authority reports them. */
@@ -163,9 +163,9 @@ export class SessionRunProjection {
   /**
    * `run.settled` plus the evidence convergence a settlement implies:
    * - the input this run claimed walks the FULL chain (runtime_received →
-   *   applied → processed) — never a shortcut that fakes processing (R05);
+   *   applied → processed) — never a shortcut that fakes processing;
    * - steer-pending inputs aimed at this run can never apply — they settle as
-   *   queued for the next turn with their original authority (S06/T3);
+   *   queued for the next turn with their original authority;
    * - a steer this run ADOPTED (delivered into the fenced input protocol)
    *   completes with the run: the settlement accounts for every delivered
    *   input, so its evidence converges instead of dangling forever;

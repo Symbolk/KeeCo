@@ -1,3 +1,5 @@
+import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { enableProviderModels, enableProviderModelsSchema } from './enable-provider-models.js';
 import { registerModelVideoManagementRoutes } from './model-video-management.js';
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
@@ -40,6 +42,7 @@ export interface ModelCatalogRouteOptions {
   ) => Promise<import('@keeco/model-gateway').ModelSourceAuthor | undefined>;
   /** Real inference through the composition's authorized, metered gateway. */
   checkModel?: (actor: CatalogActor, identifier: string, signal: AbortSignal) => Promise<void>;
+  canEnableProviderModels?: (actor: CatalogActor, granting: boolean) => Promise<boolean>;
   validateGrantSubject?: (
     actor: CatalogActor,
     scope: 'tenant' | 'team' | 'user',
@@ -93,9 +96,12 @@ function envelope<T>(
 
 /**
  * Legacy discovery envelope: items under both `data` and the `models` compat
- * alias, plus the provider-discovery pagination block (single probe page).
+ * alias, plus the provider-discovery pagination block.
  */
-function discoveryPayload(models: readonly DiscoveredModel[]): {
+function discoveryPayload(
+  models: readonly DiscoveredModel[],
+  pageSizes: readonly number[]
+): {
   data: unknown[];
   models: unknown[];
   pagination: {
@@ -124,8 +130,8 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     data: rows,
     models: rows,
     pagination: {
-      pageSize: rows.length,
-      pagesFetched: 1,
+      pageSize: pageSizes[0] ?? rows.length,
+      pagesFetched: pageSizes.length || 1,
       modelsFetched: rows.length,
       total: rows.length,
       hasMore: false,
@@ -471,15 +477,18 @@ export function registerModelCatalogRoutes(
     onPOSTModelProvidersDelete
   );
 
+  const discover = async (who: CatalogActor, id: string, protocol?: LanguageProtocol) => {
+    const pageSizes: number[] = [];
+    const models = await service.discoverModels(who, id, protocol, (size) => pageSizes.push(size));
+    return discoveryPayload(models, pageSizes);
+  };
+
   const onPOSTModelProvidersDiscoverModels: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
     if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
     const body = parseBody(discoverModelsSchema, request, reply);
     if (!body) return reply;
-    return handle(request, reply, async () => {
-      const models = await service.discoverModels(who, body.providerId, body.protocol);
-      return discoveryPayload(models);
-    });
+    return handle(request, reply, () => discover(who, body.providerId, body.protocol));
   };
   app.post(
     '/api/v1/model-providers/discover-models',
@@ -492,15 +501,51 @@ export function registerModelCatalogRoutes(
     onPOSTModelProvidersDiscoverModels
   );
 
+  if (options.canEnableProviderModels && options.validateGrantSubject) {
+    const { canEnableProviderModels, validateGrantSubject } = options;
+    const enable =
+      (requireTeam: boolean): RouteHandlerMethod =>
+      async (request, reply) => {
+        const who = await actor(request);
+        const schema = requireTeam
+          ? enableProviderModelsSchema.required({ teamId: true })
+          : enableProviderModelsSchema;
+        const body = parseBody(schema, request, reply);
+        if (!body) return reply;
+        return handle(request, reply, async () => {
+          if (
+            who.managementScope !== 'platform' ||
+            !who.admin ||
+            (request.query as QueryParams).enterpriseId !== who.tenantId ||
+            !(await canEnableProviderModels(who, Boolean(body.teamId)))
+          )
+            throw new CatalogError(
+              'modelhub_unauthorized',
+              403,
+              body.teamId
+                ? '需要本企业的模型管理和团队模型授权权限。'
+                : '需要本企业的模型管理权限。'
+            );
+          if (body.teamId && !(await validateGrantSubject(who, 'team', body.teamId)))
+            throw new CatalogError('modelhub_invalid_request', 400, '请选择本企业的有效团队。');
+          const sourceAuthor = await options.sourceAuthor?.(request, who);
+          return enableProviderModels(service, sourceAuthor ? { ...who, sourceAuthor } : who, body);
+        });
+      };
+    app.post('/api/v1/model-providers/enable', { preValidation: mapCatalogQuery() }, enable(false));
+    app.post(
+      '/api/v1/model-providers/enable-for-team',
+      { preValidation: mapCatalogQuery() },
+      enable(true)
+    );
+  }
+
   const onPOSTModelProvidersModelsCheck: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);
     if (who.managementScope === 'platform' && !requireAdmin(who, request, reply)) return reply;
     const id = requireQueryId(request, reply, 'id');
     if (!id) return reply;
-    return handle(request, reply, async () => {
-      const models = await service.discoverModels(who, id);
-      return discoveryPayload(models);
-    });
+    return handle(request, reply, () => discover(who, id));
   };
   app.post(
     '/api/v1/model-providers/models/check',

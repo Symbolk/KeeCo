@@ -698,6 +698,11 @@ for (const [kind, label] of [
   ])
     copy[`${kind}-authoring.${operation}`] = [action!, summary!];
 }
+/** Shown to people when an operation declares no copy of its own. It names no
+ * purpose, so it is kept out of model-facing descriptions and discovery text. */
+export const UNDECLARED_CAPABILITY_DESCRIPTION =
+  '使用已安装工具提供的能力；调用时仍需满足资源权限和当前会话规则。';
+
 export function capabilityPresentation(
   id: string,
   display?: Omit<AssetLocalization, 'summary'> & {
@@ -719,7 +724,7 @@ export function capabilityPresentation(
     title: display
       ? `${localizedAssetField(display, 'provider')} · ${localizedAssetField(display, 'operation')}`
       : '扩展工具',
-    description: '使用已安装工具提供的能力；调用时仍需满足资源权限和当前会话规则。'
+    description: UNDECLARED_CAPABILITY_DESCRIPTION
   };
 }
 

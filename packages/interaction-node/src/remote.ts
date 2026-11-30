@@ -85,7 +85,7 @@ export class NodeRemoteLink {
     this.options = { now: () => Date.now(), newId: newEntityId, ...options };
   }
 
-  /** Attach the (already authenticated) channel; grants the initial freshness window and reports journal state (§14 step 5). */
+  /** Attach the (already authenticated) channel; grants the initial freshness window and reports journal state. */
   attach(transport: NodeLinkTransport, nowMs?: number): void {
     this.transport = transport;
     if (nowMs !== undefined) this.lastQualificationMs = nowMs + this.options.freshnessMs;
@@ -114,7 +114,7 @@ export class NodeRemoteLink {
   /**
    * Freshness watchdog input: whether the link may still admit NEW commands.
    * Fail closed on no-qualification-yet, expired qualification or detached
-   * transport — a disconnect is treated exactly like lost freshness (§14).
+   * transport — a disconnect is treated exactly like lost freshness.
    */
   admitsNewCommands(): boolean {
     if (this.transport === null) return false;
@@ -193,12 +193,12 @@ export class NodeRemoteLink {
     if (read.lookup.argsDigest !== undefined && read.lookup.argsDigest !== envelope.argsDigest)
       return { handled: false, refusal: { kind: 'digest_conflict' } };
     if (read.lookup.effect) {
-      // Duplicate command (A10): retransmit the stored receipt — never re-execute.
+      // Duplicate command: retransmit the stored receipt — never re-execute.
       this.send({ type: 'receipt', receipt: receiptFromEffect(read.lookup.effect), key });
       return { handled: true };
     }
     if (read.lookup.accepted) {
-      // Crash window (A09): accepted but never settled — the effect is
+      // Crash window: accepted but never settled — the effect is
       // unknown, so no re-execution. Surface `unknown` under the SAME
       // operation id and leave settlement to reconcile.
       this.send({

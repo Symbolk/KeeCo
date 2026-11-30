@@ -13,7 +13,7 @@
  * previously dropped at this boundary — spread silently bypassed the missing
  * deps field).
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describe skips silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';

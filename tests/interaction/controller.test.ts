@@ -10,7 +10,7 @@ import { DeterministicProvider, SimulatedCrashError } from './helpers/determinis
 import { activateAction, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP03 steps 4–6 — the operation queue (§9.3, A08/A09/A10):
+ * WP03 steps 4–6 — the operation queue:
  * dedupe by (authorityDomain, nodeId, invocationId) bound to one args digest;
  * pre-dispatch recheck inside the claim; the executing marker written before
  * the provider call; stop writes the tombstone first and reports in-flight
@@ -294,7 +294,7 @@ describe('WP03 operation controller', () => {
       resourceId: resource.id,
       states: ['executing']
     });
-    // The interrupted op is NOT rewritten to "not executed" (§9.4).
+    // The interrupted op is NOT rewritten to "not executed".
     expect(inFlightRow).toHaveLength(1);
     expect(inFlightRow[0]?.state).toBe('executing');
   });

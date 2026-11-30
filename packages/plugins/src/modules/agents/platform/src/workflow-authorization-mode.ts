@@ -1,7 +1,7 @@
 import { AgentPlatformError } from './types.js';
 
 /**
- * Workflow capability authorization mode (P12c batch 6). Port of the legacy
+ * Workflow capability authorization mode. Port of the legacy
  * `WorkflowCapabilityAuthorizationModeController`: a process-level control
  * plane for the runtime boundary. The deployment supplies the initial value
  * (validated YAML `workflowRuntime.authorizationMode`); an authorized operator

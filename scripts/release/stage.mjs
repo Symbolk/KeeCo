@@ -25,7 +25,7 @@
  * What this cannot do, honestly: it does not produce the plan. The plan is the
  * release engineer's statement of the exact runtime tarball and production
  * closure; pinning it (`npm ci` output + runtime tarball digest) requires the
- * network and stays with the real staging step (H02). Apple/Windows code
+ * network and stays with the real staging step. Apple/Windows code
  * signing, notarization and the update host remain external — see
  * `apps/desktop/host-support.json` and `verify-package.mjs`.
  *

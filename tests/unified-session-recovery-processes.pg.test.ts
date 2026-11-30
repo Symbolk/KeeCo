@@ -7,7 +7,7 @@
  * crash drills run in the US14 verification phase; this is the schema-level
  * twin of those drills.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the suite skips silently without .local/test-database.yaml.
  */
 import { createHash, randomBytes } from 'node:crypto';

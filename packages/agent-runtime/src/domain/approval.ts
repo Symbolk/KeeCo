@@ -176,7 +176,7 @@ export function approvalDigest(run: RunRecord, call: CallRecord): string {
 // Legacy port name retained; authorization-required is a mandatory ask, never a waiver.
 export type ApprovalWaiver =
   | 'session-owned'
-  | 'persistent-grant'
+  | 'resource-authorized'
   | 'authorization-required'
   | 'authorization-denied'
   | 'confirmation-required';
@@ -234,10 +234,8 @@ export function createCallApproval(
     toolPermissionRule({ mode, sideEffect: call.sideEffect }) === 'allow'
   )
     return null;
-  if (rule === 'allow' && waiver !== 'persistent-grant') return null;
-  // A persistent grant is a prior authorization for this exact call. It
-  // satisfies the mode's confirmation and remains re-checkable at dispatch.
-  if (disposition === 'allow' || waiver === 'persistent-grant')
+  if (rule === 'allow' && waiver !== 'resource-authorized') return null;
+  if (disposition === 'allow' || waiver === 'resource-authorized')
     return {
       requestDigest: approvalDigest(run, call),
       status: 'approved',

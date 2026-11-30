@@ -8,7 +8,7 @@ import { expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgRunStore } from '@keeco/agent-runtime';
+import { buildExecutionBinding, PgRunStore } from '@keeco/agent-runtime';
 import { PgRunToolApprovalPort } from '@keeco/plugin-platform';
 import {
   CapabilityPermissions,
@@ -67,6 +67,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       };
       const definitions = [
         'permission.read',
+        'catalog.consult',
         'external.codex.run',
         'organization.people.search'
       ].map((id) => ({
@@ -90,6 +91,10 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const store = new PgRunStore(pool);
       const approvals = new PgRunToolApprovalPort(pool);
       const runId = newEntityId();
+      const budget = { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
+      const candidate = { kind: 'skill' as const, id: newEntityId(), digest: '1'.repeat(64) };
+      const consultation = { kind: candidate.kind, id: candidate.id, task: 'Check these figures.' };
+      const tools = ['permission.read', 'catalog.consult'];
       await store.submitRun({
         runId,
         taskId: newEntityId(),
@@ -99,9 +104,28 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         idempotencyKey: runId,
         idempotencyDigest: runId,
         prompt: 'policy-only',
-        tools: [],
-        budget: { maxCalls: 10, maxAttemptsPerCall: 1, runDeadlineMs: 120000 },
-        binding: null,
+        tools,
+        budget,
+        binding: buildExecutionBinding({
+          principal,
+          agent: null,
+          model: null,
+          tools: tools.map((capability) => ({
+            capability,
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          })),
+          skills: [],
+          catalogCandidates: [candidate],
+          budget,
+          targetRequirements: {
+            networkPolicy: null,
+            deploymentTarget: null,
+            sandboxProvider: null
+          },
+          compilerVersion: '1'
+        }),
         principal,
         history: null,
         now: new Date(),
@@ -114,145 +138,49 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           runId,
           runtimeSessionId: `session:${runId}`,
           callId,
-          toolName: 'permission.read',
+          toolName: 'catalog.consult',
           argumentsDigest: 'a'.repeat(64),
-          argumentsJson: '{}',
-          reason: 'delegation',
+          argumentsJson: JSON.stringify(consultation),
+          reason: 'delegation-required',
           writerFence: 'isolated',
           expiresAt: new Date(Date.now() + 90000)
         });
-        return (await permissions.offer((await store.getRun(runId))!, 'permission.read', {}))!;
+        return (await permissions.offer(run, 'catalog.consult', consultation))!;
       };
-      const taskOffer = await pending('task-call');
-      const task = await permissions.remember(
-        run,
-        'task-call',
-        'a'.repeat(64),
-        principal,
-        permissionDigest(taskOffer),
-        true
-      );
-      expect(
-        await permissions.remember(
-          run,
-          'task-call',
-          'a'.repeat(64),
-          principal,
-          permissionDigest(taskOffer),
-          true
-        )
-      ).toEqual(task);
-      expect(await permissions.allows(auth, taskOffer, run, { different: 'arguments' })).toBe(true);
-      expect(await permissions.allows(auth, taskOffer, { ...run, id: newEntityId() }, {})).toBe(
-        false
-      );
-      expect(
-        await permissions.allows(
-          auth,
-          taskOffer,
-          {
-            ...run,
-            binding: {
-              ...run.binding,
-              tools: run.binding?.tools ?? [],
-              agent: { agentId: newEntityId(), installationId: newEntityId() }
-            } as never
-          },
-          {}
-        )
-      ).toBe(false);
-      const longOffer = await pending('long-call');
-      // A real storage failure inside the transaction must leave the request pending.
+      const taskOffer = await pending('scoped-consult');
+      const approveTask = (offerDigest = permissionDigest(taskOffer)) =>
+        permissions.approveTask(run, 'scoped-consult', 'a'.repeat(64), principal, offerDigest);
+      expect(taskOffer.canAllowTask).toBe(true);
+      expect(await permissions.allows(auth, taskOffer, run, consultation)).toBe(false);
+      await expect(approveTask('bad offer')).rejects.toThrow('permission_offer_changed');
       await pool.query(`CREATE FUNCTION reject_permission_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated event failure'; END $$;
-      CREATE TRIGGER reject_permission_event BEFORE INSERT ON account_capability_setting_events FOR EACH ROW EXECUTE FUNCTION reject_permission_event();`);
-      await expect(
-        permissions.remember(
-          run,
-          'long-call',
-          'a'.repeat(64),
-          principal,
-          permissionDigest(longOffer)
-        )
-      ).rejects.toThrow('isolated event failure');
+      CREATE TRIGGER reject_permission_event BEFORE INSERT ON capability_permission_decisions FOR EACH ROW EXECUTE FUNCTION reject_permission_event();`);
+      await expect(approveTask()).rejects.toThrow('isolated event failure');
+      expect((await approvals.listApprovals(runId))[0]?.status).toBe('pending');
       expect(
-        (await approvals.listApprovals(runId)).find((r) => r.callId === 'long-call')?.status
-      ).toBe('pending');
+        (await pool.query('SELECT id FROM capability_task_delegations WHERE run_id=$1', [runId]))
+          .rows
+      ).toEqual([]);
+      await pool.query('DROP TRIGGER reject_permission_event ON capability_permission_decisions');
+      const saved = await approveTask();
+      expect(await approveTask()).toEqual(saved);
+      expect(await permissions.allows(auth, taskOffer, run, consultation)).toBe(true);
       expect(
-        (
-          await pool.query(
-            'SELECT * FROM capability_permission_decisions WHERE run_id=$1 AND call_id=$2',
-            [runId, 'long-call']
-          )
-        ).rows
-      ).toHaveLength(0);
-      expect((await permissions.contexts(auth, 'permission.read')).configured).toBe(false);
-      await pool.query('DROP TRIGGER reject_permission_event ON account_capability_setting_events');
-      const saved = await permissions.remember(
-        run,
-        'long-call',
-        'a'.repeat(64),
-        principal,
-        permissionDigest(longOffer)
-      );
+        await permissions.allows(auth, taskOffer, run, { ...consultation, task: 'Other data' })
+      ).toBe(false);
+      const otherRun = { ...run, id: newEntityId() };
+      expect(await permissions.allows(auth, taskOffer, otherRun, consultation)).toBe(false);
+      await permissions.revokeTaskDelegation(auth, saved.id, 'scoped-consult');
       expect(
-        await permissions.remember(
-          run,
-          'long-call',
-          'a'.repeat(64),
-          principal,
-          permissionDigest(longOffer)
-        )
-      ).toEqual(saved);
-      expect(
-        await permissions.allows(
-          auth,
-          (await permissions.offer(run, 'permission.read', {}))!,
-          { ...run, id: newEntityId() },
-          {}
-        )
-      ).toBe(true);
-      expect((await permissions.contexts(auth, 'permission.read', 'external:codex')).mode).toBe(
-        'unset'
-      );
-      // Revoking an older grant must not erase a later explicit setting.
-      const snapshot = await permissions.snapshot(auth);
-      const entry = snapshot.capabilities.find((c) => c.id === 'permission.read')!;
-      await permissions.setMode(
-        auth,
-        {
-          capability: entry.id,
-          definitionDigest: entry.definitionDigest,
-          revision: entry.settingsRevision
-        },
-        'deny'
-      );
-      await permissions.revoke(auth, saved.id, saved.revision);
-      expect((await permissions.contexts(auth, 'permission.read')).mode).toBe('deny');
-      expect(
-        await permissions.offer(
-          { ...run, input: { ...run.input, approvalMode: 'full_access' } },
-          'permission.read',
-          {}
-        )
-      ).toBeNull();
-      const disabled = (await permissions.snapshot(auth)).capabilities.find(
-        (c) => c.id === 'permission.read'
-      )!;
-      await permissions.setMode(
-        auth,
-        {
-          capability: disabled.id,
-          definitionDigest: disabled.definitionDigest,
-          revision: disabled.settingsRevision
-        },
-        'unset'
-      );
+        await permissions.allows(auth, taskOffer, run, consultation, undefined, 'scoped-consult')
+      ).toBe(false);
       await pending('refused-call');
       await permissions.reject(run, 'refused-call', 'a'.repeat(64), principal);
       expect(
         (await approvals.listApprovals(runId)).find((r) => r.callId === 'refused-call')?.status
       ).toBe('rejected');
-      expect(await permissions.offer(run, 'permission.read', {})).toBeNull();
+      expect(await permissions.offer(run, 'catalog.consult', consultation)).toBeNull();
+      expect(await permissions.offer(run, 'permission.read', {})).not.toBeNull();
       const tenant = newEntityId(),
         member = newEntityId();
       await pool.query(

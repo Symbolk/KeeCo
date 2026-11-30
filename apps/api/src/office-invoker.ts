@@ -30,7 +30,7 @@ export type {
 
 /**
  * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —
- * the same deployment identity the first-party authorizer pins (B03/V86).
+ * the same deployment identity the first-party authorizer pins.
  */
 export const OFFICE_HTTP_INSTALLATION = OFFICE_DEPLOYMENT_INSTALLATION;
 

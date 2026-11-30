@@ -2,7 +2,7 @@ import { newEntityId } from '@keeco/ids';
 import type { AcquireLeaseInput, InteractionStore, LeaseMode, LeaseRecord } from './store.js';
 
 /**
- * Lease manager (WP03, design §9.2) — one writable control lease per
+ * Lease manager — one writable control lease per
  * activation, surface exclusivity decided in the store transaction, fences
  * raised by revoke (never by voluntary release). Managers add the audit
  * events; all exclusivity truth lives in the store.
@@ -48,7 +48,7 @@ export class LeaseManager {
       },
       new Date()
     );
-    // First lease on a `ready` resource marks it `active` (§9.1).
+    // First lease on a `ready` resource marks it `active`.
     const resource = await this.store.getResource(input.resourceId);
     if (resource?.status === 'ready')
       await this.store.transitionResource(

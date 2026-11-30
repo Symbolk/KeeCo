@@ -15,7 +15,7 @@
  * E3: import the remote session first (the desktop's `imports` step — the
  *    SAME authorizer method the composition calls, no second path), then a
  *    survivor-'remote' claim retires the local side and repairs the default
- *    pointer (I02): three receipts, one history row, merged status, revoked
+ *    pointer: three receipts, one history row, merged status, revoked
  *    sessions, unusable:merged credential, pointer on the survivor.
  * E4: a refused authorization stops the channel — executor zero calls, zero
  *    merge rows.

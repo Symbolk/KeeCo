@@ -1,5 +1,5 @@
 /**
- * Live-frame channel state (WP06, design §12.1).
+ * Live-frame channel state.
  *
  * Frames are BOUNDED binary payloads produced by the frame SOURCE — the
  * runner that owns the browser (its CDP session), never a viewer. The ring
@@ -7,11 +7,11 @@
  * consumer that falls behind gets frame DROPS (keep-latest), never an
  * unbounded queue. The frame sequence doubles as the reconnect cursor: a
  * viewer resuming with an old cursor gets the newest frame plus a
- * missed-frames marker, not a replay backlog (A27).
+ * missed-frames marker, not a replay backlog.
  *
  * Frame `revision` is the VIEW revision: it moves on zoom, scroll offset,
  * tab switch — anything that changes what the pixels mean. The coordinate
- * `transformRevision` (§8.4) moves only when the pixel→logical mapping
+ * `transformRevision` moves only when the pixel→logical mapping
  * changes (resize/rotation/DPI); quoting a stale one in an action is the
  * input layer's refusal, not this module's.
  */

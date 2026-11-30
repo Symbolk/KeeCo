@@ -1,6 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
 
 export type WorkflowExecutionStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** Per-workflow execution tallies for the workflow list. `active` counts
+ *  non-terminal rows (pending + running); `failed` counts terminal failures. */
+export interface WorkflowExecutionUsage {
+  total: number;
+  failed: number;
+  active: number;
+}
 export interface WorkflowExecutionRecord {
   id: string;
   tenantId: string;
@@ -74,6 +82,12 @@ export interface WorkflowExecutionStore {
   ): Promise<WorkflowExecutionRecord[]>;
   findDelivery(tenantId: string, deliveryKey: string): Promise<WorkflowExecutionRecord | null>;
   countSubtasks(tenantId: string, parentRunId: string): Promise<number>;
+  /** Tally executions per workflow for a bounded set of workflow ids. Ids with
+   *  no executions are absent from the map; callers treat that as zero. */
+  usageByWorkflow(
+    tenantId: string,
+    workflowIds: readonly string[]
+  ): Promise<Map<string, WorkflowExecutionUsage>>;
   claimPending(input: {
     workerId: string;
     now?: Date;

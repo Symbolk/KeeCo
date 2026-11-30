@@ -183,7 +183,6 @@
     "src/client/shared/capabilities/capabilities.css": "src/client/app/plugins/capabilities/capabilities.css",
     "src/client/shared/capabilities/capabilityCopy.test.ts": "src/client/app/plugins/capabilities/capabilityCopy.test.ts",
     "src/client/shared/capabilities/capabilityCopy.ts": "src/client/app/plugins/capabilities/capabilityCopy.ts",
-    "src/client/shared/capabilities/capabilityDetails.ts": "src/client/app/plugins/capabilities/capabilityDetails.ts",
     "src/client/shared/host/connectionsActions.test.ts": "packages/plugins/src/modules/connections/client/host/connectionsActions.test.ts",
     "src/client/shared/host/connectionsActions.ts": "packages/plugins/src/modules/connections/client/host/connectionsActions.ts",
     "src/client/shared/host/connectionsStatus.test.ts": "packages/plugins/src/modules/connections/client/host/connectionsStatus.test.ts",

@@ -4,7 +4,7 @@
 // or by ID prefix rule, in that priority order.
 //
 // Constraints enforced by the validator:
-// - this batch (M01a) may propose retirement ('retire-proposed') but never
+// - this batch may propose retirement ('retire-proposed') but never
 //   approve it ('retired');
 // - an existing same-name package in KeeCo is never sufficient evidence
 //   that an asset migrated — status stays at 'discovered'/'mapped' until the

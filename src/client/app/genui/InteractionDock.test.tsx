@@ -37,7 +37,7 @@ const request: ApprovalRequest = {
   target: '季度报告.docx',
   category: 'edit',
   mode: 'on_demand',
-  reason: '将执行所列修改。仅授权本次调用，不会开启持续授权。',
+  reason: '将执行所列修改。',
   changes: ['替换文字：“旧标题” → “新标题”'],
   more: 2
 };
@@ -192,7 +192,8 @@ describe('InteractionDock', () => {
         }}
       />
     );
-    fireEvent.click(await screen.findByRole('button', { name: '仅本次允许' }));
+    await waitFor(() => expect(screen.queryByText('正在读取授权选项…')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
     expect((await screen.findByRole('alert')).textContent).toContain('这项确认已失效');
   });
   it('renders nothing when nothing waits on the user', () => {
@@ -439,7 +440,7 @@ it('keeps multiline Enter as a newline and locks a successful answer until proje
   expect(onAnswer.mock.calls[0][0][0].answer).toBe('第一行\n第二行');
 });
 
-it('keeps refusal available while options load and does not offer approval after a read failure', async () => {
+it('keeps single-call decisions available while task options load and after a read failure', async () => {
   let fail!: (error: Error) => void;
   api.get.mockImplementationOnce(
     () =>
@@ -457,14 +458,15 @@ it('keeps refusal available while options load and does not offer approval after
     />
   );
   expect(screen.getByRole('status').textContent).toBe('正在读取授权选项…');
-  expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
+  expect((screen.getByRole('button', { name: '仅本次允许' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
   expect((screen.getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(false);
   await act(async () => fail(new Error('read failed')));
   expect(screen.getByRole('alert').textContent).toContain('授权选项暂时无法读取');
-  expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许本任务' })).toBeNull();
   expect(decide).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  fireEvent.click(await screen.findByRole('button', { name: '仅本次允许' }));
+  fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
   expect(decide).toHaveBeenCalledWith(request, 'approved');
 });
 
@@ -472,10 +474,7 @@ it('drops old task choices immediately when the request changes and ignores late
   const offer = {
     title: '读取文件',
     scopeLabel: '当前项目',
-    canAllowTask: true,
-    canRemember: true,
-    accountAuthorized: false,
-    confirmationRequired: false,
+    taskScope: { expiresAt: '2099-01-01T12:00:00.000Z' },
     capability: 'read',
     executorKey: 'native'
   };
@@ -485,8 +484,10 @@ it('drops old task choices immediately when the request changes and ignores late
     <InteractionDock questions={[]} approvals={[r]} onAnswer={vi.fn()} onDecideApproval={decide} />
   );
   const { rerender } = render(view(request));
-  await screen.findByRole('button', { name: '允许本轮任务' });
-  expect(screen.queryByRole('button', { name: '仅本次允许' })).toBeNull();
+  await screen.findByRole('button', { name: '允许本任务' });
+  expect((screen.getByRole('button', { name: '仅本次允许' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
   let resolveOld!: (value: unknown) => void;
   api.get.mockImplementationOnce(
     () =>
@@ -495,14 +496,14 @@ it('drops old task choices immediately when the request changes and ignores late
       })
   );
   rerender(view({ ...request, requestDigest: 'digest-two' }));
-  expect(screen.queryByRole('button', { name: '允许本轮任务' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许本任务' })).toBeNull();
   expect(screen.queryByRole('button', { name: '允许并记住此能力' })).toBeNull();
   const secondSignal = api.get.mock.lastCall![1].signal as AbortSignal;
   rerender(view({ ...request, requestDigest: 'digest-three' }));
   await screen.findByRole('button', { name: '仅本次允许' });
   expect(secondSignal.aborted).toBe(true);
   await act(async () => resolveOld({ offer, offerDigest: 'old-offer' }));
-  expect(screen.queryByRole('button', { name: '允许本轮任务' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '允许本任务' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '仅本次允许' }));
   expect(decide).toHaveBeenCalledWith(
     expect.objectContaining({ requestDigest: 'digest-three' }),
@@ -510,11 +511,11 @@ it('drops old task choices immediately when the request changes and ignores late
   );
 });
 
-it('retains explicit one-time decisions for hosts without persistent permission support', () => {
+it('retains explicit one-time decisions for hosts without task permission support', () => {
   const decide = vi.fn();
   render(
     <InteractionDock
-      allowPersistentPermission={false}
+      allowTaskPermission={false}
       questions={[]}
       approvals={[request]}
       onAnswer={vi.fn()}
@@ -530,7 +531,7 @@ it('keeps the currently reviewed approval when a new request appears before it',
   const decide = vi.fn();
   const view = (approvals: ApprovalRequest[]) => (
     <InteractionDock
-      allowPersistentPermission={false}
+      allowTaskPermission={false}
       approvals={approvals}
       questions={[]}
       onAnswer={vi.fn()}
@@ -549,7 +550,7 @@ it('uses single-call approval on the native mobile host even for a local session
     const decide = vi.fn();
     render(
       <InteractionDock
-        allowPersistentPermission
+        allowTaskPermission
         questions={[]}
         approvals={[request]}
         onAnswer={vi.fn()}

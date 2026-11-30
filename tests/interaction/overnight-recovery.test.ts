@@ -17,7 +17,7 @@ import { desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
  * - browser faces: the sweep reaps the orphan through the real close path; the
  *   session's recovery is a NEW open with the old association retained — never
  *   a pretend continuation of a dead resource;
- * - desktop faces (§9.2): the expired surface stays quiescent-pending and
+ * - desktop faces: the expired surface stays quiescent-pending and
  *   BLOCKS same-surface re-grants across rows (including brand-new resource
  *   rows) until journal-evidenced confirmQuiescent — a timer never revives a
  *   physical desktop.

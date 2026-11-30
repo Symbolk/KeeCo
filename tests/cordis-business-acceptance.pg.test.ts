@@ -527,19 +527,9 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(enabled.observedState).toBe('active');
     const toolCapability = 'plugin.native-' + id;
-    const settings = await call('GET', '/api/v1/account/capability-authorizations');
+    const settings = await call('GET', '/api/v1/account/permission-activity');
     const tool = settings.capabilities.find((entry: { id: string }) => entry.id === toolCapability);
     expect(tool?.registered).toBe(true);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability: toolCapability,
-          revision: tool.settingsRevision,
-          definitionDigest: tool.definitionDigest
-        }
-      ]
-    });
     const selections = async () => {
       const catalog = await call('GET', '/api/runtime/v1/collaboration-plugins');
       const row = catalog.items.find(
@@ -817,7 +807,7 @@ describePg('authenticated Cordis business acceptance', () => {
       )
       .toMatchObject({
         status: 'approved',
-        decidedBy: 'policy:persistent-grant',
+        decidedBy: 'policy:resource-authorized',
         actionable: false,
         arguments: { operation: 'consult', arguments: { text: 'hello' } }
       });
@@ -1007,7 +997,7 @@ describePg('authenticated Cordis business acceptance', () => {
     await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {
       expectedControlVersion: third[0]!.controlVersion
     });
-    const withdrawn = await call('GET', '/api/v1/account/capability-authorizations');
+    const withdrawn = await call('GET', '/api/v1/account/permission-activity');
     expect(
       withdrawn.capabilities.some(
         (entry: { id: string; registered: boolean }) =>

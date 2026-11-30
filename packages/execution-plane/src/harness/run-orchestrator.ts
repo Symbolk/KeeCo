@@ -421,7 +421,7 @@ export class AgentRunOrchestrator {
                     : { failureRetryCount: end.data.reason.error.retryCount })
                 }
               : end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens'
-                ? { controlFailure: 'provider_truncated' }
+                ? { controlFailure: 'provider_truncated', failureCode: 'provider_truncated' }
                 : end?.type === 'turn/end' && end.data.reason.kind === 'blocked'
                   ? { controlFailure: end.data.reason.reason ?? 'execution_blocked' }
                   : end?.type === 'decision/settled' && end.data.outcome === 'error'

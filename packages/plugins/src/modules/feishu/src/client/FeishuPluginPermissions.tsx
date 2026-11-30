@@ -454,7 +454,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
               </div>
             ) : (
               <ConnectAccountRow
-                centered={!accounts.length}
+                prompt={!accounts.length}
                 label={copy(buttonText)}
                 disabled={busy || !!renew}
                 onConnect={() => {
@@ -500,7 +500,7 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
           {legacyCalendarAccount && (
             <p>
               {copy(
-                '此账号使用旧版日历连接。要在会话中读写文档和浏览知识库，请选择「连接另一个账号」并完成飞书授权。'
+                '此账号使用旧版日历连接。要在会话中读写文档和浏览知识库，请选择账号列表底部的加号并完成飞书授权。'
               )}
             </p>
           )}

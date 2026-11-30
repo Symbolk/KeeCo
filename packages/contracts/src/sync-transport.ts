@@ -312,7 +312,7 @@ export const syncConflictSchema = z
   .strict();
 export type SyncConflictDto = z.infer<typeof syncConflictSchema>;
 
-// ---- read-only cross-host status view (A05) ------------------------------------
+// ---- read-only cross-host status view ------------------------------------
 
 export const syncStatusViewRequestSchema = z
   .object({
@@ -334,7 +334,7 @@ export const syncStatusViewRequestSchema = z
       .array(
         z
           .object({
-            // Full SyncResourceKind set (A03 §3 ruling 2026-10-17): domains
+            // Full SyncResourceKind set: domains
             // include model-config and memory, and the handoff store keys
             // generically by kind — no inline drift from the shared enum.
             resourceKind: syncResourceKindSchema,
@@ -365,7 +365,7 @@ export const syncCheckpointViewSchema = z
     lastCommittedAt: z.string().nullable(),
     /**
      * Older than tombstone retention, so swept deletions can no longer be
-     * delivered incrementally; the next pull must rebuild (S06).
+     * delivered incrementally; the next pull must rebuild.
      */
     expired: z.boolean(),
     offlineWindow: z.object({ open: z.boolean(), expiresAt: z.string().nullable() }).strict()
@@ -634,9 +634,9 @@ export const claimPrincipalSchema = z
 export type ClaimPrincipalDto = z.infer<typeof claimPrincipalSchema>;
 
 /**
- * The remote attestation triple of a first-cloud-claim (§9.2/§10): who the
+ * The remote attestation triple of a first-cloud-claim: who the
  * remote account is and who attests the same-human fact. NO token rides this
- * face (§9.3) — control proofs live only on the claim-control block of the
+ * face — control proofs live only on the claim-control block of the
  * execute request, where A02's merge driver consumes them.
  */
 export const claimRemoteAttestationSchema = z
@@ -936,7 +936,7 @@ export const syncTransportErrorCodeSchema = z.enum([
   // G4 execute guard (ruling 2026-10-18): `claimControl` presented while the
   // host has no claim authorizer composed — refused BEFORE any read.
   'claim_control_unsupported',
-  // G4-2 (E2 mapping ruling): the authorizer answered `unresolvable`; the
+  // G4-2: the authorizer answered `unresolvable`; the
   // remote proof could not be resolved before authorization completed.
   'claim_remote_proof_unresolvable',
   // G4 claim material (consumed by the desktop over the 03b device seam).

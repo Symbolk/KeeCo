@@ -1,7 +1,7 @@
 /**
  * P12 (B04 provider tpm): amount-aware quota windows, the read-only peek,
  * and the governed model path's tpm pre-call gate + post-call token
- * accounting. WRITTEN, NOT RUN — the unified verification phase (§28.10)
+ * accounting. WRITTEN, NOT RUN — the unified verification phase
  * executes these.
  *
  * Invariants proven here:

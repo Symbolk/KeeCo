@@ -7,17 +7,17 @@ import type { EnqueueResult } from './store.js';
 import type { Provider, TrustedExecutionEnvelope, ValidatedAction } from './provider.js';
 
 /**
- * Operation controller (WP03, design §9.3) — the queue discipline between
+ * Operation controller — the queue discipline between
  * the run ledger and providers.
  *
  * Submit path: dedupe by (authorityDomain, nodeId, invocationId) bound to one
  * args digest — same key + same digest is idempotent, same key + different
- * digest is a protocol violation (A10).
+ * digest is a protocol violation.
  *
  * Dispatch path: claim (pre-dispatch recheck in the claim transaction) →
  * `executing` marker written BEFORE the provider call → receipt settles, or
  * the crash window between marker and receipt leaves the operation in a
- * state recovery must resolve from node-journal evidence (A09) — the marker
+ * state recovery must resolve from node-journal evidence — the marker
  * IS the proof that an effect was possible.
  */
 export interface OperationControllerDeps {
@@ -154,7 +154,7 @@ export class OperationController {
   }
 
   /**
-   * Stop (§9.4): tombstone FIRST in its own transaction, then revoke the
+   * Stop: tombstone FIRST in its own transaction, then revoke the
    * live lease. Returns the in-flight operation ids — reported honestly as
    * unconfirmed, never rewritten to "not executed".
    */

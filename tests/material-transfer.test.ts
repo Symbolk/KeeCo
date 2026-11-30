@@ -32,7 +32,7 @@ const digestOf = (text: string): string =>
 class FakeSink implements MaterialSink {
   records = new Map<string, ArtifactRecord>();
   puts = 0;
-  /** Simulate a DB failure AFTER the bytes were read (S07). */
+  /** Simulate a DB failure AFTER the bytes were read. */
   failNextPuts = 0;
 
   async put(input: {

@@ -1,5 +1,5 @@
 /**
- * EC-06b supplementary budget reconciliation (R21) — the INITIATOR-side
+ * EC-06b supplementary budget reconciliation — the INITIATOR-side
  * durable association ledger for a remote delegation's usage facts.
  *
  * R21: 预算保守结算后收到真实调用账单 — the adjustment is IDEMPOTENT under

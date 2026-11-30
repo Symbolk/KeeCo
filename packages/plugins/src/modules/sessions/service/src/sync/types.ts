@@ -13,7 +13,7 @@ import type { SessionSqlValue } from '../sqlite.js';
  *   - the authority handoff record used by EC-05c.
  *
  * Nothing here copies a whole database, becomes a second resource authority,
- * or transports rows itself. A thin pump (A01) only moves pages.
+ * or transports rows itself. A thin pump only moves pages.
  */
 
 export type SyncResourceKind = 'session' | 'artifact' | 'document' | 'model-config' | 'memory';
@@ -74,7 +74,7 @@ export class SyncError extends Error {
 /**
  * A committed, readable boundary. The domain must derive it from what it has
  * actually committed and made readable — a sequence allocated by an open
- * transaction is NOT a high-water mark (S16).
+ * transaction is NOT a high-water mark.
  */
 export interface SyncWatermark {
   readonly value: string;
@@ -129,7 +129,7 @@ export interface SyncPageRequest {
  *   - return tombstones for deletions instead of silently dropping rows;
  *   - make `nextCursor` chainable and monotonic, and treat an unknown or
  *     expired cursor as `sync_cursor_unknown` / `sync_cursor_expired`
- *     so the engine requests a rebuild (S02/S06).
+ *     so the engine requests a rebuild.
  */
 export interface SyncDomainPort<T = unknown> {
   /** Stable name used in cursors; changing it invalidates old cursors. */
@@ -151,7 +151,7 @@ export const SYNC_TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 export const SYNC_OFFLINE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 export const SYNC_SNAPSHOT_PAGE_LIMIT = 200;
 
-/** Per-resource conflict policy — never "device time wins" (S04). */
+/** Per-resource conflict policy — never "device time wins". */
 export type SyncConflictStrategy = 'pending' | 'branch' | 'conflict';
 
 export const SYNC_CONFLICT_STRATEGIES: Readonly<Record<SyncResourceKind, SyncConflictStrategy>> =
@@ -199,7 +199,7 @@ export interface SyncPendingIntent {
   readonly principal?: SyncPrincipal;
   /**
    * Authorization generation the write was queued under. A replay under a
-   * later generation is refused (S05): the content was authorized by a grant
+   * later generation is refused: the content was authorized by a grant
    * that no longer holds, so it must be re-submitted, never applied silently.
    */
   readonly authorizationGeneration?: string;
@@ -239,7 +239,7 @@ export interface SyncStateStore {
   /**
    * The stored cursor together with the time it was last committed. Optional
    * so an older store still satisfies the port; when it is present the engine
-   * enforces the tombstone retention window (S06): a checkpoint last advanced
+   * enforces the tombstone retention window: a checkpoint last advanced
    * longer ago than tombstones are kept can no longer learn about the
    * deletions that were already swept, so it must rebuild from a snapshot
    * instead of being served a silently incomplete incremental stream.
@@ -306,7 +306,7 @@ export interface SyncStateStore {
   ): Promise<SyncPendingIntent[]>;
 
   authorizationGeneration(tenantId: string): Promise<string>;
-  /** Bumps the generation; every existing cursor becomes stale (S05/S15). */
+  /** Bumps the generation; every existing cursor becomes stale. */
   bumpAuthorization(tenantId: string, now: Date): Promise<string>;
 }
 

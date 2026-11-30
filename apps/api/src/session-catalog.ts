@@ -8,6 +8,7 @@ import {
   installedSkillId,
   isWithdrawnBuiltinPackage,
   localizedAssetField,
+  rankSessionCatalog,
   sessionPluginSelectionKey,
   type CatalogAssetKind,
   type ExternalAgentAvailability,
@@ -295,7 +296,10 @@ export async function sessionRuntimeSummaries(
     digest: catalogDelegateDigest(item)
   }));
 }
-function pluginItems(documents: readonly CordisPluginDocument[]): SessionCatalogItem[] {
+/** Catalog rows before ranking. keywords stay inside the search and are dropped from results. */
+type CatalogRow = SessionCatalogItem & { keywords?: readonly string[] };
+
+function pluginItems(documents: readonly CordisPluginDocument[]): CatalogRow[] {
   return documents
     .filter((d) => d.context.admission !== 'platform_service')
     .map((d) => {
@@ -331,7 +335,14 @@ function pluginItems(documents: readonly CordisPluginDocument[]): SessionCatalog
               nativeOperations: d.sessionModule?.capabilities ?? []
             }
           : {}),
-        ...(d.sessionExecution?.version ? { revision: d.sessionExecution.version } : {})
+        ...(d.sessionExecution?.version ? { revision: d.sessionExecution.version } : {}),
+        // Declared tags and the other locale are how people name a product they
+        // have not opened yet; the visible name and summary stay zh-CN.
+        keywords: [
+          ...(d.product.sceneTags ?? []),
+          localizedAssetField(d.product, 'name', 'en'),
+          localizedAssetField(d.product, 'summary', 'en')
+        ].filter(Boolean)
       };
     });
 }
@@ -389,7 +400,7 @@ export function createSessionCatalog(sources: CatalogSources): Search {
     if (!(await sources.allowed(actor))) throw new Error('catalog_access_denied');
     const wanted = query.kind ? [query.kind] : kinds;
     const unavailableSources: string[] = [];
-    const tasks = new Map<string, Promise<SessionCatalogItem[]>>();
+    const tasks = new Map<string, Promise<CatalogRow[]>>();
     if (query.source === 'market') {
       const community = await sources.community(actor).catch(() => null);
       if (sources.store)
@@ -462,19 +473,29 @@ export function createSessionCatalog(sources: CatalogSources): Search {
                 id: installedSkillId(entry),
                 name: localizedAssetField(entry, 'name'),
                 description: localizedAssetField(entry, 'description'),
+                keywords: [
+                  localizedAssetField(entry, 'name', 'en'),
+                  localizedAssetField(entry, 'description', 'en')
+                ].filter(Boolean),
                 status: pin ? 'ready' : 'setup-required',
                 ...(pin ? { revision: pin.revisionId } : {}),
                 url:
-                  '/market/skills?' +
+                  (entry.source.kind === 'builtin' ? '/market/plugins?' : '/market/skills?') +
                   new URLSearchParams(
                     entry.source.kind === 'standard'
                       ? { plugin: entry.source.packageKey, member: entry.source.memberKey }
-                      : {
-                          plugin:
-                            entry.source.kind === 'published'
-                              ? 'resource:' + entry.source.itemId
-                              : 'skill:' + entry.skillId
-                        }
+                      : entry.source.kind === 'builtin'
+                        ? {
+                            plugin: entry.source.packageKey,
+                            panel: 'skill',
+                            member: entry.source.memberKey
+                          }
+                        : {
+                            plugin:
+                              entry.source.kind === 'published'
+                                ? 'resource:' + entry.source.itemId
+                                : 'skill:' + entry.skillId
+                          }
                   ).toString()
               };
             });
@@ -540,8 +561,7 @@ export function createSessionCatalog(sources: CatalogSources): Search {
           );
       }
     }
-    const items: SessionCatalogItem[] = [];
-    const terms = query.query?.toLocaleLowerCase().trim().split(/\s+/) ?? [];
+    const candidates: CatalogRow[] = [];
     const results = await Promise.allSettled(tasks.values());
     const names = [...tasks.keys()];
     for (const [index, result] of results.entries()) {
@@ -549,22 +569,14 @@ export function createSessionCatalog(sources: CatalogSources): Search {
         unavailableSources.push(names[index]!);
         continue;
       }
-      for (const item of result.value) {
-        const text = [item.id, item.name, item.description].join(' ').toLocaleLowerCase();
-        if (wanted.includes(item.kind) && terms.every((term) => text.includes(term)))
-          items.push(item);
-      }
+      for (const item of result.value) if (wanted.includes(item.kind)) candidates.push(item);
     }
-    items.sort(
-      (a, b) =>
-        Number(b.status === 'ready') - Number(a.status === 'ready') ||
-        a.name.localeCompare(b.name) ||
-        a.id.localeCompare(b.id)
-    );
+    const ranked = rankSessionCatalog(candidates, query.query);
     return {
-      items: items.slice(0, query.limit),
-      hasMore: items.length > query.limit,
-      unavailableSources
+      items: ranked.rows.slice(0, query.limit).map(({ keywords: _search, ...item }) => item),
+      hasMore: ranked.rows.length > query.limit,
+      unavailableSources,
+      ...(ranked.match === 'partial' && ranked.rows.length ? { match: 'partial' as const } : {})
     };
   };
 }

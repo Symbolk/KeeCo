@@ -128,7 +128,7 @@ describe('describeApproval', () => {
       }),
       []
     );
-    expect(request?.reason).toContain('长期授权和完全访问均不能免除');
+    expect(request?.reason).toContain('此操作需要逐次确认。');
   });
   it('attributes memory to the executor and preserves exact disclosure and write previews', () => {
     const text = '偏好\n<script>reference</script>\n'.repeat(100);

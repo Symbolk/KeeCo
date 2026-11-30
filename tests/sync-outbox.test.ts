@@ -8,7 +8,7 @@ import {
 
 /**
  * Sync outbox (EC-05b client write half, protocol §5.1 intents) —
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  * Scripted transport + in-memory store: no HTTP, no timers, no storage.
  */
 

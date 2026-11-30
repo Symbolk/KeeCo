@@ -9,7 +9,7 @@ import { createEnterpriseAttachResolver } from '../../apps/api/src/interaction-e
  * WP12 step 1 unit truths — the enterprise attach overlay's resolution
  * matrix and the registry store semantics, with a stub identity-contexts
  * source (the PG suite proves the live-membership SQL behind it). What must
- * hold (A23): membership is the sole entitlement, exactly one active match
+ * hold: membership is the sole entitlement, exactly one active match
  * resolves, two matches is an honest ambiguity, revoked rows disappear from
  * resolution while keeping their history, and a ref outside the caller's
  * enterprises never resolves.

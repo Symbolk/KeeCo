@@ -21,7 +21,7 @@ interface CredentialRow {
 }
 
 /**
- * PG adapter of the account use-case port (T04). The SQL below is moved
+ * PG adapter of the account use-case port. The SQL below is moved
  * VERBATIM out of AccountIdentityService (localDefault / createAccount /
  * mint / resolve / logout, including the advisory-lock serialization and the
  * FOR UPDATE revalidation) — managed deployments keep byte-identical

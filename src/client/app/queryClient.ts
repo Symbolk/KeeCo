@@ -1,9 +1,13 @@
 import { QueryClient } from '@tanstack/react-query';
 import { ApiError, apiProblemCode } from '../shared/api/errors';
+import { hasMobileNativeCarrier } from '../shared/api/mobileNativeTransport';
+
+const networkMode = hasMobileNativeCarrier() ? 'always' : 'online';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      networkMode,
       staleTime: 30_000,
       refetchOnWindowFocus: false,
       // The API client already recovers safe reads during brief outages.
@@ -14,6 +18,7 @@ export const queryClient = new QueryClient({
         failureCount < 3 &&
         error instanceof ApiError &&
         apiProblemCode(error) === 'mobile_native_runtime_not_ready'
-    }
+    },
+    mutations: { networkMode }
   }
 });

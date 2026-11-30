@@ -3,18 +3,14 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
-.plugin-account-box,
-.plugin-access-link {
+.plugin-account-box {
+  --plugin-account-inset: var(--keeco-space-4);
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
-}
-.plugin-account-box {
-  padding-inline: var(--keeco-space-4);
+  padding-inline: var(--plugin-account-inset);
   overflow: hidden;
 }
-.plugin-personal-account,
-.plugin-connect-account,
-.plugin-access-link {
+.plugin-personal-account {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
@@ -78,48 +74,41 @@
 .plugin-account-box > :not(:first-child, [role='dialog']) {
   border-top: 1px solid var(--keeco-color-split);
 }
-.plugin-connect-account,
-.plugin-access-link {
+.plugin-connect-account {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
   width: 100%;
+  min-height: var(--keeco-space-12);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   cursor: pointer;
   color: var(--keeco-color-text-body);
   background: transparent;
-  font: inherit;
-  text-align: start;
-}
-.plugin-connect-account {
-  border: 0;
-  padding: var(--keeco-space-2) 0;
-  color: var(--keeco-color-primary-on-soft);
 }
 /* Rows are the card. Pull the hover fill through the inset so it meets the border. */
 .plugin-account-box > .plugin-connect-account {
-  box-sizing: border-box;
-  width: calc(100% + 2 * var(--keeco-space-4));
-  margin-inline: calc(-1 * var(--keeco-space-4));
-  padding-inline: var(--keeco-space-4);
-  border-radius: 0;
+  width: calc(100% + 2 * var(--plugin-account-inset));
+  margin-inline: calc(-1 * var(--plugin-account-inset));
 }
-.plugin-connect-account svg {
-  box-sizing: content-box;
-  padding: var(--keeco-space-2);
-  border-radius: 50%;
-  background: var(--keeco-color-primary-soft);
-}
-.plugin-access-link {
-  justify-content: space-between;
-  padding: var(--keeco-space-3) var(--keeco-space-4);
-}
-.plugin-access-link strong {
-  font-weight: var(--keeco-weight-medium);
-}
-.plugin-access-link span {
-  display: inline-flex;
+.plugin-access-summary {
+  display: flex;
   align-items: center;
-  gap: var(--keeco-space-1);
-  color: var(--keeco-color-primary-on-soft);
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
 }
-.plugin-access-link:focus-visible,
+.plugin-access-summary > svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.plugin-access-summary strong {
+  flex: 1;
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
 .plugin-connect-account:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
@@ -127,7 +116,6 @@
 .plugin-account-box > .plugin-connect-account:focus-visible {
   outline-offset: -2px;
 }
-.plugin-access-link:hover,
 .plugin-connect-account:hover:enabled,
 a.plugin-connect-account:hover {
   background: var(--keeco-color-bg-fill);
@@ -187,34 +175,20 @@ a.plugin-connect-account {
   max-width: 100%;
 }
 
-.plugin-account-box > .plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary {
+.plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--keeco-space-3);
-  box-sizing: border-box;
-  width: calc(100% + 2 * var(--keeco-space-4));
-  min-height: 48px;
-  margin-inline: calc(-1 * var(--keeco-space-4));
+  min-height: calc(var(--keeco-space-12) + var(--keeco-space-2));
   padding-block: 0;
+  color: var(--keeco-color-text-body);
+}
+.plugin-account-box > .plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary {
+  width: calc(100% + 2 * var(--keeco-space-4));
+  margin-inline: calc(-1 * var(--keeco-space-4));
   padding-inline-start: var(--keeco-space-4);
   padding-inline-end: calc(var(--keeco-space-4) + var(--keeco-space-8));
   border-radius: 0;
-  color: var(--keeco-color-text-body);
-}
-.plugin-account-box
-  > .plugin-connection-disclosure.keeco-disclosure
-  > .keeco-disclosure-summary
-  > .plugin-account-identity {
-  flex: 1 1 12rem;
-}
-.plugin-connection-links {
-  display: flex;
-  flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
-  align-items: center;
-  gap: var(--keeco-space-2);
 }
 .plugin-account-box
   > .plugin-connection-disclosure.keeco-disclosure
@@ -227,8 +201,33 @@ a.plugin-connect-account {
   outline-offset: -2px;
 }
 .plugin-connection-details {
-  padding-block-end: var(--keeco-space-3);
+  display: grid;
+  align-items: start;
+  align-content: start;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+  padding-block: var(--keeco-space-3) var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
   overflow-wrap: anywhere;
+}
+.plugin-connection-address {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  max-width: 100%;
+  color: var(--keeco-color-primary);
+  font-size: var(--keeco-font-label);
+}
+.plugin-connection-address svg {
+  flex: none;
+}
+.keeco-list-toolbar.plugin-connection-controls {
+  margin: 0;
+}
+.plugin-connection-controls > .keeco-list-filters:empty {
+  display: none;
 }
 .plugin-account-box > .plugin-connection-message:not(:only-child) {
   min-height: 48px;
@@ -241,15 +240,78 @@ a.plugin-connect-account {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: var(--keeco-space-2);
-  padding-block: var(--keeco-space-1) var(--keeco-space-2);
+  padding-block: var(--keeco-space-2);
   background: var(--keeco-color-bg-elevated);
 }
 .plugin-operation-search .tm-search-input {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 12rem;
 }
 .plugin-operation-search small {
   flex: none;
   color: var(--keeco-color-text-secondary);
+}
+
+.plugin-operation-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.plugin-operation-list > li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.plugin-operation-list > li > .keeco-settings-row {
+  border-block-end: 0;
+  padding-block: var(--keeco-space-3);
+}
+.plugin-operation-label {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding-block: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.plugin-operation-label svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .plugin-connection-controls .keeco-button,
+  .plugin-access-summary > .keeco-button {
+    min-height: calc(var(--keeco-space-8) + var(--keeco-space-2));
+  }
+  .plugin-operation-list .keeco-settings-row-control {
+    margin-inline-start: auto;
+  }
+}
+
+.plugin-connection-row-title,
+.plugin-connection-row .keeco-settings-row-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.plugin-connection-row-title > svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.plugin-connection-row-title strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.plugin-connection-row .keeco-settings-row-description {
+  padding-inline-start: calc(17px + var(--keeco-space-2));
+}
+.plugin-connection-state {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.plugin-connection-state[data-tone='success'] {
+  color: var(--keeco-color-success-on-soft);
+}
+.plugin-connection-state[data-tone='warning'] {
+  color: var(--keeco-color-warning-on-soft);
 }

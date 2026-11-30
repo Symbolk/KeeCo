@@ -2,7 +2,7 @@ import type { AssetI18n } from '@keeco/contracts';
 import type { Tag } from './types.js';
 
 /**
- * Consumer-owned ports for the global tag service (P21a), ported from the
+ * Consumer-owned ports for the global tag service, ported from the
  * legacy `tags/service/ports.go` plus the audit/permission ports this
  * migration requires.
  */

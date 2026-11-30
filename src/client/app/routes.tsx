@@ -109,7 +109,6 @@ const DeviceAuthorizationPage = lazy(
   () => import('@keeco/plugins/connections/client/DeviceAuthorizationPage')
 );
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
-const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
 const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
@@ -121,7 +120,6 @@ const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 const ConnectionsResultPage = lazy(() => import('./pages/ConnectionsResultPage'));
 
 const applicationPageRoutes: RouteObject[] = [
-  { path: '/download', element: <DesktopDownloadsPage /> },
   // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
   { path: '/desktop', element: <DesktopHomePage /> },

@@ -11,7 +11,7 @@ import type { CordisNativeManagement } from './cordis-native-management.js';
 import { PluginHttpError, idempotencyKey, readJsonObjectBody } from './plugin-http.js';
 
 /**
- * Plugin platform REST surface (P10 batch 2). Tenant-admin only. Mutations
+ * Plugin platform REST surface. Tenant-admin only. Mutations
  * carry the legacy concurrency contract: installs require the Idempotency-Key
  * header, lifecycle transitions require expectedControlVersion in the body.
  * The service owns all semantics; this file only validates and maps errors.

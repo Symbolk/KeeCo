@@ -149,14 +149,14 @@
 .keeco-appearance-color-option {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--keeco-space-2);
 }
 
 .keeco-appearance-color-option > span {
-  width: 12px;
-  height: 12px;
+  width: var(--keeco-space-3);
+  height: var(--keeco-space-3);
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--keeco-radius-pill);
   border: 1px solid var(--keeco-color-split);
 }
 

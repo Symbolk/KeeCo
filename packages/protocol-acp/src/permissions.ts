@@ -6,7 +6,7 @@ import type {
 import type { RequestPermissionRequest } from '@agentclientprotocol/sdk';
 
 /**
- * Business decision port for ACP `session/request_permission` (P25c item 6).
+ * Business decision port for ACP `session/request_permission`.
  *
  * The adapter NEVER decides on its own: without a port the default is DENY,
  * and every decision is re-consulted per request — an allow_once decision is

@@ -16,7 +16,7 @@
  * - DC06 recovery from the ledger: resubmit / ledger_holds /
  *   awaiting_resolution / settlement_missing
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { execFileSync } from 'node:child_process';
@@ -459,7 +459,7 @@ describePg('US07 delegation + questions (PG twin)', () => {
     const delegationEvents = events.events.filter((e) => e.type.startsWith('delegation.'));
     expect(delegationEvents.length).toBeGreaterThanOrEqual(2);
     expect(delegationEvents.every((e) => e.itemId == null)).toBe(true);
-    // A child settlement folds to NO timeline item (B09); a root one does.
+    // A child settlement folds to NO timeline item; a root one does.
     const projection = new SessionRunProjection({ store: c.store, admission: c.admission });
     await projection.projectRunSettlement(
       tenantScope,

@@ -2100,7 +2100,12 @@ export function createAgentRunSessionExecutionPort(options: {
                 original.inputSeq !== attachmentInput.inputSeq ||
                 JSON.stringify(original.attachmentVersionIds) !==
                   JSON.stringify(attachmentInput.attachmentVersionIds) ||
-                ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(original.status)
+                ['canceled', 'rejected', 'withdrawn', 'blocked'].includes(original.status) ||
+                // A past execution can fail after its human input was admitted.
+                // Only reuse this state if it was already visible as failed in
+                // the authorized history. A newly failed or active input must stop.
+                (original.status === 'failed' &&
+                  (original.id === input.inputId || attachmentInput.status !== 'failed'))
               )
                 throw new Error('session_attachment_input_changed');
             };

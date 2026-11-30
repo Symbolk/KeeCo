@@ -55,7 +55,7 @@ function titleFromMessage(message: string): string {
  * composite (unambiguous — no delimiter injection), and the sessionId is
  * server-minted with collision refusal at session creation; qualifying it
  * by agent and scope keeps this entry's namespace independent of every
- * other entry's keys (US11 item 1) and lets the same editor run again in a
+ * other entry's keys and lets the same editor run again in a
  * fresh conversation without ever colliding.
  */
 export function acpConversationSourceId(
@@ -123,7 +123,7 @@ export class SessionAcpProjection implements AcpSessionProjection {
     // Child run, parentless by design: an inbound editor turn is a piece of
     // external work, never the mainline driver — children never enter the
     // live-root race, so no bind loop is needed and the settle lane will
-    // later emit it as a session fact (B09).
+    // later emit it as a session fact.
     await this.store.bindRun(
       scope,
       {

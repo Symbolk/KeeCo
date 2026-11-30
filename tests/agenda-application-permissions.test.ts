@@ -116,7 +116,7 @@ it('uses the authenticated local actor before remote account references for perm
     });
     registerCapabilityPermissionRoutes(app, permissions, async () => false);
     const response = await app.inject(
-      '/api/v1/account/capability-authorizations?executorKey=builtin%3Aassistant'
+      '/api/v1/account/permission-activity?executorKey=builtin%3Aassistant'
     );
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().executorKey).toBe('builtin:assistant');

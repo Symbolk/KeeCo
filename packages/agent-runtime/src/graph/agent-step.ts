@@ -16,7 +16,7 @@ export type AgentStepSteer = {
   inputId: string;
   text: string;
   ready?: boolean | undefined;
-  /** Attachment-sourced supplement parts (WP09 §10.3 step 4). */
+  /** Attachment-sourced supplement parts. */
   parts?: readonly SteerSupplementPart[] | undefined;
 };
 

@@ -535,7 +535,7 @@ describePg('delegation inbox/outbox PG twins (exclusive schema)', () => {
         T0
       )
     ).toMatchObject({ outcome: 'conflict' });
-    // An expired window cannot be resurrected (R06/R15).
+    // An expired window cannot be resurrected.
     expect(
       await inbox.renewOrder(
         'tenant-a',

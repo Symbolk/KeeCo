@@ -25,7 +25,7 @@ import { dropTestSchema } from './helpers/bounded-test-database.js';
  * Skip≠pass: without `.local/test-database.yaml` this describe is skipped
  * and the matrix item must not be recorded as passed.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';

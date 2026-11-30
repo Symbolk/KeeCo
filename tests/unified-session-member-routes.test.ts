@@ -9,7 +9,7 @@ import { createGenuiPlugin } from '@keeco/genui';
  * Service semantics (invite defaults, last-owner, DC03 binding) are pinned by
  * the service suites; this suite pins the HTTP seam.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';

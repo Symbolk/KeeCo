@@ -11,7 +11,7 @@ import {
 import { toGatewayKeyView } from './service.js';
 
 /**
- * Governed service-account keys (P01c C2), a statement-level port of the
+ * Governed service-account keys, a statement-level port of the
  * legacy TenantAPIKeyCommands (governance_keys.go):
  *
  * - every operation re-checks `api.manage` AND the account grant
@@ -51,7 +51,7 @@ export interface GatewayActor {
   readonly userId: string;
 }
 
-/** Permission gate — satisfied structurally by the identity adapter (C5). */
+/** Permission gate — satisfied structurally by the identity adapter. */
 export interface GatewayPermissionAuthority {
   authorize(query: {
     readonly tenantId: string;
@@ -459,7 +459,7 @@ export class GovernedGatewayKeyService {
           throw new GatewayKeyError('gateway_key_not_found', 'Gateway API key was not found.');
         }
         // The successor re-issues what the held key actually held, dimension
-        // for dimension — non-expansion by construction (plan §5 round 2).
+        // for dimension — non-expansion by construction.
         const record: GatewayApiKeyRecord = {
           id: successorId,
           tenantId: actor.tenantId,

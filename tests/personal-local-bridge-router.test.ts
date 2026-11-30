@@ -44,7 +44,7 @@ const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 
 const T0 = new Date();
 
 /**
- * E 批 personal-local harness bridge router (A04): the third derivation of
+ * E 批 personal-local harness bridge router: the third derivation of
  * the API lane's inline run-routing shape, asserted against the REAL SQLite
  * owner file — real SqliteRunStore rows (sealing, refusal, facts), the REAL
  * SqliteRunLedgerPort scan and settlement verdicts, and a REAL sealed
@@ -503,7 +503,7 @@ describe('execution: personal local harness bridge router (E 批 third derivatio
     expect((await store.getRun(run.id))?.status).toBe('running');
   });
 
-  // ---- typed claim refusals (F02.1) ----
+  // ---- typed claim refusals ----
 
   it('classifies writer-conflict as bridge: another holder owns the run on ITS bridge loop', async () => {
     const run = await harnessSeed();

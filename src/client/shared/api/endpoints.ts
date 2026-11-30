@@ -46,6 +46,7 @@ import type {
   DingTalkAuthConfigResponse,
   DingTalkCallbackRequest,
   DiscoverProviderModelsRequest,
+  EnableProviderModelResult,
   DiscoverProviderModelsResponse,
   EmailOTPSendRequest,
   EmailOTPVerifyRequest,
@@ -584,10 +585,22 @@ export const providersApi = {
     apiQuery<ListResponse<ProviderView>>('/api/v1/model-providers', {
       query: asQuery(params)
     }),
-  create: (body: CreateProviderRequest) =>
-    apiCommand<ProviderView>('/api/v1/model-providers', body),
+  create: async (body: CreateProviderRequest) =>
+    (await apiCommand<{ data: ProviderView }>('/api/v1/model-providers', body)).data,
   discoverModels: (body: DiscoverProviderModelsRequest) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/v1/model-providers/discover-models', body),
+  enableModels: (
+    enterpriseId: string,
+    body: {
+      providerId: string;
+      teamId?: string;
+      protocol: LanguageProtocol;
+      upstreamModelIds: string[];
+    }
+  ) =>
+    apiCommand<{ results: EnableProviderModelResult[] }>('/api/v1/model-providers/enable', body, {
+      query: { enterpriseId }
+    }),
   checkModels: (id: string) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/v1/model-providers/models/check', undefined, {
       query: { id: id }
@@ -601,8 +614,12 @@ export const providersApi = {
     apiCommand<ProviderProtocolCheckResult>('/api/v1/model-providers/protocols/check', undefined, {
       query: { id: id, protocol: protocol }
     }),
-  update: (id: string, body: UpdateProviderRequest) =>
-    apiUpdate<ProviderView>('/api/v1/model-providers/update', body, { query: { id: id } }),
+  update: async (id: string, body: UpdateProviderRequest) =>
+    (
+      await apiUpdate<{ data: ProviderView }>('/api/v1/model-providers/update', body, {
+        query: { id }
+      })
+    ).data,
   delete: (id: string) =>
     apiRemove<{ id: string; status: string }>('/api/v1/model-providers/delete', {
       query: { id: id }

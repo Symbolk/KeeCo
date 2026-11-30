@@ -6,7 +6,7 @@ import type {
 import type { ControlPlaneSendRefusal, NodeControlSession } from './control-plane.js';
 
 /**
- * The dispatch consumer (WP10 design §14) — the promise-oriented face over
+ * The dispatch consumer — the promise-oriented face over
  * NodeControlSession.sendCommand: mint-and-send is fire-and-forget on the
  * session, receipts surface asynchronously through onReceipt. This executor
  * closes that loop for control-plane callers:
@@ -20,7 +20,7 @@ import type { ControlPlaneSendRefusal, NodeControlSession } from './control-plan
  * journal-report reconciliation); the DEADLINE is the only refusal clock
  * node-side too (expiredInvocations). Within the deadline the caller waits;
  * past it, the executor refuses `deadline_expired` and the caller owns the
- * effect-unknown window (§14 step 3/5), exactly like the ledger does.
+ * effect-unknown window, exactly like the ledger does.
  *
  * Remote PROVIDERS are WP08/WP11 — nothing in this file speaks provider; it
  * moves verified envelopes and receipts, which is all WP10 promises.

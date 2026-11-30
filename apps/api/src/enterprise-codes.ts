@@ -13,7 +13,7 @@ import {
  *   (journey two's "confirm the organization name" step; the code itself is
  *   the credential, so possession implies the right to see the name).
  * - POST /api/v1/enterprise-codes/redeem — any authenticated user joins the
- *   organization as an invited member; the personal space is kept (D10).
+ *   organization as an invited member; the personal space is kept.
  * - GET/POST /api/v1/enterprise-codes + /revoke — organization-side code
  *   management, gated by user.create; every mutation is audited.
  */

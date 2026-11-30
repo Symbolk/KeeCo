@@ -44,7 +44,7 @@
 //                         packages/ source and no @deepseek-ai/* deps in any
 //                         workspace manifest — the vendored local kernel
 //                         (@keeco/cordis and friends) replaced the DSH
-//                         application runtime (P10). Provenance comments stay
+//                         application runtime. Provenance comments stay
 //                         legal; this is an AST/manifest check.
 //   manifest-closure      workspace package.json dependency graphs respect the
 //                         above (contracts → reviewed Zod packages only; core never reaches apps;

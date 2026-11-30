@@ -50,8 +50,18 @@
 .status-notice.workspace-terminal-unavailable > .state-icon {
   margin-top: calc((var(--keeco-leading-caption) - 18px) / 2);
 }
+/* The retry stays on the message line; a long message wraps inside the
+   content instead of pushing the action to its own row. This also beats the
+   sub-480px wrap rule StatusNotice.css applies to notices with actions. */
+.workspace-terminal-launcher > .status-notice.workspace-terminal-unavailable {
+  flex-wrap: nowrap;
+}
 .status-notice.workspace-terminal-unavailable > .status-notice-content {
   flex: 0 1 auto;
+}
+.status-notice.workspace-terminal-unavailable > .status-notice-actions {
+  flex: none;
+  margin-inline-start: 0;
 }
 .status-notice.workspace-terminal-unavailable .status-notice-actions .ant-btn {
   block-size: var(--keeco-leading-caption);

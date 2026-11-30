@@ -114,7 +114,7 @@ import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginHomeFavoriteButton } from './PluginHomeFavorite';
 import { homePanelScope, useHomePanels } from '@keeco/shared/pluginUI/homePanels';
 import { favoriteOwnsPanel } from '@keeco/shared/systemAppearance/homeFavorites';
-import { installPersonalPlugin } from './pluginInstallationActions';
+import { installPersonalPlugin, refreshPluginInstallations } from './pluginInstallationActions';
 import { PluginMark } from './PluginLibraryMark';
 import './PluginLibraryPage.css';
 import { loadAuthoredAgents } from './authoredAgents';
@@ -2113,8 +2113,7 @@ export function PluginLibraryPage({
                 suppliesCategory(pkg, category) ? base : '/market/plugins'
               )
             );
-            void client.invalidateQueries({ queryKey: key });
-            void client.invalidateQueries({ queryKey: installedSkillCatalogKey });
+            void refreshPluginInstallations(client, ['standard-plugin-management'], [key]);
           }}
         />
       )}

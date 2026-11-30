@@ -142,3 +142,51 @@ it('claims bytes that were imported plainly before the creator saved them', asyn
   expect(claimed.packageId).toBe(plain.packageId);
   expect(works(await catalog())).toHaveLength(1);
 });
+
+it.each([false, true])(
+  'reports an identical import before changing the installation and honors file removal (%s)',
+  async (removeLocalFiles) => {
+    const files = starter('1.0.0');
+    const original = await save(files);
+    const install = (packageId: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/standard-plugins/installations',
+        payload: { packageId, scopeKind: 'user', idempotencyKey: 'install-' + packageId }
+      });
+    const installed = await install(original.packageId);
+    expect(installed.statusCode, installed.body).toBe(200);
+    const { id, controlVersion } = installed.json();
+    const duplicate = await send(files, { checkForReplacement: true });
+    expect(duplicate.statusCode, duplicate.body).toBe(409);
+    expect(duplicate.json().error).toMatchObject({
+      code: 'archive_version_exists',
+      expectedHeadDigest: original.digest,
+      alreadyInstalled: true,
+      installation: { id, packageId: original.packageId, controlVersion }
+    });
+
+    const removed = await app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/installations/' + id + '/revoke',
+      payload: { expectedControlVersion: controlVersion, removeLocalFiles }
+    });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().observedState).toBe('tombstoned');
+    expect((await catalog()).some((entry) => entry.packageId === original.packageId)).toBe(
+      !removeLocalFiles
+    );
+
+    const artifacts = new SqliteArtifactMetaStore(db);
+    const assets = (original as Revision & { assets: { artifactId: string }[] }).assets;
+    expect(assets.length).toBeGreaterThan(0);
+    for (const asset of assets) {
+      const record = await artifacts.get(actor.tenantId, asset.artifactId);
+      expect(record?.status).toBe(removeLocalFiles ? 'deleted' : 'available');
+      if (removeLocalFiles) expect(record?.blobKey).toBeNull();
+    }
+
+    const reimported = await save(files);
+    expect(reimported.packageId === original.packageId).toBe(!removeLocalFiles);
+  }
+);

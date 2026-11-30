@@ -95,6 +95,7 @@ export interface StandardRevision {
   createdAt: string;
   /** How these bytes entered the host. Absent on revisions imported before channels were recorded. */
   acquisition?: PluginAcquisition;
+  localFilesDeleted?: true;
 }
 /** Only immutable copied bytes from the imports boundary, never a filesystem path to reopen. */
 export interface StandardPackageSupply {
@@ -218,6 +219,10 @@ export interface ManifestOrigin {
   namespace?: string;
 }
 export interface StandardControl {
+  localFileRemoval?: {
+    packageIds?: string[];
+    artifactIds?: string[];
+  };
   /** Historical closures are immutable, including after an upgrade or provider revocation. */
   manifestBindings?: InstalledManifestBinding[];
   pendingManifestBinding?: InstalledManifestBinding;
@@ -303,6 +308,7 @@ export type StandardResourceFailureReason =
   | 'host_unavailable'
   | 'permission_denied'
   | 'package_changed'
+  | 'local_files_in_use'
   | 'cleanup_unconfirmed'
   | 'operation_canceled'
   | 'component_failed';

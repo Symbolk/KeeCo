@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
 import {
+  AuthMethodError,
   ConnectionAuthError,
   ConnectionInvokeError,
   ConnectionManagementError,
@@ -176,6 +177,11 @@ function sendError(reply: FastifyReply, status: number, code: string, message: s
   return reply.code(status).send({ error: { code, message } });
 }
 
+/** 认证方式内部失败必须映射成可操作的错误，不能冒泡成通用 500。 */
+function sendAuthMethodError(reply: FastifyReply, error: AuthMethodError) {
+  return sendError(reply, error.retryable ? 503 : 400, error.code, error.message);
+}
+
 export function registerConnectionsV1Routes(
   app: FastifyInstance,
   options: ConnectionsV1Options
@@ -314,6 +320,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -337,6 +344,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -367,6 +375,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -390,6 +399,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -410,6 +420,8 @@ export function registerConnectionsV1Routes(
     } catch (error) {
       if (error instanceof ConnectionAuthError)
         // 提供方回跳不能给前端 JSON 错误；落到带原因的结果页。
+        return reply.redirect(`/connections/result?error=${encodeURIComponent(error.code)}`);
+      if (error instanceof AuthMethodError)
         return reply.redirect(`/connections/result?error=${encodeURIComponent(error.code)}`);
       throw error;
     }
@@ -564,6 +576,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -610,6 +623,7 @@ export function registerConnectionsV1Routes(
       // 引擎兜底（产品受信/个人归属锚点缺失）与管理门同语义映射状态码。
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });

@@ -1,7 +1,7 @@
 import {
   DocumentContentStore,
-  SqliteDocumentStore,
   DocumentError,
+  SqliteDocumentStore,
   type DocumentActor
 } from '@keeco/document/portable';
 import {
@@ -28,12 +28,15 @@ export async function openTrustedOffice(input: {
   composition: Composition;
   driver: SqliteDriverPort;
   attachments: Awaited<ReturnType<typeof openTrustedAttachments>>;
+  documents?: SqliteDocumentStore;
   resolve(): Promise<TrustedLocalOwnerView | null>;
 }) {
-  const documents = new SqliteDocumentStore(
-    input.driver,
-    new DocumentContentStore(input.attachments.documentObjects)
-  );
+  const documents =
+    input.documents ??
+    new SqliteDocumentStore(
+      input.driver,
+      new DocumentContentStore(input.attachments.documentObjects)
+    );
   await documents.initialize();
   let suspended = false;
   const reads = new Set<AbortController>();

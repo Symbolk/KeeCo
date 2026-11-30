@@ -1,7 +1,7 @@
 /**
  * Browser-safe mobile surface (A05, design E/07).
  *
- * - `entry.ts` — tier resolution (M0/M1/M2), host capabilities, write gate;
+ * - `entry.ts` — tier resolution, host capabilities, write gate;
  * - `pwa-shell.ts` — what the M0 companion shell runs: typed manifest,
  *   validated cached reads (always stale) and offline-write refusal;
  * - `pending-queue.ts` — the M1 offline write queue engine (order, identity,

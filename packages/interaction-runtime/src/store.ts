@@ -37,7 +37,7 @@ export const RESOURCE_STATUSES = [
 ] as const;
 export type ResourceStatus = (typeof RESOURCE_STATUSES)[number];
 
-/** Statuses that own a live current activation (§9.1). */
+/** Statuses that own a live current activation. */
 export const RESOURCE_ACTIVE_SET: readonly ResourceStatus[] = ['ready', 'active', 'draining'];
 
 export const ACTIVATION_STATUSES = [
@@ -86,7 +86,7 @@ export interface ResourceRecord {
   readonly nodeId: string;
   readonly kind: InteractionKind;
   /**
-   * The physical surface this resource competes on (§9.2): desktop-class
+   * The physical surface this resource competes on: desktop-class
    * resources share `node + OS user session + desktop`; isolated browser
    * runners carry null (their instance is the exclusive unit itself).
    */
@@ -162,7 +162,7 @@ export interface TombstoneRecord {
   /**
    * The resource fence epoch this stone kills (0 when not resource-bound).
    * Wall-clock ordering cannot separate a stop from the re-grant that follows
-   * it — the fence is the monotonic discriminator (§9.4).
+   * it — the fence is the monotonic discriminator.
    */
   readonly resourceFence: bigint;
   readonly reason: string;
@@ -178,7 +178,7 @@ export interface ResourceEventRow {
 }
 
 /**
- * A recorded target annotation (§12.3, WP09 §10.3 step 4): a human element
+ * A recorded target annotation: a human element
  * mark bound to the observation (and transform) revision it was made
  * against. Audit/context record only — the Session steer pipeline remains
  * the only path it reaches a model through.
@@ -290,7 +290,7 @@ export interface InteractionStore {
   ): Promise<ResourceRecord | null>;
   getResource(resourceId: string): Promise<ResourceRecord | null>;
   /**
-   * Owner-scoped listing (A11): the session surface discovery face. Filters
+   * Owner-scoped listing: the session surface discovery face. Filters
    * by kind and/or an explicit status set; bounded, newest-first. The owner
    * column is the whole authorization — no cross-account rows ever leave.
    */
@@ -299,7 +299,7 @@ export interface InteractionStore {
     filter?: { kind?: InteractionKind; statuses?: readonly ResourceStatus[] }
   ): Promise<ResourceRecord[]>;
   /**
-   * System-wide status listing — the recovery/reaper face (WP12 step 5), NOT
+   * System-wide status listing — the recovery/reaper face, NOT
    * an owner-authorized surface: only the recovery sweep and operator
    * diagnostics may call it, never a client route. Oldest first (the oldest
    * orphan is the best reap candidate), bounded by `limit`.
@@ -390,7 +390,7 @@ export interface InteractionStore {
   /**
    * Deadline expiry (recovery): active → expired, raises the resource fence,
    * and sets quiescent-pending on desktop-class resources so the same surface
-   * is not re-granted until the old instance is confirmed quiescent (§9.2).
+   * is not re-granted until the old instance is confirmed quiescent.
    */
   expireLease(input: { leaseId: string; now: Date }): Promise<LeaseRecord | null>;
   /** Pause keeps the lease but stops input (mode→paused); does not raise fence. */
@@ -426,7 +426,7 @@ export interface InteractionStore {
     resourceId: string,
     input: { workerId: string; now: Date }
   ): Promise<OperationClaim | { stalled: string } | null>;
-  /** Execution marker written BEFORE the provider call (§9.3 step 4). */
+  /** Execution marker written BEFORE the provider call. */
   markExecuting(operationId: string, now: Date): Promise<boolean>;
   settleOperation(input: {
     operationId: string;
@@ -439,7 +439,7 @@ export interface InteractionStore {
      */
     journalEvidence?: boolean;
   }): Promise<SettleResult>;
-  /** Preserve an undeterminable effect (§9.3): never re-dispatched. */
+  /** Preserve an undeterminable effect: never re-dispatched. */
   markUnknown(operationId: string, reason: string, now: Date): Promise<OperationRecord | null>;
   /**
    * Archive an operation that certainly never reached the provider: still
@@ -472,7 +472,7 @@ export interface InteractionStore {
   // -- tombstones (high-priority control channel) ----------------------------------
   /**
    * Writes a cancel tombstone in its own transaction — never blocked by
-   * other work (§9.4). Scope rules:
+   * other work. Scope rules:
    * - `operationId` set: single-operation cancel; blocks that operation
    *   alone, never a lease.
    * - `leaseId` set (with or without `resourceId`): blocks that exact lease.
@@ -499,7 +499,7 @@ export interface InteractionStore {
     limit?: number;
   }): Promise<TombstoneRecord[]>;
 
-  // -- target annotations (§12.3) ---------------------------------------------
+  // -- target annotations ---------------------------------------------
   /**
    * Owner-scoped append of validated annotations. Idempotent per annotation
    * id; the caller has already proven freshness (revision against the live

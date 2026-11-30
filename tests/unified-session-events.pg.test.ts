@@ -1,11 +1,11 @@
 /**
  * US06 durable event tail (docs/runtime/UNIFIED-SESSION-CONTRACTS.md §12.8):
- * opaque audience/policy-bound cursors, ACL gap-free filtering (E02), resync
+ * opaque audience/policy-bound cursors, ACL gap-free filtering, resync
  * reasons, and the transient preview hub. Facts live in session_events over a
  * throwaway PG schema with 0164 applied; the hub is pure in-process state and
  * runs ungated below.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG half skips silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';
@@ -151,7 +151,7 @@ describePg('US06 event reader (cursors, ACL gap-freeness, resync)', () => {
     expect(decodeCursor(page1.cursor)).toMatchObject({ s: sessionId, a: 'members', q: 1 });
 
     // The second page crosses the owner-only stretch IN ONE STEP: q3 and q4
-    // arrive with no rescan and no gap (E02), and the cursor lands on the last
+    // arrive with no rescan and no gap, and the cursor lands on the last
     // RETURNED event, past everything examined.
     const page2 = await c.reader.page(scope, sessionId, MEMBER, {
       cursor: page1.cursor,

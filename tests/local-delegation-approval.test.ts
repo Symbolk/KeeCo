@@ -9,7 +9,6 @@ import { SecretsBox } from '@keeco/secrets';
 import { SqliteDocumentStore } from '@keeco/document';
 import {
   CapabilityPermissions,
-  SYSTEM_PERMISSION_KEY,
   createPersonalLocalSubmissionResolver,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
@@ -169,9 +168,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
       });
       expect(decision.outcome).toBe('decided');
     };
-    let revision = (
-      await permissions.setEnabled(userId, capability, true, 0, SYSTEM_PERMISSION_KEY)
-    ).revision;
+    let revision = (await permissions.setResourceAccess(userId, capability, true, 0)).revision;
     for (const mode of ['on_demand', 'always_ask'] as const) {
       const { run, call } = await submit(mode);
       // Capability permission does not waive approval for external side effects.
@@ -184,9 +181,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
     expect(invoke).toHaveBeenCalledTimes(2);
     const pending = await submit();
     await approve(pending);
-    revision = (
-      await permissions.setEnabled(userId, capability, false, revision, SYSTEM_PERMISSION_KEY)
-    ).revision;
+    revision = (await permissions.setResourceAccess(userId, capability, false, revision)).revision;
     await service.dispatchReady();
     expect(invoke).toHaveBeenCalledTimes(2);
     await expect
@@ -203,7 +198,7 @@ it('uses current capability authorization for direct local delegation, rechecks 
       capabilityId: capability,
       arguments: { prompt: '你好' }
     };
-    await permissions.setEnabled(userId, capability, true, revision, SYSTEM_PERMISSION_KEY);
+    await permissions.setResourceAccess(userId, capability, true, revision);
     const unavailable = await submit();
     await approve(unavailable);
     vi.spyOn(storage, 'settings').mockRejectedValueOnce(

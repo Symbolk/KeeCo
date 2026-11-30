@@ -7,7 +7,7 @@ import { effectiveCapabilities } from '@keeco/interaction-contracts';
 import type { DispatchContext } from './controller.js';
 
 /**
- * Interaction authority (WP04, design §13.1) — the ONLY source of envelope
+ * Interaction authority — the ONLY source of envelope
  * authority facts. subjectId, policyRevision and grantRef are resolved from
  * the ledger-backed authority source (the same discipline as the native run
  * resolver: run binding + session revalidation), never accepted from a model
@@ -28,7 +28,7 @@ export interface AuthorityFacts {
   readonly subjectId: string;
   readonly policyRevision: string;
   readonly grantRef: string;
-  /** Grant-derived routing selection (§3.3): never client/model-reported. */
+  /** Grant-derived routing selection: never client/model-reported. */
   readonly selection: CapabilitySelection;
 }
 

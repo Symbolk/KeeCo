@@ -183,7 +183,7 @@ function runHistoryContract(name: string, make: () => Promise<StoreHandle>) {
       // (the final answer lands in run.output, not the transcript).
       expect(model.transcripts[0]).toHaveLength(1);
       expect(model.transcripts[1]).toHaveLength(3);
-      // Round-9 (H1 gap): round-2's first model call sees round-1's HISTORY
+      // Round-9: round-2's first model call sees round-1's HISTORY
       // PROJECTION — its 3 ledger entries PLUS the final no-tool-round reply
       // ('round one done') as a derived assistant entry — then its own prompt.
       expect(model.transcripts[2]).toHaveLength(5);

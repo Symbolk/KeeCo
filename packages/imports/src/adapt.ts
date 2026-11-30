@@ -16,7 +16,7 @@ import type {
 } from './local-preview/formats/types.js';
 
 /**
- * Ecosystem adaptation bridge (P11 batch 1): parse one raw market bundle with
+ * Ecosystem adaptation bridge: parse one raw market bundle with
  * the matching static format parser, then fold the result into the ledger's
  * manifest/report model so per-source per-version verdicts AND their reasons
  * stay queryable through the existing import records.

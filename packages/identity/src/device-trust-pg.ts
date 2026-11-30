@@ -38,10 +38,10 @@ import {
 /**
  * PostgreSQL adapter of the device trust port (W5-N1, EC-06b): the cloud twin
  * of `SqliteDeviceTrustStore` (`./device-trust-sqlite.ts`), semantically
- * identical for every method — same presented-proof derivation (I07), same
+ * identical for every method — same presented-proof derivation, same
  * invitation lifecycle (H07 single-use, attempt-burning, purpose gate), same
- * generation swap (I15), same endpoint registry and same sealed outbound
- * registry (P1). PG rows are the sole authority: nothing here keeps an
+ * generation swap, same endpoint registry and same sealed outbound
+ * registry. PG rows are the sole authority: nothing here keeps an
  * in-memory mirror, and no method falls back to another store.
  *
  * The pure gates (endpoint/scope/generation/expiry validation) are reproduced
@@ -293,7 +293,7 @@ function isPgUniqueViolation(error: unknown, relation: string): boolean {
  * PostgreSQL device-trust authority. Every mutation is one transaction; reads
  * and deadline decisions use the identity trust clock (`max(now, floor)`),
  * written by the same statements the SQLite twin uses so a rolled-back wall
- * clock cannot un-expire anything (H14).
+ * clock cannot un-expire anything.
  */
 export class PgDeviceTrustStore
   implements DeviceTrustPort, DeviceEndpointPort, DeviceAuthorizationPort, OutboundCredentialPort
@@ -454,7 +454,7 @@ export class PgDeviceTrustStore
     const checkPairing = await this.pairingAdmission?.(session.account_id);
     const invitationId = newEntityId();
     // The raw value exists only in this response; storage keeps its hash, so a
-    // relay that observes traffic never holds a usable credential (H07).
+    // relay that observes traffic never holds a usable credential.
     const code = `pair_${this.identityCrypto.randomUrlSafeToken()}`;
     await this.withTransaction(async (client) => {
       await checkPairing?.(client);
@@ -493,7 +493,7 @@ export class PgDeviceTrustStore
     await this.withTransaction(async (client) => {
       await this.bumpTrustFloor(client, effective);
       // account_id in the guard: a foreign invitation is indistinguishable
-      // from a missing one — no cross-account existence leak (I07). An
+      // from a missing one — no cross-account existence leak. An
       // already-revoked invitation still matches (COALESCE keeps the original
       // timestamp), making revoke idempotent.
       const revoked = await client.query(
@@ -520,12 +520,12 @@ export class PgDeviceTrustStore
     deviceKey: string;
     metadata: LoginDeviceMetadata;
     /** Self-reported by the NEW device at pairing; validated before the
-     * attempt burn (H07) and learned as source='pairing' exactly once. */
+     * attempt burn and learned as source='pairing' exactly once. */
     endpointHint?: string;
   }): Promise<PairingConsumed> {
     if (!input.code || !input.deviceKey) throw new DeviceTrustError('PAIRING_NOT_FOUND', 404);
     // Validate BEFORE the attempt-burning transaction: a malformed hint must
-    // not cost the invitation one of its hostile-confirmations budget (H07).
+    // not cost the invitation one of its hostile-confirmations budget.
     const endpointBaseUrl =
       input.endpointHint === undefined ? null : validateEndpointBaseUrl(input.endpointHint);
     const effective = await this.effectiveTrustNow(this.pool);
@@ -542,8 +542,8 @@ export class PgDeviceTrustStore
     const checkPairing = await this.pairingAdmission?.(invitation.account_id);
     // Batch A — burn one attempt under every validity condition. Committed on
     // its own: a failed bind below still spends the attempt, so repeated
-    // hostile confirmations exhaust the invitation (H07). It also ratchets the
-    // trust clock floor (H14).
+    // hostile confirmations exhaust the invitation. It also ratchets the
+    // trust clock floor.
     await this.withTransaction(async (client) => {
       await checkPairing?.(client);
       await this.bumpTrustFloor(client, effective);
@@ -617,7 +617,7 @@ export class PgDeviceTrustStore
         isPgUniqueViolation(error, 'identity_device_credential_generations')
       ) {
         // The presented key already names a device identity somewhere — it
-        // cannot be re-registered through pairing (I05/I07).
+        // cannot be re-registered through pairing.
         throw new DeviceTrustError('DEVICE_KEY_ALREADY_BOUND');
       }
       if (isCompareAndSwapFailure(error)) {
@@ -745,7 +745,7 @@ export class PgDeviceTrustStore
           [newEntityId(), deviceId, retiredGeneration + 1, keyHash, effective]
         );
         // Keep the devices row in sync as the active-generation holder;
-        // sessions are deliberately untouched (I15).
+        // sessions are deliberately untouched.
         const synced = await client.query(
           'UPDATE identity_login_devices SET key_hash=$1,last_seen_at=$2 WHERE id=$3 AND blocked_at IS NULL',
           [keyHash, effective, deviceId]
@@ -905,7 +905,7 @@ export class PgDeviceTrustStore
     if (credential.state === 'expired') return { stored: false, cause: 'credential_expired' };
     const ttl = Math.min(input.authorityTtlMs ?? Number.MAX_SAFE_INTEGER, this.cacheTtlMs);
     // The hard deadline shrinks to the credential's own deadline when that
-    // comes sooner — offline grace never outlives the credential (I05).
+    // comes sooner — offline grace never outlives the credential.
     const deadline = Date.parse(effective) + ttl;
     const expiresAt = new Date(
       credential.expiresAt ? Math.min(deadline, Date.parse(credential.expiresAt)) : deadline
@@ -1122,7 +1122,7 @@ export class PgDeviceTrustStore
       await this.bumpTrustFloor(client, effective);
       // Ownership pre-check inside the transaction: a foreign device is
       // indistinguishable from a missing one — no cross-account existence
-      // leak (I07) — and the DELETE+INSERT then run only on proven-own rows.
+      // leak — and the DELETE+INSERT then run only on proven-own rows.
       const owned = (
         await client.query<{ id: string }>(
           'SELECT id FROM identity_login_devices WHERE id=$1 AND account_id=$2 FOR UPDATE',
@@ -1449,13 +1449,13 @@ export class PgDeviceTrustStore
     ).rows[0];
     if (!row) return null;
     const expiresAt = isoOfNullable(row.expires_at);
-    // Floored-time judgement lives HERE (H14): the row stays on disk answering
+    // Floored-time judgement lives HERE: the row stays on disk answering
     // `unavailable`, so a rolled-back clock cannot revive the deadline and a
     // later rotation can still recover the enrollment.
     if (expiresAt !== null && expiresAt <= effective) {
       return { kind: 'unavailable', reason: '该目标凭据已过离线硬期限，需轮换后恢复。' };
     }
-    // Sealed-at-rest discipline (P1 repair): a row without a keyring id is
+    // Sealed-at-rest discipline: a row without a keyring id is
     // legacy plaintext and must not be handed out as if it were sealed; a
     // blob that fails authentication refuses loudly. Neither path falls back
     // to plaintext.
@@ -1499,7 +1499,7 @@ export class PgDeviceTrustStore
     return { baseUrl: String(row.base_url), tenantId: String(row.target_tenant_id) };
   }
 
-  // ---- Sealing migration + keyring rotation (P1 repair) -------------------
+  // ---- Sealing migration + keyring rotation -------------------
 
   async sealLegacyOutboundCredentials(): Promise<OutboundSealMigrationResult> {
     // Fail fast (even on an empty table) when the host has no USABLE keyring.

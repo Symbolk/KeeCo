@@ -17,7 +17,7 @@ import { asRecord, mergeUsage, usageFromUnknown, truncatedTurn } from './parse.j
 import { applyOutputAllowance, resolveOutputAllowance } from './output-budget.js';
 import { compileProviderRequest } from './request-input.js';
 import { validateModelCallBudget } from '@keeco/agent-protocol';
-import { applyProviderRequestCompatibility } from './compatibility.js';
+import { applyProviderRequestCompatibility, publishesChatReasoning } from './compatibility.js';
 
 export async function completeProviderTurn(input: {
   protocol: string;
@@ -86,12 +86,21 @@ export async function completeProviderTurn(input: {
     wire.body = { ...wire.body, max_tokens: error.maximum };
     posted = await post();
   }
+  const publishReasoning =
+    input.protocol === 'openai.chat' &&
+    (input.options.dispatch
+      ? posted.publishedChatReasoning === true
+      : publishesChatReasoning(new URL(wire.url), input.options.model));
+  const withPublishedReasoning = (turn: ProviderTurn) =>
+    publishReasoning && turn.reasoning && !turn.reasoningSummary
+      ? { ...turn, reasoningSummary: turn.reasoning }
+      : turn;
   if (posted.kind === 'json') {
     try {
-      return input.parseJson(posted.body, wire.body);
+      return withPublishedReasoning(input.parseJson(posted.body, wire.body));
     } catch (error) {
       const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
-      if (partial) return partial;
+      if (partial) return withPublishedReasoning(partial);
       throw error;
     }
   }
@@ -117,7 +126,7 @@ export async function completeProviderTurn(input: {
       },
       input.protocol
     );
-    return await input.consumeSse(
+    const turn = await input.consumeSse(
       frames,
       (delta) => {
         if (
@@ -137,14 +146,19 @@ export async function completeProviderTurn(input: {
             input.request.signal?.aborted)
         )
           return;
-        input.request.onDelta?.(delta);
+        input.request.onDelta?.(
+          publishReasoning && delta.reasoning && !delta.reasoningSummary
+            ? { ...delta, reasoningSummary: delta.reasoning }
+            : delta
+        );
       },
       wire.body,
       posted.touch
     );
+    return withPublishedReasoning(turn);
   } catch (error) {
     const partial = input.request.acceptTruncatedOutput ? truncatedTurn(error) : undefined;
-    if (partial) return partial;
+    if (partial) return withPublishedReasoning(partial);
     if (error instanceof ProviderHttpError) {
       if (
         error.code === 'provider_cancelled' ||

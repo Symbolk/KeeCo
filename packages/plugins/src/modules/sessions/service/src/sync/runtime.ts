@@ -1,7 +1,7 @@
 /**
  * EC-05 runtime assembly shared by both hosts.
  *
- * The composition root (A01) should not have to know which store or domain
+ * The composition root should not have to know which store or domain
  * class a host needs: it passes a query function (plus, on the desktop, the
  * single SQLite owner) and receives the two entry points the transport pump
  * and the acceptance surfaces use — `service` (EC-05a/b/c commands) and
@@ -56,7 +56,7 @@ export interface SyncDomainWiring {
     readonly visibleScopes: (scope: SyncScope) => Promise<readonly MemoryScopeRef[]>;
   };
   /**
-   * Explicit per-resource selection (S09). Omitted kinds stay unconstrained;
+   * Explicit per-resource selection. Omitted kinds stay unconstrained;
    * `[]` selects nothing. Each domain folds its selection into its projection
    * generation, so changing a selection rebuilds cursors instead of silently
    * reusing a stream minted for another range. `workspaceIds` (the resolved
@@ -197,7 +197,7 @@ export interface SyncRuntimeOptions {
 export interface SyncRuntime {
   /** Transport pump entry point (EC-05a/b/c). */
   readonly service: SyncService;
-  /** Read-only cross-host status/conflict view (A05). */
+  /** Read-only cross-host status/conflict view. */
   readonly status: SyncStatusViewer;
 }
 

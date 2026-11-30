@@ -5,7 +5,7 @@ import { contentDigest } from './formats/util.js';
 import type { ParsedDependency, ParsedEcosystemPackage } from './local-preview/formats/types.js';
 
 /**
- * P10 install-admission handoff (P11 batch 3): fold a parsed ecosystem
+ * P10 install-admission handoff: fold a parsed ecosystem
  * package into the registration shape `PluginPlatformService.registerPackage`
  * consumes. Structurally typed on purpose — this package does NOT depend on
  * plugin-platform; the composition root (apps/api) passes the value through.

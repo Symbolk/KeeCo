@@ -47,9 +47,7 @@ export function WorkspaceAccountMenu({
   const management = useManagementScopes(user);
   const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
   const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
-  const menuLabel = localOwner
-    ? interfaceCopy(compact ? '设置' : '应用菜单')
-    : interfaceCopy('账户菜单');
+  const menuLabel = interfaceCopy('应用菜单');
   const hasNotifications = useHostFeature('notifications');
   const notifications = useAppNotifications(
     { limit: 20 },
@@ -69,11 +67,6 @@ export function WorkspaceAccountMenu({
     <Trigger
       ref={trigger}
       type="text"
-      icon={
-        localOwner && compact ? (
-          <NavigationIcon name="settings" size={20} active={open} />
-        ) : undefined
-      }
       className="workspace-account-trigger"
       aria-label={unread ? `${menuLabel}，${interfaceCopy('未读')}` : menuLabel}
       aria-haspopup="menu"
@@ -90,15 +83,8 @@ export function WorkspaceAccountMenu({
         }
       }}
     >
-      {localOwner ? (
-        compact ? (
-          <span>{interfaceCopy('设置')}</span>
-        ) : (
-          <NavigationIcon name="menu" active={open} />
-        )
-      ) : (
-        <NameAvatar fullText={user?.name} fallbackText="K" size={rail ? 24 : 32} />
-      )}
+      <NavigationIcon name="menu" active={open} />
+      {compact && <span>{menuLabel}</span>}
       {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
     </Trigger>
   );
@@ -204,7 +190,7 @@ export function WorkspaceAccountMenu({
             )}
           </SidebarLink>
           {open && !hasMobileNativeCarrier() && <WorkspaceApplicationMenu />}
-          <SidebarLink kind="menu" to="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
+          <SidebarLink kind="menu" to="/docs/app/" reloadDocument role="menuitem">
             <NavigationIcon name="help" />
             <span>{interfaceCopy('帮助')}</span>
           </SidebarLink>

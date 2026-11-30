@@ -39,7 +39,7 @@
  *    failure, and recovery re-drives admission. Never accept on unknown,
  *    never durably reject on unknown.
  *
- * R08 vs quota, frozen (a) (2026-10-18, A03 ruling): extendRunBudget lifts
+ * R08 vs quota, frozen (a): extendRunBudget lifts
  * the TIME authorization window (run.budget.runDeadlineMs) — the granted
  * AMOUNT stays as submitted, so a renewal today creates NO incremental
  * spend and the initiator reserves nothing new ("执行预算有、发起配额无"

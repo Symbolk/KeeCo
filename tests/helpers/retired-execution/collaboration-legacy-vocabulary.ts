@@ -186,7 +186,7 @@ export type OuterFailureCode =
   | 'quota_exceeded'
   | 'payload_invalid';
 
-/** Lean persisted principal on the outer run (E01). */
+/** Lean persisted principal on the outer run. */
 export interface OuterRunPrincipal {
   subjectKind: 'user' | 'service';
   subjectId: string;
@@ -199,7 +199,7 @@ export interface OuterRuntimeModeBinding {
   revision: string;
 }
 
-/** Pinned agent facts captured at branch resolution (E01). */
+/** Pinned agent facts captured at branch resolution. */
 export interface BranchAgentBinding {
   installationId: string;
   installationVersion: number;
@@ -219,10 +219,10 @@ export interface OuterBranch {
   status: OuterBranchStatus;
   /** Bound prompt used for the inner run; recovery must reuse this, not re-invent. */
   prompt?: string;
-  /** Bound tool ids from published Agent config (P12); empty until resolved. */
+  /** Bound tool ids from published Agent config; empty until resolved. */
   tools?: string[];
   /**
-   * Agent pin snapshot (E01): the installation/release/revision the branch was
+   * Agent pin snapshot: the installation/release/revision the branch was
    * resolved through. Rebuilds and retries inherit it — a new publication can
    * never drift an accepted branch onto a different release.
    */
@@ -290,7 +290,7 @@ export interface OuterRunRecord {
   requestKey: string;
   requestDigest: string;
   /**
-   * Submitting principal (E01), persisted atomically with the outer run:
+   * Submitting principal, persisted atomically with the outer run:
    * retry/waiting_input/resume/rewind and branch rebuilds inherit it, and
    * recovery never needs a Cookie or a process Map to know who ran this.
    */

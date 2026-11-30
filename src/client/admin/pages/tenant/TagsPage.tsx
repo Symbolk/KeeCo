@@ -121,8 +121,9 @@ const tagStatusFilterOptions = [
   { label: '停用', value: 'disabled' }
 ];
 
+const systemTagColorLabel = '主题标签色';
 const colorThemeOptions = [
-  { label: '系统主色', value: 'system' },
+  { label: systemTagColorLabel, value: 'system' },
   { label: '蓝紫色', value: 'blue' },
   { label: '红色', value: 'red' },
   { label: '橙色', value: 'orange' },
@@ -137,7 +138,7 @@ const colorThemeOptions = [
 export function tagThemeLabel(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'>) {
   if (tag.colorHex) return '自定义色';
   if (!tag.colorTheme || tag.colorTheme === 'system' || tag.colorTheme === 'primary') {
-    return '系统主色';
+    return systemTagColorLabel;
   }
   return colorThemeOptions.find((o) => o.value === tag.colorTheme)?.label ?? tag.colorTheme;
 }

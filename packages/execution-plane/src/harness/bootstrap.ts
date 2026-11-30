@@ -4,7 +4,7 @@ import { SystemCapabilityCatalog } from '../system-capability-catalog.js';
 import { awaitScheduling, type FairScheduler } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 /**
- * Unified entry bootstrap (handoff B01; §27 R02/R05).
+ * Unified entry bootstrap.
  *
  * Every process role — API, Worker, CLI, ACP — assembles its execution
  * targets and its DSH host through this module. `assembleExecutionTargets`
@@ -63,14 +63,14 @@ export interface ExecutionAssemblyInput {
   /** Native agent-tools target (API mounts it as its own Cordis plugin row). */
   readonly nativeAgentTools?: ExecutionTarget;
   /**
-   * Browser-use target (WP07): declares the browser.* capabilities at
+   * Browser-use target: declares the browser.* capabilities at
    * binding/sealing time AND executes them for legacy-ledger session runs
    * (its execute mirrors NativeAgentTools.executeCommand). Composed only
    * where the browser plane is mounted.
    */
   readonly browserToolTarget?: ExecutionTarget;
   /**
-   * Computer-use target (WP08): declares the computer.* capabilities at
+   * Computer-use target: declares the computer.* capabilities at
    * binding/sealing time AND executes them for legacy-ledger session runs.
    * Composed only where the pinned driver verified and the interaction
    * planes are mounted (the composition root gates target, session face and
@@ -99,7 +99,7 @@ export interface ExecutionAssemblyInput {
 }
 
 /**
- * The canonical execution-target order every entry shares (B01): model
+ * The canonical execution-target order every entry shares: model
  * routing first through the local trusted target, native tools, the
  * plugin-platform target, the workflow sub-task target, sandbox, then
  * publication targets — each validated distinct,
@@ -224,7 +224,7 @@ export interface HarnessMountRequest {
 /**
  * One governed provider route this entry serves through its generation. When
  * `resolveInvocation` is present it is the ONLY identity source for dispatch
- * through these routes (R03.1): calls it cannot bind refuse, so the governed
+ * through these routes: calls it cannot bind refuse, so the governed
  * client never falls back to a default model or fallback principal. Routes
  * deliberately serving ad-hoc (non-Run) surfaces register without a resolver
  * and own an explicit controlled principal policy at the entry instead.
@@ -253,7 +253,7 @@ export interface GenerationSlotFact {
   readonly candidateId?: string;
 }
 
-/** A host generation fact plus the bootstrap slot that holds it (P08/C12). */
+/** A host generation fact plus the bootstrap slot that holds it. */
 export type SlottedGenerationSnapshot = GenerationSnapshot & {
   readonly slot?: GenerationSlotFact;
 };
@@ -262,7 +262,7 @@ export type SlottedGenerationSnapshot = GenerationSnapshot & {
  * The per-process owner of the unified host. Construction is cheap; `mount`
  * prepares AND activates the generation; `close` drains, releases, and is
  * idempotent. The bootstrap never exposes its generation's Context outside
- * the bridges (C04.9) — callers receive ports and snapshots only.
+ * the bridges — callers receive ports and snapshots only.
  */
 export class HarnessBootstrap {
   readonly host: HarnessHost;
@@ -304,12 +304,12 @@ export class HarnessBootstrap {
     readonly logExporter?: Exporter;
     readonly lifecycleOwner?: Context;
     /**
-     * F01 (§28.2): the production session-persistence backend threaded into
+     * F01: the production session-persistence backend threaded into
      * EVERY generation this process mounts — the process default AND every
      * installation generation share the same pool-backed plugin, so the API,
      * the published worker, and ACP assemblies all persist and resume through
      * the SAME durable backend. Omitted only in the explicit no-database dev
-     * mode, where bridged runs then refuse (F01.3) instead of silently
+     * mode, where bridged runs then refuse instead of silently
      * losing session history.
      */
     readonly sessionPersistence?: Plugin;
@@ -350,7 +350,7 @@ export class HarnessBootstrap {
     this.installationServices = factory;
   }
 
-  /** The process-default generation — the one run routing talks to (B08). */
+  /** The process-default generation — the one run routing talks to. */
   get activeGeneration(): HarnessGeneration | undefined {
     return this.generations.get('default');
   }
@@ -383,7 +383,7 @@ export class HarnessBootstrap {
     this.sessionPersistence = plugin;
   }
 
-  /** One installation's live generation, when it holds one (R05). */
+  /** One installation's live generation, when it holds one. */
   installationGeneration(installationId: string): HarnessGeneration | undefined {
     return this.generations.get(`installation:${installationId}`);
   }
@@ -589,7 +589,7 @@ export class HarnessBootstrap {
     return this.releaseKey(`installation:${installationId}`, options);
   }
 
-  /** Drain and release the process-default generation (R05.6). */
+  /** Drain and release the process-default generation. */
   async releaseDefault(
     options: { readonly deadlineMs?: number } = {}
   ): Promise<{ released: boolean; errors: readonly string[] } | null> {
@@ -629,7 +629,7 @@ export class HarnessBootstrap {
    * reference contributors) on the default generation's SystemPrompt.
    * Queues until the default generation mounts; the returned disposer
    * retracts the entry set — queued removal or applied retraction alike,
-   * idempotently (R02.2).
+   * idempotently.
    */
   registerContextEntries(entries: readonly GenerationContextEntry[]): () => void {
     return this.contributions.systemPrompt.add((ctx) =>
@@ -750,7 +750,7 @@ export class HarnessBootstrap {
     );
   }
 
-  /** Admit one controlled call on a generation (§10.3). */
+  /** Admit one controlled call on a generation. */
   acquire(request: {
     readonly publicationId: string;
     readonly bindingId: string;
@@ -764,7 +764,7 @@ export class HarnessBootstrap {
     return this.host.acquire({ ...request, generationId });
   }
 
-  /** Drain a generation's accepted work (§10.4 step 6—7). */
+  /** Drain a generation's accepted work. */
   drain(options: {
     readonly generationId?: string;
     readonly reason: string;
@@ -823,7 +823,7 @@ export class HarnessBootstrap {
       );
   }
 
-  /** Close admission, drain, release; repeated calls share one result (C04.8). */
+  /** Close admission, drain, release; repeated calls share one result. */
   close(
     options: { readonly deadlineMs?: number } = {}
   ): Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]> {

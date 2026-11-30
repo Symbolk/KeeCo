@@ -1163,7 +1163,9 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   localStorage.clear();
   open();
   expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  const opener = screen.getByRole('button', { name: '打开工作区' });
+  expect(opener.classList.contains('ant-btn-variant-text')).toBe(true);
+  fireEvent.click(opener);
   expect(screen.getByRole('tab', { name: '新标签页' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
   expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy(); // Resource and close commands remain available with one tab.

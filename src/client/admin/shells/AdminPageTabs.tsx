@@ -2,7 +2,7 @@ import { ManagementShellButton as Button } from '@keeco/components/advanced/Mana
 import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import {
   EditorTab,
   EditorTabHeader,
@@ -10,9 +10,14 @@ import {
 } from '@keeco/components/advanced/EditorTabStrip';
 
 import { ManagementDraftContext } from '../../shared/auth/managementDrafts';
+import { canonicalAdminPathname } from '../routing';
+
+function managementTabPath(pathname: string) {
+  return canonicalAdminPathname(pathname.replace(/\/+$/, '') || '/');
+}
 
 export function managementTabKey(activeKey: string, detail: string | undefined, pathname: string) {
-  return JSON.stringify([activeKey, detail ?? pathname]);
+  return JSON.stringify([activeKey, detail ?? managementTabPath(pathname)]);
 }
 
 interface PageTab {
@@ -38,12 +43,14 @@ export function AdminPageTabs({
   detail,
   onListLocationsChange,
   onClosed,
+  compact = false,
   homeHref = '/'
 }: {
   activeKey: string;
   labels: Map<string, string>;
   detail?: string;
   onListLocationsChange?: (locations: ReadonlyMap<string, string>) => void;
+  compact?: boolean;
   homeHref?: string;
   onClosed?: (keys: ReadonlySet<string>) => void;
 }) {
@@ -58,7 +65,8 @@ export function AdminPageTabs({
   // A home page without a detail title is always the pinned home tab, whatever
   // active key the surrounding shell resolved for it (the platform console falls
   // back to its first menu item on the landing page).
-  const atHome = !detail && location.pathname === homePath;
+  const atHome = !detail && managementTabPath(location.pathname) === managementTabPath(homePath);
+  const fallsBackToHome = !atHome && !detail && activeKey === home.menuKey;
   const key = atHome ? home.key : managementTabKey(activeKey, detail, location.pathname);
   const drafts = useContext(ManagementDraftContext);
   const [tabs, setTabs] = useState<PageTab[]>([]);
@@ -68,6 +76,7 @@ export function AdminPageTabs({
     );
   }, [tabs, onListLocationsChange]);
   useLayoutEffect(() => {
+    if (fallsBackToHome) return;
     setTabs((previous) => {
       const tab = {
         key,
@@ -80,7 +89,7 @@ export function AdminPageTabs({
       if (existing.href === href && existing.menuKey === tab.menuKey) return previous;
       return previous.map((item) => (item.key === key ? tab : item));
     });
-  }, [key, activeKey, atHome, home.menuKey, href, detail]);
+  }, [key, activeKey, atHome, fallsBackToHome, home.menuKey, href, detail]);
   // The pinned home tab always leads; other pages follow in visit order. A home
   // visit registers under the home key, so it never duplicates the pinned tab.
   const visible = [
@@ -202,9 +211,22 @@ export function AdminPageTabs({
           ]
         }}
       >
-        <Button ref={actions} htmlType="button" className="admin-page-tab-actions">
-          标签页操作
-          <ChevronDown size={14} aria-hidden />
+        <Button
+          ref={actions}
+          htmlType="button"
+          className="admin-page-tab-actions"
+          aria-label="标签页操作"
+          title={compact ? '标签页操作' : undefined}
+          icon={
+            compact ? (
+              <MoreHorizontal size={18} aria-hidden />
+            ) : (
+              <ChevronDown size={14} aria-hidden />
+            )
+          }
+          iconPlacement="end"
+        >
+          {compact ? null : '标签页操作'}
         </Button>
       </Dropdown>
     </EditorTabHeader>

@@ -15,7 +15,7 @@ import {
 } from '@keeco/protocol-mcp';
 
 /**
- * Installed-MCP management surface (P25d, round 25). Operator approval and
+ * Installed-MCP management surface. Operator approval and
  * revocation of outbound MCP connections, plus the human decision port for
  * peer elicitation. There is NO legacy contract for these paths (the old
  * system never exposed MCP administration); the shape follows the existing
@@ -103,7 +103,7 @@ const approveSchema = z.strictObject({
   packageDigest: z.string().min(1).max(200),
   /** Current approval revision (null when none exists); mismatch is a conflict. */
   expectedRevision: z.number().int().min(0).nullable(),
-  /** HTTP approvals pin the endpoint; a stdio approval sends '' (B06/V89). */
+  /** HTTP approvals pin the endpoint; a stdio approval sends ''. */
   url: z.string().max(2048),
   addresses: z.array(z.string().min(1).max(200)).max(16),
   allowPrivateNetwork: z.boolean(),

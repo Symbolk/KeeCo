@@ -27,8 +27,10 @@ import {
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
 import {
+  executeNativeModel,
   translateProtocolRequest,
   translateProtocolResult,
+  type NativeReceipt,
   type ProviderModelOptions
 } from '@keeco/model-adapters';
 import {
@@ -711,6 +713,47 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
+  it('settles Message Stop and its usage without waiting for the upstream connection to close', async () => {
+    const mock = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write(
+        [
+          'event: message_start\ndata: {"message":{"usage":{"input_tokens":5}}}',
+          'event: content_block_start\ndata: {"index":0,"content_block":{"type":"text","text":"答复"}}',
+          'event: content_block_stop\ndata: {"index":0}',
+          'event: message_delta\ndata: {"delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}',
+          'event: message_stop\ndata: {}',
+          ''
+        ].join('\n\n')
+      );
+    });
+    const binding = {
+      baseUrl: mock.baseUrl,
+      apiKey: 'test',
+      model: 'm',
+      protocol: 'anthropic.messages',
+      timeoutMs: 1_000,
+      modelOutputCapacity: 8192
+    };
+    const receipts: NativeReceipt[] = [];
+    const result = await new AnthropicMessagesModelAdapter({
+      ...binding,
+      dispatch: (request) =>
+        executeNativeModel({
+          binding,
+          request,
+          beforeDispatch: async () => {},
+          onSettled: async (receipt) => {
+            receipts.push(receipt);
+          }
+        })
+    }).generate({ transcript: [{ role: 'user', content: '你好' }], tools: [], stream: true });
+
+    const usage = { promptTokens: 5, completionTokens: 2, totalTokens: 7 };
+    expect(result).toMatchObject({ content: '答复', finishReason: 'stop', usage });
+    expect(receipts).toEqual([expect.objectContaining({ status: 'succeeded', usage })]);
+  });
+
   it.each([false, true])(
     'reads displayable thinking independently of the answer (stream=%s)',
     async (stream) => {

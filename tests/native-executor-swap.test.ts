@@ -883,7 +883,7 @@ describe('native executor swap within one Session (H-2/H-3)', () => {
       if (selected.path !== 'bridge') throw new Error('expected the bridge path');
       expect(await orchestrator.deliver(nativeRunId, 'initial', 'still working')).toBe(true);
       await generateEntered;
-      // The durable row settled directly (P11/V94); the bridge then converges.
+      // The durable row settled directly; the bridge then converges.
       ledger.seedRun(nativeRunId, { status: 'canceled' });
       expect(await orchestrator.cancelBridgedRun(nativeRunId)).toBe(true);
 

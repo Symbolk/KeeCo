@@ -7,7 +7,7 @@ import { PgSessionStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
 
-it('groups two connected cloud owners and refuses cross-cloud grants without copying sessions', async () => {
+it('groups two connected cloud accounts and keeps their device authority isolated', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-peer-clouds-'));
   const clouds: Awaited<ReturnType<typeof cloudCredentialWorld>>[] = [];
   const local = await createIsolatedPeerHost(root, 'phone-source');
@@ -16,6 +16,7 @@ it('groups two connected cloud owners and refuses cross-cloud grants without cop
       deviceId: string;
       pairingId: string;
       grantId: string;
+      authorizedDeviceId: string;
       sessionId: string;
       cookie: string;
       origin: string;
@@ -68,22 +69,11 @@ it('groups two connected cloud owners and refuses cross-cloud grants without cop
         title: 'Same session name',
         now: new Date()
       });
-      const granted = await cloud.app.inject({
-        method: 'POST',
-        url: '/api/v1/account/device-access/session-grant',
-        headers,
-        payload: {
-          deviceId: link.device_id,
-          session: { sessionIds: [session.id], actions: ['read', 'input.submit'] },
-          purpose: 'conversation',
-          ttlSeconds: 3600
-        }
-      });
-      expect(granted.statusCode, granted.body).toBe(200);
       views.push({
         deviceId: String(link.instance_id),
-        pairingId: granted.json().pairingId,
-        grantId: granted.json().id,
+        pairingId: invite.json().invitationId,
+        grantId: invite.json().invitationId,
+        authorizedDeviceId: String(link.device_id),
         sessionId: session.id,
         cookie,
         origin
@@ -136,7 +126,7 @@ it('groups two connected cloud owners and refuses cross-cloud grants without cop
       path: `/api/v1/sessions/${first.sessionId}`,
       query: {}
     });
-    expect(crossed.statusCode).toBe(404);
+    expect(crossed.statusCode).toBe(403);
     expect(JSON.stringify(crossed.json())).not.toContain(first.sessionId);
     expect(
       (
@@ -148,9 +138,8 @@ it('groups two connected cloud owners and refuses cross-cloud grants without cop
     ).toHaveLength(0);
     await clouds[0]!.app.inject({
       method: 'POST',
-      url: '/api/v1/account/device-access/revoke-session-grant',
-      headers: { cookie: first.cookie, origin: first.origin, host: new URL(first.origin).host },
-      payload: { grantId: first.grantId }
+      url: `/api/v1/account/device-access/${first.authorizedDeviceId}/revoke`,
+      headers: { cookie: first.cookie, origin: first.origin, host: new URL(first.origin).host }
     });
     const after = (
       await local.command<{ groups: { deviceId: string; sessions: unknown[] }[] }>('sessions-list')

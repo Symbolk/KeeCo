@@ -8,7 +8,7 @@ import {
 } from './types.js';
 
 /**
- * Channel Host token (P15 batch 2), ported from the legacy Go
+ * Channel Host token, ported from the legacy Go
  * `messaging/integration/hosttoken`. Short-lived HMAC capability for channel
  * service callbacks; its audience is distinct from document callbacks,
  * browser sessions and tools. Signing context: `tlaic.channel-inbound.v1\x00`.

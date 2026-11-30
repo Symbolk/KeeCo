@@ -72,7 +72,7 @@ export interface ModelGenerateRequest {
   transcript: DriverTranscriptEntry[];
   tools: ModelToolSpec[];
   /**
-   * Verified skill instruction documents (E01 round-5): server-assembled from
+   * Verified skill instruction documents: server-assembled from
    * the sealed binding's skill pins, byte-verified at load time — the pinned
    * entry documents verbatim, in pin order. System-level content by intent;
    * adapters map them to the provider's system channel. Absent = the run
@@ -81,7 +81,7 @@ export interface ModelGenerateRequest {
   instructions?: readonly string[];
   /**
    * Trusted invocation context derived by the run service from the persisted
-   * execution binding (E01): the model client authorizes, meters and routes
+   * execution binding: the model client authorizes, meters and routes
    * as the run principal — never the worker identity — from this single
    * object. Absent on legacy/ad-hoc calls (echo, scripted, direct tests).
    */

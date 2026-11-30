@@ -7255,6 +7255,16 @@ async function buildAppCore(
     });
   }
 
+  const publisher = config.downloadPublisher;
+  const downloadHost =
+    publisher && new URL(config.server.downloadWebOrigin ?? publisher.origin).host;
+  // The TLS edge preserves Host. Select an operator-configured publisher without building URLs from headers.
+  function publisherForHost(host: string | undefined) {
+    return publisher && host?.toLowerCase().replace(/:443$/, '') === downloadHost
+      ? publisher
+      : null;
+  }
+
   try {
     await app.register(helmet, {
       // The Node origin is HTTP. Helmet's HTTPS-only defaults (HSTS and
@@ -7266,10 +7276,11 @@ async function buildAppCore(
           styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
           fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-          // Local desktop pages read the public release catalog without credentials.
           connectSrc: [
-            "'self'",
-            ...(config.downloadPublisher ? [desktopDownloadRoot(config.downloadPublisher)] : []),
+            (request) => {
+              const active = publisherForHost(request.headers.host);
+              return active ? `'self' ${desktopDownloadRoot(active)}` : "'self'";
+            },
             ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
           ],
           workerSrc: ["'self'", 'blob:'],
@@ -7281,7 +7292,9 @@ async function buildAppCore(
       }
     });
     registerHtmlRenderer(app);
-    app.get(downloadPublisherPath, async () => ({ publisher: config.downloadPublisher ?? null }));
+    app.get(downloadPublisherPath, async (request) => ({
+      publisher: publisherForHost(request.headers.host)
+    }));
     app.get('/health/live', async () => ({ status: 'alive' }));
     app.get('/health/ready', async (_request, reply) => {
       const current = await status();
@@ -9714,6 +9727,20 @@ async function buildAppCore(
             }
           : {}),
         revisions: modelPublicationRevisions,
+        canEnableProviderModels: async (actor, granting) => {
+          const scope = managementRequestContext.getStore()?.scope;
+          return (
+            !!scope &&
+            scope.tenantId === actor.tenantId &&
+            scope.userId === actor.userId &&
+            (await enterpriseSource(actor.tenantId)) &&
+            (!granting ||
+              (await hasTenantPermission(
+                { id: scope.userId, tenantId: scope.tenantId },
+                'model.grant'
+              )))
+          );
+        },
         validateGrantSubject: async (actor, scope, subjectId) => {
           if (scope === 'tenant') return subjectId === actor.tenantId;
           const result = await pool!.query(
@@ -11526,7 +11553,7 @@ async function buildAppCore(
     const readComputerSetting = async (accountId: string) => {
       const owner = await interactionAccountDirectory?.ownerContextOfSubject(accountId);
       if (!computerSettings || !owner) throw new Error('computer_owner_unavailable');
-      return computerSettings.contexts(owner.userId, 'computer.open', 'builtin:assistant');
+      return computerSettings.resourceAccessSetting(owner.userId, 'computer.open');
     };
     const readComputerSwitch = async (accountId: string): Promise<KeeCoComputerGrant> => {
       const current = await readComputerSetting(accountId);
@@ -11748,13 +11775,11 @@ async function buildAppCore(
               set: async (accountId: string, enabled: boolean, revision: number) => {
                 const owner = await interactionAccountDirectory?.ownerContextOfSubject(accountId);
                 if (!owner) throw new Error('computer_owner_unavailable');
-                const current = await readComputerSetting(accountId);
-                return computerSettings.setEnabled(
+                return computerSettings.setResourceAccess(
                   owner.userId,
                   'computer.open',
                   enabled,
-                  revision,
-                  current.settingsExecutorKey
+                  revision
                 );
               }
             }
@@ -12838,7 +12863,7 @@ async function buildAppCore(
     await registerDocumentation(
       app,
       resolve(options.documentationDirectory ?? 'dist/documentation'),
-      sessionGuard
+      async (request, reply) => Boolean(await sessionGuard?.require(request, reply))
     );
     if (devUi) {
       registerDevUiProxy(app, devUi);

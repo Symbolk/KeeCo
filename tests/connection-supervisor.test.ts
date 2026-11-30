@@ -6,7 +6,7 @@ import {
 
 /**
  * Connection supervisor (EC-03b 连接恢复, protocol §3 Bound↔Reachable) —
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  * Pure logic with an injected clock and transport: no real timers, no HTTP.
  */
 

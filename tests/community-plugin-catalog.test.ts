@@ -29,21 +29,23 @@ it('reads only the configured source with catalog permission and builds links on
     requests.push(req.url!);
     if (req.url?.includes('locale=zh-CN'))
       return res.writeHead(302, { location: '/unexpected' }).end();
+    const items = [
+      {
+        id: 'plugin/a',
+        kind: 'plugin',
+        name: 'Community plugin',
+        summary: 'An example',
+        sourceUrl: 'https://untrusted.invalid'
+      },
+      ...[
+        ['mcp-a', 'plugin', 'mcp'],
+        ['skill-a', 'skill', 'native'],
+        ['agent-a', 'agent', 'agent']
+      ].map(([id, kind, protocol]) => ({ id, name: id, kind, protocol, summary: '' }))
+    ];
+    const params = new URL(req.url!, 'http://localhost').searchParams;
     res.end(
-      JSON.stringify([
-        {
-          id: 'plugin/a',
-          kind: 'plugin',
-          name: 'Community plugin',
-          summary: 'An example',
-          sourceUrl: 'https://untrusted.invalid'
-        },
-        ...[
-          ['mcp-a', 'plugin', 'mcp'],
-          ['skill-a', 'skill', 'native'],
-          ['agent-a', 'agent', 'agent']
-        ].map(([id, kind, protocol]) => ({ id, name: id, kind, protocol, summary: '' }))
-      ])
+      JSON.stringify(params.get('hub') === 'skills' ? { items, total: items.length } : items)
     );
   });
   server.listen(0, '127.0.0.1');

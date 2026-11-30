@@ -89,6 +89,7 @@ const pairOf = (r: Row): PeerPair => ({
   state: r.state as PeerPair['state'],
   expiresAt: String(r.expires_at),
   acknowledged: r.acknowledged === 1,
+  ...(r.use_owner_sessions === 1 ? { useOwnerSessions: true as const } : {}),
   revocationPending: r.revocation_pending === 1,
   updatedAt: String(r.updated_at),
   webRtcExpiresAt: r.webrtc_expires_at == null ? null : String(r.webrtc_expires_at),
@@ -141,7 +142,7 @@ export class SqlitePeerTrustStore {
         ])
       ).rows[0]?.version ?? 0
     );
-    if (current > 10) throw new PeerTrustError('peer_schema_newer_than_runtime', 503);
+    if (current > 11) throw new PeerTrustError('peer_schema_newer_than_runtime', 503);
     await applyDomainMigrations(db, 'identity-peer-trust', [
       { version: 1, statements: [{ sql: schema, script: true }] },
       {
@@ -288,6 +289,24 @@ export class SqlitePeerTrustStore {
           },
           { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 },
           { sql: 'PRAGMA defer_foreign_keys=OFF' }
+        ]
+      },
+      {
+        version: 11,
+        statements: [
+          {
+            sql: 'ALTER TABLE identity_peer_pairings ADD COLUMN use_owner_sessions INTEGER NOT NULL DEFAULT 0 CHECK(use_owner_sessions IN (0,1))'
+          },
+          {
+            script: true,
+            sql: `CREATE TRIGGER identity_peer_owner_sessions_approved
+              AFTER UPDATE OF use_owner_sessions ON identity_peer_pairings
+              WHEN OLD.use_owner_sessions=0 AND NEW.use_owner_sessions=1 BEGIN
+                INSERT INTO identity_audit_log(actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+                SELECT 'local-owner',d.owner_id,'peer.session.authorize_owner','peer_pairing',NEW.id,'{}',NEW.updated_at
+                FROM identity_peer_devices d WHERE d.id=NEW.local_device_id;
+              END;`
+          }
         ]
       }
     ]);
@@ -1409,7 +1428,12 @@ export class SqlitePeerTrustStore {
     return pair;
   }
 
-  async decide(token: string, id: string, approve: boolean): Promise<void> {
+  async decide(
+    token: string,
+    id: string,
+    approve: boolean,
+    useOwnerSessions = false
+  ): Promise<void> {
     await this.db.coordinate('identity-peer-pair', async () => {
       const proof = await this.session(token);
       const pair = await this.owned(token, id);
@@ -1430,8 +1454,8 @@ export class SqlitePeerTrustStore {
         proof.guard,
         trustFloorBump(now),
         {
-          sql: "UPDATE identity_peer_pairings SET state=?,updated_at=? WHERE id=? AND state='pending' AND expires_at=? RETURNING id",
-          params: [state, now, id, pair.expiresAt],
+          sql: "UPDATE identity_peer_pairings SET state=?,use_owner_sessions=?,updated_at=? WHERE id=? AND state='pending' AND expires_at=? RETURNING id",
+          params: [state, Number(approve && useOwnerSessions), now, id, pair.expiresAt],
           expectRows: 1
         }
       ]);
@@ -1499,7 +1523,11 @@ export class SqlitePeerTrustStore {
       proof.guard,
       trustFloorBump(now),
       {
-        sql: `UPDATE identity_peer_pairings SET state='revoked',revocation_pending=1,invitation_sealed=NULL,updated_at=? WHERE id=?`,
+        sql: `UPDATE identity_peer_pairings SET state='revoked',
+          revocation_pending=CASE
+            WHEN endpoint IS NOT NULL OR remote_route IS NOT NULL OR json_array_length(relay_routes)>0
+            THEN 1 ELSE 0 END,
+          invitation_sealed=NULL,updated_at=? WHERE id=?`,
         params: [now, id]
       }
     ]);

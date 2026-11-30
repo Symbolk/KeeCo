@@ -18,7 +18,7 @@ import type {
  * bytes and document bodies stay in the artifacts/document authorities,
  * referenced only by (resourceId, versionRef). Four distinct lifecycles share
  * one link table; unbinding sets unlinkedAt and NEVER rewrites history.
- * Content relations (§12.1/§12.2) are durable facts on the session event log;
+ * Content relations are durable facts on the session event log;
  * validation states are per fixed version, and a superseded dependency flips
  * dependents to 'stale' — a re-check need, never a deletion.
  */
@@ -549,7 +549,7 @@ export class SessionResources {
     );
   }
 
-  /** Content relation fact (§12.1): durable event + dependency staleness. */
+  /** Content relation fact: durable event + dependency staleness. */
   async relate(
     scope: SessionTenantScope,
     actor: SessionActorRef,
@@ -614,7 +614,7 @@ export class SessionResources {
       }
     ]);
     // A superseded/corrected/retracted dependency invalidates dependent
-    // verifications — stale, not deleted (§12.2).
+    // verifications — stale, not deleted.
     let staled = 0;
     if (
       fact.relation === 'supersedes' ||

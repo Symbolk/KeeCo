@@ -4,7 +4,7 @@
  * The catalog is tenant-scoped, but grants are personal: a row with an owner
  * is visible only to that owner, while platform rows (owner NULL) are visible
  * to everyone in the tenant. Soft-deleted rows travel as delete changes so a
- * client never keeps a grant the authority revoked (S17).
+ * client never keeps a grant the authority revoked.
  *
  * Same boundary contract as the Session domain: `updated_at` is stamped at
  * commit by the single writer (SQLite) / `clock_timestamp()` (PG). S16 uses
@@ -54,7 +54,7 @@ export type ModelConfigQueryFn = (
 export interface ModelConfigSyncDomainOptions extends SyncHorizonOptions {
   placeholder?: (index: number) => string;
   projectionGeneration?: string;
-  /** Explicit model-catalog id/time selection (S09). */
+  /** Explicit model-catalog id/time selection. */
   selection?: SyncSelection;
 }
 

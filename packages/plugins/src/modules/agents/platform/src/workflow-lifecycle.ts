@@ -5,7 +5,7 @@ import { DIGEST_PATTERN } from './spec.js';
 import type { ReleaseChannel } from './lifecycle.js';
 
 /**
- * Workflow production chain domain (P12c batch 4), mirroring the agent
+ * Workflow production chain domain, mirroring the agent
  * lifecycle (0016/lifecycle.ts) against the legacy workflow contract
  * (`workflow.ts`: candidates → validations → admission-decisions → revisions
  * → releases/revocations → runtime-revisions):

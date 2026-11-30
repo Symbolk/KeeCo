@@ -394,7 +394,7 @@ function AboutSettingsPanel() {
         <ul className="settings-resource-links">
           {resources.map((resource) => (
             <li key={resource.href}>
-              <a href={resource.href} target="_blank" rel="noreferrer" aria-label={resource.title}>
+              <a href={resource.href} aria-label={resource.title}>
                 <resource.icon size={16} aria-hidden="true" />
                 <span>
                   <strong>{resource.title}</strong>

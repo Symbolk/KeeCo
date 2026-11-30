@@ -12,9 +12,9 @@
  *     durable `authority_ceiling` refusal, a throwing source is a transient
  *     `unavailable` the recovery pass re-drives. That lands the run in the
  *     order's tenant/workspace through AgentRunService's principal scope and
- *     folds the subject into the run's idempotency identity (E01).
+ *     folds the subject into the run's idempotency identity.
  *
- *  2. BUDGET (R24) — an order naming a reservation is verified against the
+ *  2. BUDGET — an order naming a reservation is verified against the
  *     SAME quota ledger the initiator reserved against (A03's
  *     PgBudgetReservations, structurally a DelegationBudgetLedgerPort):
  *     funded → submit; unprepared → durable `budget_unprepared` reject;

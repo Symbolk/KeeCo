@@ -1,5 +1,5 @@
 /**
- * Stable failure taxonomy for the SQLite single-owner transport (T02).
+ * Stable failure taxonomy for the SQLite single-owner transport.
  *
  * The worker thread and the owner class always reject with these codes (the
  * Error message carries the same token, optionally followed by native detail),

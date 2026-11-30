@@ -20,7 +20,7 @@ import type { SessionStore, SessionTenantScope } from './ports.js';
  * verified against the REAL resource authority before drafting (staging →
  * available follows actual object receipts, never a string version++).
  * Execution writes per-target receipts; 'unknown' stays unknown — never a
- * bulk failure (B07) — and each (manifest, target) executes at most once.
+ * bulk failure — and each (manifest, target) executes at most once.
  * Downloads return real content from the authority, never a mock.
  */
 

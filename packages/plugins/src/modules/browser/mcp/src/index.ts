@@ -1,5 +1,5 @@
 /**
- * @keeco/browser-use-mcp — the stateful Playwright MCP adapter (WP09 step 1).
+ * @keeco/browser-use-mcp — the stateful Playwright MCP adapter.
  *
  * One BrowserDriverProvider over a resource-held McpStatefulSession: the same
  * WP02 contract suite as the Playwright SDK adapter, an audited tool

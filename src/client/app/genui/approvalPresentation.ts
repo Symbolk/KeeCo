@@ -83,7 +83,7 @@ export function describeApproval(
   if (typeof approval?.explanation === 'string' && approval.explanation.trim())
     reason = approval.explanation;
   else if (approval?.reason === 'mandatory-confirmation')
-    reason = interfaceCopy('此操作要求逐次确认，长期授权和完全访问均不能免除。') + reason;
+    reason = interfaceCopy('此操作需要逐次确认。') + reason;
   else if (approval?.reason === 'delegation-required')
     reason = interfaceCopy('当前授权未覆盖此次访问。请核对执行者和授权范围。') + reason;
   else if (approval?.reason === 'operation-confirmation' && !reason) {

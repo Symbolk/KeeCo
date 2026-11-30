@@ -1,7 +1,7 @@
 import type { TargetKind } from './types.js';
 
 /**
- * Deterministic conversion identities (P21e), ported from the legacy Go
+ * Deterministic conversion identities, ported from the legacy Go
  * `capabilityconversion/domain/identity.go`. These strings are the shared
  * contract between the construction brief, the authoring MCP write-back and
  * the product backfill lookup: retries must produce the same fingerprints.

@@ -1,5 +1,5 @@
 /**
- * Tool whitelist for the Playwright MCP provider (WP09, design §6/L173).
+ * Tool whitelist for the Playwright MCP provider.
  *
  * The provider NEVER forwards the whole upstream catalog: it maps the WP02
  * semantic contracts onto a fixed, audited subset of @playwright/mcp tools and

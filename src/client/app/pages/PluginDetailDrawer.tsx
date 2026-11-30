@@ -1,5 +1,4 @@
-import { Alert, Button, Drawer } from '@keeco/components/basic';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Alert, Button, Drawer, IconButton } from '@keeco/components/basic';
 import { type ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginProductDetail, executionItemToDisplay } from '../plugins/catalog';
@@ -66,15 +65,12 @@ export function PluginDetailPanel({
       aria-label={interfaceCopy('{{v0}} · 插件详情', { v0: plugin.name })}
     >
       <div className="plugin-detail-panel__navigation">
-        <ControlButton
+        <IconButton
           ref={back}
-          htmlType="button"
+          label={interfaceCopy('返回插件目录')}
+          icon={<ArrowLeft size={18} />}
           onClick={onClose}
-          className="plugin-detail-back"
-        >
-          <ArrowLeft size={16} aria-hidden />
-          {interfaceCopy('返回插件目录')}
-        </ControlButton>
+        />
       </div>
       <Detail document={document} documentationFiles={plugin.documentationFiles}>
         {(!canTryAuthoring || hasConfiguration) && (
@@ -90,7 +86,9 @@ export function PluginDetailPanel({
             {executionRecord ? (
               <div className="plugin-detail-ready">
                 <h3>{interfaceCopy('本轮装载的能力')}</h3>
-                <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
+                <Button variant="outlined" onClick={onClose}>
+                  {interfaceCopy('返回本轮记录')}
+                </Button>
               </div>
             ) : hasConfiguration ? (
               <Alert
@@ -100,9 +98,8 @@ export function PluginDetailPanel({
                 description={interfaceCopy(pluginConfigurationLabel(plugin) ?? '已配置')}
                 action={
                   <Button
+                    variant="outlined"
                     href="/market/plugins?view=installed"
-                    target="_blank"
-                    rel="noopener noreferrer"
                     icon={<ExternalLink size={14} />}
                   >
                     {interfaceCopy('已安装插件')}
@@ -120,7 +117,7 @@ export function PluginDetailPanel({
                     ? interfaceCopy('返回目录，将此插件添加到当前会话即可使用。')
                     : interfaceCopy('插件目前不可添加，请等待服务就绪。')}
                 </p>
-                <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
+                <Button variant="outlined" onClick={onClose} icon={<Plug size={15} aria-hidden />}>
                   {interfaceCopy('返回目录')}
                 </Button>
               </div>

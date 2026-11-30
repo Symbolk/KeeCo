@@ -1,5 +1,5 @@
 /**
- * ClientPort composition (WP06, design §3.2) — the server-side object the
+ * ClientPort composition — the server-side object the
  * API routes drive. This is where the WP03 store/lease truth, the WP06 view
  * gateway and the WP06 control channel meet behind the one interface every
  * client form (web/desktop/mobile/cli) already speaks.
@@ -39,7 +39,7 @@ import type { ViewGateway } from './gateway.js';
 import type { ControlChannel } from './control.js';
 import { HANDOFF_PENDING_STATES } from './control.js';
 
-/** Typed refusals the API layer maps onto honest status codes (A28). */
+/** Typed refusals the API layer maps onto honest status codes. */
 export type ClientPortErrorCode =
   | 'resource_not_found'
   | 'already_human_controlled'
@@ -140,7 +140,7 @@ export interface ClientPortContext {
   ticketTtlMs?: number;
   /**
    * Fence moved (takeover/handback/stop): the composition drops dead watch
-   * tickets and live view lanes here — proactive disconnect (§13.4), not
+   * tickets and live view lanes here — proactive disconnect, not
    * pixel-drift until each viewer happens to re-check.
    */
   onFenceMoved?(resourceId: string, fence: number, discardFrames?: boolean): void | Promise<void>;
@@ -252,7 +252,7 @@ export class ClientPortService implements ClientPort {
         lease && lease.holder.kind === 'controller'
           ? { subjectId: lease.holder.subjectId, since: lease.createdAt }
           : null,
-      // Target tracking is an observation-layer concern (WP05+); the ledger
+      // Target tracking is an observation-layer concern; the ledger
       // has no current-target truth to report yet — null is honest.
       currentTarget: null,
       waitingOn,
@@ -297,7 +297,7 @@ export class ClientPortService implements ClientPort {
 
   /**
    * Discovery (design §8.3 `/resources`): the bound account's live resources,
-   * newest first. Owner-scoped by construction (A11) — the store filter is
+   * newest first. Owner-scoped by construction — the store filter is
    * the whole authorization.
    *
    * With sessionId (Browser Use ④-2): the explicit session face — resources
@@ -367,9 +367,9 @@ export class ClientPortService implements ClientPort {
   }
 
   /**
-   * Live observation for the owner's target surface (§12.3). Read-only: it
+   * Live observation for the owner's target surface. Read-only: it
    * stays available while a human controller holds the resource — both sides
-   * need eyes (A07).
+   * need eyes.
    */
   async observe(
     resourceId: string,
@@ -383,7 +383,7 @@ export class ClientPortService implements ClientPort {
   }
 
   /**
-   * Frame pixels by dataRef (§12.1): the lanes carry metadata only. The
+   * Frame pixels by dataRef: the lanes carry metadata only. The
    * attachment port enforces owner scoping; unknown/cross-account both map
    * to the same 404 so neither existence nor ownership leaks. On top of
    * owner identity, an enterprise-sealed resource re-verifies use
@@ -431,7 +431,7 @@ export class ClientPortService implements ClientPort {
     limit?: number;
     kind?: 'business';
   }): Promise<ClientEventPage> {
-    // Owner scoping first (A11): the event tail is resource data.
+    // Owner scoping first: the event tail is resource data.
     const { resource } = await this.resourceAndLease(input.resourceId);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
     // The store returns newest-first; walk a bounded window back to ascending.
@@ -470,7 +470,7 @@ export class ClientPortService implements ClientPort {
     presentation: import('@keeco/interaction-contracts').ClientPresentation;
     wants?: readonly string[];
   }): Promise<ViewSession> {
-    // Owner scoping first (A11): watch tickets are never issued cross-account.
+    // Owner scoping first: watch tickets are never issued cross-account.
     await this.resourceAndLease(input.resourceId);
     const facts = await this.deps.context.viewFacts(input.resourceId, this.deps.subjectId);
     const ttl = this.deps.context.ticketTtlMs ?? DEFAULT_TICKET_TTL_MS;
@@ -514,7 +514,7 @@ export class ClientPortService implements ClientPort {
   }
 
   async takeover(resourceId: string): Promise<TakeoverResult> {
-    // Owner scoping first (A11): a foreign account can never grab the lease.
+    // Owner scoping first: a foreign account can never grab the lease.
     await this.resourceAndLease(resourceId);
     return this.deps.control.withResourceControl(resourceId, async () => {
       // Enterprise use-boundary (AGENTS.md): a revoked endpoint must not become
@@ -656,7 +656,7 @@ export class ClientPortService implements ClientPort {
   }
 
   async stop(resourceId: string, reason: string): Promise<StopResult> {
-    // Owner scoping first (A11): stop is the owner's kill switch — nobody
+    // Owner scoping first: stop is the owner's kill switch — nobody
     // else's. (The agent-side tool close additionally queues behind an
     // active human controller; this face is the owner's, always available.)
     const { resource } = await this.resourceAndLease(resourceId);
@@ -669,7 +669,7 @@ export class ClientPortService implements ClientPort {
       };
     }
     // Resource-scoped tombstone: bumps the fence in the same transaction and
-    // kills every lease at or below it (§9.4) — new work needs a fresh epoch.
+    // kills every lease at or below it — new work needs a fresh epoch.
     await this.deps.store.writeTombstone({
       tombstoneId: newEntityId(),
       resourceId,
@@ -695,7 +695,7 @@ export class ClientPortService implements ClientPort {
   }
 
   /**
-   * File delivery (WP09 §10.3): the files one browser.files call actually
+   * File delivery: the files one browser.files call actually
    * delivered, addressed by the call id. Owner-scoped through the delivery
    * rows themselves — an unknown or cross-account call id is the same 404
    * (no existence leak, mirroring frameBytes).
@@ -744,7 +744,7 @@ export class ClientPortService implements ClientPort {
   }
 
   /**
-   * Target annotations (§12.3, WP09 §10.3 step 4): owner-scoped element marks
+   * Target annotations: owner-scoped element marks
    * recorded against the observation revision they were made in. Freshness
    * is proven against the live surface revision — the design's own predicate
    * (页面变化时提示重新选择): a mark quoting an older revision is refused with

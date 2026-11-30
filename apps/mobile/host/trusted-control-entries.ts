@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { SqliteSessionPeerAccess, type SessionPeerBinding } from '@keeco/session/portable';
 import { mobileControlPayloads } from '@keeco/contracts/mobile-control';
 import {
   effectiveApprovalMode,
@@ -29,7 +28,6 @@ export function buildTrustedControlEntries(input: {
   refresh(tenantId: string, sessionId: string): Promise<void>;
   kick(): void;
   now(): number;
-  peerAccess?: SessionPeerBinding;
 }): Map<string, TrustedEntryHandler> {
   const actor = async () => {
     const localOwner = await input.resolveOwner();
@@ -154,9 +152,7 @@ export function buildTrustedControlEntries(input: {
         if (run.executionKind === 'harness') {
           const result = await owner.approvals.decideApproval(
             { runId, callId, ...decision, decidedBy: identity.userId, now: new Date(input.now()) },
-            input.peerAccess
-              ? [SqliteSessionPeerAccess.commitGuard(input.peerAccess, 'approval.respond')]
-              : []
+            []
           );
           if (result.outcome === 'refused')
             throw new ControlRefusal(
@@ -176,25 +172,13 @@ export function buildTrustedControlEntries(input: {
             }
           };
         }
-        const result = await input.stores().runs.decideApproval(
-          {
-            runId,
-            callId,
-            ...decision,
-            principal: {
-              ...run.input.principal!,
-              ...(input.peerAccess
-                ? { source: 'peer-device' as const, peerAccess: input.peerAccess }
-                : {})
-            },
-            now: new Date(input.now())
-          },
-          input.peerAccess
-            ? async () => [
-                SqliteSessionPeerAccess.commitGuard(input.peerAccess!, 'approval.respond')
-              ]
-            : undefined
-        );
+        const result = await input.stores().runs.decideApproval({
+          runId,
+          callId,
+          ...decision,
+          principal: run.input.principal!,
+          now: new Date(input.now())
+        });
         if (result.outcome === 'rejected')
           throw new ControlRefusal(409, 'APPROVAL_REFUSED', '授权请求已失效。');
         await refresh(run);

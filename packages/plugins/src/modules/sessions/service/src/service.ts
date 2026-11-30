@@ -27,7 +27,7 @@ import type { SessionAction } from './domain.js';
 import type { SessionStore } from './ports.js';
 
 /**
- * Unified Session service (US03): T1 admission, T2 evidence and T3 control.
+ * Unified Session service: T1 admission, T2 evidence and T3 control.
  * It orchestrates the session/admission stores and delegates ALL execution to
  * the injected port — no model calls, no second engine. The same logic backs
  * the HTTP routes, the dispatch loop's resume pass and (later) worker/ACP.
@@ -36,7 +36,7 @@ import type { SessionStore } from './ports.js';
 export type SessionExecutionOptions = import('@keeco/contracts').SessionExecutionOptions;
 
 export interface SessionExecutionPort {
-  /** Preflight model admission; a refusal must NOT consume the draft (S02). */
+  /** Preflight model admission; a refusal must NOT consume the draft. */
   preflight(input: {
     kind?: 'advance' | 'steer' | 'queue' | 'context';
     idempotencyKey: string;
@@ -135,7 +135,7 @@ export interface SessionExecutionPort {
     runId: string
   ): Promise<{ ok: true } | { ok: false; reason: string }>;
 
-  /** Ledger fact for delegation recovery (US07). Optional so ports without a
+  /** Ledger fact for delegation recovery. Optional so ports without a
    * run reader still typecheck; absence is reported honestly, never guessed. */
   runStatus?(
     tenantId: string,
@@ -557,7 +557,7 @@ export class SessionService {
     );
   }
 
-  // ---- Submit (T1) ---------------------------------------------------------------
+  // ---- Submit ---------------------------------------------------------------
 
   async submit(
     scope: { tenantId: string; workspaceId: string },
@@ -727,7 +727,7 @@ export class SessionService {
     const payloadDigest = digestOf(submissionFacts);
 
     // Preflight admission BEFORE consuming anything: a refusal leaves the
-    // draft usable and writes no session facts (S02).
+    // draft usable and writes no session facts.
     const prior = await this.admission.getSubmission(
       scope.tenantId,
       actor.id,
@@ -1162,7 +1162,7 @@ export class SessionService {
   /**
    * Submit the run intent for an accepted input and bind it as root /
    * continuation. A live-root race re-queues the input instead of forcing a
-   * second mainline run (F03/S03); a ledger refusal records honest evidence.
+   * second mainline run; a ledger refusal records honest evidence.
    */
   private async deliver(
     scope: { tenantId: string },
@@ -1538,7 +1538,7 @@ export class SessionService {
     return true;
   }
 
-  // ---- Control (T3) -----------------------------------------------------------------
+  // ---- Control -----------------------------------------------------------------
 
   async control(
     scope: { tenantId: string },

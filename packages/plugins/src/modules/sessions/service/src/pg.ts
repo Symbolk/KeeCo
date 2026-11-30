@@ -1061,7 +1061,7 @@ export class PgSessionStore
     sessionId: string,
     expectedStopEpoch: number,
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date,
     dispatchPaused = false
   ): Promise<StopEpochOutcome> {
@@ -1338,7 +1338,7 @@ export class PgSessionStore
     scope: SessionTenantScope,
     input: RunBindingInput,
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date
   ): Promise<BindRunOutcome> {
     const client = await this.pool.connect();
@@ -1611,7 +1611,7 @@ export class PgSessionStore
     return Math.max(0, num(requiredRow(result.rows[0]).next_event_seq) - 1);
   }
 
-  // ---- Item projection (US06) --------------------------------------------------------
+  // ---- Item projection --------------------------------------------------------
 
   async foldItemEvent(
     scope: SessionTenantScope,
@@ -1882,7 +1882,7 @@ export class PgSessionStore
     }
   }
 
-  // ---- Goals (US06) --------------------------------------------------------------------
+  // ---- Goals --------------------------------------------------------------------
 
   async createGoal(
     scope: SessionTenantScope,
@@ -2499,7 +2499,7 @@ export class PgSessionStore
     // IS an active claim — the count needs no state join. Read-only, no
     // transaction. Lets cloud compositions (PgSessionStore IS the delegation
     // substrate) wire the exit-facts port for real instead of passing null
-    // and reading a false zero (A03 request, 2026-10-18).
+    // and reading a false zero.
     const result = await this.pool.query<{ count: string | number }>(
       `SELECT count(*) AS count FROM session_delegation_resources
        WHERE tenant_id=$1 AND resource_key=$2 AND released_at IS NULL`,

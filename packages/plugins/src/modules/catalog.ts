@@ -169,7 +169,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'office',
     entrypoint: '@keeco/plugins/documents',
-    operationCount: 17,
+    operationCount: 31,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/office',
     capabilities: [
@@ -188,7 +188,21 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'office.startgeneration',
       'office.transact',
       'office.undo',
+      'office.redo',
       'office.updateoutline',
+      'office.listtemplates',
+      'office.listthemes',
+      'office.savetemplate',
+      'office.confirmtemplate',
+      'office.revoketemplate',
+      'office.listbrands',
+      'office.savebrand',
+      'office.confirmbrand',
+      'office.revokebrand',
+      'office.applybrand',
+      'office.getdefaults',
+      'office.setdefaults',
+      'office.previewtemplate',
       'office.use'
     ],
     load: lazy(() => import('@keeco/plugins/documents'))
@@ -417,7 +431,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 215;
+export const BUILTIN_OPERATION_BASELINE = 229;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

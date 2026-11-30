@@ -1,3 +1,4 @@
+import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
@@ -14,6 +15,7 @@ import {
   BrandLoading,
   Form,
   Input,
+  IconButton,
   Modal,
   SaveButton,
   Select,
@@ -368,50 +370,55 @@ export function KnowledgePlanManager() {
   const available = plans.data?.sources ?? [];
   return (
     <section className="knowledge-plans" aria-label={copy('订阅方案')}>
-      <div className="knowledge-plans-heading">
-        <h2>{copy('订阅方案')}</h2>
-        <div className="knowledge-plan-controls">
-          <Button
-            variant="outlined"
-            icon={<MessageSquare size={16} />}
-            disabled={!plans.data}
-            onClick={() =>
-              go('/session', {
-                state: {
-                  launchPrompt: copy('帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。'),
-                  sessionPlugins: [
-                    {
-                      cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
-                      operations: [
-                        'knowledge.plans.list',
-                        'knowledge.plans.save',
-                        'knowledge.sources.preview',
-                        'knowledge.sources.add',
-                        ...(plans.data?.videoAvailable
-                          ? ['knowledge.speech.get', 'knowledge.speech.save']
-                          : [])
-                      ]
-                    }
-                  ]
-                }
-              })
-            }
-          >
-            {copy('在会话中配置')}
-          </Button>
-          <Button variant="outlined" disabled={!plans.data} onClick={() => setAddingSource(true)}>
-            {copy('添加来源')}
-          </Button>
-          <Button
-            type="primary"
-            icon={<Plus size={16} />}
-            disabled={!plans.data}
-            onClick={() => start()}
-          >
-            {copy('新建方案')}
-          </Button>
-        </div>
-      </div>
+      <PluginDetailSectionHeading
+        title={copy('订阅方案')}
+        actions={
+          <>
+            <Button
+              variant="outlined"
+              icon={<MessageSquare size={16} />}
+              disabled={!plans.data}
+              onClick={() =>
+                go('/session', {
+                  state: {
+                    launchPrompt: copy('帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。'),
+                    sessionPlugins: [
+                      {
+                        cordis: {
+                          sourceNamespace: 'bundled',
+                          packageKey: 'knowledge-subscription'
+                        },
+                        operations: [
+                          'knowledge.plans.list',
+                          'knowledge.plans.save',
+                          'knowledge.sources.preview',
+                          'knowledge.sources.add',
+                          ...(plans.data?.videoAvailable
+                            ? ['knowledge.speech.get', 'knowledge.speech.save']
+                            : [])
+                        ]
+                      }
+                    ]
+                  }
+                })
+              }
+            >
+              {copy('在会话中配置')}
+            </Button>
+            <Button variant="outlined" disabled={!plans.data} onClick={() => setAddingSource(true)}>
+              {copy('添加来源')}
+            </Button>
+            <Button
+              type="primary"
+              icon={<Plus size={16} />}
+              disabled={!plans.data}
+              onClick={() => start()}
+            >
+              {copy('新建方案')}
+            </Button>
+          </>
+        }
+      />
       {plans.isLoading && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
       {plans.isError && <PlanLoadError retry={() => void plans.refetch()} />}
       {plans.data && !plans.isError && (
@@ -444,15 +451,11 @@ export function KnowledgePlanManager() {
               <div className="knowledge-plan-content">
                 <div className="knowledge-plan-heading">
                   <strong>{plan.name}</strong>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<Pencil size={15} />}
-                    aria-label={copy('编辑 {{v0}}', { v0: plan.name })}
+                  <IconButton
+                    label={copy('编辑 {{v0}}', { v0: plan.name })}
+                    icon={<Pencil size={16} />}
                     onClick={() => start(plan)}
-                  >
-                    {copy('编辑')}
-                  </Button>
+                  />
                 </div>
                 <dl className="knowledge-plan-fields">
                   <dt>{copy('数据源')}</dt>
@@ -491,7 +494,7 @@ export function KnowledgePlanManager() {
                     choice.ref.provider === 'knowledge-subscription' && choice.ref.id === plan.id
                 ) && (
                   <Button
-                    type="text"
+                    variant="outlined"
                     icon={<Clock3 size={16} />}
                     onClick={() =>
                       go('/?purpose=automation', {

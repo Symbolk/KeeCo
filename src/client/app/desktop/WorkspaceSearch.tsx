@@ -25,7 +25,7 @@ import { useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
-import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
+import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
@@ -256,7 +256,7 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
     const accessContext = {
       localOwner: user?.kind === 'local-owner',
       managementScopes: management.scopes,
-      managementEnabled: hasManagementEntry(user),
+      managementEnabled: hasManagementSurface(user),
       signedIn,
       roles: user?.roles ?? [],
       tenantId: user?.tenantId

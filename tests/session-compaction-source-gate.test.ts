@@ -117,6 +117,41 @@ describe('Session compaction original source authorization', () => {
     expect(gateway).not.toHaveBeenCalled();
     expect(input.persist).not.toHaveBeenCalled();
   });
+  it('fits an oversized Office receipt using a digest-linked preview while validating its full source', async () => {
+    const input = request();
+    const source = input.snapshot.sections[1]!;
+    const receipt = JSON.stringify({
+      traceReference: 'native-call:original:call',
+      trace: JSON.stringify({
+        runId: 'original',
+        callId: 'call',
+        tool: 'office.inspect',
+        invocation: { id: 'call', name: 'office.inspect', arguments: '{"revision":7}' },
+        outcome: 'succeeded',
+        result: { revision: 7, blocks: ['x'.repeat(1_500_000)] }
+      })
+    });
+    input.snapshot = {
+      ...input.snapshot,
+      sections: [input.snapshot.sections[0]!, { ...source, text: receipt }]
+    };
+    const sources = vi.fn(async (original) => {
+      expect(original.sections[1].text).toBe(receipt);
+    });
+    const call = vi.fn(async ({ generate }) => {
+      const history = generate.transcript[2].content;
+      expect(history).toContain('tool-result-preview-v1');
+      expect(history).toContain('native-call:original:call');
+      expect(history).toContain('sha256:');
+      expect(history).toContain('revision');
+      expect(history).not.toContain('x'.repeat(1000));
+      return { content: '已检查第七版。', modelFingerprint: 'live' };
+    });
+    await createSessionAutoCompaction(call, async () => null, undefined, sources)(input);
+    expect(call).toHaveBeenCalledOnce();
+    expect(sources).toHaveBeenCalled();
+    expect(input.persist).toHaveBeenCalledOnce();
+  });
   it('rechecks original sources at the actual gateway beforeDispatch after a successful initial check', async () => {
     let revoked = false;
     const sources = vi.fn(async () => {

@@ -29,7 +29,7 @@ export type NotificationAdmission = <T>(
 export type NotificationReadReceipt = Pick<Notification, 'id' | 'readAt' | 'updatedAt'>;
 
 /**
- * Notification use cases (P15 batch 1), ported from the legacy Go
+ * Notification use cases, ported from the legacy Go
  * `notifications/service.Service`. Owner scope is mandatory; list limit
  * clamps to default 20 / maximum 50 like the legacy service.
  */

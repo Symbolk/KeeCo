@@ -16,7 +16,7 @@ import type {
 
 /**
  * Where the pricing jsonb for a call comes from — typically the model
- * catalog row (P03). Returns null when the model has no pricing on record;
+ * catalog row. Returns null when the model has no pricing on record;
  * the event is still metered with a null cost, never dropped.
  */
 export interface UsagePricingResolver {
@@ -37,7 +37,7 @@ export interface UsageRecordOutcome {
 }
 
 /**
- * The structural recording surface consumers need (P12/B04): any object with
+ * The structural recording surface consumers need: any object with
  * UsageMeter's record(). A UsageMeter instance satisfies it, and spend-cap
  * wrappers around one are plain objects — no nominal subclassing.
  */

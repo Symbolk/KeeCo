@@ -21,7 +21,7 @@
  * written 0600, and never change a verdict.
  *
  * `--require-complete` refuses a matrix that does not cover the published 101
- * base items (I01–I19, H01–H28, R01–R24, S01–S26, U01–U04) plus the 25
+ * base items plus the 25
  * published platform supplements (E-DRV…E-DEP, listed in
  * EXPECTED_SUPPLEMENTS), so a partial mapping can never be reported as the
  * full acceptance run. Extras never compensate for a gap in either set.

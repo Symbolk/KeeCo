@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * HTTP-facing schemas for the plugin platform surface (P10 batch 2). The
+ * HTTP-facing schemas for the plugin platform surface. The
  * Idempotency-Key header and expectedControlVersion body field are the
  * legacy concurrency contract; digests/semver are re-validated in the
  * service layer (defense in depth).

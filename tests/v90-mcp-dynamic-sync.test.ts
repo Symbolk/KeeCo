@@ -1,6 +1,6 @@
 import { approveFixtureTools } from './helpers/fixture-tool-approval.js';
 /**
- * V90 — MCP tool schema dynamic change (handoff §21.3; §27 R11 item 8).
+ * V90 — MCP tool schema dynamic change.
  * WRITTEN, NOT RUN — the unified verification phase executes these.
  *
  * The real path, not a digest comparison: the installed MCP owner is live
@@ -279,7 +279,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       // The mirror registered on the real runtime and is model-visible.
       expect(tools.schemas().some((schema) => schema.name === echoName)).toBe(true);
       // Direct execution refuses: MCP tools/call dispatches only through the
-      // sealed path — the native body is the fail-closed gate (B06).
+      // sealed path — the native body is the fail-closed gate.
       const result = await tools.execute({
         callId: 'c-v90-direct' as never,
         name: echoName,

@@ -6,6 +6,7 @@ import type { SessionResourceLink } from '@keeco/contracts';
 import { Button } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArtifactPreview } from '../session/ArtifactPreview';
@@ -164,9 +165,10 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
 
 export function useSessionDeliveries(enabled: boolean) {
   const { user } = useAuth();
+  const supported = useHostFeature('sessionResourceDeliveries');
   return useInfiniteQuery({
     queryKey: ['material-deliveries', authSubjectId(user), user?.tenantId],
-    enabled,
+    enabled: enabled && supported,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => resultPage(pageParam, signal),
     getNextPageParam: (page) => page.nextCursor,

@@ -18,7 +18,7 @@ import type { OutboundService } from './outbound.js';
 import { parseChannelInput, type ChannelInput } from './content.js';
 
 /**
- * Channel inbound admission (P15 batch 3), ported from the legacy Go
+ * Channel inbound admission, ported from the legacy Go
  * `messaging/service/inbound.go`. Every admitted event flows: normalize +
  * validate → admission limiter (fail-closed — it is also the brute-force
  * bound on the binding-code flow) → identity resolution → Host tenant

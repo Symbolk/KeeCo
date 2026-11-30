@@ -11,14 +11,14 @@ metadata:
         en:
           title: Using Permission control
   title: KeeCo 权限许可
-  description: 查看会话里每次工具调用的授权记录和执行结果：来自哪次会话、调用了哪个工具、申请了什么权限、如何处理、结果怎样。可以为新任务选择默认的许可方式，从每次询问到自动审查、完全访问；也可以对常用工具长期授权或撤销。
+  description: 查看会话中的工具调用、审批决定和执行结果，管理生效中的任务授权，为新任务选择默认许可方式。
   purpose: platform
   section: builtin
   i18n:
     en:
       title: KeeCo Permissions
 
-      description: 'Review the authorization record and outcome of every tool call made in your conversations: which conversation, which tool, what permission it asked for, how it was handled and how it ended. Choose the default approval mode for new tasks, from asking each time to automatic review or full access, and grant or revoke standing permission for individual tools.'
+      description: Review tool calls, approval decisions, and outcomes in your conversations. Manage active task authorizations and choose the default approval mode for new tasks.
   tags:
     zh-CN:
       - 权限

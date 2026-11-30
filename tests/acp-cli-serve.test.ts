@@ -27,7 +27,7 @@ import {
  * P25c round 3, item 4 — the pure `keeco acp serve` factories in
  * apps/cli/src/acp.ts: stdout carries PROTOCOL ONLY, diagnostics are
  * bounded and redacted, no environment is read, and a stdio connection
- * REQUIRES a host-minted admission handle (C4). The round trip runs the
+ * REQUIRES a host-minted admission handle. The round trip runs the
  * real SDK client against the agent role over node byte pipes with a
  * deterministic test model.
  */

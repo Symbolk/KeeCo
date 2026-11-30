@@ -8,10 +8,13 @@ const capture = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
   mode: 'stream',
+  asrAvailable: true,
   status: 'idle',
   preference: vi.fn()
 }));
-vi.mock('@keeco/shared/host/useHostFeature', () => ({ useHostFeature: () => true }));
+vi.mock('@keeco/shared/host/useHostFeature', () => ({
+  useHostFeature: () => capture.asrAvailable
+}));
 vi.mock('../../meeting/client/runtime', () => ({
   useMeetingUIBinding: () => ({ pluginKey: 'keeco.meeting' })
 }));
@@ -38,6 +41,7 @@ vi.mock('@keeco/shared/pluginUI/speech', () => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+  capture.asrAvailable = true;
   capture.status = 'idle';
   capture.preference.mockResolvedValue({ mode: 'stream' });
   vi.stubGlobal('keecoHost', { version: 1 });
@@ -66,6 +70,21 @@ async function start() {
   fireEvent.click(await screen.findByRole('menuitem', { name: '语音输入' }));
   expect(capture.start).toHaveBeenCalledOnce();
 }
+it.each(['Web', 'desktop'])(
+  'explains an unavailable service before starting the microphone on %s',
+  async (host) => {
+    vi.stubGlobal(
+      'keecoHost',
+      host === 'desktop' ? { version: 1, getStatus: vi.fn(), onStatus: vi.fn() } : undefined
+    );
+    capture.asrAvailable = false;
+    render(<Draft />);
+    fireEvent.click(screen.getByRole('button', { name: '语音与录制' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '语音输入' }));
+    expect(await screen.findByText('当前设备的语音服务不可用，请检查设备连接。')).toBeTruthy();
+    expect(capture.start).not.toHaveBeenCalled();
+  }
+);
 it('does not overwrite typing with delayed transcription', async () => {
   render(<Draft />);
   await start();

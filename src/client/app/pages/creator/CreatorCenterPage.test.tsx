@@ -583,6 +583,15 @@ it('opens a plugin written by hand on the directory picker and its starter', asy
   const editor = within(await screen.findByRole('dialog'));
   await editor.findByText('新建插件');
   expect((editor.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(false);
+  expect(
+    editor.getByRole('button', { name: '选择插件目录' }).classList.contains('ant-btn-variant-solid')
+  ).toBe(true);
+  expect(
+    editor.getByRole('button', { name: '下载' }).classList.contains('ant-btn-variant-outlined')
+  ).toBe(true);
+  expect(
+    editor.getByRole('button', { name: '取消' }).classList.contains('ant-btn-variant-text')
+  ).toBe(true);
   expect(editor.getByText('起始模板')).toBeTruthy();
   expect(screen.queryByRole('menu')).toBeNull();
 });

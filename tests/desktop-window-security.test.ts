@@ -9,7 +9,7 @@ import {
 } from '../apps/desktop/src/window-security.js';
 
 /**
- * Electron navigation, permission and download guards (A05).
+ * Electron navigation, permission and download guards.
  *
  * `window-security.ts` is the only thing standing between the managed
  * renderer and a second origin, so its decisions are asserted with fake

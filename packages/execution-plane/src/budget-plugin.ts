@@ -39,7 +39,7 @@ declare module '@keeco/cordis' {
 }
 
 /** Execution bounds, atomic rate admission and durable usage share one plugin owner.
- * Hard spending caps live in the governed dispatch path (P12/B04): the
+ * Hard spending caps live in the governed dispatch path: the
  * provider row's spendLimitMicros caps the tenant's provider spend window,
  * charged from the metered cost only on a 'recorded' receipt outcome —
  * see createSpendCappedRecorder in model-governance.ts. Monthly user/team/tenant

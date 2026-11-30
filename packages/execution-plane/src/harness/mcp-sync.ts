@@ -1,5 +1,5 @@
 /**
- * list_tools ↔ DSH ToolRuntime dynamic sync (handoff B06).
+ * list_tools ↔ DSH ToolRuntime dynamic sync.
  *
  * The installed MCP owner is the live authority on which components are
  * ready and which tools (with which schemas) they expose. This module
@@ -171,7 +171,7 @@ function definitionFor(
     },
     // External effects of every remote tools/call are unobservable-terminal
     // (external-unknown semantics live in the receipt path); concurrency
-    // stays exclusive (C07.4/C07.11).
+    // stays exclusive.
     async execute(args, exec) {
       if (!options.runFor || !('call' in options.owner))
         throw new Error('mcp_native_context_required');

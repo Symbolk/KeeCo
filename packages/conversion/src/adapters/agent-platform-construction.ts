@@ -4,7 +4,7 @@ import { bindingRef } from '../route.js';
 import { ConversionError } from '../types.js';
 
 /**
- * Real `constructionAgents` port over agent-platform (P21e round 2). The
+ * Real `constructionAgents` port over agent-platform. The
  * legacy module resolved the construction agent from user-scoped agent grants;
  * this repo has NO grant domain (no agent_grants table/API), so the truthful
  * authority is the tenant-scoped verified installation chain:

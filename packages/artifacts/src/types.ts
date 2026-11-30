@@ -1,5 +1,5 @@
 /**
- * Artifacts domain records (P13): the shared content-addressed byte store
+ * Artifacts domain records: the shared content-addressed byte store
  * contract for Document / Knowledge / plugin bundles / skill assets.
  * Metadata lives in Postgres; bytes live behind the BlobStore port
  * (filesystem adapter now, object storage adapter later — SDK stays in the

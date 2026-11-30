@@ -1,4 +1,9 @@
-import { forwardRef, type HTMLAttributes, type KeyboardEvent } from 'react';
+import {
+  forwardRef,
+  type ComponentPropsWithoutRef,
+  type HTMLAttributes,
+  type KeyboardEvent
+} from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
 import { Button, type ButtonProps } from '../basic';
 import './SidebarNavigation.css';
@@ -22,18 +27,39 @@ export function moveSidebarMenuFocus(event: KeyboardEvent<HTMLElement>) {
   items.at((next + items.length) % items.length)?.focus();
 }
 
+export const SidebarNavigation = forwardRef<
+  HTMLElement,
+  ComponentPropsWithoutRef<'nav'> & { compact?: boolean }
+>(function SidebarNavigation({ className, compact, ...props }, ref) {
+  return (
+    <nav
+      {...props}
+      ref={ref}
+      className={[className, compact && 'keeco-sidebar-navigation--compact']
+        .filter(Boolean)
+        .join(' ')}
+    />
+  );
+});
+
 /** Compact navigation keeps neutral labels distinct from primary form actions. */
 export const SidebarLink = forwardRef<
   HTMLAnchorElement,
   LinkProps & {
     kind?: 'entry' | 'shortcut' | 'create' | 'menu' | 'icon' | 'rail';
+    nested?: boolean;
   }
->(function SidebarLink({ kind = 'entry', className, ...props }, ref) {
+>(function SidebarLink({ kind = 'entry', nested, className, ...props }, ref) {
   return (
     <Link
       {...props}
       ref={ref}
-      className={['keeco-sidebar-link', `keeco-sidebar-link--${kind}`, className]
+      className={[
+        'keeco-sidebar-link',
+        `keeco-sidebar-link--${kind}`,
+        nested && 'keeco-sidebar-link--nested',
+        className
+      ]
         .filter(Boolean)
         .join(' ')}
     />
@@ -75,6 +101,21 @@ export function SidebarSectionButton({ className, ...props }: ButtonProps) {
       {...props}
       type="text"
       className={['keeco-sidebar-section', className].filter(Boolean).join(' ')}
+    />
+  );
+}
+
+export function SidebarItemButton({
+  className,
+  kind,
+  ...props
+}: ButtonProps & { kind: 'disclosure' | 'pagination' }) {
+  return (
+    <Button
+      {...props}
+      className={['keeco-sidebar-item-button', `keeco-sidebar-item-button--${kind}`, className]
+        .filter(Boolean)
+        .join(' ')}
     />
   );
 }

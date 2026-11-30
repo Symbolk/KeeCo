@@ -1,7 +1,7 @@
 import type { CreateNotification, ListResult, Notification } from './types.js';
 
 /**
- * Notification store contract (P15 batch 1), ported from the legacy Go
+ * Notification store contract, ported from the legacy Go
  * `notifications/service.Repository`. Tenant and user scope are explicit on
  * every operation; unreadCount is the owner's TOTAL unread count (the legacy
  * window function counts before LIMIT applies).

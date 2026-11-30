@@ -15,9 +15,9 @@ import {
  * backups (never a raw copy of a live database file), manifest shape, restore
  * readability, and the pre-close drain barrier.
  *
- * TODO(A03): the attachment-reference manifest for personal backups hangs off
+ * TODO: the attachment-reference manifest for personal backups hangs off
  * the artifacts service; extend here when that list contract is published.
- * TODO(A05): maintenance-window orchestration (retention, scheduled runs,
+ * TODO: maintenance-window orchestration (retention, scheduled runs,
  * restore drills) consumes these primitives from the desktop host; keep this
  * file to storage-slice behavior so both sides stay layered.
  */

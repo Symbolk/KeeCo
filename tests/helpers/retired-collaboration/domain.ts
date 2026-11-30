@@ -191,10 +191,10 @@ export interface OuterBranch {
   status: OuterBranchStatus;
   /** Bound prompt used for the inner run; recovery must reuse this, not re-invent. */
   prompt?: string;
-  /** Bound tool ids from published Agent config (P12); empty until resolved. */
+  /** Bound tool ids from published Agent config; empty until resolved. */
   tools?: string[];
   /**
-   * Agent pin snapshot (E01): the installation/release/revision the branch was
+   * Agent pin snapshot: the installation/release/revision the branch was
    * resolved through. Rebuilds and retries inherit it — a new publication can
    * never drift an accepted branch onto a different release.
    */
@@ -203,7 +203,7 @@ export interface OuterBranch {
   output?: string | null;
 }
 
-/** Pinned agent facts captured at branch resolution (E01). */
+/** Pinned agent facts captured at branch resolution. */
 export interface BranchAgentBinding {
   installationId: string;
   installationVersion: number;
@@ -278,7 +278,7 @@ export interface RequestDigestInput {
   agents?: string[] | null;
   agentRevisions?: { agentId: string; revisionId: string; revisionDigest: string }[];
   agentPlugins?: { agentId: string; plugins: Record<string, unknown>[] }[];
-  /** Submitting principal (E01): same requestKey from another principal is a conflict. */
+  /** Submitting principal: same requestKey from another principal is a conflict. */
   principal?: { kind: 'user' | 'service'; id: string; source: string } | null;
 }
 
@@ -290,7 +290,7 @@ export function canonicalizeAgents(agents: string[] | undefined | null): string[
 
 /**
  * Semantic request digest: collaboration, tenant/workspace scope, prompt, Agent
- * set and submitting principal (E01). requestKey identity is the unique row;
+ * set and submitting principal. requestKey identity is the unique row;
  * digest mismatch is conflict — a different principal can never replay a key.
  */
 export function requestDigest(input: RequestDigestInput): string {
@@ -362,7 +362,7 @@ export function innerIdempotencyKey(
 }
 
 /**
- * Durable wait descriptor (P06). interactionId/expectedVersion bind a pending
+ * Durable wait descriptor. interactionId/expectedVersion bind a pending
  * input or approval request to one exact run generation so a late or stale
  * answer can never resolve a newer wait: expectedVersion is the outer run
  * version at ask time and every state change bumps it.
@@ -401,7 +401,7 @@ export interface OuterRunRecord {
   requestKey: string;
   requestDigest: string;
   /**
-   * Submitting principal (E01), persisted atomically with the outer run:
+   * Submitting principal, persisted atomically with the outer run:
    * retry/waiting_input/resume/rewind and branch rebuilds inherit it, and
    * recovery never needs a Cookie or a process Map to know who ran this.
    */
@@ -456,7 +456,7 @@ export interface OuterRuntimeModeBinding {
   revision: string;
 }
 
-/** Lean persisted principal on the outer run (E01). */
+/** Lean persisted principal on the outer run. */
 export interface OuterRunPrincipal {
   subjectKind: 'user' | 'service';
   subjectId: string;
@@ -564,7 +564,7 @@ export function participantStatusOnAdd(actorType: PrincipalType): ParticipantSta
 }
 
 /**
- * Mutating actions gated by participant role (S2). Reads stay tenant-wide for
+ * Mutating actions gated by participant role. Reads stay tenant-wide for
  * authenticated users; only writes are role-gated. `invited` counts as a
  * member until an invitation-acceptance flow exists — `removed` never counts.
  */
@@ -696,7 +696,7 @@ export function canAppendEntryPlan(plan: EntryPlanRecord, head: EntryPlanRecord 
 }
 
 /**
- * Approval decision digest (P06): the server issues per-action digests in the
+ * Approval decision digest: the server issues per-action digests in the
  * run view's approve/reject actions and verifies the echo on approval.decide,
  * so a decision is provably bound to one interaction at one run version.
  */

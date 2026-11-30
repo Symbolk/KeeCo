@@ -121,7 +121,7 @@ export interface HandoffRecord {
   readonly supersededBy: string | null;
 }
 
-/** Only produced from a committed `source-sealed` record (S10/S19). */
+/** Only produced from a committed `source-sealed` record. */
 export interface HandoffProof {
   readonly transferId: string;
   readonly tenantId: string;
@@ -320,7 +320,7 @@ export class AuthorityHandoffCoordinator {
   /**
    * Target prepares (read-only). From `snapshot-ready` this advances the chain.
    * From `source-sealed` this is a re-prepare of the SAME final manifest after
-   * prepared material expired — forward only, never an unseal (S20).
+   * prepared material expired — forward only, never an unseal.
    */
   async prepare(transferId: string): Promise<HandoffRecord> {
     const record = await this.mustRead(transferId);
@@ -352,7 +352,7 @@ export class AuthorityHandoffCoordinator {
   /**
    * Persist the seal FIRST, then derive the proof from the committed record.
    * A crash between the two surfaces as "sealed, no proof delivered": the
-   * caller re-queries the same transfer and forward-completes (S10).
+   * caller re-queries the same transfer and forward-completes.
    */
   async seal(transferId: string): Promise<{ record: HandoffRecord; proof: HandoffProof }> {
     const record = await this.step(transferId, ['target-prepared'], 'source-sealed', (current) => {
@@ -507,7 +507,7 @@ export class AuthorityHandoffCoordinator {
 
   /**
    * Restoring an old full backup must be read-only once a handoff out of that
-   * authority has sealed (S19). This is a local inspection, not a new grant.
+   * authority has sealed. This is a local inspection, not a new grant.
    */
   async inspectRestore(
     tenantId: string,
@@ -612,7 +612,7 @@ export class AuthorityHandoffCoordinator {
       if (other.supersededBy !== null) continue;
       if (other.phase === 'aborted') continue;
       // Includes a restored `source-sealed` record that never activated: the
-      // A → B proof must not reactivate B after B → C has sealed (S18).
+      // A → B proof must not reactivate B after B → C has sealed.
       await this.store.update(other.transferId, other.revision, (current) => ({
         ...current,
         supersededBy: sealed.transferId,

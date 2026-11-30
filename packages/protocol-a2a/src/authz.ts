@@ -1,9 +1,9 @@
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 
 /**
- * Inbound identity and authorization ports (P25b). The adapter never
+ * Inbound identity and authorization ports. The adapter never
  * authenticates on its own and never reads credentials: it asks this port,
- * which the app composes from the server auth services (E01/P01). Missing
+ * which the app composes from the server auth services. Missing
  * port, missing authentication, or a dependency failure is an explicit
  * refusal — there is no default-allow path through this adapter.
  */
@@ -55,13 +55,13 @@ export interface A2ATransportPrincipal {
    * Present exactly when authenticatedBy === 'http-api-key'. Carried so
    * per-operation authorization can enforce the credential's protocol-use
    * grant from CURRENT facts — a valid bearer alone never opens the
-   * protocol (P01c §2.3).
+   * protocol.
    */
   readonly machine?: A2AMachineCredentialFacts;
 }
 
 /**
- * Narrow host context the HTTP boundary injects (P01c §4): the trusted
+ * Narrow host context the HTTP boundary injects: the trusted
  * remote address of the CONNECTING SOCKET and the routed request path.
  * Proxy headers (X-Forwarded-For etc.) are deliberately NOT facts — an
  * arbitrary client can send any value it likes there; only a deployment's
@@ -135,7 +135,7 @@ export interface A2AAuthorizationPort {
   ): Promise<A2AAuthorizationDecision>;
 
   /**
-   * Explicit transport-principal → local-execution-principal mapping (E01).
+   * Explicit transport-principal → local-execution-principal mapping.
    * Pure derivation: client body fields (tenant, contextId, taskId, metadata)
    * never widen what this returns. The mapping follows the AUTHENTICATION
    * FACT: session-authenticated users map to the 'http-session' source; a
@@ -170,7 +170,7 @@ export function sessionExecutionPrincipalOf(principal: A2ATransportPrincipal): E
 
 /**
  * The mint that derives an ExecutionPrincipal for a machine-authenticated
- * service principal (E01 C3 / P01c §4): provenance 'http-api-key', subject
+ * service principal: provenance 'http-api-key', subject
  * {kind:'service'}, delegatedBy null — the account OWNER is attribution,
  * never the acting subject and never a fabricated delegation. E01 landed the
  * machine PrincipalSource, so the default implementation is real

@@ -24,7 +24,7 @@ export interface TrustedWorkerModuleDeps {
 }
 
 /**
- * The full Worker module table (B01): Monitor plus the five owner-mountable
+ * The full Worker module table: Monitor plus the five owner-mountable
  * capability rows — budget, document, agent-context, websearch, native-tools.
  * Each row's plugin comes from the shared
  * `buildWorkerCapabilityRegistrations` factory (one construction site for
@@ -75,7 +75,7 @@ export async function trustedWorkerModules(
   return modules;
 }
 
-/** The archive-backed module table: every row is pinned bytes (R07.4). */
+/** The archive-backed module table: every row is pinned bytes. */
 async function archivedWorkerModules(
   deps: TrustedWorkerModuleDeps
 ): Promise<readonly WorkerPublishedModule[]> {

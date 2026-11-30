@@ -230,6 +230,7 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
     return !!(
       payload?.text ||
       payload?.summary ||
+      (payload?.interrupted === true && payload.reasoningSummary) ||
       payload?.pluginDelivery ||
       payload?.applicationDelivery
     );

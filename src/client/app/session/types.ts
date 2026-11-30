@@ -1,5 +1,5 @@
 /**
- * 统一 Session — browser-side wire types (US10).
+ * 统一 Session — browser-side wire types.
  *
  * Page-specific views extend the browser-safe `@keeco/contracts`. Submission
  * receipts and recovery statuses use the shared HTTP contracts directly.
@@ -368,7 +368,7 @@ export interface SessionMembersView {
   members: SessionMemberView[];
 }
 
-// ---- Durable questions (DC03) --------------------------------------------------------
+// ---- Durable questions --------------------------------------------------------
 
 export interface SessionAnswerResult {
   outcome: 'answered' | 'replay';

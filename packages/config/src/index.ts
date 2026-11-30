@@ -212,6 +212,8 @@ export const configSchema = z.strictObject({
     .strictObject({
       host: host.default('127.0.0.1'),
       port: port.default(4310),
+      /** Web application allowed to advertise this publisher when releases use a separate CDN. */
+      downloadWebOrigin: downloadPublisherSchema.shape.origin.optional(),
       a2aPublicOrigin: communityOrigin
         .refine((value) => new URL(value).protocol === 'https:')
         .optional(),

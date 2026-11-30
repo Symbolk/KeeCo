@@ -9,6 +9,7 @@ import type { PeerSessionRequest } from '../packages/connections/src/peer-sessio
 async function world() {
   let directoryStatus = 200,
     businessStatus = 200;
+  let accountDirectory: { accountPairingId: string; nextCursor: string | null } | undefined;
   let beforeBusinessReply = () => {};
   let verifying = () => {};
   const requests: string[] = [];
@@ -34,8 +35,9 @@ async function world() {
   };
   const server = createServer(async (req, res) => {
     for await (const chunk of req) void chunk;
-    requests.push(req.url!);
-    const discovery = req.url!.endsWith('/sessions');
+    const url = new URL(req.url!, 'http://loopback');
+    requests.push(url.pathname);
+    const discovery = url.pathname.endsWith('/sessions');
     if (!discovery) beforeBusinessReply();
     res.writeHead(discovery ? directoryStatus : businessStatus, {
       'content-type': 'application/json'
@@ -47,7 +49,8 @@ async function world() {
               deviceId: connection.instanceId,
               accountId: connection.accountId,
               sourceDeviceId: connection.deviceId,
-              sessions: [session]
+              ...accountDirectory,
+              sessions: accountDirectory && url.searchParams.get('cursor') ? [] : [session]
             }
           : { status: 200, body: { accepted: true } }
       )
@@ -91,6 +94,11 @@ async function world() {
     connection,
     session,
     request,
+    useAccountDirectory() {
+      session.grantId = session.pairingId;
+      request.grantId = request.pairingId;
+      accountDirectory = { accountPairingId: session.pairingId, nextCursor: 'next-page' };
+    },
     requests,
     setLinks: (value: AccountConnection[]) => {
       links = value;
@@ -115,6 +123,34 @@ async function world() {
     }
   };
 }
+
+it('projects paginated account access and sends a saved account link through the connected authority', async () => {
+  const w = await world();
+  try {
+    w.useAccountDirectory();
+    const oldId = newEntityId();
+    w.request.sessionId = oldId;
+    w.request.path = `/api/v1/sessions/${oldId}`;
+    expect(await w.client.request(w.connection.ownerId, w.request)).toMatchObject({ status: 200 });
+    expect(w.requests).toEqual([
+      '/api/v1/device-resources/sessions',
+      '/api/v1/device-resources/session-request'
+    ]);
+    const [first] = await w.client.list(w.connection.ownerId);
+    expect(first).toMatchObject({
+      pairingId: w.session.pairingId,
+      nextCursor: 'next-page',
+      sessions: [w.session]
+    });
+    const [next] = await w.client.list(w.connection.ownerId, {
+      deviceId: w.connection.instanceId!,
+      cursor: first!.nextCursor
+    });
+    expect(next).toMatchObject({ sessionsState: 'empty', sessions: [] });
+  } finally {
+    await w.close();
+  }
+});
 
 it('selects a connected link even when an older revoked link names the same instance', async () => {
   const w = await world();

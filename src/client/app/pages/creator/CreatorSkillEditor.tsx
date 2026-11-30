@@ -116,7 +116,7 @@ export function CreatorSkillEditor({
       keyboard={!saving}
       footer={
         <>
-          <Button onClick={onClose} disabled={saving}>
+          <Button type="text" onClick={onClose} disabled={saving}>
             {copy('取消')}
           </Button>
           <Button

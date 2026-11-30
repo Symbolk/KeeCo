@@ -27,7 +27,7 @@ import type { A2AOutboundIntentRecord, A2AWireTaskState } from './types.js';
 import { A2A_DEPTH_METADATA_KEY, A2A_SERVER_ERROR, isTerminalA2ATaskState } from './types.js';
 
 /**
- * Outbound A2A 1.0 client adapter (P25b). Every connection goes to an
+ * Outbound A2A 1.0 client adapter. Every connection goes to an
  * APPROVED peer through the official SDK ClientFactory/JsonRpcTransportFactory
  * — the card is the one captured at approval time (never re-fetched), the
  * origin is pinned per peer, redirects are refused, and credentials are

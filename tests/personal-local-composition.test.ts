@@ -213,7 +213,7 @@ describe('personal-local boot composition (real entry)', () => {
     expect(anonymous.statusCode).toBe(401);
 
     // Authenticated but NOT mounted: the honest absence is a 404, not a fake
-    // accept-and-reject surface (§9.6).
+    // accept-and-reject surface.
     const absent = await runtime.app.inject({
       method: 'POST',
       url: '/api/v1/delegation-orders',

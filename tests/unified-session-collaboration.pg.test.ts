@@ -17,7 +17,7 @@
  * - E02 revocation bumps policyRevision and kills the reading position, so
  *   live streams re-derive to closed
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { existsSync } from 'node:fs';

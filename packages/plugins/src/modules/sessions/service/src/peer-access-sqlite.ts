@@ -1,4 +1,5 @@
 import type { SessionSqliteDatabase, SessionSqlStatement } from './sqlite.js';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 export interface SessionPeerBinding {
   pairingId: string;
   grantId: string;
@@ -10,6 +11,14 @@ export interface SessionPeerBinding {
 export class SqliteSessionPeerAccess {
   constructor(private readonly db: SessionSqliteDatabase) {}
   static commitGuard(binding: SessionPeerBinding, action: string): SessionSqlStatement {
+    if (binding.grantId === binding.pairingId)
+      return {
+        sql: `SELECT 1 FROM identity_peer_pairings
+          WHERE id=? AND peer_device_id=? AND state='paired' AND acknowledged=1
+            AND revocation_pending=0 AND use_owner_sessions=1 AND ?=1`,
+        params: [binding.pairingId, binding.deviceId, binding.revision],
+        expectRows: 1
+      };
     return {
       sql: `SELECT g.id FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id
         WHERE g.id=? AND g.revision=? AND p.id=? AND p.peer_device_id=? AND p.state='paired'
@@ -38,9 +47,12 @@ export class SqliteSessionPeerAccess {
         sql: 'ALTER TABLE session_drafts ADD COLUMN peer_binding TEXT CHECK(peer_binding IS NULL OR json_valid(peer_binding))'
       }
     ]);
-    await this.db.migrate('session-peer-admission-fence', 1, [
+    await applyDomainMigrations(this.db, 'session-peer-admission-fence', [
       {
-        sql: `CREATE TRIGGER session_peer_input_admission BEFORE INSERT ON session_inputs
+        version: 1,
+        statements: [
+          {
+            sql: `CREATE TRIGGER session_peer_input_admission BEFORE INSERT ON session_inputs
         WHEN json_extract(NEW.authority_ceiling,'$.peerAccess') IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM identity_peer_grants g JOIN identity_peer_pairings p ON p.id=g.pairing_id
           JOIN session_drafts d ON d.tenant_id=NEW.tenant_id AND d.actor_id=NEW.actor_id
@@ -58,6 +70,46 @@ export class SqliteSessionPeerAccess {
             AND json_extract(d.peer_binding,'$.revision')=g.revision
             AND json_extract(d.peer_binding,'$.sessionId')=NEW.session_id
         ) BEGIN SELECT RAISE(ABORT,'peer_session_authorization_revoked'); END`
+          }
+        ]
+      },
+      {
+        version: 2,
+        statements: [
+          { sql: 'DROP TRIGGER session_peer_input_admission' },
+          {
+            sql: `CREATE TRIGGER session_peer_input_admission BEFORE INSERT ON session_inputs
+        WHEN json_extract(NEW.authority_ceiling,'$.peerAccess') IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM identity_peer_pairings p
+          JOIN session_drafts d ON d.tenant_id=NEW.tenant_id AND d.actor_id=NEW.actor_id
+          WHERE p.id=json_extract(NEW.authority_ceiling,'$.peerAccess.pairingId')
+            AND p.peer_device_id=json_extract(NEW.authority_ceiling,'$.peerAccess.deviceId')
+            AND p.state='paired'
+            AND json_extract(NEW.authority_ceiling,'$.peerAccess.sessionId')=NEW.session_id
+            AND json_extract(d.peer_binding,'$.grantId')=json_extract(NEW.authority_ceiling,'$.peerAccess.grantId')
+            AND json_extract(d.peer_binding,'$.revision')=json_extract(NEW.authority_ceiling,'$.peerAccess.revision')
+            AND json_extract(d.peer_binding,'$.sessionId')=NEW.session_id
+            AND (
+              (json_extract(d.peer_binding,'$.grantId')=p.id
+                AND json_extract(d.peer_binding,'$.revision')=1
+                AND p.acknowledged=1 AND p.revocation_pending=0 AND p.use_owner_sessions=1
+                AND EXISTS (
+                  SELECT 1 FROM identity_peer_devices pd
+                  JOIN host_owners h ON h.owner_id=pd.owner_id
+                  WHERE pd.id=p.local_device_id AND h.owner_user_id=NEW.actor_id AND h.tenant_id=NEW.tenant_id
+                ))
+              OR EXISTS (
+                SELECT 1 FROM identity_peer_grants g
+                WHERE g.pairing_id=p.id AND g.id=json_extract(d.peer_binding,'$.grantId')
+                  AND g.revision=json_extract(d.peer_binding,'$.revision') AND g.revoked_at IS NULL
+                  AND g.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND g.action='session.access'
+                  AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.sessionIds') WHERE value=NEW.session_id)
+                  AND EXISTS(SELECT 1 FROM json_each(g.scope_json,'$.session.actions') WHERE value='input.submit')
+              )
+            )
+        ) BEGIN SELECT RAISE(ABORT,'peer_session_authorization_revoked'); END`
+          }
+        ]
       }
     ]);
   }

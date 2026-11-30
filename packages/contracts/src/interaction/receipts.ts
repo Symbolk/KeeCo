@@ -3,7 +3,7 @@ import { interactionErrorCodeSchema } from './errors.js';
 import { entityIdSchema, sha256HexSchema } from './identity.js';
 
 /**
- * Receipts and operation identity — plugin-system design §7.2/§8/§9.3 (WP02).
+ * Receipts and operation identity — plugin-system design §7.2/§8/§9.3.
  *
  * Execution, external effect and verification are three separate facts: a
  * `failed` dispatch may still have produced an effect, and a `completed`
@@ -28,7 +28,7 @@ export type Effect = z.infer<typeof effectSchema>;
 export const verificationSchema = z.enum(['not_checked', 'passed', 'failed', 'inconclusive']);
 export type Verification = z.infer<typeof verificationSchema>;
 
-/** Node-journal dedupe key (§7.2): unique per authority/node/invocation. */
+/** Node-journal dedupe key: unique per authority/node/invocation. */
 export const operationKeySchema = z.strictObject({
   authorityDomain: z.string().min(1).max(200),
   nodeId: entityIdSchema,

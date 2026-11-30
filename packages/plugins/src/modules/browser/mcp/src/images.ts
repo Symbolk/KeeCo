@@ -1,5 +1,5 @@
 /**
- * Bounded image intake for the Playwright MCP provider (WP09, design §17/A12).
+ * Bounded image intake for the Playwright MCP provider.
  *
  * browser_take_screenshot answers with an MCP image content block (base64).
  * The provider never forwards raw base64: the bytes are decoded, bounded

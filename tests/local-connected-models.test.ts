@@ -1,5 +1,6 @@
 import { filesNativeModelFixture } from './helpers/files-native-model.js';
 import { createPersonalLocalModelClient } from '@keeco/execution-plane';
+import { deviceModelConversationSchema } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { expect, it, vi } from 'vitest';
 import { MemoryBudgetReservations, QuotaGuard, InMemoryRateWindow } from '@keeco/quota';
@@ -228,6 +229,29 @@ it('does not replay an interrupted transport with an unknown remote outcome', as
   expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
 });
 
+it('leaves a native Session’s summary available when the connected stream is interrupted', async () => {
+  const w = world();
+  const request = await requestOf(w);
+  const delta = { reasoningSummary: '先核对条件。' };
+  const onDelta = vi.fn();
+  w.respond(
+    () =>
+      new Response(`${JSON.stringify({ type: 'delta', delta })}\n`, {
+        headers: { 'content-type': 'application/x-ndjson' }
+      })
+  );
+  await expect(
+    w.service.client(w.local).generate({
+      ...request,
+      stream: true,
+      streamToolDeclarations: true,
+      onDelta
+    })
+  ).rejects.toThrow('provider_stream_interrupted');
+  expect(onDelta.mock.calls).toEqual([[delta]]);
+  expect(w.calls.filter((call) => call.action === 'conversation')).toHaveLength(1);
+});
+
 it('an explicit caller attempt after terminal timeout rechecks revoked connection authority', async () => {
   const w = world();
   const request = await requestOf(w);
@@ -413,9 +437,22 @@ it('never replaces an explicitly saved or configured local default with an enter
   expect(await explicit.defaultIdentifier(w.principal)).toBe('saved-local-model');
 });
 
-it('negotiates streaming without changing conversation input and delivers previews before the final response', async () => {
+it('streams a connected conversation with more than 200 messages and preserves its tool history', async () => {
   const w = world();
+  type Transcript = Parameters<ModelClient['generate']>[0]['transcript'];
   const request = await requestOf(w);
+  const toolHistory = Array.from({ length: 100 }, (_, index): Transcript => {
+    const id = `call-${index}`;
+    return [
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id, name: 'inspect', arguments: JSON.stringify({ index }) }]
+      },
+      { role: 'tool', content: `receipt ${index}`, toolCallId: id }
+    ];
+  }).flat();
+  const transcript = [request.transcript[0]!, ...toolHistory, ...request.transcript.slice(1)];
   let body!: ReadableStreamDefaultController<Uint8Array>;
   const encoder = new TextEncoder();
   w.respond(
@@ -432,7 +469,12 @@ it('negotiates streaming without changing conversation input and delivers previe
       )
   );
   const delta = vi.fn();
-  const running = w.service.client(w.local).generate({ ...request, stream: true, onDelta: delta });
+  const running = w.service.client(w.local).generate({
+    ...request,
+    transcript,
+    stream: true,
+    onDelta: delta
+  });
   await vi.waitFor(() => expect(body).toBeDefined());
   body.enqueue(
     encoder.encode(JSON.stringify({ type: 'delta', delta: { reasoning: '正在分析资料' } }) + '\n')
@@ -450,7 +492,8 @@ it('negotiates streaming without changing conversation input and delivers previe
   expect((await running).content).toBe('分析结果');
   const last = vi.mocked(w.fetchImpl).mock.calls.at(-1)!;
   expect(last[1]?.headers).toMatchObject({ accept: 'application/x-ndjson' });
-  expect(w.calls.at(-1)!.body).not.toHaveProperty('stream');
+  const wire = deviceModelConversationSchema.parse(w.calls.at(-1)!.body);
+  expect(wire.transcript).toEqual(transcript);
 });
 
 it.each([false, true])(

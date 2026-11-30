@@ -1,7 +1,7 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 /**
  * 统一 Session — view hook: authoritative load, SSE envelope tail, one-shot
- * submit, control (US10).
+ * submit, control.
  *
  * Invariants (UX §3/§9, contract §4):
  * - Mount effects only READ (detail page, items, events tail, submission
@@ -929,7 +929,7 @@ export function useSessionView(
       if (sessionId && accessRevoked.current) return { ok: false, error: '会话访问权限已失效' };
       const text = input.text.trim();
       // Ordinary send always advances/queues; steering is an explicit gesture.
-      // An annotation-only steer is a real input (§12.3): marked targets carry
+      // An annotation-only steer is a real input: marked targets carry
       // the instruction without user prose.
       const kind = input.kind ?? 'advance';
       if (!text && !(kind === 'steer' && (input.annotations?.length ?? 0) > 0))

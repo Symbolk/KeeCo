@@ -1,7 +1,7 @@
 import { sha256Hex } from '@keeco/contracts/sha256';
 
 /**
- * First-party orchestration mode registry (P12c batch 3). Source of truth:
+ * First-party orchestration mode registry. Source of truth:
  * `plugins/builtin/orchestrator/*\/package/plugin.json` in the legacy tree —
  * 10 product modes, contract `harness.orchestrator.v2`, operations
  * admit/advance. `supervisor-router-go` (harness.orchestrator.v1, no

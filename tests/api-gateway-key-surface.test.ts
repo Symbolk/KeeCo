@@ -5,7 +5,7 @@ import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
 import { registerSelfGatewayRoutes } from '../apps/api/src/self-gateway.js';
 
 /**
- * API-key gateway surface (P19 batch 25): the OpenAI-compatible inference
+ * API-key gateway surface: the OpenAI-compatible inference
  * endpoints external coding agents call with `Authorization: Bearer <key>`.
  * Assertions mirror the frontend contract (src/client/shared/api/gateway.ts):
  * the model list envelope, the chat.completion envelope, and fail-closed 401

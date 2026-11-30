@@ -492,6 +492,8 @@ export class LocalConnectedModels {
       generate: (request) => {
         if (!isConnectedModel(request.invocation?.modelIdentifier ?? ''))
           return local.generate(request);
+        // Native Session owns retries and preserves the partial receipt when the call fails.
+        if (request.streamToolDeclarations) return client.generate(request);
         // Each terminal-failure retry re-resolves grants, checks the sealed
         // binding and allocates its own goal reservation. The remote endpoint
         // still executes exactly one inference per authorized request.

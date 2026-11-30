@@ -148,6 +148,45 @@ function classify(status: number | null): { endpointExists: boolean; failureKind
   return { endpointExists: true, failureKind: null };
 }
 
+function parseDiscoveredModels(list: unknown[], gemini: boolean): DiscoveredModel[] {
+  const models: DiscoveredModel[] = [];
+  for (const entry of list) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const metadata = entry as Record<string, unknown>;
+    if (
+      gemini &&
+      !(
+        Array.isArray(metadata.supportedGenerationMethods) &&
+        metadata.supportedGenerationMethods.includes('generateContent')
+      )
+    )
+      continue;
+    const id =
+      gemini && typeof metadata.name === 'string'
+        ? metadata.name.replace(/^models\//, '')
+        : metadata.id;
+    if (typeof id !== 'string' || id.length === 0) continue;
+    const ownedBy = metadata.owned_by;
+    const contextLength = gemini
+      ? metadata.inputTokenLimit
+      : firstCapacity(metadata.context_length, metadata.max_input_tokens);
+    const maxOutputTokens = gemini
+      ? metadata.outputTokenLimit
+      : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
+    const declared = declaredCapabilities(metadata);
+    models.push({
+      upstreamModelId: id,
+      ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
+      ...(positiveCapacity(contextLength) ? { contextLength } : {}),
+      ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
+      ...(declared.includes('image-input') ? { vision: true } : {}),
+      ...(declared.includes('reasoning') ? { reasoning: true } : {}),
+      ...(declared.length ? { providerCapabilities: declared } : {})
+    });
+  }
+  return models;
+}
+
 export interface ProviderProbeOptions {
   readonly store: ModelCatalogStore;
   readonly credentials: ProviderCredentialResolver;
@@ -175,56 +214,37 @@ export class ProviderProbe implements ProviderProbePort {
 
   async discoverModels(
     provider: ProviderRecord,
-    protocol?: LanguageProtocol
+    protocol?: LanguageProtocol,
+    onPage?: (size: number) => void
   ): Promise<DiscoveredModel[]> {
     const credential = this.options.credentials.resolve(provider);
     const language = providerDiscoveryProtocol(provider, protocol);
     const gemini = language === 'gemini.generate_content';
     const base = gemini ? geminiBase(provider.baseUrl) : versionedBase(provider.baseUrl);
-    const url = `${base}/models`;
-    const response = await this.fetchJson(url, {
-      headers: headersFor({ ...PROBES[language]!, method: 'GET' }, credential),
-      redirect: 'error'
-    });
-    const payload = response.json as { data?: unknown; models?: unknown } | null;
-    const list = gemini ? payload?.models : (payload?.data ?? response.json);
-    const models: DiscoveredModel[] = [];
-    if (!Array.isArray(list)) return models;
-    for (const entry of list) {
-      if (typeof entry !== 'object' || entry === null) continue;
-      const metadata = entry as Record<string, unknown>;
-      if (
-        gemini &&
-        !(
-          Array.isArray(metadata.supportedGenerationMethods) &&
-          metadata.supportedGenerationMethods.includes('generateContent')
-        )
-      )
-        continue;
-      const id =
-        gemini && typeof metadata.name === 'string'
-          ? metadata.name.replace(/^models\//, '')
-          : metadata.id;
-      if (typeof id !== 'string' || id.length === 0) continue;
-      const ownedBy = metadata.owned_by;
-      const contextLength = gemini
-        ? metadata.inputTokenLimit
-        : firstCapacity(metadata.context_length, metadata.max_input_tokens);
-      const maxOutputTokens = gemini
-        ? metadata.outputTokenLimit
-        : firstCapacity(metadata.max_output_tokens, metadata.max_tokens);
-      const declared = declaredCapabilities(metadata);
-      models.push({
-        upstreamModelId: id,
-        ownedBy: typeof ownedBy === 'string' ? ownedBy : null,
-        ...(positiveCapacity(contextLength) ? { contextLength } : {}),
-        ...(positiveCapacity(maxOutputTokens) ? { maxOutputTokens } : {}),
-        ...(declared.includes('image-input') ? { vision: true } : {}),
-        ...(declared.includes('reasoning') ? { reasoning: true } : {}),
-        ...(declared.length ? { providerCapabilities: declared } : {})
-      });
+    const url = new URL(base + '/models');
+    const headers = headersFor({ ...PROBES[language]!, method: 'GET' }, credential);
+    const signal = AbortSignal.timeout(this.options.timeoutMs ?? 15_000);
+    const models = new Map<string, DiscoveredModel>();
+    const visited = new Set<string>();
+    while (true) {
+      const { json } = await this.fetchJson(url.href, { headers, redirect: 'error', signal });
+      const payload = record(json);
+      const list = gemini ? payload.models : (payload.data ?? json);
+      if (!Array.isArray(list))
+        throw new CatalogError('modelhub_unavailable', 502, '供应商返回的模型列表格式无效。');
+      onPage?.(list.length);
+      for (const model of parseDiscoveredModels(list, gemini))
+        models.set(model.upstreamModelId, model);
+      const more = gemini
+        ? Boolean(payload.nextPageToken)
+        : language === 'anthropic.messages' && payload.has_more === true;
+      if (!more) return [...models.values()];
+      const cursor = gemini ? payload.nextPageToken : payload.last_id;
+      if (typeof cursor !== 'string' || !cursor || visited.has(cursor))
+        throw new CatalogError('modelhub_unavailable', 502, '供应商返回了无效的模型列表分页游标。');
+      visited.add(cursor);
+      url.searchParams.set(gemini ? 'pageToken' : 'after_id', cursor);
     }
-    return models;
   }
 
   async checkProtocol(
@@ -284,7 +304,7 @@ export class ProviderProbe implements ProviderProbePort {
     try {
       response = await this.fetchImpl(url, {
         ...init,
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
+        signal: init.signal ?? AbortSignal.timeout(this.options.timeoutMs ?? 15_000)
       });
     } catch {
       throw new CatalogError(
@@ -297,6 +317,8 @@ export class ProviderProbe implements ProviderProbePort {
     try {
       json = await response.json();
     } catch {
+      if (init.signal?.aborted)
+        throw new CatalogError('modelhub_unavailable', 502, '读取供应商模型列表超时。');
       // Body intentionally discarded — only the shape matters, not the text.
     }
     if (!response.ok) {

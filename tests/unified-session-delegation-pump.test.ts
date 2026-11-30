@@ -13,7 +13,7 @@
  * - the limit bounds sessions per pass;
  * - a failing session isolates: onError records it, others still converge.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it, vi } from 'vitest';
 import {

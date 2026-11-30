@@ -1246,7 +1246,7 @@ function SessionPageContent() {
     runId: string,
     callId: string,
     requestDigest: string,
-    decision: 'approved' | 'rejected' | 'remember' | 'task',
+    decision: 'approved' | 'rejected' | 'task',
     offerDigest?: string
   ) => {
     // A failure (stale digest, already-decided, run ended) surfaces through
@@ -1277,7 +1277,7 @@ function SessionPageContent() {
           presentation="inline"
           questions={pendingQuestions}
           approvals={pendingCallApprovals}
-          allowPersistentPermission={!remoteSession}
+          allowTaskPermission={!remoteSession}
           onAnswer={(answers) => interactionHandlersRef.current.answer(answers)}
           onDecideApproval={(request, decision, offerDigest) =>
             interactionHandlersRef.current.decideApproval(
@@ -1858,6 +1858,7 @@ function SessionPageContent() {
       />
       {!remoteSession && !tabs.active ? (
         <ControlButton
+          type="text"
           htmlType="button"
           className="sess-icon-button"
           ref={workspaceOpener}
@@ -2361,7 +2362,7 @@ function SessionPageContent() {
                               onDecideConnection={connectionRequests.respond}
                               questions={[]}
                               approvals={[]}
-                              allowPersistentPermission={!remoteSession}
+                              allowTaskPermission={!remoteSession}
                               onAnswer={answer}
                               onDecideApproval={(request, decision, offerDigest) =>
                                 decideApproval(

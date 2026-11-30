@@ -20,7 +20,7 @@ import type { ExecutionPrincipal } from './binding.js';
 /**
  * Bumped when the reference/digest/validation semantics below change.
  *
- * v2 (E01 round-9, H1 gap): the projected transcript — and therefore the
+ * v2: the projected transcript — and therefore the
  * reference digest — now includes the run's FINAL no-tool-round assistant
  * reply (driverState.finalOutput). A v1 reference never validated a final
  * output it could not see; no v1 accepted history was ever persisted (the

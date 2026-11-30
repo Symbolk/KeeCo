@@ -10,7 +10,7 @@ import { PgAccountClaimProofs } from '@keeco/identity';
 type Pool = ReturnType<typeof createPool>;
 
 /**
- * Cloud twin of the SQLite claim-proof face (A03 request 2026-10-18): the
+ * Cloud twin of the SQLite claim-proof face: the
  * plan route must derive the principal from the authenticated session and
  * call this authority instead of trusting a body-carried `provenSameHuman`
  * boolean. PG-backed, sources only — never executed during development;

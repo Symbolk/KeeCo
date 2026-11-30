@@ -4,7 +4,7 @@ import type { AsrEvent, AsrStreamClient } from '../types.js';
 import { AsrEventQueue, AsrProviderError } from './queue.js';
 
 /**
- * Aliyun DashScope duplex ASR adapter (P15 batch 4), ported from the legacy
+ * Aliyun DashScope duplex ASR adapter, ported from the legacy
  * Go `asr/integration/outbound/aliyun_dashscope.go`. The duplex protocol
  * requires audio settings in payload.parameters and a task-started
  * acknowledgement before binary audio can be sent. Results use sentence_end,

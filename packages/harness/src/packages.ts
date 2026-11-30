@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { HarnessErrorCode, HarnessOperationError, sanitizeReason } from './errors.js';
 import type { BundlePackageManifest } from './profile.js';
 
-/** How a package's content may enter the runtime (C03.1). */
+/** How a package's content may enter the runtime. */
 export type PackageSourceKind = 'builtin' | 'approved-archive' | 'local-dev';
 
 /** The approved provenance record persisted with every non-builtin package. */
@@ -29,7 +29,7 @@ export interface PackageApproval {
   readonly approvedAt: string;
 }
 
-/** Verified facts about one package version (C03.3). */
+/** Verified facts about one package version. */
 export interface PackageDescriptor {
   readonly name: string;
   readonly version: string;
@@ -42,12 +42,12 @@ export interface PackageDescriptor {
   readonly dependencies: Readonly<Record<string, string>>;
   readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly license?: string;
-  /** Set when the tree contains native addons (C03.9). */
+  /** Set when the tree contains native addons. */
   readonly nativeAddon?: { readonly os: string; readonly arch: string; readonly abi: string };
   readonly manifest?: BundlePackageManifest;
 }
 
-/** Host peer packages that must stay single-instanced across a closure (C03.8). */
+/** Host peer packages that must stay single-instanced across a closure. */
 export interface HostPeerRequirement {
   readonly name: string;
   readonly exactVersion: string;
@@ -103,7 +103,7 @@ function encodeName(name: string): string {
 }
 
 /**
- * Immutable, digest-addressed content store (C03.4, C03.5, C03.11).
+ * Immutable, digest-addressed content store.
  *
  * Layout: `<root>/packages/<name>/<version>/<digest-prefix>/` holds one
  * immutable content tree; `<root>/publications/<id>/closure.json` pins the
@@ -239,7 +239,7 @@ export class PackageStore {
    * Extract and verify one package archive into an immutable content
    * directory. Refuses path traversal, symlink escape, duplicate paths,
    * oversize trees, and interrupted staging residue never becomes visible
-   * content (C03.4). No install scripts run at any point (C03.10).
+   * content. No install scripts run at any point.
    */
   async install(
     descriptor: Omit<PackageDescriptor, 'contentDigest' | 'nativeAddon'>,
@@ -294,7 +294,7 @@ export class PackageStore {
       );
       if (!(await this.hasContent(full))) {
         // Content dirs are digest-addressed and immutable: an existing dir
-        // with the same digest is the same bytes, never overwritten (C03.5).
+        // with the same digest is the same bytes, never overwritten.
         await rename(staging, target);
       } else {
         await rm(staging, { recursive: true, force: true });
@@ -373,9 +373,9 @@ export class PackageStore {
 
   /**
    * Pin a publication's closure: the exact package identities and content
-   * directories every role restores from (C03.2, C03.5). Writing the closure
+   * directories every role restores from. Writing the closure
    * marker is what makes content directories referenced — and thus
-   * non-reclaimable (C03.11).
+   * non-reclaimable.
    */
   async pinClosure(publicationId: string, packages: readonly PackageDescriptor[]): Promise<void> {
     return this.exclusive(() => this.pinClosureLocked(publicationId, packages));
@@ -426,7 +426,7 @@ export class PackageStore {
   /**
    * The frozen descriptor of one installed content tree (its
    * `keeco-package.json`) — the authority for that tree's own declared
-   * dependencies during closure resolution (R07.1).
+   * dependencies during closure resolution.
    */
   async contentManifest(
     descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>
@@ -439,7 +439,7 @@ export class PackageStore {
   /**
    * Whether one dependency edge is satisfied INSIDE a package's own tree
    * (bundled `node_modules`): such edges stay nested and never join the
-   * graph-level closure (R07.1).
+   * graph-level closure.
    */
   async hasNestedDependency(
     descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>,
@@ -454,9 +454,9 @@ export class PackageStore {
   /**
    * Resolve one graph-level dependency edge to installed content by EXACT
    * (name, version). Version ranges are refused: the platform dependency
-   * lock pre-resolves every edge to an exact version (V14/V16), and falling
+   * lock pre-resolves every edge to an exact version, and falling
    * back to environment `node_modules` here would silently complete a
-   * closure with unverified code (R07.1/R07.2).
+   * closure with unverified code.
    */
   async findDependencyContent(
     dependencyName: string,
@@ -481,7 +481,7 @@ export class PackageStore {
   /**
    * Remove content directories no publication references. Sweep only ever
    * deletes under `<root>/packages`; interrupted staging under `tmp/` is
-   * removed wholesale — it was never visible (C03.4).
+   * removed wholesale — it was never visible.
    */
   async sweep(): Promise<{ removed: string[]; retained: string[] }> {
     return this.exclusive(() => this.sweepLocked());
@@ -631,9 +631,9 @@ export interface ResolvedModule {
   readonly name: string;
   readonly entryUrl: string;
   readonly descriptor: PackageDescriptor;
-  /** True when loading requires a process restart to be safe (C03.9). */
+  /** True when loading requires a process restart to be safe. */
   readonly restartRequired: boolean;
-  /** Dev-sourced packages are loadable only in development mode (C03.12). */
+  /** Dev-sourced packages are loadable only in development mode. */
   readonly devOnly: boolean;
 }
 
@@ -643,13 +643,13 @@ export interface ModuleResolverOptions {
   readonly packageStore?: PackageStore;
   readonly hostPeers?: readonly HostPeerRequirement[];
   readonly expectedPlatform?: string;
-  /** Node module ABI the process expects for native addons (R07.5). */
+  /** Node module ABI the process expects for native addons. */
   readonly expectedAbi?: string;
 }
 
 /**
  * The single module authority for one generation: a fixed name → entry URL
- * table over an installed closure (C03.6). Resolution happens once per
+ * table over an installed closure. Resolution happens once per
  * generation; the Loader never re-resolves names at execute time.
  */
 export class ModuleResolver {
@@ -679,7 +679,7 @@ export class ModuleResolver {
   /**
    * Register one descriptor from the installed closure. Host peers must match
    * the exact required version — a second, incompatible Cordis inside a
-   * closure is rejected, never accommodated (C03.8).
+   * closure is rejected, never accommodated.
    */
   async add(
     descriptor: PackageDescriptor,
@@ -818,7 +818,7 @@ export class ModuleResolver {
 
   /**
    * Import a package's entry through Node's real loader. Cached per resolver
-   * instance — one generation imports one identity of every package (C03.6).
+   * instance — one generation imports one identity of every package.
    */
   async import(name: string): Promise<unknown> {
     const cached = this.imports.get(name);
@@ -941,7 +941,7 @@ export async function resolvePackageEntry(directory: string, subpath = '.'): Pro
 
 /**
  * Build the FULL dependency closure over descriptors using the store's
- * installed content (C03.2, R07.1): roots and every graph-level transitive
+ * installed content: roots and every graph-level transitive
  * dependency must resolve to installed content by exact identity. A
  * dependency edge satisfied inside a package's own bundled `node_modules`
  * stays nested (never joins the graph — Node isolates those trees); an edge

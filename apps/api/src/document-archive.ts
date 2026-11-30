@@ -2,7 +2,7 @@ import { inflateRawSync } from 'node:zlib';
 import { documentByteBudget } from '@keeco/document';
 
 /**
- * Host callback payload validators (P14 batch 2), ported from the legacy Go
+ * Host callback payload validators, ported from the legacy Go
  * `document/transport/http` (validCodeArchive in invocation.go and the SVG
  * gate in host_preview.go). Dependency-free by workspace rule.
  *

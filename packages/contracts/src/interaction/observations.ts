@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { entityIdSchema, externalTokenSchema, revisionSchema } from './identity.js';
 
 /**
- * Observation contracts — plugin-system design §8.4/§11.3 (WP02).
+ * Observation contracts — plugin-system design §8.4/§11.3.
  *
  * An observation is a bounded, revisioned view of one surface region at one
  * capture time. DOM/AX parts return only the requested scope with explicit
@@ -13,7 +13,7 @@ import { entityIdSchema, externalTokenSchema, revisionSchema } from './identity.
 
 /** Logical-pixel magnitude bound for captured frames (§17 image budget). */
 export const OBSERVATION_IMAGE_MAX_BYTES = 786_432;
-/** Encoded image long-edge bound (§17). */
+/** Encoded image long-edge bound. */
 export const OBSERVATION_IMAGE_MAX_EDGE_PX = 1_600;
 /** Per-part node budget for DOM/AX summaries. */
 export const OBSERVATION_NODES_MAX = 4_000;

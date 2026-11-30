@@ -52,13 +52,9 @@ function useOperationAccess({ pkg, installationId, capability }: AccessProps, ed
   const access = useQuery({
     queryKey,
     queryFn: () =>
-      apiGet<Access>(
-        base +
-          '/access?operation=' +
-          encodeURIComponent(capability.id) +
-          '&digest=' +
-          encodeURIComponent(pkg.digest)
-      ),
+      apiGet<Access>(base + '/access', {
+        query: { operation: capability.id, digest: pkg.digest }
+      }),
     enabled: !!user,
     refetchInterval: editing ? 30000 : false
   });
@@ -134,7 +130,8 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
     enabled: !!user && needsArtifact,
     queryFn: () =>
       apiGet<{ data: { artifactId: string; name: string; createdBy: string }[] }>(
-        '/api/v1/artifacts?status=available&limit=200'
+        '/api/v1/artifacts',
+        { query: { status: 'available', limit: 200 } }
       )
   });
   const choices: PluginPermissionChoice[] =
@@ -210,7 +207,7 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
       footer={
         <>
           {access.data?.allowed && (
-            <Button disabled={busy} onClick={() => void save(false)}>
+            <Button variant="outlined" danger disabled={busy} onClick={() => void save(false)}>
               {copy('撤销授权')}
             </Button>
           )}
@@ -231,7 +228,7 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
               {p.resourceType} · {p.action}
             </p>
             {p.connection && (
-              <>
+              <div className="declared-grant-account">
                 <label>
                   {copy('账号')}{' '}
                   <Select
@@ -249,7 +246,12 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
                     ]}
                   />
                 </label>
-                <Button disabled={!methodFor(i)} onClick={() => setConnecting(i)}>
+                <Button
+                  variant="outlined"
+                  icon={<Link2 size={16} />}
+                  disabled={!methodFor(i)}
+                  onClick={() => setConnecting(i)}
+                >
                   {copy(
                     methodFor(i) === 'secret-input'
                       ? choices[i]?.connectionId
@@ -260,7 +262,7 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
                         : '连接账号'
                   )}
                 </Button>
-              </>
+              </div>
             )}
             {'target' in p && p.target && (
               <label>

@@ -493,13 +493,14 @@ export function ProjectPicker({
               {catalog.error ? (
                 <StatusNotice as="p" tone="error" role="alert">
                   {catalog.error}
-                  <ControlButton className="sess-text-button" onClick={catalog.retry}>
+                  <ControlButton type="text" className="sess-text-button" onClick={catalog.retry}>
                     {interfaceCopy('重试')}
                   </ControlButton>
                 </StatusNotice>
               ) : null}
               {candidates.map((project) => (
                 <ControlButton
+                  type="text"
                   key={project.id}
                   htmlType="button"
                   className="sess-project-option"
@@ -525,6 +526,7 @@ export function ProjectPicker({
               ) : null}
               {allowCreate && catalog.available && catalog.localFoldersAvailable ? (
                 <ControlButton
+                  type="text"
                   htmlType="button"
                   className="sess-project-option"
                   disabled={openingFolder}
@@ -541,6 +543,7 @@ export function ProjectPicker({
               ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton
+                  type="text"
                   htmlType="button"
                   className="sess-project-option"
                   onClick={() => {
@@ -554,6 +557,7 @@ export function ProjectPicker({
               ) : null}
               {projectId ? (
                 <ControlButton
+                  type="text"
                   htmlType="button"
                   className="sess-project-option"
                   onClick={() => choose(null)}
@@ -567,6 +571,7 @@ export function ProjectPicker({
         }
       >
         <ControlButton
+          type="text"
           htmlType="button"
           className="sess-project-trigger"
           ref={triggerRef}
@@ -626,6 +631,7 @@ function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: (
   const layout = useSharedSessionLayout();
   return layout?.openProjectFiles ? (
     <ControlButton
+      type="text"
       className="sess-project-option"
       onClick={() => {
         onOpen();

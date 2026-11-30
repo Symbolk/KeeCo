@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: KeeCo 企业连接
-  description: 把你的 KeeCo 连接到企业服务。可以打开企业授权页完成授权，或输入连接码加入，并能查看授权进度、取消进行中的请求。已连接的企业会列在列表里，可以随时撤销其中一条。连接后，企业授权给你的能力才会出现在能力目录中。
+  description: 连接企业，使用企业已授权的模型、智能体等资源。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: Enterprise connections
-      description: Connect your KeeCo installation to an enterprise service. Authorize through the enterprise authorization page or join with a connection code, then follow the progress or cancel a pending request. Connected enterprises are listed, and any connection can be revoked. Capabilities the enterprise grants you appear in the catalog only after the connection is established.
+      description: Connect to an organization to use its authorized models, agents, and other resources.
   tags:
     zh-CN:
       - 企业连接

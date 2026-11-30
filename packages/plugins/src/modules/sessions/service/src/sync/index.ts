@@ -20,7 +20,7 @@ export * from './document-domain.js';
 export * from './memory-domain.js';
 export * from './model-domain.js';
 export * from './selection.js';
-// N5 cloud selection authority (A01 ruling 2026-10-18): per-principal stored
+// N5 cloud selection authority: per-principal stored
 // allow-lists for the multi-tenant host, with the PostgreSQL twin.
 export * from './selection-authority.js';
 export * from './selection-authority-pg.js';

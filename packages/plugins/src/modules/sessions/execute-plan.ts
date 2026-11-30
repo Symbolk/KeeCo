@@ -178,7 +178,7 @@ export function sessionPlanTools(
                 status: row?.state ?? 'failed',
                 code: row?.failure?.code ?? 'session_plan_child_unavailable',
                 delegationId: id,
-                childRunId: row?.childRunId
+                ...(row?.childRunId ? { childRunId: row.childRunId } : {})
               };
             // The delegation owner validates the output contract and settles the child budget.
             const terminal = ['settled', 'failed', 'canceled'].includes(row.state);
@@ -215,7 +215,7 @@ export function sessionPlanTools(
                 const entry = declared[Number(node.slice(2)) - 1]!;
                 return {
                   node: entry.call.id,
-                  branch: entry.branch,
+                  ...(entry.branch ? { branch: entry.branch } : {}),
                   operation: call.capabilityId,
                   callId: call.id,
                   status: call.status,

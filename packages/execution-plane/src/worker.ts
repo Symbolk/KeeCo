@@ -324,7 +324,7 @@ import { assembleModelClient } from './model-governance.js';
  * Replace the plugin-platform slot in an assembled target list by id. The
  * canonical assembly builds the base plugin target; the authenticated branch
  * widens it with MCP executors. Matching by identity — never a positional
- * index — keeps the canonical order load-bearing (B01).
+ * index — keeps the canonical order load-bearing.
  */
 function replacePluginTarget(targets: ExecutionTarget[], next: ExecutionTarget): void {
   const index = targets.findIndex((target) => target.id === next.id);
@@ -339,7 +339,7 @@ import { createExecutionScopedTarget } from './execution-plugin-scope.js';
  * (PgRunStore), identical admission semantics (ExecutionBindingAuthority over
  * the same read adapters), identical dispatch model rule
  * (createDispatchModelClient — final-resolution seal check before the wire),
- * identical bounded concurrency and lease-renewal behavior (O05). Nothing
+ * identical bounded concurrency and lease-renewal behavior. Nothing
  * here re-implements admission, recovery or metering rules; the worker only
  * assembles dependencies from the same YAML configuration.
  *
@@ -356,7 +356,7 @@ import { createExecutionScopedTarget } from './execution-plugin-scope.js';
 
 /**
  * Capability services mounted by the published owner composition and
- * CONSUMED by this worker (B01): one instance, one owner — the composition
+ * CONSUMED by this worker: one instance, one owner — the composition
  * that mounted the row. Fields absent locally fall back to the local
  * construct-and-mount path, so unpublished deployments are unchanged.
  */
@@ -378,7 +378,7 @@ export interface ProvidedWorkerCapabilities {
   readonly nativeTools?: {
     readonly target: ExecutionTarget;
     /**
-     * The mounted inventory ids (US11): the concrete NativeAgentTools surface
+     * The mounted inventory ids: the concrete NativeAgentTools surface
      * exposes them, but the narrow ExecutionTarget interface does not — the
      * provider passes the list explicitly so session lanes can seal child-run
      * bindings with exactly this process's executable inventory.
@@ -1450,7 +1450,7 @@ async function composeExecutionWorkerWithPool(
             skills: new SkillPublicationService(skills, new PgSkillPublicationStore(pool)),
             sandbox: sandboxLane,
             // T4: bound-workflow snapshots admit and re-prove through the
-            // workflow runtime's production lane (§5.1.3/§5.1.5) — the same
+            // workflow runtime's production lane — the same
             // lazy port the API composition wires; the worker can hold the
             // lease on a debug run, so its authority must seal equally.
             workflows: {
@@ -1962,7 +1962,7 @@ async function composeExecutionWorkerWithPool(
       await consumeNativeTools.contribute(businessContributions);
     }
     // Hand this worker's assembled lazy references to the owner-mounted
-    // plugin before its target joins the dispatch list (B01).
+    // plugin before its target joins the dispatch list.
     consumeNativeTools.bind({
       ...(memory ? { memory, memoryCommands: memory } : { memory: null, memoryCommands: null }),
       ...(resolver ? { instructions: resolver } : { instructions: null }),

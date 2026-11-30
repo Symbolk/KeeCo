@@ -420,7 +420,7 @@ export function registerSelfGatewayRoutes(
 
   // Gemini generateContent template (`models/{model}:generateContent`): one
   // path segment after /models/ carries both the model id and the action —
-  // same fold as the /api/gateway/v1 surface (P19 batch 25).
+  // same fold as the /api/gateway/v1 surface.
   app.get('/api/self/v1/gateway/models/:model', async (_request, reply) => {
     return reply.code(405).send({
       error: {

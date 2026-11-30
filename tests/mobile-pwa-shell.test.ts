@@ -1,5 +1,5 @@
 /**
- * M0 online companion shell surface (H13, A05).
+ * M0 online companion shell surface.
  *
  * `tests/mobile-entry.test.ts` pins tier resolution; this file pins what the
  * shell does once M0 is entered: a typed manifest, cached reads that are

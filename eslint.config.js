@@ -186,7 +186,7 @@ export default tseslint.config(
     languageOptions: { globals: { fetch: 'readonly', AbortSignal: 'readonly' } }
   },
   {
-    // Vendored Cordis kernel packages (P01–P05): adopted upstream source kept
+    // Vendored Cordis kernel packages: adopted upstream source kept
     // verbatim for attribution (see docs/runtime/ADOPTION-MAP.md) and already built
     // under relaxed tsconfig strictness. Upstream idioms (`any`, namespaces,
     // `this` aliases, empty interfaces, empty catch blocks, constant loop

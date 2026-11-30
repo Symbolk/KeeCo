@@ -2005,6 +2005,35 @@ describe('SessionTimeline', () => {
     ).toBeTruthy();
     expect(JSON.stringify([partial, settlement])).toBe(before);
   });
+  it('keeps the published summary above the error after a reasoning-only interruption', () => {
+    const state = stateWith([
+      item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
+      item('message:r1:c1', 'agent_message', {
+        runId: 'r1',
+        callId: 'c1',
+        sourceInputSeq: 3,
+        reasoning: 'Provider continuity',
+        reasoningSummary: '已核对两份资料。',
+        status: 'failed',
+        interrupted: true,
+        lastEventType: 'agent.message.interrupted'
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 3,
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code: 'provider_stream_interrupted' }
+      })
+    ]);
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe('模型输出中断');
+    const reasoning = screen.getByRole('button', { name: '思考' });
+    expect(reasoning.textContent).toContain('已核对两份资料。');
+    fireEvent.click(reasoning);
+    expect(screen.getByText('已核对两份资料。')).toBeTruthy();
+    expect(screen.queryByText('Provider continuity')).toBeNull();
+  });
   it.each([
     [
       'provider_empty_completion',
@@ -2774,10 +2803,10 @@ describe('SessionTimeline', () => {
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
+    const reasoningRow = () => view.container.querySelector('[data-variant="think"]');
     expect(details()?.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
-    ).toBe(true);
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('running');
+    expect(reasoningRow()?.hasAttribute('data-preview')).toBe(true);
     expect(screen.getByText('核对')).toBeTruthy();
     expect(details()?.querySelector('[data-summary-chevron]')).toBeTruthy();
     fireEvent.click(details()!);
@@ -2815,6 +2844,7 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('ok');
     expect(details()?.getAttribute('aria-expanded')).toBe('true');
     const finished = stateWith([
       item('message', 'agent_message', {

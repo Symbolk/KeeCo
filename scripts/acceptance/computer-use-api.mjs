@@ -161,6 +161,7 @@ async function http(method, path, payload, asCookie = cookie) {
     method,
     headers: {
       ...(asCookie ? { cookie: asCookie } : {}),
+      ...(method === 'POST' ? { origin: baseUrl } : {}),
       ...(payload ? { 'content-type': 'application/json' } : {})
     },
     ...(payload ? { body: JSON.stringify(payload) } : {}),
@@ -226,22 +227,13 @@ try {
     .getSetCookie()
     .map((x) => x.split(';')[0])
     .join('; ');
-  const catalog = await http('GET', '/api/v1/account/capability-authorizations');
-  for (const c of catalog.body.capabilities.filter(
-    (c) =>
-      c.registered &&
-      (c.id.startsWith('computer.') || ['tools.load', 'agent.finish'].includes(c.id))
-  ))
-    ensure(
-      (
-        await http('POST', '/api/v1/account/capability-settings', {
-          capability: c.id,
-          enabled: true,
-          revision: c.settingsRevision
-        })
-      ).status === 200,
-      'authorize ' + c.id
-    );
+  const current = await http('GET', '/api/v1/interactions/computer-use/status');
+  ensure(current.status === 200 && current.body.setting, 'read computer use switch');
+  const enabled = await http('POST', '/api/v1/interactions/computer-use/enabled', {
+    enabled: true,
+    revision: current.body.setting.revision
+  });
+  ensure(enabled.status === 200, 'enable computer use');
   const modelProvider = await http('POST', '/api/v1/model-providers?scope=own', {
     providerKey: 'native-test',
     name: 'native-test',

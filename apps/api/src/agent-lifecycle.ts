@@ -25,7 +25,7 @@ export function requireServerValidationRequest(body: unknown): void {
 }
 
 /**
- * Admission / release REST surface (P12b batch 2). Paths follow the legacy
+ * Admission / release REST surface. Paths follow the legacy
  * frontend contract (`/api/v1/agents/candidates/*`, `releases`,
  * `releases/revocations`); installations use the legacy
  * `/api/v1/agent-installations` family. Admission uses actual server checks;

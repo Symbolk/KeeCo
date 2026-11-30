@@ -1,11 +1,7 @@
 import { TaskDelegationManagement } from './task-delegation-management.js';
 import type { ToolPermissionDecision } from './capability-permissions-core.js';
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
-import {
-  taskGrantCapability,
-  taskPermissionKey,
-  SYSTEM_PERMISSION_KEY
-} from './capability-permissions-core.js';
+import { taskGrantCapability, SYSTEM_PERMISSION_KEY } from './capability-permissions-core.js';
 import { OfficeTaskPermissionEvidence, officeTaskResourceKey } from './office-task-permission.js';
 import { readSessionTaskLineage, type TaskEvidenceQuery } from './session-task-lineage.js';
 import { newEntityId } from '@keeco/ids';
@@ -21,7 +17,7 @@ type PermissionRuns = Pick<RunStore, 'getRun' | 'listCalls' | 'revalidateSession
     Pick<import('@keeco/agent-runtime/portable').SqliteRunStore, 'decideApprovalWithAuthorization'>
   >;
 type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string }[]>;
-type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
+type TaskApprovalInput = Parameters<NonNullable<CapabilityPermissionStorage['approveTask']>>[0];
 type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
   Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
 import type {
@@ -393,37 +389,6 @@ CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_
   async executors(tenants: string[]) {
     return (await this.installedExecutors?.(tenants)) ?? [];
   }
-  /** Called once the local installation authority is ready, before serving requests. */
-  async migrateNativeExecutors() {
-    if (!this.installedExecutors) return;
-    const previous = (
-      await this.db.query(
-        "SELECT version FROM keeco_schema_versions WHERE domain='capability-native-executor-snapshot'"
-      )
-    ).rows[0];
-    if (previous) return;
-    const accounts = (
-      await this.db
-        .query(`SELECT DISTINCT m.owner_id,h.tenant_id FROM legacy_account_capability_settings s
-      JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id JOIN host_owners h ON h.owner_id=m.owner_id`)
-    ).rows;
-    const statements: SqliteStatement[] = [];
-    for (const account of accounts) {
-      for (const executor of await this.installedExecutors([String(account.tenant_id)])) {
-        if (!executor.key.startsWith('agent:')) continue;
-        statements.push({
-          sql: `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,migrated_from,updated_at)
-          SELECT owner_id,?,capability,CASE WHEN mode='ask' THEN 0 ELSE enabled END,revision,authorization_scope,
-          CASE WHEN mode='ask' THEN 'unset' ELSE COALESCE(mode,CASE WHEN enabled=1 THEN 'allow' ELSE 'deny' END) END,'account:agents',updated_at
-          FROM (SELECT m.owner_id,s.capability,s.mode,s.enabled,s.revision,s.authorization_scope,s.updated_at FROM legacy_account_capability_settings s JOIN host_owner_legacy_accounts m ON m.account_id=s.account_id) WHERE owner_id=? ON CONFLICT(owner_id,executor_key,capability) DO NOTHING`,
-          params: [executor.key, String(account.owner_id)]
-        });
-      }
-    }
-    await this.db.migrate('capability-native-executor-snapshot', 1, statements);
-  }
-  // This fresh local authority has no historical per-agent grants. New grants
-  // are the account settings above, shared by the UI and runtime.
   async list(_ownerId: string) {
     return [];
   }
@@ -551,142 +516,73 @@ CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_
       : null;
   }
 
-  private async priorDecision(input: RememberInput) {
+  private async priorDecision(input: TaskApprovalInput) {
     const row = (
       await this.db.query(
         `SELECT authorization_id,revision FROM capability_permission_decisions
-      WHERE run_id=? AND call_id=? AND principal_id=? AND request_digest=? AND offer_digest=? AND task_only=?`,
-        [
-          input.run.id,
-          input.callId,
-          input.principal.subject.id,
-          input.digest,
-          input.offerDigest,
-          input.taskOnly ? 1 : 0
-        ]
+      WHERE run_id=? AND call_id=? AND principal_id=? AND request_digest=? AND offer_digest=? AND task_only=1`,
+        [input.run.id, input.callId, input.principal.subject.id, input.digest, input.offerDigest]
       )
     ).rows[0];
     return row ? { id: String(row.authorization_id), revision: Number(row.revision) } : null;
   }
 
   private async grantStatements(
-    input: RememberInput,
+    input: TaskApprovalInput,
     current: RunRecord,
     tool: string,
     args: Record<string, unknown>
   ) {
-    const { run, callId, digest, principal, taskOnly } = input;
+    const { run, callId, digest, principal } = input;
     const now = new Date().toISOString();
     const offer = await input.offer(current, tool, args);
     if (
-      !offer ||
+      !offer?.canAllowTask ||
       permissionDigest(offer) !== input.offerDigest ||
-      offer.scope.kind !== 'resources' ||
-      (taskOnly ? !offer.canAllowTask : !offer.canRemember)
+      offer.scope.kind !== 'resources'
     )
       throw new Error('permission_offer_changed');
     const taskCapability = taskGrantCapability(offer);
     const resourceKey = officeTaskResourceKey(offer.scope, callId);
-    const identity = await this.identity(permissionSource(principal));
-    const revision = (offer.settingsRevision ?? 0) + 1;
-    const settingsTarget = await input.settingsTarget(tool, args);
-    const taskExecutor = taskPermissionKey(offer.executorKey, settingsTarget.executorKey);
-    const existing = taskOnly
-      ? (
-          await this.db.query(
-            'SELECT id FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=?',
-            [run.id, taskExecutor, taskCapability, resourceKey]
-          )
-        ).rows[0]
-      : undefined;
+    const { ownerId } = await this.identity(permissionSource(principal));
+    const existing = (
+      await this.db.query(
+        'SELECT id FROM capability_task_delegations WHERE run_id=? AND executor_key=? AND capability=? AND resource_key=?',
+        [run.id, offer.executorKey, taskCapability, resourceKey]
+      )
+    ).rows[0];
     const id = existing ? String(existing.id) : newEntityId();
-    const statements: SqliteStatement[] = [];
-    // The offer revision comes from the application's policy when present,
-    // while the task delegation remains bound to its actual executor/tool.
-    if (taskOnly)
-      statements.push(
-        {
-          sql: `INSERT INTO capability_task_delegations(id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,created_at,resource_key)
-          VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,executor_key,capability,resource_key) DO UPDATE SET
+    const statements: SqliteStatement[] = [
+      {
+        sql: `SELECT 1 FROM host_owners h JOIN identity_users u ON u.id=h.owner_user_id AND u.tenant_id=h.tenant_id
+          JOIN identity_tenants t ON t.id=h.tenant_id
+          WHERE h.owner_id=? AND u.id=? AND u.tenant_id=? AND u.status='active' AND t.status='active'`,
+        params: [ownerId, principal.subject.id, principal.tenantId],
+        expectRows: 1
+      },
+      {
+        sql: `INSERT INTO capability_task_delegations(id,run_id,executor_key,capability,scope,settings_revision,policy_revision,source_call_id,created_at,resource_key)
+          VALUES(?,?,?,?,?,0,?,?,?,?) ON CONFLICT(run_id,executor_key,capability,resource_key) DO UPDATE SET
           scope=excluded.scope,settings_revision=excluded.settings_revision,policy_revision=excluded.policy_revision,source_call_id=excluded.source_call_id`,
-          params: [
-            id,
-            run.id,
-            taskExecutor,
-            taskCapability,
-            JSON.stringify(offer.scope),
-            offer.settingsRevision ?? 0,
-            current.approvalPolicy?.revision ?? 0,
-            callId,
-            now,
-            resourceKey
-          ]
-        },
-        {
-          sql: `SELECT 1 WHERE COALESCE((SELECT revision FROM account_capability_settings WHERE owner_id=? AND executor_key=? AND capability=?),0)=?`,
-          params: [
-            identity.ownerId,
-            settingsTarget.executorKey ?? offer.executorKey,
-            settingsTarget.capability,
-            offer.settingsRevision ?? 0
-          ],
-          expectRows: 1
-        }
-      );
-    else {
-      const scope = JSON.stringify({
-        contextIds: offer.scope.contextIds,
-        ...(offer.scope.contractDigests
-          ? { contractDigests: [...offer.scope.contractDigests] }
-          : {}),
-        ...(offer.scope.definitionDigest ? { definitionDigest: offer.scope.definitionDigest } : {})
-      });
-      statements.push(
-        {
-          sql: `INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,updated_at)
-            VALUES(?,?,?,1,?,?,'allow',?) ON CONFLICT(owner_id,executor_key,capability) DO UPDATE SET
-            enabled=1,revision=excluded.revision,authorization_scope=excluded.authorization_scope,mode='allow',migrated_from=NULL,updated_at=excluded.updated_at
-            WHERE account_capability_settings.revision=excluded.revision-1 RETURNING revision`,
-          params: [
-            identity.ownerId,
-            settingsTarget.executorKey ?? offer.executorKey,
-            settingsTarget.capability,
-            revision,
-            scope,
-            now
-          ],
-          expectRows: 1
-        },
-        {
-          sql: `INSERT INTO account_capability_setting_events(id,owner_id,executor_key,capability,enabled,revision,authorization_scope,mode,created_at)
-            VALUES(?,?,?,?,1,?,?,'allow',?)`,
-          params: [
-            id,
-            identity.ownerId,
-            settingsTarget.executorKey ?? offer.executorKey,
-            settingsTarget.capability,
-            revision,
-            scope,
-            now
-          ]
-        }
-      );
-    }
-    statements.push({
-      sql: `INSERT INTO capability_permission_decisions(run_id,call_id,principal_id,request_digest,offer_digest,task_only,authorization_id,revision,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-      params: [
-        run.id,
-        callId,
-        principal.subject.id,
-        digest,
-        input.offerDigest,
-        taskOnly ? 1 : 0,
-        id,
-        taskOnly ? 1 : revision,
-        now
-      ]
-    });
-    return { authorization: { id, revision: taskOnly ? 1 : revision }, statements };
+        params: [
+          id,
+          run.id,
+          offer.executorKey,
+          taskCapability,
+          JSON.stringify(offer.scope),
+          current.approvalPolicy?.revision ?? 0,
+          callId,
+          now,
+          resourceKey
+        ]
+      },
+      {
+        sql: `INSERT INTO capability_permission_decisions(run_id,call_id,principal_id,request_digest,offer_digest,task_only,authorization_id,revision,created_at)
+          VALUES(?,?,?,?,?,1,?,1,?)`,
+        params: [run.id, callId, principal.subject.id, digest, input.offerDigest, id, now]
+      }
+    ];
+    return { authorization: { id, revision: 1 }, statements };
   }
 
   async reject(input: import('./capability-permissions-core.js').CapabilityRejectionInput) {
@@ -780,13 +676,13 @@ CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_
     });
   }
 
-  async remember(input: RememberInput) {
+  async approveTask(input: TaskApprovalInput) {
     const { run, callId, digest, principal } = input;
     await this.identity(permissionSource(principal));
     const legacy = (await this.runs.listCalls(run.id)).find((call) => call.id === callId);
     if (legacy) {
       if (!this.runs.decideApprovalWithAuthorization)
-        throw new Error('persistent_permission_unavailable');
+        throw new Error('task_authorization_unavailable');
       let authorization: { id: string; revision: number } | undefined;
       const decision = await this.runs.decideApprovalWithAuthorization(
         {
@@ -804,7 +700,7 @@ CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_
             return [];
           }
           if (call.approval?.reason === 'mandatory-confirmation')
-            throw new Error('persistent_permission_not_allowed');
+            throw new Error('task_authorization_not_allowed');
           const prepared = await this.grantStatements(
             input,
             current,
@@ -854,7 +750,7 @@ CREATE INDEX tool_permission_decisions_owner ON tool_permission_decisions(owner_
         throw new Error('permission_request_stale');
       }
       if (row.reason === 'mandatory-confirmation')
-        throw new Error('persistent_permission_not_allowed');
+        throw new Error('task_authorization_not_allowed');
       const prepared = await this.grantStatements(
         input,
         current,

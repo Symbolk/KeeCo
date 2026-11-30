@@ -39,7 +39,7 @@ const VIEW_COLUMNS =
  * missing receipt — forward recovery). All mutations run under
  * `coordinate('identity-merge')` with in-batch CAS guards for cross-process
  * races. Merging never combines permissions: the survivor keeps exactly its
- * own bindings (I15).
+ * own bindings.
  */
 export class SqliteAccountMergeStore implements AccountMergePort {
   private readonly now: () => Date;
@@ -274,7 +274,7 @@ export class SqliteAccountMergeStore implements AccountMergePort {
             params: [now, plan.source_account_id]
           },
           {
-            // No old device eligibility survives into the survivor (I05).
+            // No old device eligibility survives into the survivor.
             sql: 'UPDATE identity_device_credential_generations SET retired_at=COALESCE(retired_at,?) WHERE retired_at IS NULL AND device_id IN (SELECT id FROM identity_login_devices WHERE account_id=?)',
             params: [now, plan.source_account_id]
           },

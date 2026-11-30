@@ -122,6 +122,7 @@ it('shows one settings page without category navigation in the unified shell', (
   expect(screen.queryByRole('region', { name: '语音输入' })).toBeNull();
   expect(screen.getByRole('region', { name: '性能与存储' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: '账号与安全' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
   expect(screen.getAllByRole('region', { name: '关于 KeeCo' }).length).toBeGreaterThan(0);
 });
 

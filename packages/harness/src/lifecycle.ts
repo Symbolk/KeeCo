@@ -49,7 +49,7 @@ export interface InstallationActivation {
   };
 }
 
-/** Durable coordination port implemented by the plugin platform (C05.1). */
+/** Durable coordination port implemented by the plugin platform. */
 export interface ControlGate {
   /**
    * Reserve the operation with a CAS on the installation's control version.
@@ -79,7 +79,7 @@ export interface ControlGate {
   }): Promise<{ readonly controlVersion: number; readonly replayed?: ManagementOutcome }>;
 
   /**
-   * Persist phase progress and newly acquired resources (C05.3). R05: this is
+   * Persist phase progress and newly acquired resources. R05: this is
    * also the durable liveness heartbeat — every phase transition refreshes
    * `lastProgressAt`, which is the ONLY evidence recovery may use to claim a
    * foreign-owner operation. Only the owning fence may advance a live
@@ -106,12 +106,12 @@ export interface ControlGate {
     activation?: InstallationActivation
   ): Promise<void>;
 
-  /** Operations that never settled — the recovery input (C05.14, §10.6). */
+  /** Operations that never settled — the recovery input. */
   listUnsettled(): Promise<readonly PersistedOperationRecord[]>;
 
   /**
    * Claim an unsettled foreign-owner operation once its liveness is stale past
-   * `claimAfterMs` (R05): flips the owner fence to this gate's and marks the
+   * `claimAfterMs`: flips the owner fence to this gate's and marks the
    * row adopted. A live owner's in-flight operation is never claimable — its
    * heartbeats keep `lastProgressAt` fresh. `claimAfterMs` must be positive:
    * stale liveness is the ONLY claim evidence, so a zero window (any
@@ -123,7 +123,7 @@ export interface ControlGate {
   adoptStale(operationId: string, options: { readonly claimAfterMs: number }): Promise<boolean>;
 
   /**
-   * Durable re-read of the installation's control version (C05.4, C05.6):
+   * Durable re-read of the installation's control version:
    * the coordinator calls this before committing an applied outcome so a
    * stale in-process reservation can never publish success over a moved
    * installation.
@@ -131,7 +131,7 @@ export interface ControlGate {
   assertCurrent(installationId: string, expectedControlVersion: number): Promise<void>;
 }
 
-/** A durable record of one acquired resource (C05.3). */
+/** A durable record of one acquired resource. */
 export interface ResourceAcquisitionRecord {
   /** Stable identity of the acquired resource (owner, directory, connection). */
   readonly key: string;
@@ -151,19 +151,19 @@ export interface PersistedOperationRecord {
   readonly startedAt: string;
   /** Fence of the process that owned this operation when it stopped settling. */
   readonly ownerFence: string;
-  /** Last durable phase heartbeat — the recovery liveness evidence (R05). */
+  /** Last durable phase heartbeat — the recovery liveness evidence. */
   readonly lastProgressAt: string;
-  /** Whether recovery claimed this row past a stale heartbeat (R05). */
+  /** Whether recovery claimed this row past a stale heartbeat. */
   readonly adopted: boolean;
 }
 
-/** Host-side resource with its in-process disposer (C05.13). */
+/** Host-side resource with its in-process disposer. */
 export interface ResourceAcquisition {
   readonly key: string;
   readonly release: () => Promise<void>;
 }
 
-/** Runtime state of one plugin instance inside the host (C05, §18.1). */
+/** Runtime state of one plugin instance inside the host. */
 export type InstanceRuntimeState =
   | 'preparing'
   | 'ready'
@@ -206,24 +206,24 @@ export interface OperationContext {
   readonly installationId: string;
   readonly kind: ManagementOperationKind;
   readonly controlVersion: number;
-  /** Announce a phase transition durably (C05.3). */
+  /** Announce a phase transition durably. */
   enter(phase: HarnessPhase): Promise<void>;
   /** Register an acquired resource for reverse-order release on failure. */
   acquire(key: string, release: () => Promise<void>): void;
-  /** Re-check the control version before committing (C05.4, C05.6). */
+  /** Re-check the control version before committing. */
   assertCurrent(expectedControlVersion: number): void;
   /** Commit durable admission facts; only after success may the host switch. */
   commit(outcome: ManagementOutcome, activation: InstallationActivation): Promise<void>;
   /**
    * Queue follow-up work as a NEW operation instead of recursing into the
-   * same exclusive transaction (C05.14).
+   * same exclusive transaction.
    */
   defer(kind: ManagementOperationKind, reason: string): void;
   /** Deferred follow-ups recorded for the caller to submit after commit. */
   readonly deferred: readonly { kind: ManagementOperationKind; reason: string }[];
 }
 
-/** Request shape every management surface shares (handoff §15.1). */
+/** Request shape every management surface shares. */
 export interface ManagementRequest {
   /** Verified requester when issued by an interactive management surface. */
   readonly actorId?: string;
@@ -233,7 +233,7 @@ export interface ManagementRequest {
   readonly idempotencyKey: string;
   readonly targetVersion?: string;
   /**
-   * Digest of the configuration asset this intent seals (R05). Part of the
+   * Digest of the configuration asset this intent seals. Part of the
    * intent digest: the same idempotency key replayed with a different asset
    * is a DIFFERENT intent and is rejected, not replayed.
    */
@@ -243,7 +243,7 @@ export interface ManagementRequest {
 }
 
 /**
- * The full intent bound to one idempotency key (R05): kind, target
+ * The full intent bound to one idempotency key: kind, target
  * installation, expected control version, target version and sealed
  * configuration asset together. Content-addressed so a replay of the key with
  * different content is detectable by the gate, while an identical retry
@@ -270,7 +270,7 @@ export interface LifecycleCoordinatorOptions {
 }
 
 /**
- * Serialized management executor (C05.1—C05.14).
+ * Serialized management executor.
  *
  * The same instance serves API and Worker processes of one deployment; the
  * durable gate — not this queue — is what makes cross-process behavior
@@ -287,7 +287,7 @@ export class LifecycleCoordinator {
   /**
    * Run one management operation. The executor body receives an
    * {@link OperationContext}; whatever it acquires through `acquire()` is
-   * released in reverse order when it throws (C05.13), and each release
+   * released in reverse order when it throws, and each release
    * failure is retained in the failed outcome — a timeout is never a
    * release.
    */
@@ -328,7 +328,7 @@ export class LifecycleCoordinator {
     });
     // A settled operation replaying under the same idempotency key returns
     // its original outcome — the body never runs twice for one logical
-    // operation (V62).
+    // operation.
     if (reserved.replayed) return reserved.replayed;
     const { controlVersion } = reserved;
     const acquired: ResourceAcquisition[] = [];
@@ -386,7 +386,7 @@ export class LifecycleCoordinator {
       // destroy the committed candidate or overwrite its result with failure.
       if (committed) throw error;
       // Reverse-order release of everything this operation acquired, each
-      // release error retained (C05.13). Release failures never overwrite the
+      // release error retained. Release failures never overwrite the
       // original cause; they surface as cleanup facts on the failed outcome.
       const cleanupErrors: string[] = [];
       for (const resource of [...acquired].reverse()) {
@@ -509,7 +509,7 @@ function toRecord(resource: ResourceAcquisition): ResourceAcquisitionRecord {
 }
 
 /**
- * Classify a desired configuration change (C05.7, C05.8, C05.10): volatile
+ * Classify a desired configuration change: volatile
  * candidates follow the upstream in-place semantics; changes that alter a
  * capability contract require a new bindable version; code replacement
  * whose modules cannot hot-swap returns restart-required.

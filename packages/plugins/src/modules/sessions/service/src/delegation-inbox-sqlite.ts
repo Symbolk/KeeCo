@@ -1,6 +1,6 @@
 /**
  * SQLite twin of the EC-06a remote-delegation inbox (target side). See
- * delegation-inbox.ts for the case semantics (R01/R06/R07/R17/R18/R20).
+ * delegation-inbox.ts for the case semantics.
  *
  * DDL: THIS file is the sole writer of the 'delegations' SQLite domain (v1) —
  * `delegation_inbox_orders` / `delegation_inbox_watermarks`. No other domain
@@ -401,7 +401,7 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
         const canceling = (await this.selectOrder(tenantId, orderKey))!;
         return { outcome: 'canceling', receipt: toReceipt(canceling) };
       }
-      // Terminal: report the standing facts (R05) — no pretend cancel.
+      // Terminal: report the standing facts — no pretend cancel.
       return { outcome: 'terminal', receipt: toReceipt(row) };
     });
   }
@@ -443,7 +443,7 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
       }
       const state = text(row['state']);
       if (state !== 'received' && state !== 'accepted') {
-        // Terminal / barred / revocation in flight: 撤销停止新动作 (R15).
+        // Terminal / barred / revocation in flight: 撤销停止新动作.
         return {
           outcome: 'rejected',
           reason: 'terminal',
@@ -452,7 +452,7 @@ export class SqliteDelegationInboxStore implements DelegationInboxStore {
       }
       const current = num(row['hard_deadline']);
       if (now.getTime() >= current) {
-        // The window already closed — a renewal cannot resurrect it (R06).
+        // The window already closed — a renewal cannot resurrect it.
         return {
           outcome: 'rejected',
           reason: 'expired',

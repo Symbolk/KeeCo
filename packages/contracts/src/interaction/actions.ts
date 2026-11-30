@@ -3,7 +3,7 @@ import { externalTokenSchema, revisionSchema } from './identity.js';
 import { observedTargetSchema } from './observations.js';
 
 /**
- * Semantic action union — plugin-system design §8.4 (WP02).
+ * Semantic action union — plugin-system design §8.4.
  *
  * Actions are what a model or human *means*, not platform events: providers
  * map them to DOM/AX/driver calls according to declared capabilities. The
@@ -12,7 +12,7 @@ import { observedTargetSchema } from './observations.js';
  * strings/arrays are structurally rejected, so authorization context can only
  * arrive through server-built trusted envelopes.
  *
- * Fixed units (§8.4): scroll deltas and pointer/drag coordinates are target
+ * Fixed units: scroll deltas and pointer/drag coordinates are target
  * logical pixels; normalised and physical units are never mixed.
  */
 

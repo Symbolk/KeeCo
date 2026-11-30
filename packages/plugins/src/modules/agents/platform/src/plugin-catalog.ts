@@ -6,7 +6,7 @@ import type { AssetLocalization } from '@keeco/contracts';
  *
  * The legacy adapter (`agent/integration/plugin/plugin_bridge.go`) projects
  * the plugin-runtime catalog into agent views. The new plugin-platform
- * package (P10) does not yet expose a projection/component plane, so no
+ * package does not yet expose a projection/component plane, so no
  * adapter exists in this profile: every consumer must treat an absent port as
  * a bounded 503 plugin_catalog_unavailable — the exact legacy behavior when
  * handler.pluginCatalog was nil. Selections and bindings are used by the

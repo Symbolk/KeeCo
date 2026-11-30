@@ -66,7 +66,7 @@ export {
 // P11 (V94 审批继续): durable bridged tool approvals — agent_run_tool_approvals.
 export { PgRunToolApprovalPort } from './run-tool-approvals.js';
 
-// F01: the production DSH session-persistence backend (§28.2).
+// F01: the production DSH session-persistence backend.
 export {
   PgSessionPersistence,
   createPgSessionPersistencePlugin,

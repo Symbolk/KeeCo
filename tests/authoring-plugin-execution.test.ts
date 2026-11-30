@@ -86,7 +86,7 @@ async function setup(requireApproval = false, asynchronousPrincipal = false) {
     scope: { tenantId: actor.tenantId, workspaceId: principal.workspaceId },
     resolver: authority,
     revalidator: authority,
-    approvalPolicy: { waiver: async () => (requireApproval ? null : 'persistent-grant') }
+    approvalPolicy: { waiver: async () => (requireApproval ? null : 'resource-authorized') }
   });
   cleanup.push(() => runs.quiesce({ abort: true }));
   let allowed = true;
@@ -103,7 +103,7 @@ async function setup(requireApproval = false, asynchronousPrincipal = false) {
       tools: (await Promise.all(selections.map((s) => session.compose(p, s)))).flat()
     }),
     // Explicit prior fixture approval, equivalent to an existing persistent grant.
-    approval: { waiver: async () => (requireApproval ? null : 'persistent-grant') }
+    approval: { waiver: async () => (requireApproval ? null : 'resource-authorized') }
   });
   const described = (await port.catalog(creatorActor)).tools[0]!;
   expect(described.inputSchema).toHaveProperty('properties.operation');

@@ -493,20 +493,6 @@ try {
     };
   });
   await check('agent-created browser and computer automatically open resource tabs', async () => {
-    const catalog = await api('GET', '/api/v1/account/capability-authorizations');
-    for (const capability of catalog.body.capabilities.filter(
-      (c) => c.registered && /^(browser\.|computer\.|agent\.(capabilities|finish))/.test(c.id)
-    ))
-      ensure(
-        (
-          await api('POST', '/api/v1/account/capability-settings', {
-            capability: capability.id,
-            enabled: true,
-            revision: capability.settingsRevision
-          })
-        ).status === 200,
-        'enable ' + capability.id
-      );
     const provider = await api('POST', '/api/v1/model-providers?scope=own', {
       providerKey: 'tabs-test',
       name: 'tabs-test',

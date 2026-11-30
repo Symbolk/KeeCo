@@ -190,7 +190,10 @@ export interface PeerNearbyIdentification {
   candidate: { address: string; port: number };
 }
 export const PeerLocalRefSchema = z.strictObject({ pairingId: id });
-export const PeerDecisionSchema = PeerLocalRefSchema.extend({ approve: z.boolean() });
+export const PeerDecisionSchema = PeerLocalRefSchema.extend({
+  approve: z.boolean(),
+  useOwnerSessions: z.literal(true).optional()
+}).refine((input) => input.approve || !input.useOwnerSessions);
 export const PeerGrantSchema = PeerLocalRefSchema.extend({
   resourceId: id,
   scope: fileScope.optional(),
@@ -235,10 +238,13 @@ export const PeerStatusResourceSchema = z.strictObject({
 });
 
 /** A directory read never grants access; each row retains its original authority. */
-export const PeerSessionDirectoryInputSchema = z.strictObject({
-  devicesOnly: z.literal(true).optional(),
-  deviceId: z.uuidv7().optional()
-});
+export const PeerSessionDirectoryInputSchema = z
+  .strictObject({
+    devicesOnly: z.literal(true).optional(),
+    deviceId: z.uuidv7().optional(),
+    cursor: z.string().min(1).max(256).optional()
+  })
+  .refine((input) => !input.cursor || (input.deviceId && !input.devicesOnly));
 
 export interface PeerSessionDirectoryGroup {
   deviceId: string;
@@ -246,6 +252,7 @@ export interface PeerSessionDirectoryGroup {
   label: string;
   state: 'checking' | 'available' | 'unavailable' | 'blocked';
   sessionsState?: 'ready' | 'not-shared' | 'empty' | 'partial' | 'unavailable' | undefined;
+  nextCursor?: string | undefined;
   sessions: {
     id: string;
     title: string;
@@ -279,6 +286,7 @@ export interface PeerConnectionView {
   direction: 'incoming' | 'outgoing';
   state: 'pending' | 'paired' | 'rejected' | 'revoked' | 'expired';
   acknowledged: boolean;
+  useOwnerSessions?: true;
   revocationPending: boolean;
   relayRoutes?: {
     connectionId: string;
@@ -297,6 +305,8 @@ export interface PeerConnectionsStatus {
   available: boolean;
   remoteAvailable?: boolean;
   directAvailable?: boolean;
+  clientOnly?: true;
+  ownerSessionAccessAvailable?: true;
   listener: 'off' | 'listening' | 'unavailable';
   error: string | null;
   endpoint: string | null;

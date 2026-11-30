@@ -22,7 +22,7 @@ import { projectReferenceAssembly, ReferenceMaterialChangedError } from './conte
 import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
-import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
+import { runBudgetSchema, splitSessionPreviewText, toolApprovalModeSchema } from '@keeco/contracts';
 import {
   assertSteerParts,
   defaultAgentDriver,
@@ -114,8 +114,6 @@ import {
 import type { ContextModelCapacity } from '@keeco/agent-protocol';
 
 const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
-// The preview hub caps JSON frames at 16 KiB. Allow for six-byte escapes and metadata.
-const SESSION_PREVIEW_CHUNK_SIZE = 2048;
 
 /** One coalesced slice of model text for a collaboration run. */
 export interface ModelOutputPublication {
@@ -2916,15 +2914,16 @@ export class AgentRunService {
             const contentKind = channel === 'answer' ? 'text' : 'reasoning_summary';
             if (channel === 'answer') text = epoch.lookup?.text(text) ?? text;
             const index = epoch.chunkIndex;
-            epoch.chunkIndex += Math.ceil(text.length / SESSION_PREVIEW_CHUNK_SIZE);
-            for (let offset = 0; offset < text.length; offset += SESSION_PREVIEW_CHUNK_SIZE)
+            const chunks = [...splitSessionPreviewText(text)];
+            epoch.chunkIndex += chunks.length;
+            for (const [offset, delta] of chunks.entries())
               await sessionPublish({
                 ...dispatch,
                 sessionId,
                 streamEpoch: epoch.streamEpoch,
-                chunkIndex: index + offset / SESSION_PREVIEW_CHUNK_SIZE,
+                chunkIndex: index + offset,
                 contentKind,
-                delta: text.slice(offset, offset + SESSION_PREVIEW_CHUNK_SIZE)
+                delta
               });
           }
         } catch {
@@ -3138,11 +3137,13 @@ export class AgentRunService {
     // capability authority. A current explicit denial or failed authority read
     // still fences dispatch through the original policy port.
     const live = await this.approvalWaiverOf(claim.run, claim.call.capabilityId, claim.call.input);
+    const decidedBy = claim.call.approval?.decidedBy;
+    // Older ledger rows carry the same revalidation requirement under their original marker.
+    const recheckResource =
+      decidedBy === 'policy:resource-authorized' || decidedBy === 'policy:persistent-grant';
     if (
       live === 'authorization-denied' ||
-      (claim.call.approval?.decidedBy === 'policy:persistent-grant' &&
-        live !== 'persistent-grant' &&
-        live !== 'session-owned')
+      (recheckResource && live !== 'resource-authorized' && live !== 'session-owned')
     )
       return failed(
         'capability_grant_revoked',

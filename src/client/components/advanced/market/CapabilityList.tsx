@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { ButtonDefaultType } from '../../basic/Controls';
 import { LoadingLogo } from '../../basic/LoadingLogo';
 import { useContentLoading } from '../../basic/ContentLoadingBoundary';
 import { Link, type LinkProps } from 'react-router-dom';
@@ -172,7 +173,11 @@ export function CapabilityListItem({
       ) : (
         <div className="capability-item-main">{identity}</div>
       )}
-      {actions && <div className="capability-item-actions">{actions}</div>}
+      {actions && (
+        <div className="capability-item-actions">
+          <ButtonDefaultType.Provider value="text">{actions}</ButtonDefaultType.Provider>
+        </div>
+      )}
       {source && <div className="capability-item-source">{source}</div>}
       {children && <div className="capability-item-content">{children}</div>}
     </li>

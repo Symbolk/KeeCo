@@ -2,7 +2,7 @@ import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { isEntityId } from '@keeco/ids';
 
 /**
- * Notification domain (P15 batch 1), ported from the legacy Go
+ * Notification domain, ported from the legacy Go
  * `notifications/domain` + `notifications/service`. Notifications are
  * tenant- and user-owned; every operation carries the owner scope explicitly.
  * New IDs are UUID v7; legacy 12-character IDs remain readable until cutover.

@@ -173,7 +173,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
       asSubjectId: stranger
     });
     expect('refused' in strangerView && strangerView.refused).toBe('not-owner');
-    // Cross-tenant reads see nothing at all — no existence leak (A11).
+    // Cross-tenant reads see nothing at all — no existence leak.
     const otherTenantView = await port.open({
       attachmentId: written.attachmentId,
       asSubjectId: crossTenant

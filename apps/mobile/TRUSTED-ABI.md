@@ -333,11 +333,11 @@ recorded `outcome_unknown` and surfaced in `sinkFailures()`.
 the one default account and its session; CONCURRENT calls join that single
 in-flight attempt (both observe the same view — a second login path racing
 the singleton cannot mint a second session); later calls only REVALIDATE that
-session. After the session is revoked or expired, a retry within the same
-engine fails typed (`trusted_entry_failed`) — it never silently
-re-authenticates; the default account identity itself is kept. A fresh
-engine over the same database file bootstraps (or re-logins) the SAME
-account — the owner's singleton, not a second account.
+session. Ordinary reads and bootstrap retries require a live session. On
+foreground resume, the trusted host can renew its expired local session after
+verifying the same active owner and device key. Renewal rotates the token and
+preserves the session ID, owner and device. Revoked sessions stay invalid. A
+fresh engine over the same database opens the existing installation owner.
 
 `accountId` comes from the authoritative principal
 (`principal.authentication.accountId`), not from any UI-supplied value. The
@@ -451,20 +451,17 @@ mutual certificate possession and the original pinned peer fingerprint.
 Ordinary cloud HTTPS retains system certificate validation and refuses
 redirects; it does not inherit a LAN certificate exception.
 
-`host/peer-platform.ts` adapts native completion events and pending listeners
-to the existing `PeerConnectionsCore`. `host/trusted-peer-entries.ts` composes
-the original SQLite trust, account, finite session grants, draft binding and
-Run authorization. Incoming requests use the original chat entries; outbound
-cloud sessions use the existing account connections and sealed credentials.
-No account merge or local copy of a remote session is created.
+`host/peer-platform.ts` adapts native TLS and discovery to
+`PeerConnectionsCore`. `host/trusted-peer-entries.ts` runs mobile as a peer
+client. The trusted chat entries serve conversations stored on the phone.
+For desktop or Web conversations, the mobile client sends requests to the host
+that stores the conversation. Desktop pairing can include permission to use the
+local owner's identity. A confirmed Web connection uses the connected account's
+sealed device credential and current conversation roles.
 
-Both native adapters currently support explicit interface selection and
-invitation pairing. Multicast discovery, native WebRTC and mobile file /
-material / sync / authority-handoff assembly are not implemented. Mobile
-incoming execution retains the existing model-only boundary; unsupported
-tool, approval and question operations are refused. Missing native facilities
-must remain unavailable rather than use browser keys, fake discovery or a
-second permission system.
+Both native adapters support explicit interface selection and invitation pairing
+with a desktop host. The desktop or Web host checks each operation with its own
+Session authorization and applies device revocation.
 
 Simulator evidence covers original remote-session continuation, independent
 accounts, one model invocation, lifecycle recovery and revocation, plus native

@@ -582,7 +582,7 @@ describe('execution: personal local unknown-state recovery (run, approvals, budg
       outcome: 'failed',
       blocked: 'external-unknown'
     });
-    // The durable facts the R04 reconciler consumes (C10.6): the unknown
+    // The durable facts the R04 reconciler consumes: the unknown
     // state and the DEAD holder's fence survive the restart, so no path here
     // can mistake the reservation for released.
     const correlations = await ledger.loadCorrelations(run.id);

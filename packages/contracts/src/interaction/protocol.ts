@@ -9,7 +9,7 @@ import {
 
 /**
  * Versioned protocol messages and client negotiation — plugin-system design
- * §3.2/§3.4/§8.7 (WP02).
+ * §3.2/§3.4/§8.7.
  *
  * The wire protocol is language-independent JSON with an explicit major/minor
  * version. Unknown major versions are refused outright; a newer minor is
@@ -24,7 +24,7 @@ export type { ProtocolVersion };
 export const messageKindSchema = z.enum(['request', 'result', 'event', 'cancel', 'query']);
 export type MessageKind = z.infer<typeof messageKindSchema>;
 
-/** Envelope shared by every interaction message (§8.7). */
+/** Envelope shared by every interaction message. */
 export const messageEnvelopeSchema = z.strictObject({
   protocolVersion: protocolVersionSchema,
   kind: messageKindSchema,
@@ -51,7 +51,7 @@ export function negotiateProtocolVersion(
   return { compatible: true, peerMinorNewer: peer.minor > local.minor };
 }
 
-// ---- Client negotiation (§3.4, WP02 step 6) ----------------------------------------
+// ---- Client negotiation ----------------------------------------
 
 export const clientKindSchema = z.enum(['web', 'desktop', 'mobile', 'cli']);
 export type ClientKind = z.infer<typeof clientKindSchema>;

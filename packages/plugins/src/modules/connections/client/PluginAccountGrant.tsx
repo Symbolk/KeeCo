@@ -66,16 +66,18 @@ export function PluginAccountGrant({
       )}
       {!readOnly && row.status !== 'revoked' && row.status !== 'revoke_pending' && (
         <>
-          <Button type="text" disabled={!entry || !method} onClick={() => setOpen(true)}>
-            {copy(method === 'secret-input' ? '更新服务凭据' : '重新授权')}
-          </Button>
-          <DisconnectAccountButton
-            name={row.displayLabel || entry?.title || row.providerId}
-            onConfirm={async () => {
-              await disconnectConnection(row.connectionId);
-              await refresh();
-            }}
-          />
+          <div className="service-account-actions">
+            <Button variant="outlined" disabled={!entry || !method} onClick={() => setOpen(true)}>
+              {copy(method === 'secret-input' ? '更新服务凭据' : '重新授权')}
+            </Button>
+            <DisconnectAccountButton
+              name={row.displayLabel || entry?.title || row.providerId}
+              onConfirm={async () => {
+                await disconnectConnection(row.connectionId);
+                await refresh();
+              }}
+            />
+          </div>
           {ops.length > 0 && (
             <Disclosure>
               <Disclosure.Summary>{copy('已授权操作')}</Disclosure.Summary>
@@ -115,7 +117,7 @@ export function PluginAccountGrant({
             </StatusNotice>
           )}
           {catalog.isError && (
-            <Button type="text" onClick={() => void catalog.refetch()}>
+            <Button variant="outlined" onClick={() => void catalog.refetch()}>
               {copy('重试')}
             </Button>
           )}

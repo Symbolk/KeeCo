@@ -61,7 +61,7 @@ export async function composePublishedExecutionWorker(options: {
   modules: readonly WorkerPublishedModule[];
   verifyArtifact: CompositionArtifactVerifier;
   /**
-   * The process's unified host owner (B01). When present, its active
+   * The process's unified host owner. When present, its active
    * generation must run THIS publication — a Worker whose harness generation
    * diverged from the publication it claims never reaches readiness.
    */

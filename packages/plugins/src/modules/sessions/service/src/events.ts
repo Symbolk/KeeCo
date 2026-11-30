@@ -11,11 +11,12 @@ import { readSessionContextStatistics } from './context-statistics.js';
  * strictly after everything the previous page already considered.
  */
 
-import type {
-  SessionCursor,
-  SessionEvent,
-  SessionEventsPage,
-  SessionPreviewFrame
+import {
+  SESSION_PREVIEW_FRAME_BYTES,
+  type SessionCursor,
+  type SessionEvent,
+  type SessionEventsPage,
+  type SessionPreviewFrame
 } from '@keeco/contracts';
 import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
 import { decodeBase64UrlBytes, encodeBase64UrlText, utf8Codec } from './codec.js';
@@ -488,7 +489,7 @@ export class SessionPreviewHub {
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
-    if (utf8ByteLength(JSON.stringify(frame)) > 16 * 1024) return;
+    if (utf8ByteLength(JSON.stringify(frame)) > SESSION_PREVIEW_FRAME_BYTES) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
       this.clear(this.frames.keys().next().value!);

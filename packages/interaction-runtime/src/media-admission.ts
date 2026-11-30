@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { InteractionError } from '@keeco/interaction-contracts';
 
 /**
- * Media admission (WP04, design §13.4) — the gate every provider-emitted
+ * Media admission — the gate every provider-emitted
  * image passes before it can reach a model or a user:
  *
  *   decode base64 (expansion-checked BEFORE buffering)
@@ -51,7 +51,7 @@ export function defaultMediaLimits(): MediaAdmissionLimits {
 /**
  * Owner-scoped attachment sink — production binds the existing attachment
  * service. Writes are attributed to the owning account/run; reads carry the
- * same owner check so a cross-account open refuses (A11).
+ * same owner check so a cross-account open refuses.
  */
 export interface OwnedAttachmentPort {
   write(input: {

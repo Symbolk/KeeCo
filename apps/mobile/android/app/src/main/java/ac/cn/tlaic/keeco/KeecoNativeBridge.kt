@@ -104,7 +104,7 @@ import ac.cn.tlaic.keeco.trusted.TrustedWire
 object KeecoNativeBridge {
 
     private const val PROTOCOL_MAJOR = 1L
-    private const val PROTOCOL_MINOR = 22L
+    private const val PROTOCOL_MINOR = 23L
     private const val MAX_ENVELOPE_BYTES = 256 * 1024
     private const val MAX_USER_AGENT = 256
     private const val MAX_TITLE = 200
@@ -169,13 +169,14 @@ object KeecoNativeBridge {
         "memory.document.history",
         "memory.document.forget",
         "memory.call",
+        "permission.activity.list",
         "capability.authorizations.list",
         "capability.mode.set",
         "capability.settings.batch",
         "run.approvals", "run.approval.decide", "run.approval.mode.get", "run.approval.mode.set", "decision.list", "decision.answer", "decision.preferences.get", "decision.preferences.set", "decision.account.preferences.get", "decision.account.preferences.set",
         "device.execution.status", "device.execution.permission.request", "device.execution.disconnect", "device.execution.query",
         "device.execution.describe", "device.execution.open", "device.execution.observe", "device.execution.act", "device.execution.close",
-        "office.read", "device.describe", "device.start", "device.poll", "device.cancel",
+        "office.read", "files.list", "files.get", "device.describe", "device.start", "device.poll", "device.cancel",
         "attachment.begin", "attachment.append", "attachment.commit", "attachment.cancel", "attachment.metadata", "attachment.read.open", "attachment.read", "attachment.read.close",
         "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save",
         "meeting.get", "meeting.command",
@@ -260,6 +261,7 @@ object KeecoNativeBridge {
         "memory.document.history" to "memory.document.history",
         "memory.document.forget" to "memory.document.forget",
         "memory.call" to "memory.call",
+        "permission.activity.list" to "permission.activity.list",
         "capability.authorizations.list" to "capability.authorizations.list",
         "capability.mode.set" to "capability.mode.set",
         "capability.settings.batch" to "capability.settings.batch",
@@ -274,6 +276,8 @@ object KeecoNativeBridge {
         "decision.account.preferences.get" to "decision.account.preferences.get",
         "decision.account.preferences.set" to "decision.account.preferences.set",
         "office.read" to "office.read",
+        "files.list" to "files.list",
+        "files.get" to "files.get",
         "device.execution.status" to "device.execution.status",
         "device.execution.permission.request" to "device.execution.permission.request",
         "device.execution.disconnect" to "device.execution.disconnect",
@@ -616,7 +620,7 @@ object KeecoNativeBridge {
                 TrustedWire.write(payload)
             }
             "result.read", "result.release", "memory.recall.preview", "memory.scopes", "memory.document.get", "memory.document.save", "memory.document.history", "memory.document.forget", "memory.call",
-            "capability.authorizations.list", "capability.mode.set", "capability.settings.batch" -> {
+            "permission.activity.list", "capability.authorizations.list", "capability.mode.set", "capability.settings.batch" -> {
                 if (payload == null) { reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return }
                 TrustedWire.write(payload)
             }
@@ -633,6 +637,12 @@ object KeecoNativeBridge {
             }
             "speech.models", "speech.open", "speech.send", "speech.poll", "speech.finish", "speech.close", "speech.preference.get", "speech.preference.save" -> {
                 if (payload == null || !validSpeechPayload(operation, payload)) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
+                }
+                TrustedWire.write(payload)
+            }
+            "files.list", "files.get" -> {
+                if (payload == null || !validFilesPayload(operation, payload)) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }
                 TrustedWire.write(payload)
@@ -960,6 +970,21 @@ object KeecoNativeBridge {
         if (operation == "speech.open" && payload.containsKey("modelId") && (payload["modelId"] !is String || (payload["modelId"] as String).length !in 1..512)) return false
         if (operation == "speech.preference.save" && payload["mode"] !in setOf("browser", "stream")) return false
         return true // Shared trusted-owner schema performs the final strict field validation.
+    }
+
+    private fun validFilesPayload(operation: String, payload: Map<*, *>): Boolean {
+        val keys = stringKeys(payload) ?: return false
+        fun validId(value: Any?) = value is String && value.trim().length in 1..128
+        if (operation == "files.get") {
+            return keys.toSet() == setOf("kind", "id") &&
+                payload["kind"] in setOf("attachment", "document") && validId(payload["id"])
+        }
+        return keys.all { it in setOf("parentId", "view", "query", "type", "offset") } &&
+            ("parentId" !in keys || validId(payload["parentId"])) &&
+            ("view" !in keys || payload["view"] == "library") &&
+            ("query" !in keys || bounded(payload["query"], 0, 200)) &&
+            ("type" !in keys || payload["type"] in setOf("all", "attachment", "document")) &&
+            ("offset" !in keys || (payload["offset"] as? Long)?.let { it in 0L..100000L } == true)
     }
 
     private fun validNavigationPayload(operation: String, payload: Map<*, *>): Boolean {

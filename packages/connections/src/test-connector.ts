@@ -7,7 +7,7 @@ import {
 } from './connectors.js';
 
 /**
- * Isolated test connector (T6) — the labeled dev/test stand-in in the
+ * Isolated test connector — the labeled dev/test stand-in in the
  * EchoModelAdapter tradition: an in-process "external service" with mutable
  * server-side state so authorization lifecycle behavior (revoke propagation,
  * token expiry, one refresh retry, cancel) is testable without any network.

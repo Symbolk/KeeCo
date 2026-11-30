@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  rankSessionCatalog,
   sessionCatalogQuery,
   type SessionCatalogQuery,
   type SessionCatalogItem,
@@ -7,7 +8,12 @@ import {
 } from '@keeco/contracts';
 import type { RunRecord, ToolCapability } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
-import { searchToolCatalog } from './discovery.js';
+import {
+  defaultToolSearchLimit,
+  rankToolQuery,
+  searchToolCatalog,
+  selectToolNames
+} from './discovery.js';
 
 export interface CapabilityDiscoveryCatalog {
   searchAssets?(
@@ -30,11 +36,17 @@ export interface CapabilityDiscoveryCatalog {
 }
 
 const maxLoadNames = 20;
+/** A product's first recommended load. Every loaded definition is resent with each
+ * later model request, so a large product is opened a few operations at a time. */
+const firstLoadNames = 8;
 /** Matches agent.result's page cap so a limit asked for one discovery tool is valid on the other. */
 const maxLoadLimit = 50;
 
 /** Visible products are descriptive, including products outside this Run's authority. */
-export function productCatalogTool(authority: CapabilityDiscoveryCatalog): BuiltinToolContribution {
+export function productCatalogTool(
+  authority: CapabilityDiscoveryCatalog,
+  moduleForCapability?: (id: string) => string | undefined
+): BuiltinToolContribution {
   return {
     id: 'catalog.search',
     description:
@@ -46,117 +58,209 @@ export function productCatalogTool(authority: CapabilityDiscoveryCatalog): Built
       const result = await authority.searchAssets?.(run, query);
       signal?.throwIfAborted();
       if (!result) return { items: [], hasMore: false, unavailableSources: ['catalog'] };
-      const pins = run.binding?.tools ?? [];
-      const tools =
-        dispatch?.toolCatalog ??
-        pins.map((p) => ({ id: p.capability, capabilityId: p.capability }));
+      const pins = new Map(run.binding?.tools.map((pin) => [pin.capability, pin]));
+      const tools = (
+        dispatch?.toolCatalog ?? [...pins.keys()].map((id) => ({ id, capabilityId: id }))
+      ).filter((tool) => pins.has(tool.capabilityId ?? tool.id));
       const live = query.source === 'host' ? await authority.liveSessionAssets?.(run) : undefined;
-      const items = [...result.items];
-      const terms = query.query?.toLocaleLowerCase().split(/\s+/) ?? [];
-      for (const row of live ?? []) {
-        if (
-          (query.kind && row.kind !== query.kind) ||
-          items.some((item) => item.id === row.id && item.kind === row.kind)
-        )
-          continue;
-        if (
-          !terms.every((term) =>
-            [row.id, row.name, row.description].join(' ').toLocaleLowerCase().includes(term)
-          )
-        )
-          continue;
-        items.push({
-          kind: row.kind,
-          id: row.id,
-          name: row.name,
-          description: row.description,
-          status: 'ready',
-          url: row.file
-            ? '/session/' + encodeURIComponent(run.input.sessionContext!.sessionId)
-            : '/market/' + (row.kind === 'agent' ? 'agents' : 'skills')
-        });
+      signal?.throwIfAborted();
+      let items = [...result.items];
+      let hasMore = result.hasMore;
+      let match: 'partial' | 'operations' | undefined = result.match;
+      // Live session assets follow the host's match rule. Complete matches replace
+      // approximate ones, and an approximate row never joins complete matches.
+      const fresh = rankSessionCatalog(
+        (live ?? []).filter((row) => !query.kind || row.kind === query.kind),
+        query.query
+      );
+      if (fresh.rows.length && (fresh.match === 'all' || !items.length || match === 'partial')) {
+        if (fresh.match === 'all' && match === 'partial') {
+          items = [];
+          hasMore = false;
+        }
+        match = fresh.match === 'partial' ? 'partial' : undefined;
+        for (const row of fresh.rows) {
+          if (items.some((item) => item.id === row.id && item.kind === row.kind)) continue;
+          items.push({
+            kind: row.kind,
+            id: row.id,
+            name: row.name,
+            description: row.description,
+            status: 'ready',
+            url: row.file
+              ? '/session/' + encodeURIComponent(run.input.sessionContext!.sessionId)
+              : '/market/' + (row.kind === 'agent' ? 'agents' : 'skills')
+          });
+        }
+      }
+      const owns = (item: SessionCatalogItem, tool: (typeof tools)[number]) => {
+        const id = tool.capabilityId ?? tool.id;
+        const pin = pins.get(id);
+        if (!pin || (item.kind !== 'plugin' && item.kind !== 'mcp')) return false;
+        const installationId =
+          pin.sessionPlugin && 'installationId' in pin.sessionPlugin
+            ? pin.sessionPlugin.installationId
+            : pin.plugin?.installationId;
+        // Discovering a sibling installation of the same package must
+        // never recommend a different account's sealed operation.
+        if (installationId) return installationId === item.id;
+        const module = moduleForCapability?.(id);
+        return (
+          !!item.providerKey &&
+          (pin.cordis?.packageKey === item.providerKey ||
+            pin.sessionPluginProduct?.packageKey === item.providerKey ||
+            !!item.nativeOperations?.includes(id) ||
+            (!!module &&
+              !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
+        );
+      };
+      // A product can match the words even when it still needs setup. Look for
+      // callable operations independently and leave each product's status intact.
+      const fitting: string[] = [];
+      let ranked: string[] = [];
+      if (
+        query.query &&
+        query.source === 'host' &&
+        query.kind !== 'skill' &&
+        query.kind !== 'agent'
+      ) {
+        ranked = rankToolQuery(tools, { query: query.query }).names;
+        // Denied candidates leave room for the next comparable matches. The
+        // relevance threshold comes from the whole ranking and stays fixed.
+        for (
+          let offset = 0;
+          offset < ranked.length && fitting.length < defaultToolSearchLimit;
+          offset += defaultToolSearchLimit
+        ) {
+          const page = ranked.slice(offset, offset + defaultToolSearchLimit);
+          const allowed = await authority.filterDiscoverable?.(run, page);
+          signal?.throwIfAborted();
+          fitting.push(
+            ...page
+              .filter((id) => !allowed || allowed.has(id))
+              .slice(0, defaultToolSearchLimit - fitting.length)
+          );
+        }
+        if (fitting.length && !items.length) {
+          const { query: _words, ...unfiltered } = query;
+          const all = await authority.searchAssets?.(run, { ...unfiltered, limit: 50 });
+          signal?.throwIfAborted();
+          const matched = tools.filter((tool) => fitting.includes(tool.id));
+          items = (all?.items ?? []).filter(
+            (item) => item.status === 'ready' && matched.some((tool) => owns(item, tool))
+          );
+          match = 'operations';
+        }
       }
       const page = items.slice(0, query.limit);
       const candidates = tools.filter((tool) => {
         const capability = tool.capabilityId ?? tool.id;
-        const pin = pins.find((p) => p.capability === capability);
+        const pin = pins.get(capability);
         return page.some((item) => {
           if (item.status !== 'ready') return false;
           if (item.kind === 'skill')
             return ['skill.read', 'catalog.consult', 'project.files.read'].includes(capability);
           if (item.kind === 'agent')
             return capability === 'catalog.consult' || pin?.applicationAgent === item.id;
-          const installation =
-            pin?.sessionPlugin && 'installationId' in pin.sessionPlugin
-              ? pin.sessionPlugin.installationId
-              : pin?.plugin?.installationId;
-          return installation
-            ? installation === item.id
-            : !!item.providerKey &&
-                (pin?.cordis?.packageKey === item.providerKey ||
-                  pin?.sessionPluginProduct?.packageKey === item.providerKey ||
-                  item.nativeOperations?.includes(capability));
+          return owns(item, tool);
         });
       });
-      const visible = await authority.filterDiscoverable?.(
-        run,
-        candidates.map((tool) => tool.id)
-      );
+      const visible = candidates.length
+        ? await authority.filterDiscoverable?.(
+            run,
+            candidates.map((tool) => tool.id)
+          )
+        : undefined;
       signal?.throwIfAborted();
       const permitted = candidates.filter((tool) => !visible || visible.has(tool.id));
+      const rank = new Map(ranked.map((name, index) => [name, index]));
+      const listed = page.map((row): SessionCatalogItem => {
+        const { providerKey: _providerKey, nativeOperations: _nativeOperations, ...item } = row;
+        if (item.status !== 'ready') return item;
+        const current = live?.find((row) => row.kind === item.kind && row.id === item.id);
+        if (current?.file && permitted.some((t) => t.id === 'project.files.read'))
+          return { ...item, use: { tool: 'project.files.read', arguments: current.file } };
+        const target =
+          (!live || !!current) &&
+          run.binding?.catalogCandidates?.some((c) => c.kind === item.kind && c.id === item.id);
+        if (
+          target &&
+          item.kind === 'skill' &&
+          permitted.some((t) => (t.capabilityId ?? t.id) === 'skill.read')
+        )
+          return { ...item, use: { tool: 'skill.read', name: item.id } };
+        if (target && permitted.some((t) => (t.capabilityId ?? t.id) === 'catalog.consult'))
+          return { ...item, use: { tool: 'catalog.consult' } };
+        const operations = permitted
+          .filter((t) =>
+            item.kind === 'agent'
+              ? pins.get(t.capabilityId ?? t.id)?.applicationAgent === item.id
+              : owns(row, t)
+          )
+          .map((t) => t.id)
+          // The operations that answered the query are the ones to load first.
+          .sort((a, b) => (rank.get(a) ?? rank.size) - (rank.get(b) ?? rank.size));
+        if (!operations.length) return item;
+        const relevant = operations.filter((name) => rank.has(name));
+        const initial =
+          relevant.length && relevant.length < operations.length
+            ? selectToolNames(relevant, permitted)
+            : operations.slice(0, firstLoadNames);
+        const remaining = operations.filter((name) => !initial.includes(name));
+        const load = (names: string[]) => ({
+          tool: 'tools.load' as const,
+          names
+        });
+        const additionalUses = [];
+        for (let offset = 0; offset < remaining.length; offset += maxLoadNames)
+          additionalUses.push(load(remaining.slice(offset, offset + maxLoadNames)));
+        return {
+          ...item,
+          use: load(initial),
+          ...(additionalUses.length ? { additionalUses } : {})
+        };
+      });
+      const owned = new Set(
+        listed.flatMap((item) =>
+          item.use?.tool === 'tools.load'
+            ? [item.use, ...(item.additionalUses ?? [])].flatMap((use) => use.names)
+            : []
+        )
+      );
+      const unowned = selectToolNames(
+        fitting.filter(
+          (id) =>
+            !owned.has(id) && (!visible || visible.has(id) || !candidates.some((t) => t.id === id))
+        ),
+        tools
+      );
+      const operationAction =
+        'Bound operations also match these words. Load the listed operations with tools.load when they fit the task.';
       return {
-        ...result,
-        hasMore: result.hasMore || items.length > query.limit,
-        items: items
-          .slice(0, query.limit)
-          .map(({ providerKey, nativeOperations, ...item }): SessionCatalogItem => {
-            if (item.status !== 'ready') return item;
-            const current = live?.find((row) => row.kind === item.kind && row.id === item.id);
-            if (current?.file && permitted.some((t) => t.id === 'project.files.read'))
-              return { ...item, use: { tool: 'project.files.read', arguments: current.file } };
-            const target =
-              (!live || !!current) &&
-              run.binding?.catalogCandidates?.some((c) => c.kind === item.kind && c.id === item.id);
-            if (
-              target &&
-              item.kind === 'skill' &&
-              permitted.some((t) => (t.capabilityId ?? t.id) === 'skill.read')
-            )
-              return { ...item, use: { tool: 'skill.read', name: item.id } };
-            if (target && permitted.some((t) => (t.capabilityId ?? t.id) === 'catalog.consult'))
-              return { ...item, use: { tool: 'catalog.consult' } };
-            const operations = permitted
-              .filter((t) => {
-                const id = t.capabilityId ?? t.id;
-                const pin = pins.find((p) => p.capability === id);
-                if (!pin) return false;
-                if (item.kind === 'agent') return pin.applicationAgent === item.id;
-                if (item.kind !== 'plugin' && item.kind !== 'mcp') return false;
-                const installationId =
-                  pin.sessionPlugin && 'installationId' in pin.sessionPlugin
-                    ? pin.sessionPlugin.installationId
-                    : pin.plugin?.installationId;
-                // Discovering a sibling installation of the same package must
-                // never recommend a different account's sealed operation.
-                if (installationId) return installationId === item.id;
-                return (
-                  providerKey &&
-                  (pin.cordis?.packageKey === providerKey ||
-                    pin.sessionPluginProduct?.packageKey === providerKey ||
-                    nativeOperations?.includes(id))
-                );
-              })
-              .map((t) => t.id);
-            if (!operations.length) return item;
-            const load = (offset: number) => ({
-              tool: 'tools.load' as const,
-              names: operations.slice(offset, offset + maxLoadNames)
-            });
-            const additionalUses = [];
-            for (let offset = maxLoadNames; offset < operations.length; offset += maxLoadNames)
-              additionalUses.push(load(offset));
-            return { ...item, use: load(0), ...(additionalUses.length ? { additionalUses } : {}) };
-          })
+        unavailableSources: result.unavailableSources,
+        hasMore: hasMore || items.length > query.limit,
+        items: listed,
+        ...(match ? { match } : {}),
+        ...(unowned.length ? { operations: { tool: 'tools.load' as const, names: unowned } } : {}),
+        ...(match === 'operations'
+          ? {
+              nextAction:
+                'No product text matches these words, but bound operations do. Load the listed operations with tools.load to do the work; a product is listed when it owns them.'
+            }
+          : match === 'partial'
+            ? {
+                nextAction:
+                  'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
+                  (unowned.length ? ' ' + operationAction : '')
+              }
+            : unowned.length
+              ? { nextAction: operationAction }
+              : !listed.length && query.query
+                ? {
+                    nextAction:
+                      'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
+                  }
+                : {})
       };
     }
   };
@@ -193,7 +297,9 @@ export function capabilityDiscoveryTool(
         .trim()
         .min(1)
         .max(500)
-        .describe('Natural-language purpose; returns ranked matching definitions.')
+        .describe(
+          'Concrete action and object. Operation names are English: keep the user’s words and add the English action word, e.g. "导出文档 export". Returns only the definitions that fit, best first.'
+        )
         .optional(),
       names: z
         .array(z.string().min(1))
@@ -206,7 +312,9 @@ export function capabilityDiscoveryTool(
         .int()
         .min(1)
         .max(maxLoadLimit)
-        .describe(`Maximum definitions to return (1-${maxLoadLimit}; default 5).`)
+        .describe(
+          `Maximum definitions to return (1-${maxLoadLimit}). Omit it to receive only close matches, at most 5.`
+        )
         .optional()
     }),
     async run(input, run, _signal, dispatch) {
@@ -240,48 +348,86 @@ export function capabilityDiscoveryTool(
         const scoped = input['module']
           ? catalog.filter((tool) => owner(tool) === input['module'])
           : catalog;
-        const matches =
-          input['query'] || input['names']
-            ? searchToolCatalog(scoped, {
-                ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
-                ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
-                ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
-              })
-            : undefined;
-        const matched = matches
-          ? scoped.filter((tool) => matches.loadedTools.includes(tool.id))
-          : scoped;
-        // An empty match set authorizes nothing; skip the storage round-trip.
-        const available = matched.length
-          ? await authority.filterDiscoverable?.(
-              run,
-              matched.map((tool) => tool.id)
-            )
-          : undefined;
+        const driver = run.driverState;
+        let knownRead: Promise<string[] | undefined> | undefined;
+        const readKnown = () =>
+          (knownRead ??= Promise.resolve(
+            run.executionKind === 'harness'
+              ? previouslyLoaded?.(run.id)?.catch(() => undefined)
+              : driver &&
+                  typeof driver === 'object' &&
+                  'discoveredTools' in driver &&
+                  Array.isArray(driver.discoveredTools)
+                ? (driver.discoveredTools as string[])
+                : undefined
+          ));
+        // A purpose search ranks against what this Run already holds: loaded
+        // definitions do not take a slot from a new match, and the modules in use
+        // outrank look-alike names elsewhere. Every pass shares one corpus, so an
+        // authorized page keeps the order of the full ranking.
+        const held = typeof input['query'] === 'string' && !input['names'] ? await readKnown() : [];
         _signal?.throwIfAborted();
-        const visible = available ? matched.filter((tool) => available.has(tool.id)) : matched;
-        // A denied higher-ranked match must not conceal a usable lower-ranked
-        // operation. Fill only the requested slots, authorizing each next page.
-        // Backfill pages pass an explicit limit, so discovery's schema-only
-        // fallback applies: weak schema matches may fill slots that the first
-        // purpose-filtered page excluded.
-        if (matches && available && typeof input['query'] === 'string' && !input['names']) {
-          let remaining = scoped.filter((tool) => !matches.loadedTools.includes(tool.id));
-          const wanted = matched.length;
-          while (visible.length < wanted && matches.hasMore) {
-            const next = searchToolCatalog(remaining, {
-              query: input['query'],
-              limit: wanted - visible.length
-            });
-            if (!next.loadedTools.length) break;
-            const page = remaining.filter((tool) => next.loadedTools.includes(tool.id));
-            const permitted = await authority.filterDiscoverable?.(run, next.loadedTools);
-            _signal?.throwIfAborted();
-            visible.push(...page.filter((tool) => !permitted || permitted.has(tool.id)));
-            remaining = remaining.filter((tool) => !next.loadedTools.includes(tool.id));
-            matches.hasMore = next.hasMore;
+        const loaded = new Set(held ?? []);
+        const inUse = new Set(catalog.filter((tool) => loaded.has(tool.id)).map(owner));
+        const ranking = {
+          corpus: scoped,
+          owner,
+          ...(loaded.size
+            ? { loaded, related: (tool: (typeof catalog)[number]) => inUse.has(owner(tool)) }
+            : {})
+        };
+        const purpose = typeof input['query'] === 'string' && !input['names'];
+        const searchInput = {
+          ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
+          ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
+          ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
+        };
+        // Rank once against the complete corpus. Authorization consumes this order
+        // without changing the relevance floor or reintroducing schema-only hits.
+        const ranked = purpose ? rankToolQuery(scoped, searchInput, ranking) : undefined;
+        const matches = ranked
+          ? { toolDiscovery: 'catalog-v2' as const, loadedTools: ranked.names, hasMore: false }
+          : input['names']
+            ? searchToolCatalog(scoped, searchInput, ranking)
+            : undefined;
+        const byName = new Map(scoped.map((tool) => [tool.id, tool]));
+        const matched = matches ? matches.loadedTools.map((id) => byName.get(id)!) : scoped;
+        const visible: typeof matched = [];
+        const available = new Set<string>();
+        const wanted = purpose ? (searchInput.limit ?? defaultToolSearchLimit) : matched.length;
+        let offset = 0;
+        while (offset < matched.length && visible.length < wanted) {
+          const page = matched.slice(offset, offset + wanted - visible.length);
+          const permitted = await authority.filterDiscoverable?.(
+            run,
+            page.map((tool) => tool.id)
+          );
+          _signal?.throwIfAborted();
+          for (const tool of page) {
+            if (permitted && !permitted.has(tool.id)) continue;
+            available.add(tool.id);
+            visible.push(tool);
           }
+          offset += page.length;
         }
+        if (ranked && !visible.length && loaded.size) {
+          const heldNames = rankToolQuery(scoped, searchInput, {
+            corpus: scoped,
+            owner,
+            ...(ranking.related ? { related: ranking.related } : {})
+          }).names.filter((id) => loaded.has(id));
+          const permitted = heldNames.length
+            ? await authority.filterDiscoverable?.(run, heldNames)
+            : undefined;
+          _signal?.throwIfAborted();
+          visible.push(
+            ...heldNames
+              .filter((id) => !permitted || permitted.has(id))
+              .slice(0, wanted)
+              .map((id) => byName.get(id)!)
+          );
+        }
+        if (matches) matches.hasMore = offset < matched.length;
         if (input['overview']) {
           const counts = new Map<string, number>();
           for (const tool of visible) {
@@ -307,12 +453,18 @@ export function capabilityDiscoveryTool(
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
         }
-        const found = searchToolCatalog(candidates, {
-          ...(typeof input['query'] === 'string' ? { query: input['query'] } : {}),
-          ...(Array.isArray(input['names']) ? { names: input['names'] as string[] } : {}),
-          ...(typeof input['limit'] === 'number' ? { limit: input['limit'] } : {})
-        });
-        found.hasMore ||= matches?.hasMore ?? false;
+        const found = purpose
+          ? {
+              toolDiscovery: 'catalog-v2' as const,
+              loadedTools: selectToolNames(
+                candidates.map((tool) => tool.id),
+                candidates,
+                searchInput.limit
+              ),
+              hasMore: matches?.hasMore ?? false
+            }
+          : searchToolCatalog(candidates, searchInput, ranking);
+        found.hasMore ||= candidates.length > found.loadedTools.length;
         if (!found.loadedTools.length)
           return {
             ...found,
@@ -329,16 +481,7 @@ export function capabilityDiscoveryTool(
             query?.match(/[\p{L}\p{N}]+/gu)?.includes(single.toLowerCase().split('.').at(-1)!))
         )
           return { ...found, nextTool: single, nextAction: 'Use this loaded operation directly.' };
-        const driver = run.driverState;
-        const known =
-          run.executionKind === 'harness'
-            ? await previouslyLoaded?.(run.id)?.catch(() => undefined)
-            : driver &&
-                typeof driver === 'object' &&
-                'discoveredTools' in driver &&
-                Array.isArray(driver.discoveredTools)
-              ? driver.discoveredTools
-              : undefined;
+        const known = await readKnown();
         _signal?.throwIfAborted();
         if (known && found.loadedTools.every((name) => known.includes(name)))
           return {

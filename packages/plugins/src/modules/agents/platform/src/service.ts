@@ -57,7 +57,7 @@ import {
 } from './types.js';
 
 /**
- * Authoring service (P12a): agent creation with legacy idempotency replay,
+ * Authoring service: agent creation with legacy idempotency replay,
  * draft/editor CAS updates, spec validation, and immutable revision pins.
  * Tenant isolation is total: every lookup is (tenantId, id) and a foreign
  * tenant observes `agent_not_found`, never the row.

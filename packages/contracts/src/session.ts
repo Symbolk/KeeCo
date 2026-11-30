@@ -163,7 +163,7 @@ export const sessionSnapshotMetaSchema = z.strictObject({
 });
 export type SessionSnapshotMeta = z.infer<typeof sessionSnapshotMetaSchema>;
 
-// ---- Controls (T3) ------------------------------------------------------------
+// ---- Controls ------------------------------------------------------------
 
 export const sessionControlActionSchema = z.enum([
   'stop',
@@ -200,7 +200,7 @@ export type SessionControlRequest = z.infer<typeof sessionControlRequestSchema>;
 
 /**
  * Stop acknowledgment: proves the request was accepted, NOT that work has
- * converged. Convergence arrives as durable events (S10).
+ * converged. Convergence arrives as durable events.
  */
 export const sessionControlAckSchema = z.strictObject({
   action: sessionControlActionSchema,
@@ -232,8 +232,8 @@ export type SessionForkResult = z.infer<typeof sessionForkResultSchema>;
 
 /**
  * Stable error codes for the session admission surface. `submission_conflict`
- * (S07): same token, different payload. `target_settled` (S06): steer target
- * already terminal. `resync_required` (E02): cursor/policy no longer valid.
+ * (S07): same token, different payload. `target_settled`: steer target
+ * already terminal. `resync_required`: cursor/policy no longer valid.
  */
 export const sessionErrorCodeSchema = z.enum([
   'submission_conflict',

@@ -450,7 +450,10 @@ it.each(['live', 'recover'] as const)(
         await until(() => settle.mock.calls.length > 0);
         expect(settle).toHaveBeenCalledWith(
           f.runId,
-          expect.objectContaining({ controlFailure: 'provider_truncated' })
+          expect.objectContaining({
+            controlFailure: 'provider_truncated',
+            failureCode: 'provider_truncated'
+          })
         );
       }
     } finally {

@@ -1,7 +1,7 @@
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 
 /**
- * Inbound identity and authorization ports for the ACP adapter (P25c).
+ * Inbound identity and authorization ports for the ACP adapter.
  * The adapter never authenticates by itself and never trusts identity fields
  * from protocol payloads (cwd, clientInfo, _meta, body): the transport
  * principal comes from THIS port, fail closed on any dependency failure.

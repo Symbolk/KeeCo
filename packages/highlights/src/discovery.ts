@@ -1,5 +1,5 @@
 /**
- * Highlights auto-discovery (design §8) — two paths into one marking service.
+ * Highlights auto-discovery — two paths into one marking service.
  *
  * Event-driven: authoritative rows only (successful memory writes, decided
  * tool approvals). Nothing is inferred from chat prose; the poller reads the

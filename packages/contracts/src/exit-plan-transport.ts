@@ -117,7 +117,7 @@ export const cloudExitPlanRequestSchema = z
 export type CloudExitPlanRequestDto = z.infer<typeof cloudExitPlanRequestSchema>;
 
 /**
- * A domain this wave's enumeration does NOT cover (A01 ruling 2026-10-18):
+ * A domain this wave's enumeration does NOT cover:
  * the plan lists sessions/artifacts/model-config only. Documents stay out
  * until their key-shape ruling lands — document identity is composite
  * (owner_user_id, document_id) and A04's resourceKeyOf vocabulary is a

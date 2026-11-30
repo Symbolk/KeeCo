@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { TemplatesSection } from './TemplatesSection';
+import { OfficeTemplateLibraryPreview, TemplatesSection } from './TemplatesSection';
 import { homeRecentScope } from '@keeco/shared/systemAppearance/homeRecentUsage';
 
 const invokeOffice = vi.hoisted(() => vi.fn());
@@ -613,6 +613,30 @@ function packagingTemplate() {
     ]
   };
 }
+
+it('links the plugin preview to the authorized template and only shows a matching cover', async () => {
+  const pitch = packagingTemplate();
+  const oldSheet = {
+    ...pitch,
+    name: '旧表',
+    format: 'xlsx',
+    templateId: 'old-sheet',
+    key: 'builtin.office.template.summary.xlsx',
+    digest: 'sha256:' + '0'.repeat(64)
+  };
+  invokeOffice.mockResolvedValue({ templates: [pitch, oldSheet] });
+  render(
+    <MemoryRouter initialEntries={['/market/plugins?plugin=office']}>
+      <OfficeTemplateLibraryPreview />
+    </MemoryRouter>
+  );
+  const proposal = await screen.findByRole('link', { name: /方案提案/ });
+  expect(proposal.getAttribute('href')).toBe('/market/templates?id=' + pitch.templateId);
+  expect(proposal.querySelector('img')?.getAttribute('src')).toContain(pitch.digest.slice(7));
+  const sheet = screen.getByRole('link', { name: /旧表/ });
+  expect(sheet.getAttribute('href')).toBe('/market/templates?id=old-sheet');
+  expect(sheet.querySelector('img[src*="template-thumbnails"]')).toBeNull();
+});
 
 it('opens shipped slides without rendering their SVGs and falls back for another color or a failed image', async () => {
   const pitch = packagingTemplate();

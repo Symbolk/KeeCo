@@ -8,7 +8,10 @@
   pointer-events: none;
 }
 
-.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default {
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-variant-outlined:not(
+    :disabled,
+    .ant-btn-disabled
+  ) {
   color: var(
     --keeco-color-danger-on-soft,
     var(--admin-color-danger-on-soft, var(--admin-color-danger, #dc2626))
@@ -17,7 +20,8 @@
   background: var(--keeco-color-bg-container, var(--admin-color-bg-container, #ffffff));
 }
 
-.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-default:not(:disabled):not(
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-variant-outlined:not(
+    :disabled,
     .ant-btn-disabled
   ):hover {
   color: var(--keeco-color-danger-on-soft, var(--admin-color-danger-on-soft, #b91c1c));
@@ -25,13 +29,17 @@
   background: var(--keeco-color-danger-soft, var(--admin-color-danger-soft));
 }
 
-.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary {
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-variant-solid:not(
+    :disabled,
+    .ant-btn-disabled
+  ) {
   color: #ffffff;
   background: var(--keeco-color-danger, var(--admin-color-danger, #dc2626));
   border-color: var(--keeco-color-danger, var(--admin-color-danger, #dc2626));
 }
 
-.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary:not(:disabled):not(
+.tm-high-impact-action-button.ant-btn-dangerous.ant-btn-variant-solid:not(
+    :disabled,
     .ant-btn-disabled
   ):hover {
   color: #ffffff;
@@ -43,7 +51,7 @@
   color: var(--admin-color-warning, #d46b08);
 }
 
-.tm-high-impact-action-button-warning.ant-btn-default {
+.tm-high-impact-action-button-warning.ant-btn-variant-outlined:not(:disabled, .ant-btn-disabled) {
   border-color: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 52%, #ffffff);
 }
 

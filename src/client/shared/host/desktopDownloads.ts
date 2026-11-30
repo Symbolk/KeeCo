@@ -1,10 +1,14 @@
 import { desktopDownloadRoot, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 
-export function mobileReleaseUrl(
+export function mobileInstallerUrl(
   publisher: DownloadPublisher,
   platform: DownloadPublisher['mobilePlatforms'][number]
 ) {
-  return `${publisher.origin}/downloads/mobile/${platform}/`;
+  if (!publisher.mobilePlatforms.includes(platform)) return null;
+  if (platform === 'android' && publisher.androidApkPath)
+    return publisher.origin + publisher.androidApkPath;
+  if (platform === 'ios' && publisher.iosTestFlightUrl) return publisher.iosTestFlightUrl;
+  return null;
 }
 
 export interface DesktopDownload {

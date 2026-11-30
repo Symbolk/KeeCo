@@ -1,6 +1,6 @@
 /**
  * Harness bridges: the seam between KeeCo's execution plane and the unified
- * DSH host (handoff §3.3). Business semantics — authorization bindings,
+ * DSH host. Business semantics — authorization bindings,
  * governed model dispatch, plugin operations as native tools, context
  * contributions, and the single agent loop — live HERE, above the neutral
  * `@keeco/harness` package.

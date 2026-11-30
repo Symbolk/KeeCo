@@ -238,7 +238,7 @@ function contract(make: () => Promise<AgentPlatformStore>) {
     expect(next.candidate.compilerVersion).toBe(GRAPH_WORKFLOW_COMPILER_VERSION);
     expect(next.snapshot.canonicalSpec).toEqual(original.runnableWorkflow);
     // Graph candidates follow the same admission contract as every other
-    // spec (P14/F06): complete passing evidence approves and mints a
+    // spec: complete passing evidence approves and mints a
     // revision — executability itself is enforced per node by the workflow
     // port's fail-closed guards (workflow_node_kind_unsupported), never by
     // attestations. Incomplete evidence still denies below.

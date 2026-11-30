@@ -23,7 +23,7 @@
  *   governed route, an in-memory RunLedgerPort, and a REAL dsh
  *   session-persistence backend — run creation, durable input delivery,
  *   exactly-once re-delivery, the model turn with intent→receipt ordering,
- *   receipt replay on an identical dispatch (V60), session recovery through
+ *   receipt replay on an identical dispatch, session recovery through
  *   real persistence (history replays into the next turn), and the I-07/I-12
  *   generation-switch refusal. The no-generation legacy path stays as an
  *   explicit boundary case with REAL classes.
@@ -732,7 +732,7 @@ describe('V51 — 已发生外部效果但结果未知', () => {
 });
 
 // ---------------------------------------------------------------------------
-// V57 — recovery dispositions (C10.14)
+// V57 — recovery dispositions
 // ---------------------------------------------------------------------------
 
 describe('V57 — 会话恢复处置（C10.14）', () => {
@@ -994,7 +994,7 @@ describe('V57/V60 — 有真实 generation 的 Agent 路径（创建/输入/循�
     // durable mapping (which survives releaseWriter, as agent_session_mappings
     // does) is what decides RESUME — a crashed run's next claimant replays
     // the persisted log through the REAL persistence protocol instead of
-    // dead-locking on registry.create's existing-id refusal (C10.14).
+    // dead-locking on registry.create's existing-id refusal.
     const selection = await orchestrator.selectOrCreate({ ownership, agentOptions, resume: false });
     expect(selection.path).toBe('bridge');
     if (selection.path !== 'bridge') throw new Error('V57: expected the bridge path on resume');

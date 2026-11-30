@@ -21,7 +21,7 @@ export * from './profile-core.js';
 
 /**
  * Read a bundle package's declared patch files, resolving them relative to
- * the package directory — never the process working directory (C02.2).
+ * the package directory — never the process working directory.
  * @returns the layer with parsed patches and the raw asset digest.
  */
 export async function loadBundleLayer(

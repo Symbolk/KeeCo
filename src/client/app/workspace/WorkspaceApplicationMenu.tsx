@@ -1,13 +1,11 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { ArrowDownToLine } from 'lucide-react';
-import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
 import { MobileDownloadCode } from '../components/MobileDownloadCode';
-import { SidebarLink, SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
+import { SidebarMenuButton } from '@keeco/components/advanced/SidebarNavigation';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { mobileReleaseUrl } from '../../shared/host/desktopDownloads';
-import { readHostBridge } from '../../shared/host/hostBridge';
+import { mobileInstallerUrl } from '../../shared/host/desktopDownloads';
 import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import {
   downloadArchLabel,
@@ -32,12 +30,11 @@ export function WorkspaceApplicationMenu() {
 }
 
 function PlatformMenu() {
-  const desktop = Boolean(readHostBridge());
-  const { publisher, downloads, loading, failed, retry } = useApplicationDownloads(!desktop);
+  const { publisher, downloads, loading, failed, retry } = useApplicationDownloads();
   const [active, setActive] = useState<'android' | 'ios' | null>(null);
   return (
     <>
-      {(!desktop || !publisher) && loading && (
+      {loading && (
         <StatusNotice as="p" tone="loading" className="workspace-download-status" role="status">
           {interfaceCopy('正在获取可用版本…')}
         </StatusNotice>
@@ -56,48 +53,37 @@ function PlatformMenu() {
           >
             {interfaceCopy('重试')}
           </SidebarMenuButton>
-          {!desktop && publisher && (
-            <SidebarLink
-              kind="menu"
-              role="menuitem"
-              to={desktopDownloadRoot(publisher)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {interfaceCopy('下载目录')}
-            </SidebarLink>
-          )}
         </>
       )}
-      {!desktop &&
-        (['win32', 'darwin', 'linux'] as const).map((platform) => {
-          const packages = downloads.filter((item) => item.platform === platform);
-          if (!packages.length && !loading && !failed)
-            return <UnavailablePlatform key={platform} platform={platform} />;
-          return packages.map((item) => {
-            const name = `${downloadPlatformNames[platform]} ${downloadArchLabel(item)}`;
-            return (
-              <SidebarMenuButton
-                key={`${platform}-${item.arch}`}
-                role="menuitem"
-                href={item.url}
-                download
-                target="_blank"
-                rel="noreferrer"
-                aria-label={interfaceCopy('下载 {{v0}}', { v0: name })}
-              >
-                <DownloadPlatformIcon
-                  platform={platform}
-                  className="workspace-download-platform-icon"
-                />
-                <span>{name}</span>
-                <ArrowDownToLine size={16} aria-hidden className="workspace-download-action-icon" />
-              </SidebarMenuButton>
-            );
-          });
-        })}
+      {(['win32', 'darwin', 'linux'] as const).map((platform) => {
+        const packages = downloads.filter((item) => item.platform === platform);
+        if (!packages.length && !loading && !failed)
+          return <UnavailablePlatform key={platform} platform={platform} />;
+        return packages.map((item) => {
+          const name = `${downloadPlatformNames[platform]} ${downloadArchLabel(item)}`;
+          return (
+            <SidebarMenuButton
+              key={`${platform}-${item.arch}`}
+              role="menuitem"
+              href={item.url}
+              download
+              target="_blank"
+              rel="noreferrer"
+              aria-label={interfaceCopy('下载 {{v0}}', { v0: name })}
+            >
+              <DownloadPlatformIcon
+                platform={platform}
+                className="workspace-download-platform-icon"
+              />
+              <span>{name}</span>
+              <ArrowDownToLine size={16} aria-hidden className="workspace-download-action-icon" />
+            </SidebarMenuButton>
+          );
+        });
+      })}
       {(['android', 'ios'] as const).map((platform) => {
-        if (!publisher?.mobilePlatforms.includes(platform))
+        const url = publisher && mobileInstallerUrl(publisher, platform);
+        if (!url)
           return !publisher && (loading || failed) ? null : (
             <UnavailablePlatform key={platform} platform={platform} />
           );
@@ -116,12 +102,7 @@ function PlatformMenu() {
               setActive((current) => (open ? platform : current === platform ? null : current))
             }
           >
-            <MobileDownloadCode
-              platform={platform}
-              url={mobileReleaseUrl(publisher, platform)}
-              size={148}
-              menuItem
-            />
+            <MobileDownloadCode platform={platform} url={url} size={148} />
           </AccountSubmenu>
         );
       })}

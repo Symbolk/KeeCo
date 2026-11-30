@@ -129,7 +129,7 @@ export type SteerDeliveryOutcome =
  * protocol (agent_run_inputs + session mapping fence); legacy-loop runs go
  * over AgentRunService.steerInput, which CAS-appends the supplementary text
  * to the live driver transcript so the run's NEXT model call is built from
- * state that already carries it (US08). A kind this port cannot serve stays
+ * state that already carries it. A kind this port cannot serve stays
  * deferred evidence (the input keeps its accepted state and the scheduler
  * retries) until the run settles, when the projection rejects it with
  * `target_settled`.
@@ -269,7 +269,7 @@ export interface SessionAdvanceOptions {
   readonly artifacts?: Pick<import('./session-artifacts.js').PgSessionArtifacts, 'reconcile'>;
   /**
    * A scheduled input older than this with no run claim is treated as a
-   * crashed delivery (R03/R05) and re-queued for the resume pass. The grace
+   * crashed delivery and re-queued for the resume pass. The grace
    * keeps the scheduler from racing a legitimately in-flight submission
    * (accept commits before deliver by design).
    */
@@ -831,7 +831,7 @@ export class SessionAdvance {
       ? 0
       : await this.deliverPendingSteers(scope, sessionId);
     // 2.5 Crashed-delivery recovery: a scheduled input past the grace window
-    //     with no run claim goes back to the queue (R03/R05) — same-token
+    //     with no run claim goes back to the queue — same-token
     //     idempotency makes a late duplicate delivery harmless anyway.
     await this.requeueAbandonedScheduled(scope, sessionId);
     // 2.6 The mode change the settled turn proposed for the person's own task.
@@ -844,7 +844,7 @@ export class SessionAdvance {
         // The next pass retries from durable facts.
       }
     }
-    // 3. Queue claim: only when no live mainline holds the slot (F03). The
+    // 3. Queue claim: only when no live mainline holds the slot. The
     //    service's claim+deliver re-checks atomically, so a raced run binding
     //    re-queues rather than forcing a second mainline. A held queue releases
     //    only a message the user sent now; the service checks that itself.
@@ -1540,7 +1540,7 @@ export class SessionAdvance {
       if (!input.targetRunId) continue;
       const content = input.content;
       const text = steerTextOf(content);
-      // 元素标注 (WP09 §10.3 step 4): render the validated annotation block
+      // 元素标注: render the validated annotation block
       // into the delivered text — the supplement the model receives keeps the
       // source observation id, its revision and the frame transform version.
       // A malformed block on a legacy row renders nothing (the submission

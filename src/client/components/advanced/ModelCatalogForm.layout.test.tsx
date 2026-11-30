@@ -1,4 +1,4 @@
-import { App as AntApp, Button, ConfigProvider, Form } from 'antd';
+import { App as AntApp, ConfigProvider, Form } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -103,11 +103,12 @@ function PriceUnitFixture() {
             modelSpecs={[modelSpec]}
             priceMode="tiers"
           />
-          <Button
+          <button
+            type="button"
             onClick={() => setSnapshot(JSON.stringify(form.getFieldValue('priceTiers') ?? []))}
           >
             读取价格
-          </Button>
+          </button>
           <output data-testid="price-snapshot">{snapshot}</output>
         </AntApp>
       </ConfigProvider>

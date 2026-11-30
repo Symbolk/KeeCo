@@ -10,14 +10,14 @@ import {
 import { compileGraphPlan, verifyGraphPlan } from './plan.js';
 
 /**
- * US07 pure DSL→IR compilation front (W01/W02). `compileGraphPlan` stays the
+ * US07 pure DSL→IR compilation front. `compileGraphPlan` stays the
  * single semantic compiler; this module is the admission-facing result type:
  * located diagnostics instead of a thrown first error, plus the fixed
  * definition/schema/capability/IR digests callers seal into bindings.
  *
  * A compile failure is a DIAGNOSTIC category, never an execution failure —
  * no plan exists, so zero nodes dispatch, and the refusal is a typed result
- * rather than a failed run row. Determinism (W02) is inherited from the
+ * rather than a failed run row. Determinism is inherited from the
  * compiler itself: every digest is taken over `stableJSON`, so the same
  * source always yields the same IR digest, and `verifyGraphPlanMatches`
  * re-derives a plan after a trust boundary so in-flight IR cannot silently
@@ -173,7 +173,7 @@ export function graphStructureDiagnostics(
   return diagnostics;
 }
 
-/** Fixed digests over the frozen plan: what a binding seals (W02). */
+/** Fixed digests over the frozen plan: what a binding seals. */
 export function graphPlanDigests(plan: GraphPlan): GraphCompileDigests {
   const definition = plan.definition;
   const schemas = [...definition.graph.schemas]

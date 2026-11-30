@@ -1,5 +1,5 @@
 /**
- * Interaction live lanes over WebSocket (WP06, design §12.1) — the socket
+ * Interaction live lanes over WebSocket — the socket
  * binding for the versioned wire contract in @keeco/interaction-view
  * transport.ts. One connection per client carries the three REALTIME lanes
  * (view frames, acks, control input); task-level events stay on the HTTP
@@ -10,7 +10,7 @@
  *
  * No frame source is composed in the current profiles, so in production a
  * connected viewer is admitted but receives no frames — the honest behavior
- * until the provider screencast source is wired (WP07). The lanes
+ * until the provider screencast source is wired. The lanes
  * themselves (admission, ack credit, control CAS) are fully live.
  */
 

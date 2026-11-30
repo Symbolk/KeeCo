@@ -16,7 +16,7 @@ import {
 } from '@keeco/interaction-node';
 
 /**
- * In-memory remote-node harness (WP10): a fault-injecting transport pair
+ * In-memory remote-node harness: a fault-injecting transport pair
  * (drop / duplicate / partition, per direction), a paired credential, a
  * deterministic clock and a counting executor. No real sockets — the state
  * machines under test are transport-neutral by design; the WSS client is

@@ -30,7 +30,7 @@ const RUN_ID = 'run_1';
 const REFERENCE = 'resv-bill';
 
 /**
- * R21 composition-level assertion source (A04, 2026-10-18): the billing
+ * R21 composition-level assertion source: the billing
  * bridge `createPersonalLocalDelegationBilling` exported by the real entry is
  * exercised — never re-implemented — over real SQLite inbox/usage stores, the
  * real `DelegationBudgetRecovery`, and a structural model catalog. The four

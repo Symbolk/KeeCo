@@ -48,7 +48,7 @@ export interface SessionDocumentChangePort {
  * Production GenUI actions. Each kind reuses ONE existing owner — there is
  * no generic "execute arbitrary function" entry. Owners gate roles
  * themselves; replaySafe is only ever set where the effect owner binds the
- * idempotency key or the durable fact itself is the receipt (handoff G4).
+ * idempotency key or the durable fact itself is the receipt.
  */
 export function createGenuiActionHandlers(options: {
   sessions: SessionService;

@@ -299,7 +299,7 @@ describeRealMcp('Browser Use ④-3 — real @playwright/mcp compatibility', () =
     });
     expect('error' in pressed ? pressed.error.code : pressed.receipt.execution).toBe('completed');
 
-    // Re-observe on the SAME activation (A03) and activate the real
+    // Re-observe on the SAME activation and activate the real
     // button — the page's own onclick then flips #status.
     const reobserved = await service.observe({
       context,

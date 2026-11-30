@@ -41,7 +41,7 @@ import {
  *    (ToUserName/FromUserName/CreateTime/MsgType/Event/Content/MsgId);
  *  - subscribe events answer ignored; non-text ignored; a binding code
  *    (`^(?:绑定|bind|/start)\s+([0-9a-fA-F]{4,16})$`) returns the legacy
- *    binding descriptor — the surface reports it bounded (P01 gap), never
+ *    binding descriptor — the surface reports it bounded, never
  *    acknowledged as bound;
  *  - messages: AccountID = providerTenantId = AppID, providerEventId
  *    "wechat-<CreateTime>-<MsgId>", conversation "user:<FromUserName>";

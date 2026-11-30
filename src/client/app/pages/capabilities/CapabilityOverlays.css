@@ -70,6 +70,12 @@
 .declared-grant-permission > p {
   font-weight: var(--keeco-weight-medium);
 }
-.declared-grant-permission > button {
-  justify-self: end;
+.declared-grant-account {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+}
+.declared-grant-account > label {
+  flex: 1 1 13rem;
 }

@@ -773,7 +773,7 @@ export class MatterService {
       if (trimmed.goalId === '' || trimmed.runId === '' || trimmed.checkpointVersion < 1) {
         throw matterInvalid();
       }
-      // Goal binding needs the Goal checkpoint authority (batch 6/7c / P02);
+      // Goal binding needs the Goal checkpoint authority;
       // until it is installed the composed command degrades honestly.
       throw new MatterError(MATTER_UNAVAILABLE, 'Matter service is unavailable.');
     }

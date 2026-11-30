@@ -291,7 +291,7 @@ export class PgSyncStateStore implements SyncStateStore {
 
   /**
    * Insert-once. A different digest under the same key is never overwritten;
-   * the CALLER re-reads and enforces digest equality (S03).
+   * the CALLER re-reads and enforces digest equality.
    */
   async saveIntent(tenantId: string, intent: SyncPendingIntent): Promise<'saved' | 'conflict'> {
     const result = await this.pool.query(

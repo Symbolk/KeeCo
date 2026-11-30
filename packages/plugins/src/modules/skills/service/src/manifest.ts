@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { SkillError } from './types.js';
 
 /**
- * Canonical skill manifest (P11 batch 2): byte-faithful port of the legacy
+ * Canonical skill manifest: byte-faithful port of the legacy
  * `CanonicalSkillManifest` semantics — schema v1 (inline instruction template)
  * and v2 (asset closure, Merkle-style digest over every referenced asset
  * digest). The canonical wire body is JSON with a FIXED field order; the

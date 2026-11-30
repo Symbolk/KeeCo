@@ -124,6 +124,50 @@ or background-recording acceptance. Gradle tracks workspace package sources,
 export maps and mobile build scripts so changes to portable owners also rebuild
 the trusted asset; package build outputs are excluded from those inputs.
 
+## Android production releases
+
+Build `:app:assembleRelease` with a new `versionName` and a higher `versionCode`
+for each release. Keep the application ID `ac.cn.tlaic.keeco`. Sign on the
+release workstation with the production signing identity introduced in KeeCo
+`0.6.0`. Keep the private signing material and the official HTTPS origin in the
+release operator's private configuration.
+
+Run the release commands from the repository root with Node 24, npm 11 and the
+Android SDK Build Tools (`aapt2` and `apksigner`) on PATH. The website check also
+uses Playwright Chromium and the macOS Swift toolchain. Install Chromium with
+`npx playwright install chromium` on the release workstation when needed.
+
+1. Stage the signed APK in a new directory. Staging verifies the APK's signing
+   certificate across supported Android versions and checks the application ID,
+   version and release manifest. It writes the versioned APK and `SHA256SUMS.txt`.
+
+   ```sh
+   npm run android:release -- stage --apk /path/to/signed.apk --output .local/android-release-0.6.1
+   ```
+
+2. Upload those two files to the version directory reported by the command.
+   Serve the APK as an attachment with media type
+   `application/vnd.android.package-archive`. Keep published version directories
+   immutable. In the production site's `stable` download publisher, set
+   `androidApkPath` to the exact path reported by staging and include `android` in
+   `mobilePlatforms`. Apply the publisher configuration with the existing
+   deployment procedure.
+3. Run the website check with the staged APK and the official HTTPS origin from
+   the private release configuration. The check downloads the live artifact,
+   validates it against the staged bytes and checksum file, then checks the link
+   and scans the QR code in the lower-left **Applications → Android** menu.
+   The link and QR code must point to the staged APK URL on the official site.
+
+   ```sh
+   npm run android:release -- verify \
+     --apk .local/android-release-0.6.1/KeeCo-0.6.1-android-production.apk \
+     --origin "$KEECO_ANDROID_OFFICIAL_ORIGIN"
+   ```
+
+Release announcement requires both commands to pass. If website verification
+fails after activating the new path, restore the previous verified publisher path
+and check the affected download entry before retrying.
+
 ## iPad and TestFlight packaging
 
 Use TestFlight for iPhone and iPad. The full Mac desktop uses DMG. The iOS-on-Mac compatibility app retains mobile capability limits.

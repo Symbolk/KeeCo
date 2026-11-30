@@ -331,10 +331,6 @@
 .memory-dialog-section > p {
   margin: 0;
 }
-.memory-address-form > button {
-  justify-self: end;
-  margin-top: var(--keeco-space-2);
-}
 .memory-dialog-section {
   padding-top: var(--keeco-space-4);
   border-top: 1px solid var(--keeco-color-split);

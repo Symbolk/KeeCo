@@ -39,7 +39,7 @@ const DEFAULT_LIMITS: ArtifactLimits = {
 };
 
 /**
- * Artifact service (P13): single-shot streaming upload with idempotent
+ * Artifact service: single-shot streaming upload with idempotent
  * replay, digest verification, atomic commit, and the compensating cleanups
  * the acceptance list demands — bytes committed while metadata fails are
  * removed; failed/deleted rows release their blob once refcount hits zero;
@@ -56,7 +56,7 @@ export class ArtifactService {
     private readonly now: () => Date = () => new Date(),
     private readonly limits: ArtifactLimits = DEFAULT_LIMITS,
     /**
-     * Reference protection (T05): consulted before ANY destructive byte step.
+     * Reference protection: consulted before ANY destructive byte step.
      * Absent means only artifact-row refcounts protect bytes, which is correct
      * for a deployment where no other domain pins artifact versions.
      */
@@ -610,7 +610,7 @@ export class ArtifactService {
   }
 
   /**
-   * The tenant's OWN live record for a content digest (E01 round-6): the
+   * The tenant's OWN live record for a content digest: the
    * resource proof a narrow read port resolves a logical reference through.
    * Blob keys are content-addressed and physically deduped ACROSS tenants;
    * this lookup stays tenant-scoped, so authorizing a read here authorizes it
@@ -737,7 +737,7 @@ export class ArtifactService {
   }
 
   /**
-   * Byte/metadata failure recovery (T05). Bounded and repeat-safe:
+   * Byte/metadata failure recovery. Bounded and repeat-safe:
    *
    * - `verifying` rows (the commit was recorded, publication was not) whose
    *   blob is present are published; if the blob is gone but the staged bytes

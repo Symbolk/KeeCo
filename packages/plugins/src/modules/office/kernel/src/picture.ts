@@ -23,7 +23,7 @@ export function jpegDimensions(bytes: Uint8Array): { width: number; height: numb
       continue;
     }
     const marker = bytes[cursor + 1]!;
-    // SOF0–SOF15 except DHT (C4) / DAC (CC) / JPG (C8) carry dimensions.
+    // SOF0–SOF15 except DHT / DAC (CC) / JPG carry dimensions.
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       if (cursor + 9 > bytes.length) return null;
       const height = (bytes[cursor + 5]! << 8) | bytes[cursor + 6]!;

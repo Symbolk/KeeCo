@@ -278,7 +278,7 @@ export class AgentRuntimeTrigger {
        */
       sessionProjection?: NativeExecutionSessionProjection | null;
       /**
-       * B08 single-loop routing after a durable accept (§27.3 R09.2): the
+       * B08 single-loop routing after a durable accept: the
        * run's sealed composition decides — 'bridge' → the orchestrator's DSH
        * loop, 'legacy' → explicitly-marked legacy identity only, 'unrouted' →
        * refused or awaiting a matching execution owner. Absent = always

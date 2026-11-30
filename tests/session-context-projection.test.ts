@@ -6,7 +6,7 @@
  * honest accounting. Compaction records a summary and substitutes it INSIDE
  * the snapshot only — no fact is ever deleted.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
 import { describe, expect, it } from 'vitest';
 import { sessionToolEvidence } from '@keeco/agent-protocol';

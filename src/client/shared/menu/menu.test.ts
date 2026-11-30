@@ -35,9 +35,9 @@ it.each(['web', 'desktop'])(
           ['token', 'billing'].includes(page.id)
         )
       ).toBe(false);
-      expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(
-        false
-      );
+      expect(
+        application.pages.some((page) => ['delegations', 'exit', 'downloads'].includes(page.id))
+      ).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -2097,7 +2097,7 @@ export class ToolRuntime extends Service {
   private readonly contentProjectors = new WeakMap<ToolRunContext, Projector | undefined>();
   /**
    * The definition each in-flight execution froze at entry, keyed by
-   * correlation token (US05-5/C07.8): every later resolution stage — body
+   * correlation token: every later resolution stage — body
    * dispatch, post-execute value replacement, around-dispatch normalization —
    * reads this snapshot instead of re-resolving by name, so a same-name
    * re-registration during the call (a hot update, a generation switch, or a
@@ -2476,7 +2476,7 @@ export class ToolRuntime extends Service {
    * minted without one (only possible on legacy paths that never dispatch).
    * A frozen execution whose name no longer matches the snapshot refuses
    * (undefined → `UNKNOWN_TOOL`) rather than falling back to a live
-   * definition the call never accepted (US05-5).
+   * definition the call never accepted.
    */
   private resolveFor(
     exec: Readonly<Pick<ToolRunContext, 'token' | 'name' | 'agent' | 'parent'>>
@@ -2676,7 +2676,7 @@ export class ToolRuntime extends Service {
     const parent = exec.parent;
     const signal = exec.signal;
     // A pinned call never consults live visibility: the lease captured this
-    // definition, and later stages re-read it by token (US05-5).
+    // definition, and later stages re-read it by token.
     const visible = pinned ?? this.get(name, agent);
     const concludingExecutions = this.concludingExecutions;
     const base = {
@@ -3472,7 +3472,7 @@ export interface ApprovalService {
       'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     /**
-     * The call's losslessly-serializable parsed arguments (P11/V94): an
+     * The call's losslessly-serializable parsed arguments: an
      * approval surface must show the human WHAT is being approved. Optional
      * so non-KeeCo composers of the seam keep the historical shape.
      */

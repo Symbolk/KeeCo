@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -18,10 +19,13 @@ import {
   peerConnectionReference,
   accountConnectionCard
 } from '@keeco/contracts';
+import { desktopCatalogUrl } from '@keeco/contracts/download-publisher';
 import { newEntityId } from '@keeco/ids';
 const publisher = {
   origin: 'https://publisher.invalid',
   channel: 'beta',
+  androidApkPath: '/downloads/mobile/android/v1.2.3/KeeCo-1.2.3-android.apk',
+  iosTestFlightUrl: 'https://testflight.apple.com/join/Test1234',
   mobilePlatforms: ['android', 'ios']
 };
 const client = resolve('src/client');
@@ -115,12 +119,8 @@ try {
   ];
   report.realIssuer = true;
   report.legacyBytes = Buffer.byteLength(peer);
-  const swift = join(fixture, 'decode.swift');
+  const swift = fileURLToPath(new URL('../lib/decode-qr.swift', import.meta.url));
   const decoder = join(fixture, 'decode');
-  await writeFile(
-    swift,
-    `import Foundation\nimport Vision\nlet request = VNDetectBarcodesRequest()\nrequest.symbologies = [.qr]\ntry VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1])).perform([request])\nlet values = (request.results ?? []).compactMap { $0.payloadStringValue }\nFileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: values))\n`
-  );
   execFileSync('swiftc', [swift, '-o', decoder]);
   const entry = join(fixture, 'entry.tsx');
   await writeFile(
@@ -130,7 +130,8 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import {ComponentsProvider,App,QRCode,theme} from '@keeco/components/basic';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {MemoryRouter} from 'react-router-dom';
 import {PeerConnectDialog} from '@keeco/plugins/connections/client/PeerConnectDialog';
-import DesktopDownloadsPage from '${client}/app/pages/DesktopDownloadsPage.tsx';
+import {WorkspaceApplicationMenu} from '${client}/app/workspace/WorkspaceApplicationMenu.tsx';
+import '${client}/app/workspace/WorkspaceAccountMenu.css';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
 import {EnterpriseInviteDialog} from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
 import PlatformFeedback from '${client}/app/components/PlatformFeedback.tsx';
@@ -140,11 +141,14 @@ const samples=${JSON.stringify(samples)};
 function Fixture(){const [state,setState]=React.useState({view:'service',dark:false});window.showQR=setState;
 const sample=samples.find(s=>s.name===state.view);
 return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:theme.defaultAlgorithm}}><App><MemoryRouter initialEntries={['/market']}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><main style={{padding:16,background:state.dark?'#171717':'#fff',minHeight:'100vh'}}>
-{sample?<QRCode value={sample.value}/>:state.view==='peer'?<PeerConnectDialog name="办公电脑" remoteAvailable={false} onClose={()=>window.closedQR=true} onChanged={()=>{}}/>:state.view==='downloads'?<DesktopDownloadsPage/>:state.view==='account'?<AccountConnectionCode/>:state.view==='enterprise'?<EnterpriseInviteDialog open onCancel={()=>{}}/>:state.view==='feedback'?<PlatformFeedback variant="host" open/>:<QRCode value={'x'.repeat(2332)}/>}
+{sample?<QRCode value={sample.value}/>:state.view==='peer'?<PeerConnectDialog name="办公电脑" remoteAvailable={false} onClose={()=>window.closedQR=true} onChanged={()=>{}}/>:state.view.startsWith('downloads-')?<div role="menu" className="keeco-sidebar-popup-menu" style={{position:'absolute',left:16,bottom:16}}><WorkspaceApplicationMenu key={state.view}/></div>:state.view==='account'?<AccountConnectionCode/>:state.view==='enterprise'?<EnterpriseInviteDialog open onCancel={()=>{}}/>:state.view==='feedback'?<PlatformFeedback variant="host" open/>:<QRCode value={'x'.repeat(2332)}/>}
 </main></QueryClientProvider></MemoryRouter></App></ComponentsProvider>};createRoot(document.getElementById('root')).render(<Fixture/>);
 `
   );
   const html = `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
+  const apiConfig = join(fixture, 'api.yaml');
+  await writeFile(apiConfig, 'server:\n  host: 127.0.0.1\n  port: 4312\n');
+  process.env.KEECO_DEV_API_CONFIG = apiConfig;
   server = await createServer({
     configFile: resolve('src/client/vite.config.ts'),
     root: client,
@@ -187,6 +191,13 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
   const calls = [];
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
+    if (url.href === desktopCatalogUrl(publisher)) {
+      return route.fulfill({
+        json: { schemaVersion: 1, downloads: [] },
+        headers: { 'Access-Control-Allow-Origin': origin }
+      });
+    }
+    if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith('/api/')) {
       calls.push(url.pathname);
       let data = {};
@@ -210,38 +221,46 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
         data = { id: newEntityId(), code: enterpriseCode, expiresAt: invitation.expiresAt };
       return route.fulfill({ json: data });
     }
-    if (url.pathname.endsWith('/downloads.json'))
-      return route.fulfill({ json: { schemaVersion: 1, downloads: [] } });
-    if (url.origin !== origin) return route.abort();
     return route.continue();
   });
   await page.goto(`${origin}/__qr`);
+  await page.locator('.keeco-qr').waitFor({ timeout: 180_000 });
+  await page.waitForLoadState('networkidle');
   await page.locator('.keeco-qr').waitFor();
+  assert.equal(new URL(page.url()).origin, origin);
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
     for (const dark of [false, true]) {
       for (const view of [
         ...samples.map((s) => s.name),
         'peer',
-        'downloads',
+        'downloads-android',
+        'downloads-ios',
         'account',
         'enterprise',
         'feedback'
       ]) {
         await page.evaluate(({ view, dark }) => window.showQR({ view, dark }), { view, dark });
-        if (view === 'peer')
-          await page.getByRole('button', { name: '生成连接码', exact: true }).click();
         if (view === 'account')
           await page.getByRole('button', { name: '扫码连接其他设备', exact: true }).click();
+        const mobile =
+          view === 'downloads-android' ? 'Android' : view === 'downloads-ios' ? 'iOS' : null;
+        const installer =
+          mobile === 'Android'
+            ? publisher.origin + publisher.androidApkPath
+            : publisher.iosTestFlightUrl;
+        if (mobile) {
+          await page.getByRole('menuitem', { name: '应用程序', exact: true }).click();
+          await page.getByRole('menuitem', { name: mobile, exact: true }).click();
+          const link = page.getByRole('menuitem', { name: `${mobile} 下载二维码`, exact: true });
+          assert.equal(await link.getAttribute('href'), installer);
+        }
         await page.locator('.keeco-qr').first().waitFor();
         const expected =
           view === 'peer'
             ? [displayedPeerCode]
-            : view === 'downloads'
-              ? [
-                  `${publisher.origin}/downloads/mobile/android/`,
-                  `${publisher.origin}/downloads/mobile/ios/`
-                ]
+            : mobile
+              ? [installer]
               : view === 'account'
                 ? [accountValue]
                 : view === 'enterprise'
@@ -308,7 +327,7 @@ return <ComponentsProvider theme={{algorithm:state.dark?theme.darkAlgorithm:them
           assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected[0]);
         }
         if (view === 'peer') {
-          await page.getByRole('button', { name: '作废连接码', exact: true }).click();
+          await page.getByRole('button', { name: '撤销连接码', exact: true }).click();
           await page.getByRole('button', { name: '生成连接码', exact: true }).waitFor();
           assert.equal(await page.locator('.keeco-qr').count(), 0);
           assert.ok(calls.some((p) => p.endsWith('/cancel-invite')));

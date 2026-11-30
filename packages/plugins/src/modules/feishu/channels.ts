@@ -57,7 +57,7 @@ import {
  * channel_event_credentials (503 channel_event_unavailable); a row with
  * neither verification token nor encrypt key is rejected at activation in
  * legacy — the same rule fails closed here. Identity resolution and
- * conversation start remain deliberately unwired ports (P01/P12): a decoded
+ * conversation start remain deliberately unwired ports: a decoded
  * message stops at the admission boundary, never a fabricated session.
  */
 

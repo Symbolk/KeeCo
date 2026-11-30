@@ -1108,7 +1108,7 @@ export class InMemorySessionStore
     return Math.max(0, record.nextEventSeq - 1);
   }
 
-  // ---- Item projection (US06) --------------------------------------------------------
+  // ---- Item projection --------------------------------------------------------
 
   async foldItemEvent(
     scope: SessionTenantScope,
@@ -1263,7 +1263,7 @@ export class InMemorySessionStore
     });
   }
 
-  // ---- Goals (US06) --------------------------------------------------------------------
+  // ---- Goals --------------------------------------------------------------------
 
   async createGoal(
     scope: SessionTenantScope,
@@ -1431,7 +1431,7 @@ export class InMemorySessionStore
       }));
   }
 
-  // ---- Delegations + questions (US07) ---------------------------------------------------
+  // ---- Delegations + questions ---------------------------------------------------
 
   async createDelegation(
     scope: SessionTenantScope,

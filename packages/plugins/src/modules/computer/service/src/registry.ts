@@ -1,7 +1,7 @@
 /**
  * Provider registry (WP08, same discipline as the browser family) — several
  * providers may coexist, but exactly one provider owns a resource for its
- * whole activation (design §6); switching mid-flight requires a new
+ * whole activation; switching mid-flight requires a new
  * activation and a fresh observation. The registry only maps alias →
  * provider; it holds no authority and grants nothing.
  */

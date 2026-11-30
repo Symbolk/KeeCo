@@ -8,7 +8,7 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP03 steps 2–3 — leases, fences and surface exclusivity (§9.2, A05):
+ * WP03 steps 2–3 — leases, fences and surface exclusivity:
  * one writable lease per activation; desktop-class surfaces exclusive across
  * resources; revoke/pause/transfer semantics; node-side fence rejection of
  * stale control epochs.

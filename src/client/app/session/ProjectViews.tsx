@@ -586,7 +586,7 @@ export function ProjectFiles({
 }
 
 /**
- * Project Highlights (design §3): the project-level projection of the same
+ * Project Highlights: the project-level projection of the same
  * rows — session highlights of the project's sessions plus project-scope
  * marks. Featured (精选) entries pin to the top; organizers curate here.
  */

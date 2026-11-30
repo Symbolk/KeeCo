@@ -3,7 +3,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { PersistentPermissionAction, type PermissionOptions } from './PersistentPermissionAction';
+import { TaskPermissionAction } from './TaskPermissionAction';
 import { Check, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { ApprovalCardOwner } from '@keeco/shared/pluginUI/permissionControl';
@@ -15,20 +15,12 @@ export function ApprovalCard({
   busy,
   error,
   onDecide,
-  allowPersistentPermission
+  allowTaskPermission
 }: ApprovalCardOwner) {
-  const [permissionOptions, setPermissionOptions] = useState<PermissionOptions | null>(null);
-  const allowOnce =
-    !allowPersistentPermission ||
-    (permissionOptions?.requestKey ===
-      approvalOptionsKey(request.runId, request.callId, request.requestDigest) &&
-      permissionOptions.ready &&
-      !permissionOptions.delegationOnly);
+  const [taskOffer, setTaskOffer] = useState<string | null>(null);
   const taskPrimary =
-    allowPersistentPermission &&
-    permissionOptions?.requestKey ===
-      approvalOptionsKey(request.runId, request.callId, request.requestDigest) &&
-    permissionOptions.taskPrimary;
+    allowTaskPermission &&
+    taskOffer === approvalOptionsKey(request.runId, request.callId, request.requestDigest);
   const decisions = (
     <>
       <ControlButton
@@ -40,18 +32,16 @@ export function ApprovalCard({
       >
         {interfaceCopy('拒绝')}
       </ControlButton>
-      {allowOnce && (
-        <ControlButton
-          htmlType="button"
-          className="sess-dock-button"
-          {...(taskPrimary ? { variant: 'outlined' as const } : { type: 'primary' as const })}
-          icon={<Check size={15} aria-hidden />}
-          disabled={busy || request.unavailable}
-          onClick={() => onDecide('approved')}
-        >
-          {interfaceCopy('仅本次允许')}
-        </ControlButton>
-      )}
+      <ControlButton
+        htmlType="button"
+        className="sess-dock-button"
+        {...(taskPrimary ? { variant: 'outlined' as const } : { type: 'primary' as const })}
+        icon={<Check size={15} aria-hidden />}
+        disabled={busy || request.unavailable}
+        onClick={() => onDecide('approved')}
+      >
+        {interfaceCopy('仅本次允许')}
+      </ControlButton>
     </>
   );
   return (
@@ -114,18 +104,17 @@ export function ApprovalCard({
           {error}
         </StatusNotice>
       ) : null}
-      {allowPersistentPermission ? (
-        <PersistentPermissionAction
+      {allowTaskPermission ? (
+        <TaskPermissionAction
           runId={request.runId}
           callId={request.callId}
           digest={request.requestDigest}
           busy={busy || !!request.unavailable}
-          onAllow={(offerDigest) => onDecide('remember', offerDigest)}
           onAllowTask={(offerDigest) => onDecide('task', offerDigest)}
-          onOptions={setPermissionOptions}
+          onOffer={setTaskOffer}
         >
           {decisions}
-        </PersistentPermissionAction>
+        </TaskPermissionAction>
       ) : (
         <footer className="sess-dock-actions">{decisions}</footer>
       )}

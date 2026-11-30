@@ -17,6 +17,7 @@ export interface CloudPeerSessionBinding {
   instanceId: string;
   accountId: string;
   credentialGeneration: number;
+  authorization?: 'account-device';
 }
 type Row = {
   id: string;
@@ -59,7 +60,13 @@ export class PgPeerSessionAuthorization {
     ).rows[0]!.id;
   }
 
-  private async pairing(db: Pool | PoolClient, accountId: string, deviceId: string, lock = false) {
+  private async pairing(
+    db: Pool | PoolClient,
+    accountId: string,
+    deviceId: string,
+    generation: number | null = null,
+    lock = false
+  ) {
     const result = await db.query<{ id: string }>(
       `SELECT i.id FROM identity_pairing_invitations i
       JOIN identity_login_devices d ON d.id=i.consumed_device_id AND d.account_id=i.account_id
@@ -68,9 +75,10 @@ export class PgPeerSessionAuthorization {
       AND i.revoked_at IS NULL AND d.blocked_at IS NULL
       AND EXISTS(SELECT 1 FROM identity_device_credential_generations g WHERE g.device_id=d.id
         AND g.issued_via='pairing:'||i.id AND g.retired_at IS NULL
+        AND ($3::integer IS NULL OR g.generation=$3)
         AND (g.expires_at IS NULL OR g.expires_at>${effectiveNow}))
       ${lock ? 'FOR SHARE OF i,d,a' : ''}`,
-      [accountId, deviceId]
+      [accountId, deviceId, generation]
     );
     if (result.rows.length !== 1) throw new PeerTrustError('peer_not_authorized');
     return result.rows[0]!.id;
@@ -108,7 +116,7 @@ export class PgPeerSessionAuthorization {
       await client.query('BEGIN');
       if (!(await readAuthenticatedAccount(client, proof, true)))
         throw new PeerTrustError('peer_local_auth_required', 401);
-      const pairingId = await this.pairing(client, proof.accountId, input.deviceId, true);
+      const pairingId = await this.pairing(client, proof.accountId, input.deviceId, null, true);
       const instanceId = await this.instance(client);
       // Serialize identical approvals without changing the original grant's expiry.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [pairingId]);
@@ -210,12 +218,16 @@ export class PgPeerSessionAuthorization {
     ).rows.map(view);
   }
 
-  async visible(proof: DeviceResourceAuthentication, instanceId: string) {
+  async connected(proof: DeviceResourceAuthentication, instanceId: string) {
     if (!(await readResourceAuthenticatedAccount(this.pool, proof)))
       throw new PeerTrustError('peer_not_authorized');
-    const pairingId = await this.pairing(this.pool, proof.accountId, proof.deviceId);
     if (instanceId !== (await this.instance(this.pool)))
       throw new PeerTrustError('peer_resource_denied');
+    return this.pairing(this.pool, proof.accountId, proof.deviceId, proof.generation);
+  }
+
+  async visible(proof: DeviceResourceAuthentication, instanceId: string) {
+    const pairingId = await this.connected(proof, instanceId);
     return (
       await this.pool.query<Row>(
         `SELECT * FROM identity_peer_grants WHERE account_id=$1 AND device_id=$2
@@ -236,38 +248,50 @@ export class PgPeerSessionAuthorization {
     },
     action: NonNullable<PeerGrant['session']>['actions'][number]
   ) {
-    const grant = (await this.visible(proof, input.targetDeviceId)).find(
-      (grant) => grant.id === input.grantId
-    );
-    if (
-      !grant ||
-      grant.pairingId !== input.pairingId ||
-      !grant.session?.sessionIds.includes(input.sessionId) ||
-      !grant.session.actions.includes(action)
-    )
-      throw new PeerTrustError('peer_resource_denied');
+    // The confirmed invitation is the authorization reference for account access.
+    // Existing links with a distinct grant ID retain that grant's finite scope.
+    const connected = input.grantId === input.pairingId;
+    let grant: PeerGrant | null = null;
+    if (connected) {
+      if ((await this.connected(proof, input.targetDeviceId)) !== input.pairingId)
+        throw new PeerTrustError('peer_resource_denied');
+    } else {
+      grant =
+        (await this.visible(proof, input.targetDeviceId)).find(
+          (candidate) => candidate.id === input.grantId
+        ) ?? null;
+      if (
+        !grant ||
+        grant.pairingId !== input.pairingId ||
+        !grant.session?.sessionIds.includes(input.sessionId) ||
+        !grant.session.actions.includes(action)
+      )
+        throw new PeerTrustError('peer_resource_denied');
+    }
     return {
       grant,
       binding: {
-        pairingId: grant.pairingId,
-        grantId: grant.id,
-        revision: grant.revision,
+        pairingId: input.pairingId,
+        grantId: input.grantId,
+        revision: grant?.revision ?? 1,
         deviceId: proof.deviceId,
         sessionId: input.sessionId,
         instanceId: input.targetDeviceId,
         accountId: proof.accountId,
-        credentialGeneration: proof.generation
+        credentialGeneration: proof.generation,
+        ...(connected ? { authorization: 'account-device' as const } : {})
       } satisfies CloudPeerSessionBinding
     };
   }
 
-  /** Serialize a remote operation with revocation of its grant and device proof.
+  /** Serialize a remote operation with revocation of its authorization and device proof.
    * The business owner uses its normal transaction; these shared locks keep the
    * same authority valid until that owner has committed. */
   async guard<T>(
     binding: CloudPeerSessionBinding,
     action: NonNullable<PeerGrant['session']>['actions'][number],
-    work: (client: PoolClient) => Promise<T>
+    work: (client: PoolClient) => Promise<T>,
+    actor?: { tenantId: string; userId: string }
   ): Promise<T> {
     const client = await this.pool.connect();
     try {
@@ -280,32 +304,48 @@ export class PgPeerSessionAuthorization {
       };
       if (
         !(await readResourceAuthenticatedAccount(client, proof, true)) ||
-        (await this.pairing(client, binding.accountId, binding.deviceId, true)) !==
-          binding.pairingId
-      )
-        throw new PeerTrustError('peer_not_authorized');
-      const result = await client.query<Row>(
-        `SELECT * FROM identity_peer_grants WHERE id=$1
-        AND account_id=$2 AND device_id=$3 AND pairing_id=$4 AND resource_id=$5 AND revision=$6
-        AND revoked_at IS NULL AND expires_at>${effectiveNow} FOR SHARE`,
-        [
-          binding.grantId,
+        (await this.pairing(
+          client,
           binding.accountId,
           binding.deviceId,
-          binding.pairingId,
-          binding.instanceId,
-          binding.revision
-        ]
-      );
-      const grant = result.rows[0];
-      const session = grant ? readStoredPeerSessionScope(grant.scope_json.session) : null;
-      if (!session?.sessionIds.includes(binding.sessionId) || !session.actions.includes(action))
-        throw new PeerTrustError('peer_resource_denied');
+          binding.credentialGeneration,
+          true
+        )) !== binding.pairingId
+      )
+        throw new PeerTrustError('peer_not_authorized');
+      if (binding.authorization === 'account-device') {
+        const instance = await client.query(
+          "SELECT 1 FROM identity_system_instances WHERE slot='local' AND id=$1",
+          [binding.instanceId]
+        );
+        if (binding.grantId !== binding.pairingId || binding.revision !== 1 || !instance.rowCount)
+          throw new PeerTrustError('peer_resource_denied');
+      } else {
+        const result = await client.query<Row>(
+          `SELECT * FROM identity_peer_grants WHERE id=$1
+        AND account_id=$2 AND device_id=$3 AND pairing_id=$4 AND resource_id=$5 AND revision=$6
+        AND revoked_at IS NULL AND expires_at>${effectiveNow} FOR SHARE`,
+          [
+            binding.grantId,
+            binding.accountId,
+            binding.deviceId,
+            binding.pairingId,
+            binding.instanceId,
+            binding.revision
+          ]
+        );
+        const grant = result.rows[0];
+        const session = grant ? readStoredPeerSessionScope(grant.scope_json.session) : null;
+        if (!session?.sessionIds.includes(binding.sessionId) || !session.actions.includes(action))
+          throw new PeerTrustError('peer_resource_denied');
+      }
       if (action !== 'read')
         await client.query(
-          `INSERT INTO identity_audit_log(tenant_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
-        VALUES('','host',$1,'peer.session.request','session',$2,$3,now())`,
+          `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)
+        VALUES($1,$2,'host',$3,'peer.session.request','session',$4,$5,now())`,
           [
+            actor?.tenantId ?? '',
+            actor?.userId ?? null,
             binding.deviceId,
             binding.sessionId,
             JSON.stringify({
@@ -329,7 +369,7 @@ export class PgPeerSessionAuthorization {
 
   async permitsSession(binding: CloudPeerSessionBinding) {
     try {
-      const { grant } = await this.authorize(
+      const live = await this.authorize(
         {
           kind: 'device-resource',
           accountId: binding.accountId,
@@ -339,7 +379,10 @@ export class PgPeerSessionAuthorization {
         { ...binding, targetDeviceId: binding.instanceId },
         'input.submit'
       );
-      return grant.revision === binding.revision;
+      return (
+        live.binding.revision === binding.revision &&
+        live.binding.authorization === binding.authorization
+      );
     } catch {
       return false;
     }

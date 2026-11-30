@@ -72,12 +72,13 @@ function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
 
 const describeResult = (
   key: string,
-  capabilities: Record<string, boolean> = READY_CAPABILITIES
+  capabilities: Record<string, boolean> = READY_CAPABILITIES,
+  minor = 4
 ) => ({
   kind: 'result',
-  protocol: { major: 1, minor: 4 },
+  protocol: { major: 1, minor },
   key,
-  result: { protocol: { major: 1, minor: 4 }, capabilities, platformLabel: 'android' }
+  result: { protocol: { major: 1, minor }, capabilities, platformLabel: 'android' }
 });
 
 const ownerView = {
@@ -278,6 +279,40 @@ describe('mobile native transport activation', () => {
   it('passes non-/api paths through untouched', async () => {
     installCarrier((call, key) => describeResult(key));
     expect(await handleMobileNativeApiRequest('GET', '/assets/app.js')).toBeNull();
+  });
+
+  it('leaves file reads unavailable on a v1.22 carrier with account resource support', async () => {
+    const { calls } = installCarrier((_call, key) => describeResult(key, READY_CAPABILITIES, 22));
+    const response = await handleMobileNativeApiRequest('GET', '/api/v1/files');
+    expect((await errorBody(response)).error.code).toBe('mobile_native_unavailable');
+    expect(calls.map((call) => call.operation)).toEqual(['host.describe']);
+  });
+
+  it('uses the native file catalog for directory and entry reads', async () => {
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 23);
+      return resultEnvelope(
+        key,
+        call.operation === 'files.list' ? { data: [] } : { id: ownerView.ownerId }
+      );
+    });
+    const listed = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/v1/files?type=attachment&offset=10&query=notes'
+    );
+    expect(await listed?.json()).toEqual({ data: [] });
+    const entry = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/files/entry?kind=attachment&id=${ownerView.ownerId}`
+    );
+    expect(await entry?.json()).toEqual({ id: ownerView.ownerId });
+    expect(calls.filter((call) => call.operation.startsWith('files.'))).toEqual([
+      { operation: 'files.list', payload: { query: 'notes', offset: 10, type: 'attachment' } },
+      { operation: 'files.get', payload: { id: ownerView.ownerId, kind: 'attachment' } }
+    ]);
+    expect((await handleMobileNativeApiRequest('GET', '/api/v1/files?offset=-1'))?.status).toBe(
+      400
+    );
   });
 
   it('preserves device enumeration and targeted directory reads through the native bridge', async () => {

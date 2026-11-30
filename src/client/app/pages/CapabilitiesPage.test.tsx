@@ -1974,7 +1974,10 @@ it('counts and searches public actions across implementations, keeping internal 
     ]
   };
   render(<DeclaredPluginCapabilities pkg={pkg} />);
-  const group = screen.getByRole('heading', { name: '团队文档' }).closest('section')!;
+  const group = screen.getByText('团队文档').closest('details')!;
+  expect(group.open).toBe(false);
+  fireEvent.click(within(group).getByText('团队文档'));
+  expect(group.open).toBe(true);
   expect(within(group).getByText('读取资料 0')).toBeTruthy();
   expect(within(group).getByText('先选择资料库，并授权读取。')).toBeTruthy();
   expect(within(group).queryByText('取决于当前宿主')).toBeNull();
@@ -3256,6 +3259,9 @@ it('saves and withdraws a declared permission for the reviewed installation and 
     </QueryClientProvider>
   );
   await screen.findByText('待授权');
+  expect(pluginApiGet).toHaveBeenCalledWith(base, {
+    query: { operation: capability.id, digest: pkg.digest }
+  });
   expect(pluginApiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '授权' }));
   const dialog = within(await screen.findByRole('dialog', { name: capability.title }));

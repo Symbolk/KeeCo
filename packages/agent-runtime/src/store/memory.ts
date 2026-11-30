@@ -1256,7 +1256,7 @@ export class InMemoryRunStore implements RunStore {
       run.barrier = { active: true, reason: 'rewind', targetCheckpointId: checkpointId };
       run.leaseGeneration += 1;
       // Old in-flight attempts stay open: their late receipts must be archived
-      // as facts (F2), not silently discarded as duplicates.
+      // as facts, not silently discarded as duplicates.
       for (const call of this.calls.values()) {
         if (call.runId !== runId) continue;
         if (call.status === 'intended' || call.status === 'dispatched') {

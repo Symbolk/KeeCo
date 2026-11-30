@@ -8,7 +8,7 @@ import { PgSessionStore } from '@keeco/session';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
 it.skipIf(!process.env.KEECO_PEER_UI)(
-  'persists a finite cloud session grant and revokes it through the compact phone UI',
+  'shows the account device access on a narrow Web page and revokes it with the device',
   async () => {
     const world = await cloudCredentialWorld({ uiUpstream: 'http://127.0.0.1:5173' });
     const browser = await chromium.launch({ headless: true });
@@ -85,73 +85,51 @@ it.skipIf(!process.env.KEECO_PEER_UI)(
       const page = await context.newPage();
       page.on('pageerror', (error) => report.pageErrors.push(error.message));
       await page.goto(origin + '/profile/connections');
-      await page.getByRole('button', { name: '会话授权', exact: true }).click();
-      const dialog = page.getByRole('dialog');
-      const selector = dialog.getByRole('combobox', { name: '会话', exact: true });
-      await selector.click();
-      await page.locator('.ant-select-item-option:visible').filter({ hasText: '授权会话' }).click();
-      await selector.press('Escape');
-      await dialog.getByRole('button', { name: '授权', exact: true }).click();
-      await dialog.getByRole('button', { name: '撤销授权', exact: true }).waitFor();
-      const grant = (
-        await world.pool.query('SELECT * FROM identity_peer_grants WHERE account_id=$1', [
-          accountId
-        ])
-      ).rows[0];
-      expect(grant.scope_json).toEqual({
-        session: { sessionIds: [session.id], actions: ['read'] }
+      const instanceId = (await world.app.inject('/api/v1/connection-instance')).json().instanceId;
+      const directory = await world.app.inject({
+        method: 'POST',
+        url: '/api/v1/device-resources/sessions?scope=account',
+        headers: { authorization: `Bearer ${key}` },
+        payload: { targetDeviceId: instanceId }
       });
-      report.checks.push('手机选择具体会话，默认只读，实际授权落入原身份库');
-      await expect
-        .poll(() => dialog.getByRole('button', { name: '撤销授权', exact: true }).isEnabled())
-        .toBe(true);
-      await dialog.getByRole('button', { name: '撤销授权', exact: true }).focus();
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      await page.getByRole('button', { name: '会话授权', exact: true }).click();
-      await dialog.getByRole('button', { name: '撤销授权', exact: true }).waitFor();
+      expect(directory.statusCode, directory.body).toBe(200);
+      const pairingId = directory.json().accountPairingId;
+      expect(directory.json().sessions).toEqual([expect.objectContaining({ id: session.id })]);
+      await page.getByText('隔离手机', { exact: true }).click();
+      await page.getByText('此设备可用你的账号访问会话。', { exact: true }).waitFor();
+      expect(await page.getByRole('button', { name: '会话授权', exact: true }).count()).toBe(0);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)
       ).toBe(true);
-      report.checks.push('重新打开恢复已保存授权；390px 无横向溢出');
-      await dialog.screenshot({
-        path: resolve(evidence, 'phone-grant-dialog.png'),
-        animations: 'disabled'
-      });
+      report.checks.push('设备连接开放当前账号的会话，390px 页面显示访问范围');
       await page.screenshot({
-        path: resolve(evidence, 'phone-grant.png'),
+        path: resolve(evidence, 'phone-device-access.png'),
         fullPage: true,
         animations: 'disabled'
       });
-      await dialog.getByRole('button', { name: '撤销授权', exact: true }).focus();
+      await page.getByRole('button', { name: '撤销连接', exact: true }).focus();
       await page.keyboard.press('Enter');
-      await expect
-        .poll(
-          async () =>
-            (
-              await world.pool.query('SELECT revoked_at FROM identity_peer_grants WHERE id=$1', [
-                grant.id
-              ])
-            ).rows[0].revoked_at
-        )
-        .not.toBeNull();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: '确认撤销', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'hidden' });
       const denied = await world.app.inject({
         method: 'POST',
         url: '/api/v1/device-resources/session-request',
         headers: { authorization: `Bearer ${key}` },
         payload: {
           version: 1,
-          targetDeviceId: grant.resource_id,
-          pairingId: grant.pairing_id,
-          grantId: grant.id,
+          targetDeviceId: instanceId,
+          pairingId,
+          grantId: pairingId,
           sessionId: session.id,
           method: 'GET',
           path: `/api/v1/sessions/${session.id}`,
           query: {}
         }
       });
-      expect(denied.statusCode).toBe(403);
-      report.checks.push('键盘撤销立即阻止远端读取；没有传输或任务执行按钮');
+      expect(denied.statusCode).toBe(401);
+      report.checks.push('键盘撤销设备后立即停止远端会话读取');
       expect(report.pageErrors).toEqual([]);
       report.passed = true;
     } finally {

@@ -36,7 +36,7 @@ export interface DesktopLiteIdentityOptions {
   /** Non-Node hosts inject their portable capability; default = registry. */
   readonly crypto?: IdentityCryptoPort;
   /**
-   * P1 repair (A02 request 2, 2026-10-18): the host-keyring sealer for the
+   * P1 repair: the host-keyring sealer for the
    * outbound credential registry. This plugin scope has no SecretsAccess (and
    * must not mint keys), so the host assembles the adapter and injects it.
    * Absent ⇒ outbound write/read refuse honestly with

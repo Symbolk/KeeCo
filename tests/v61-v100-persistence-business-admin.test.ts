@@ -1,6 +1,6 @@
 /**
  * V61–V80 verification cases: persistence, drain, publication and fault
- * recovery (handoff §21.4); V81–V100 business and admin (§21.5).
+ * recovery; V81–V100 business and admin.
  *
  * R11 (§27.4 items 5/6): the persistence cases run against an EXCLUSIVE
  * throwaway schema with ALL migrations applied and REAL seed rows (one
@@ -15,7 +15,7 @@
  * enforced, old and new rows running side by side — the fresh-migration
  * table count stays as an explicit schema-creation control with a corrected
  * name and scope. WRITTEN, NOT RUN — the unified verification phase executes
- * these against .local/test-database.yaml (§20.1).
+ * these against .local/test-database.yaml.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -301,7 +301,7 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
 
       // Phase 2 — the upgrade to the current head. From 0154 on this is the
       // explicit cutover (identity renames): the operator's flag stands in
-      // for the stopped-writers + backup + new-build order (P09).
+      // for the stopped-writers + backup + new-build order.
       const upgraded = await migrate(oldPool, resolve('migrations'), oldSchema, {
         allowRuntimeIdentityRename: true
       });

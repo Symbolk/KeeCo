@@ -15,7 +15,7 @@
  * - use facts: read-side filters are forwarded (bounded), the client may
  *   attest discovery only — read/applied are backend-recorded evidence.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';

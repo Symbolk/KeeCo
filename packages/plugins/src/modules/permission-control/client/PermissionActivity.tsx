@@ -142,13 +142,6 @@ interface Delegation {
   revokedAt: string | null;
   expiresAt: string | null;
 }
-interface StandingGrant {
-  id: string;
-  capability: string;
-  executorKey: string;
-  revision: number;
-  revokedAt: string | null;
-}
 interface DocumentGrant {
   id: string;
   title: string;
@@ -170,7 +163,6 @@ interface AccountAccess {
   executorNames: Record<string, string>;
   taskDelegations?: Delegation[];
   taskConfirmations?: DocumentGrant[];
-  grants: StandingGrant[];
   records: UsageRecord[];
 }
 type Access = UseQueryResult<AccountAccess>;
@@ -292,9 +284,9 @@ function Activity({
   const access = useQuery({
     queryKey: ['permission-account', subject],
     queryFn: ({ signal }) =>
-      apiQuery<AccountAccess>('/api/v1/account/capability-authorizations', {
+      apiQuery<AccountAccess>('/api/v1/account/permission-activity', {
         signal,
-        query: { scope: 'system' }
+        query: { scope: 'all' }
       }),
     refetchInterval: tab === 'grants' ? 15_000 : false
   });
@@ -325,14 +317,6 @@ function Activity({
             '/api/v1/account/office-task-authorizations/' + encodeURIComponent(id) + '/revoke',
             {}
           ),
-    onSettled: () => access.refetch()
-  });
-  const revoke = useMutation({
-    mutationFn: (grant: StandingGrant) =>
-      apiCommand(
-        '/api/v1/account/capability-authorizations/' + encodeURIComponent(grant.id) + '/revoke',
-        { revision: grant.revision }
-      ),
     onSettled: () => access.refetch()
   });
   const titles = useMemo(() => {
@@ -426,12 +410,11 @@ function Activity({
           <Grants
             access={access}
             summary={currentGrants}
-            busy={revoke.isPending || revokeTask.isPending}
+            busy={revokeTask.isPending}
             openRecords={() => {
               update({ tab: 'records' });
               document.getElementById('permission-activity-records-tab')?.focus();
             }}
-            revokeStanding={revoke.mutateAsync}
             revokeDelegations={async (grants: Delegation[]) => {
               for (const grant of grants) await revokeTask.mutateAsync(grant);
             }}
@@ -495,11 +478,6 @@ function summarizeGrants(
 ) {
   const isCurrent = (grant: { revokedAt: string | null; expiresAt?: string | null }) =>
     !grant.revokedAt && (!grant.expiresAt || Date.parse(grant.expiresAt) > now);
-  const standing = (data?.grants ?? []).filter(isCurrent).map((grant) => ({
-    grant,
-    name: capabilityTitle(data, operationName, grant.capability) ?? copy('插件操作'),
-    executor: data?.executorNames[grant.executorKey]
-  }));
   const documents = (data?.taskConfirmations ?? []).filter(isCurrent);
   const byConversation = new Map<
     string,
@@ -534,7 +512,7 @@ function summarizeGrants(
     title: group.sessionId ? titles.get(group.sessionId) || copy('会话') : copy('未关联会话的任务'),
     operations: [...group.operations.values()]
   }));
-  return { standing, documents, tasks };
+  return { documents, tasks };
 }
 type GrantSummary = ReturnType<typeof summarizeGrants>;
 
@@ -543,7 +521,6 @@ function Grants({
   summary,
   busy,
   openRecords,
-  revokeStanding,
   revokeDelegations,
   revokeDocument
 }: {
@@ -551,16 +528,15 @@ function Grants({
   summary: GrantSummary;
   busy: boolean;
   openRecords: () => void;
-  revokeStanding: (grant: StandingGrant) => Promise<unknown>;
   revokeDelegations: (grants: Delegation[]) => Promise<unknown>;
   revokeDocument: (id: string) => Promise<unknown>;
 }) {
-  const { standing, documents, tasks } = summary;
+  const { documents, tasks } = summary;
   if (access.isPending && !access.data) return <ContentState busy title={copy('正在读取授权…')} />;
   if (access.isError)
     return <LoadFailure title={copy('授权记录读取失败')} onRetry={access.refetch} />;
   if (!access.data) return null;
-  if (!standing.length && !tasks.length && !documents.length)
+  if (!tasks.length && !documents.length)
     return (
       <ContentState
         title={copy('当前没有生效中的授权')}
@@ -634,32 +610,6 @@ function Grants({
                     </li>
                   ))}
                 </ul>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {standing.length > 0 && (
-        <section className="permission-grant-section" aria-label={copy('长期授权')}>
-          <h2>{copy('长期授权')}</h2>
-          <p>{copy('长期授权在你撤销前持续有效。')}</p>
-          <ul className="permission-grant-list" role="list">
-            {standing.map(({ grant, name, executor }) => (
-              <li key={grant.id}>
-                <ListRow
-                  actions={
-                    <RevokeGrantButton
-                      busy={busy}
-                      name={name}
-                      onConfirm={() => revokeStanding(grant)}
-                    />
-                  }
-                >
-                  <span className="permission-grant-copy">
-                    <strong>{name}</strong>
-                    {executor && <small>{executor}</small>}
-                  </span>
-                </ListRow>
               </li>
             ))}
           </ul>

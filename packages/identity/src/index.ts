@@ -111,7 +111,7 @@ export {
   type EnterpriseCodeRecord,
   type EnterpriseCodeServiceOptions
 } from './enterprise-codes.js';
-// P19 batch 40: channel identity binding plane (P01) — fidelity port of the
+// P19 batch 40: channel identity binding plane — fidelity port of the
 // legacy identity channel_binding.go / channel_access.go: short-lived
 // single-use binding codes (wechat/telegram) + the durable binding table as
 // the only actor-resolution authority.
@@ -465,7 +465,7 @@ export {
   type AccountMergeStep
 } from './account-merge.js';
 export { SqliteAccountMergeStore, type AccountMergeTokenResolver } from './account-merge-sqlite.js';
-// EC-05c cloud side (G5): PostgreSQL twin of the account merge port — same
+// EC-05c cloud side: PostgreSQL twin of the account merge port — same
 // judgment table, error codes, state machine and audit actions as SQLite;
 // row locks + CAS replace `coordinate`. DDL is A01's migration (0280).
 export { PgAccountMergeStore } from './account-merge-pg.js';

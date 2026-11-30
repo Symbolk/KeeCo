@@ -118,3 +118,56 @@ it.each([
     }
   }
 );
+
+it('offers registered tools for a device task grant even with retired settings disabled', async () => {
+  api.mockImplementation(async (url: string) => {
+    if (url.endsWith('/status'))
+      return {
+        available: true,
+        listener: 'listening',
+        device: { deviceId: 'local', label: '本机' },
+        pairs: [
+          {
+            id: 'pair',
+            peerDeviceId: 'a',
+            label: '电脑',
+            state: 'paired',
+            acknowledged: true,
+            grants: []
+          }
+        ]
+      };
+    if (url === '/api/v1/account/permission-activity')
+      return {
+        capabilities: [
+          { capability: 'tools.load', title: '加载工具', registered: true, enabled: false },
+          { capability: 'missing.tool', title: '未注册工具', registered: false, enabled: true },
+          { capability: 'session.delegate', title: '转派任务', registered: true, enabled: true }
+        ]
+      };
+    return {};
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <LocalPeerConnections />
+      </QueryClientProvider>
+    </MemoryRouter>
+  );
+  try {
+    const device = await screen.findByRole('article', { name: '电脑' });
+    device.querySelector('details')!.open = true;
+    fireEvent.click(within(device).getByRole('button', { name: '共享本机内容' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '任务执行' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.mouseDown(dialog.getByRole('combobox', { name: '允许的工具' }));
+    const selector = '.ant-select-item-option-content';
+    expect(await screen.findByText('加载工具', { selector })).toBeTruthy();
+    expect(screen.queryByText('未注册工具', { selector })).toBeNull();
+    expect(screen.queryByText('转派任务', { selector })).toBeNull();
+  } finally {
+    view.unmount();
+    client.clear();
+  }
+});

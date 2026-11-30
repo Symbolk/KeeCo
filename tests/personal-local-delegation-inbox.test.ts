@@ -89,7 +89,7 @@ describe('remote delegation inbox (SQLite target)', () => {
     exec = executionMock();
     // The default payload seals budgetReference 'resv-1'; the initiator side
     // reserves it under the DETERMINISTIC identity before sending, so the
-    // target fixture seeds exactly that funded reservation (R16/R24).
+    // target fixture seeds exactly that funded reservation.
     budget = new MemoryBudgetReservations();
     expect(
       await budget.reserve({
@@ -158,7 +158,7 @@ describe('remote delegation inbox (SQLite target)', () => {
       receipt: { state: 'accepted', runId: 'run_t1' }
     });
     expect(exec.state.submits).toBe(1);
-    // A divergent digest under the same key is a conflict (R07), still one run.
+    // A divergent digest under the same key is a conflict, still one run.
     const conflict = await service.receiveOrder(
       'tenant-a',
       identity({ orderDigest: 'sha256:other-order' }),
@@ -296,8 +296,8 @@ describe('remote delegation inbox (SQLite target)', () => {
       resultRetainedUntil: nowMs + 5000
     });
     expect(await service.readResult('tenant-a', 'delegation:del_r1')).toEqual({ summary: 'done' });
-    // After the window: minimal result_expired receipt, no payload (R20), and
-    // a cancel now reports the terminal facts (R05).
+    // After the window: minimal result_expired receipt, no payload, and
+    // a cancel now reports the terminal facts.
     nowMs += 6000;
     expect(await service.readResult('tenant-a', 'delegation:del_r1')).toBeNull();
     expect(await service.readReceipt('tenant-a', 'delegation:del_r1')).toMatchObject({

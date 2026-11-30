@@ -12,6 +12,7 @@ import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { ConnectorToolDescriptor } from '@keeco/connections';
 import { capabilityPresentation, capabilityLocalization } from './capability-presentation.js';
 import { builtinCapabilityProvider } from './capability-plugins.js';
+import { nativeToolParameters } from './harness/tool-parameters.js';
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
 
 export interface SystemCapability extends Omit<AssetLocalization, 'description'> {
@@ -206,7 +207,10 @@ export class SystemCapabilityCatalog {
                   operation: tool.title,
                   summary: tool.description ?? tool.title
                 },
-                parameters: tool.inputSchema,
+                parameters: nativeToolParameters(tool.inputSchema, {
+                  capability: tool.id,
+                  operations: [tool.operationId]
+                }),
                 sideEffect: tool.sideEffect
               })
             )

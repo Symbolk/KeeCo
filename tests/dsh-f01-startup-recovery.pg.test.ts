@@ -1,6 +1,6 @@
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 /**
- * F01.5 (§28.2): the startup adoption scan's SELECT semantics on REAL
+ * F01.5: the startup adoption scan's SELECT semantics on REAL
  * PostgreSQL. WRITTEN, NOT RUN — executed in the unified verification phase
  * (§28.10) against `.local/test-database.yaml` (skips silently without it).
  *

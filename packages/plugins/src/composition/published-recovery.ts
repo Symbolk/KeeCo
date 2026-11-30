@@ -1,5 +1,5 @@
 /**
- * Archive-backed recovery of published compositions (handoff R07.4).
+ * Archive-backed recovery of published compositions.
  *
  * A publication's pins address retained bytes in the artifact plane, not the
  * current deployment's compiled-in modules. This loader verifies those bytes
@@ -346,7 +346,7 @@ export class PublishedCodeRecovery {
   }
 
   /**
-   * A harness module resolver over the STAGED closure (R07.6): the same
+   * A harness module resolver over the STAGED closure: the same
    * installed, digest-addressed content a role imports modules from, exposed
    * through the resolver a mounted generation resolves entry names with. The
    * table holds only this publication's pinned first-party packages; ambient

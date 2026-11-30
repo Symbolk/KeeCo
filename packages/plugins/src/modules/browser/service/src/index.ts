@@ -1,5 +1,5 @@
 /**
- * @keeco/browser-use — the browser family's capability package (WP05):
+ * @keeco/browser-use — the browser family's capability package:
  * provider registry, the service composing WP03 lifecycle + WP04 authority
  * with the Playwright driver, and the remote-provider seams. The fixed tool
  * whitelist and the plugin bundle/Cordis lifecycle live in the browser

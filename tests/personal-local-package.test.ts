@@ -163,6 +163,10 @@ async function stagedFixture(options: FixtureOptions = {}): Promise<string> {
       join(directory, 'dist', 'client', 'index.html'),
       '<!doctype html><script type="module" src="/assets/app.js"></script>'
     );
+    const docs = join(directory, 'dist', 'documentation');
+    await mkdir(join(docs, 'app'), { recursive: true });
+    await writeFile(join(docs, 'app.html'), '<h1>Help</h1>');
+    await writeFile(join(docs, 'app/changelog.html'), '<h1>Changelog</h1>');
     await writeFile(join(directory, 'config.desktop.yaml'), options.config ?? COMPLIANT_CONFIG);
     return directory;
   } catch (error) {
@@ -208,6 +212,7 @@ describe.skipIf(!canRunShim)('H02: verify-package.mjs reports a staged artifact 
       expect(checkLine(run.output, 'migrations')).toContain('PASS');
       expect(checkLine(run.output, 'backend-dependencies')).toContain('PASS');
       expect(checkLine(run.output, 'client')).toContain('PASS');
+      expect(checkLine(run.output, 'documentation-app/changelog.html')).toContain('PASS');
       expect(checkLine(run.output, 'config-template')).toContain('PASS');
       // No certificate or signed feed exists here: both must stay blocked.
       expect(checkLine(run.output, 'signature')).toContain('BLOCKED');

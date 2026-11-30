@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z, ZodError } from 'zod';
 import { systemCalendarEvent } from '@keeco/contracts';
 import { ConnectorInvokeError, type ConnectorDefinition } from '@keeco/connections';
 
@@ -126,7 +126,16 @@ export async function invokeFeishuCalendar(
         throw error;
       }
       await protocol.revalidate?.();
-      return parseFeishuCalendarEvents(raw, protocol.now());
+      try {
+        return parseFeishuCalendarEvents(raw, protocol.now());
+      } catch (error) {
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_response_invalid',
+            '飞书返回的日程数据格式无效，请稍后重试。'
+          );
+        throw error;
+      }
     };
     const events: z.infer<typeof systemCalendarEvent>[] = [];
     const seen = new Set<string>();
@@ -207,13 +216,15 @@ export function parseFeishuCalendarEvents(raw: Record<string, unknown>, observed
           })
         )
         .max(1000)
+        .nullish()
     })
     .parse(raw['data']);
   const instant = (item: z.infer<typeof time>) =>
     item.timestamp
       ? new Date(Number(item.timestamp) * 1000).toISOString()
       : `${item.date}T00:00:00.000Z`;
-  const events = data.items.map((item) =>
+  // Feishu can omit the instance list when the query succeeds with no events.
+  const events = (data.items ?? []).map((item) =>
     systemCalendarEvent.parse({
       externalId: item.event_id,
       title: (item.summary?.trim() || '日程').slice(0, 500),

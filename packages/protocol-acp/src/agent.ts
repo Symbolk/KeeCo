@@ -69,7 +69,7 @@ import { isTerminalTurnState } from './types.js';
 import { ACP_TRANSPORT_DEFAULTS, boundedLineLength } from './transport.js';
 
 /**
- * ACP v1 AGENT role (P25c item 2): serves external ACP clients through the
+ * ACP v1 AGENT role: serves external ACP clients through the
  * official SDK stable app. One SDK AgentApp per connection (the SDK mints a
  * fresh AgentContext per inbound request, so per-connection state lives in
  * closures, never in context identity). Every prompt turn claims an atomic
@@ -283,7 +283,7 @@ export class AcpAgentRole {
 
   /**
    * Authenticates a new inbound connection and persists the connection fact
-   * BEFORE any protocol method is served. Identity precedence (C4): a
+   * BEFORE any protocol method is served. Identity precedence: a
    * host-minted admission handle resolves to its subject through the
    * admission authority — the protocol stream had no say in it; only without
    * a handle does the trusted metadata port run, and when admission is
@@ -346,7 +346,7 @@ export class AcpAgentRole {
         );
       }
     }
-    // Per-connection scope consistency (plan §2.4): this role is bound to ONE
+    // Per-connection scope consistency: this role is bound to ONE
     // scoped run service; a principal from another tenant/workspace would
     // submit runs into the wrong ledger scope, so it is refused outright.
     const bound = this.deps.executionScope ?? null;
@@ -1233,7 +1233,7 @@ export class AcpAgentConnection {
         { reason: history.reason, detail: history.message }
       );
     }
-    // Persist the PREPARED history digest before submitting (plan §2.2 step 3):
+    // Persist the PREPARED history digest before submitting:
     // a crash between here and the run binding retries with these exact facts.
     if (history.outcome === 'ready') {
       await this.deps.protocolStore.updateTurn({

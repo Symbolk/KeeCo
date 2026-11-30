@@ -343,6 +343,7 @@ export function WordReader({
     }
     return (
       <p key={block.blockId}>
+        {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
         <OfficeWordContent
           block={block}
           renderImage={

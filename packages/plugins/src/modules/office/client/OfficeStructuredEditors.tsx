@@ -2801,7 +2801,6 @@ export function OfficeTextEditor({
         sectionBreakTool,
         dividerTool,
         tocTool,
-        updateTocTool,
         pageNumberTool,
         pageNumberHeaderTool,
         headerTool,

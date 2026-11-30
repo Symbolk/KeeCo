@@ -290,7 +290,7 @@ export class PgAccountMergeStore implements AccountMergePort {
           'UPDATE identity_account_sessions SET revoked_at=$1 WHERE account_id=$2 AND revoked_at IS NULL',
           [now, plan.source_account_id]
         );
-        // No old device eligibility survives into the survivor (I05).
+        // No old device eligibility survives into the survivor.
         await client.query(
           'UPDATE identity_device_credential_generations SET retired_at=COALESCE(retired_at,$1) WHERE retired_at IS NULL AND device_id IN (SELECT id FROM identity_login_devices WHERE account_id=$2)',
           [now, plan.source_account_id]

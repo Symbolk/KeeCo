@@ -14,7 +14,7 @@ import {
 } from './graph-definition/index.js';
 
 /**
- * AgentSpec model + canonicalization (P12a). Semantics ported from the legacy
+ * AgentSpec model + canonicalization. Semantics ported from the legacy
  * Go domain (`agent/canonical.go`, `spec.go`):
  * - identity constants apiVersion `agent.tlaic.io/v1alpha1`, kind `Agent`;
  * - normalization sorts every order-insensitive collection by its stable key

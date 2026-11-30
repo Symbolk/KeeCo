@@ -157,15 +157,6 @@ try {
     protocol: 'openai.chat',
     status: 'enabled'
   });
-  const { capabilities } = await api('GET', '/api/v1/account/capability-authorizations');
-  for (const id of ['project.files.list', 'project.files.read']) {
-    const def = capabilities.find((c) => c.id === id);
-    await api('POST', '/api/v1/account/capability-settings', {
-      capability: id,
-      revision: def.settingsRevision,
-      enabled: true
-    });
-  }
   const { selection } = await api('POST', '/api/v1/projects/local-folder/choose', {});
   const { project } = await api('POST', '/api/v1/projects/local-folder/create', {
     name: '外部交流',

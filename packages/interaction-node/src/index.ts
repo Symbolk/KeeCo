@@ -1,6 +1,6 @@
 /**
  * @keeco/interaction-node — remote node support for the interaction plugin
- * system (design §14, WP10): pairing/credential handshake, node-local
+ * system: pairing/credential handshake, node-local
  * journal, transport-neutral authenticated command link and reconnection
  * reconciliation. Node-runtime side (node:crypto/node:fs allowed); the wire
  * vocabulary it speaks lives browser-safe in @keeco/interaction-contracts.

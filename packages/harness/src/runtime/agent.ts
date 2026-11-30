@@ -1,5 +1,5 @@
 /**
- * Agent service (C10): the live agent registry, the creation-factory seam the
+ * Agent service: the live agent registry, the creation-factory seam the
  * agent loop plugs into, the process-local initiator scope, agent-subject
  * dispatch, consumed-work accounting, model selection, and the agent event
  * vocabulary. Concrete creation and driving belong to the loop (agent-loop.ts).

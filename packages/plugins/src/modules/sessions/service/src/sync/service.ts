@@ -7,7 +7,7 @@ import { SyncError } from './types.js';
  * state of its own. Everything a route or the desktop owner needs is exposed
  * here as one call against the ports A03 owns.
  *
- * Composition (A01):
+ * Composition:
  *   new SyncService({
  *     state: cloud ? new PgSyncStateStore(pool) : new SqliteSyncStateStore(db),
  *     handoff: cloud ? new PgHandoffStore(pool) : new SqliteHandoffStore(db),

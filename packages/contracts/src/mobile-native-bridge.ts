@@ -14,6 +14,8 @@ import {
 } from './mobile-device-execution.js';
 import { mobileOfficePayloads, type MobileOfficeOperation } from './mobile-office.js';
 export { mobileOfficePayloads } from './mobile-office.js';
+import { mobileFilesPayloads, type MobileFilesOperation } from './mobile-files.js';
+export { mobileFilesPayloads } from './mobile-files.js';
 import { mobileDevicePayloads, type MobileDeviceOperation } from './mobile-device.js';
 import { z } from 'zod';
 
@@ -217,9 +219,10 @@ export type MobileHostCapability = MobileNativeCapabilityName;
  * v1.9 adds project navigation and authorized conversation-title search,
  * backed by the shared SQLite project and session owners.
  * v1.22 adds bounded use of resources through an existing account connection.
+ * v1.23 adds native file directory and entry reads.
  */
 export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MAJOR = 1;
-export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 22;
+export const MOBILE_NATIVE_BRIDGE_PROTOCOL_MINOR = 23;
 
 /**
  * The decision window BOTH sides of the hardware-BACK adapter share: the
@@ -308,6 +311,7 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'memory.document.history',
   'memory.document.forget',
   'memory.call',
+  'permission.activity.list',
   'capability.authorizations.list',
   'capability.mode.set',
   'capability.settings.batch',
@@ -323,6 +327,8 @@ export const MOBILE_NATIVE_OPERATIONS = [
   'decision.account.preferences.get',
   'decision.account.preferences.set',
   'office.read',
+  'files.list',
+  'files.get',
   'device.execution.status',
   'device.execution.permission.request',
   'device.execution.disconnect',
@@ -931,6 +937,14 @@ export function validateMobileNativeOperationPayload(
           nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid Office request')
         );
   }
+  if (Object.hasOwn(mobileFilesPayloads, operation)) {
+    const parsed = mobileFilesPayloads[operation as MobileFilesOperation].safeParse(payload);
+    return parsed.success
+      ? { ok: true, value: parsed.data }
+      : invalidDetail(
+          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid file request')
+        );
+  }
   if (Object.hasOwn(mobileTransferPayloads, operation)) {
     const parsed = mobileTransferPayloads[operation as MobileTransferOperation].safeParse(payload);
     return parsed.success
@@ -974,7 +988,10 @@ export function validateMobileNativeOperationPayload(
     return parsed.success
       ? { ok: true, value: parsed.data }
       : invalidDetail(
-          nativeBridgeFailure('mobile_bridge_malformed_envelope', 'Invalid capability request')
+          nativeBridgeFailure(
+            'mobile_bridge_malformed_envelope',
+            'Invalid permission activity request'
+          )
         );
   }
   if (Object.hasOwn(mobileControlPayloads, operation)) {

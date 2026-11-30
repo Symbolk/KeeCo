@@ -359,8 +359,8 @@ acceptance: try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
-  const { capabilities } = await api('/api/v1/account/capability-authorizations');
-  const grants = capabilities.filter((c) =>
+  const { capabilities } = await api('/api/v1/account/permission-activity');
+  const meetingTools = capabilities.filter((c) =>
     [
       'tools.load',
       'meeting.transcript.read',
@@ -368,17 +368,7 @@ acceptance: try {
       'meeting.notes.update'
     ].includes(c.id)
   );
-  assert.equal(grants.length, 4);
-  const configurableGrants = grants.filter((capability) => !capability.defaultAllowed);
-  if (configurableGrants.length)
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: configurableGrants.map((c) => ({
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      }))
-    });
+  assert.equal(meetingTools.length, 4);
   await page.reload();
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible()) await skip.click();

@@ -13,7 +13,7 @@
  *   - the resolver reads only the target tenant's own facts: the store is
  *     asked with `{tenantId}` and the order's session id, nothing else.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import {

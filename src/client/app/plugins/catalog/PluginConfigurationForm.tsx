@@ -331,7 +331,7 @@ export function PluginConfigurationForm({
                   cancelText={interfaceCopy('取消')}
                   onConfirm={() => lifecycle('delete')}
                 >
-                  <Button type="text" size="small" danger>
+                  <Button variant="outlined" size="small" danger>
                     {configuration.configurationScope === 'tenant'
                       ? interfaceCopy('恢复默认')
                       : interfaceCopy('删除')}

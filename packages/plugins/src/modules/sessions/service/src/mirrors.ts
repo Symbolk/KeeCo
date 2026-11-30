@@ -111,7 +111,7 @@ export const createSessionForkContextReader =
  * US11 composition adapters: they translate facts from the still-live
  * collaboration / document services into session-authority rows. These are
  * MIGRATION-TIME projections — the collaboration-side write paths they watch
- * retire with the package (US11 item 5), and nothing here creates a new
+ * retire with the package, and nothing here creates a new
  * collaboration row or an outer run. Both adapters skip honestly when the
  * binding is absent: an unbound collaboration or an unlinked document is
  * 'skipped', never an error that fails the verified save that fired them.

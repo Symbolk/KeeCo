@@ -1,5 +1,5 @@
 /**
- * Wire schemas for the live channels (WP06, design §12.1).
+ * Wire schemas for the live channels.
  *
  * One WSS connection per client carries three frame kinds: view frames
  * (gateway → viewer, bounded, ack-credited), acks (viewer → gateway) and

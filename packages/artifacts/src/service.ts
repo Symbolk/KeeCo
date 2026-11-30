@@ -39,7 +39,7 @@ const DEFAULT_LIMITS: ArtifactLimits = {
 };
 
 /**
- * Artifact service (P13): single-shot streaming upload with idempotent
+ * Artifact service: single-shot streaming upload with idempotent
  * replay, digest verification, atomic commit, and the compensating cleanups
  * the acceptance list demands — bytes committed while metadata fails are
  * removed; failed/deleted rows release their blob once refcount hits zero;
@@ -56,7 +56,7 @@ export class ArtifactService {
     private readonly now: () => Date = () => new Date(),
     private readonly limits: ArtifactLimits = DEFAULT_LIMITS,
     /**
-     * Reference protection (T05): consulted before ANY destructive byte step.
+     * Reference protection: consulted before ANY destructive byte step.
      * Absent means only artifact-row refcounts protect bytes, which is correct
      * for a deployment where no other domain pins artifact versions.
      */
@@ -464,7 +464,10 @@ export class ArtifactService {
           await this.blobs.discardStaging(record.id);
           throw new ArtifactError('artifact_gone', 'Upload ownership has ended');
         }
-        const existing = await locked.findLiveBlob(digest);
+        // The verified staging file can be published even if a candidate cannot be probed.
+        const existing = await this.findPresentBlob(locked, digest, (key) =>
+          this.blobPresent(key).catch(() => false)
+        );
         // New physical generations are never reused after their last reference
         // disappears. A delayed GC from a lost connection cannot delete a new upload.
         const blobKey = existing ?? blobKeyForDigest(staged.digestHex, record.id);
@@ -610,7 +613,7 @@ export class ArtifactService {
   }
 
   /**
-   * The tenant's OWN live record for a content digest (E01 round-6): the
+   * The tenant's OWN live record for a content digest: the
    * resource proof a narrow read port resolves a logical reference through.
    * Blob keys are content-addressed and physically deduped ACROSS tenants;
    * this lookup stays tenant-scoped, so authorizing a read here authorizes it
@@ -737,7 +740,7 @@ export class ArtifactService {
   }
 
   /**
-   * Byte/metadata failure recovery (T05). Bounded and repeat-safe:
+   * Byte/metadata failure recovery. Bounded and repeat-safe:
    *
    * - `verifying` rows (the commit was recorded, publication was not) whose
    *   blob is present are published; if the blob is gone but the staged bytes
@@ -816,30 +819,42 @@ export class ArtifactService {
         }
         const staged = (await this.blobs.inspectStaging?.(live.id)) ?? null;
         if (staged && staged.digestHex === digestHex) {
-          try {
-            const existing = await store.findLiveBlob(digest);
-            const blobKey = existing ?? blobKeyForDigest(digestHex, live.id);
-            if (existing) await this.blobs.discardStaging(live.id);
-            else await this.blobs.commit(live.id, digestHex);
+          await store.coordinate(`blob:${digestHex}`, async (locked) => {
+            // The intended generation is gone. Give the verified staging file
+            // its own durable claim before promotion, including across another crash.
+            const blobKey = blobKeyForDigest(digestHex, live.id);
             if (
-              await store.updateStatus(
+              !(await locked.updateStatus(
                 live.tenantId,
                 live.id,
                 {
-                  status: 'available',
+                  status: 'verifying',
                   digest,
                   sizeBytes: staged.sizeBytes,
-                  blobKey,
-                  failureReason: null
+                  blobKey
                 },
+                this.now()
+              ))
+            )
+              return;
+            try {
+              await this.blobs.commit(live.id, digestHex);
+            } catch {
+              // A lost commit response can leave bytes in either location. The
+              // next recovery can inspect both using the refreshed intent.
+              return;
+            }
+            if (
+              await locked.updateStatus(
+                live.tenantId,
+                live.id,
+                { status: 'available', failureReason: null },
                 this.now()
               )
             )
               promoted += 1;
-            return;
-          } catch {
-            /* fall through to retirement: bytes never became confirmable */
-          }
+          });
+          return;
         }
         await this.blobs.discardStaging(live.id).catch(() => {});
         await store.updateStatus(
@@ -878,46 +893,70 @@ export class ArtifactService {
         }
         if (healthy) return;
         // Repair: another live row for the same digest may still hold bytes.
-        const survivor = await store.findLiveBlob(digest);
-        if (survivor !== null && survivor !== live.blobKey && (await this.blobPresent(survivor))) {
-          if (
-            await store.updateStatus(
-              live.tenantId,
-              live.id,
-              { status: 'available', blobKey: survivor, failureReason: null },
-              this.now()
+        await store.coordinate(`blob:${digest.slice(DIGEST_PREFIX.length)}`, async (locked) => {
+          const survivor = await this.findPresentBlob(
+            locked,
+            digest,
+            async (key) =>
+              options.verifyDigest ? (await this.hashBlob(key)) === digest : this.blobPresent(key),
+            live.blobKey
+          );
+          if (survivor !== null) {
+            if (
+              await locked.updateStatus(
+                live.tenantId,
+                live.id,
+                { status: 'available', blobKey: survivor, failureReason: null },
+                this.now()
+              )
             )
-          )
-            repointed += 1;
-          return;
-        }
-        // The key keeps the bytes reachable by GC when the volume comes back.
-        if (!present && live.blobKey !== null && options.preserveMissingPublishedBytes) return;
-        await store.updateStatus(
-          live.tenantId,
-          live.id,
-          {
-            status: 'failed',
-            failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
-          },
-          this.now()
-        );
-        failed += 1;
+              repointed += 1;
+            return;
+          }
+          // The key keeps the bytes reachable by GC when the volume comes back.
+          if (!present && live.blobKey !== null && options.preserveMissingPublishedBytes) return;
+          await locked.updateStatus(
+            live.tenantId,
+            live.id,
+            {
+              status: 'failed',
+              failureReason: options.verifyDigest && present ? 'digest_mismatch' : 'bytes_missing'
+            },
+            this.now()
+          );
+          failed += 1;
+        });
       });
     }
     return { promoted, repointed, failed, verified, unsupported };
   }
 
+  private async findPresentBlob(
+    store: ArtifactMetaStore,
+    digest: string,
+    usable: (key: string) => Promise<boolean>,
+    excluded: string | null = null
+  ): Promise<string | null> {
+    // Each distinct candidate costs one storage probe (one HEAD on S3 during upload).
+    let after: string | undefined;
+    for (;;) {
+      const key = await store.findLiveBlob(digest, after);
+      if (!key || key === after) return null;
+      if (key !== excluded && (await usable(key))) return key;
+      after = key;
+    }
+  }
+
   private async blobPresent(blobKey: string): Promise<boolean> {
     if (this.blobs.blobInfo) return (await this.blobs.blobInfo(blobKey)) !== null;
+    let reader: ArtifactByteReader;
     try {
-      const stream = await this.blobs.openRead(blobKey);
-      const iterator = stream[Symbol.asyncIterator]();
-      await iterator.return?.();
-      return true;
+      reader = await this.blobs.openByteRead(blobKey);
     } catch {
       return false;
     }
+    await reader.close();
+    return true;
   }
 
   private async hashBlob(blobKey: string): Promise<string | null> {

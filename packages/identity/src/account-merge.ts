@@ -5,16 +5,16 @@
  * two identity rows are one account", the merge itself runs through THIS port
  * (interfaces.md §9.1: "identity 行（A02 域）的账号合并走 A02 端口").
  *
- * Guarantees (I04/I14/I15):
+ * Guarantees:
  * - Accounts are identified ONLY by resolving presented session tokens —
- *   never by self-reported ids (I07/I14).
+ *   never by self-reported ids.
  * - Proposing and confirming a plan change nothing else; before confirmation
  *   either side can cancel with zero effects (I04 确认前取消双方不变).
  * - Execution runs receipted steps; an interrupted execution resumes from the
  *   first missing receipt (forward recovery, I04).
  * - The replaced account is retired — sessions revoked, credential unusable,
  *   device credential generations retired — and permissions are NOT merged:
- *   the survivor keeps exactly its own bindings (I15).
+ *   the survivor keeps exactly its own bindings.
  * - Old account ids resolve to the survivor forever after, with the merge
  *   timestamp, so historical references never dangle.
  */

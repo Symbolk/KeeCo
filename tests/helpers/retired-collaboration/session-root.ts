@@ -8,7 +8,7 @@ import type { ParticipantRecord } from './domain.js';
  * adapter, built on `SessionParticipants` + `participantRoleToSessionRole`,
  * so the gate chain, the minimal default scope (no history grant, boundary
  * at the join head — B02) and the policy_revision bump live in exactly ONE
- * place. 委托不是 membership (B09): delegation child runs never arrive here,
+ * place. 委托不是 membership: delegation child runs never arrive here,
  * and service principals are not mirrored — they are runtime identities.
  */
 

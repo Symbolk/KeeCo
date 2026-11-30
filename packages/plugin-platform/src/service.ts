@@ -18,7 +18,7 @@ import type {
 } from './types.js';
 
 /**
- * Plugin lifecycle service (P10 batch 1). Synchronous transitions on durable
+ * Plugin lifecycle service. Synchronous transitions on durable
  * rows — the legacy runtime sagas (staged executions, leases, fences) arrive
  * with P07/P13; what must already hold here:
  * - import never executes anything (metadata rows only);

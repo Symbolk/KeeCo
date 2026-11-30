@@ -8,7 +8,7 @@ import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 
 /**
- * Document authority domain (P14 batch 1), ported from the legacy Go
+ * Document authority domain, ported from the legacy Go
  * `document/domain` (types.go / pdf_region.go / invocation.go). Editing
  * plugins consume this authority through Host callbacks; they never own the
  * persisted actor, revision, proposal, receipt, or attachment identities.

@@ -6,7 +6,7 @@
  * runs bind to their session with run_role NULL so the one-live-root
  * invariant governs the new path only. No similarity merges, no rewrites.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * against a throwaway schema seeded to the pre-0164 state.
  */
 import { randomBytes } from 'node:crypto';

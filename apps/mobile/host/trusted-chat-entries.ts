@@ -140,9 +140,6 @@ export interface TrustedChatServices {
     payload: unknown
   ) => Promise<null | (() => Promise<void>)>;
   readonly controlEntries: Map<string, TrustedEntryHandler>;
-  readonly peerControlEntries: (
-    binding: import('@keeco/session/portable').SessionPeerBinding
-  ) => Map<string, TrustedEntryHandler>;
   readonly permissions: CapabilityPermissions;
   readonly memoryCalls: MemoryCallReader | undefined;
   readonly memorySelection: Pick<ContextPolicyService, 'select'>;
@@ -914,7 +911,7 @@ export async function openTrustedChatServices(
 
   // The authoritative detail page the shared SessionPage loads first: the
   // SAME inputs/liveRun/eventHead the desktop GET /sessions/:id serves. Fork
-  // origin, external-agent source/history and personal companion are absent
+  // origin and external-agent source/history are absent
   // here. Project membership comes from the same authorized SQLite owner.
   const readDetail = async (input: {
     sessionId: string;
@@ -1150,19 +1147,6 @@ export async function openTrustedChatServices(
         return harness.memorySelection.select(...args);
       }
     },
-    peerControlEntries: (peerAccess) =>
-      buildTrustedControlEntries({
-        resolveOwner,
-        stores: () => stores,
-        now,
-        peerAccess,
-        runtime: async () => {
-          await resolveAgent();
-          return harness;
-        },
-        refresh: (tenantId, sessionId) => pump.refreshActivity({ tenantId }, sessionId),
-        kick: () => pump.kick()
-      }),
     controlEntries: new Map([
       ...buildTrustedCapabilityEntries(permissions, resolveOwnerLive),
       ...buildTrustedControlEntries({

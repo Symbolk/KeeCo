@@ -308,8 +308,8 @@ try {
     protocol: 'openai.chat'
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
-  const { capabilities } = await api('/api/v1/account/capability-authorizations');
-  const grants = capabilities.filter((item) =>
+  const { capabilities } = await api('/api/v1/account/permission-activity');
+  const meetingTools = capabilities.filter((item) =>
     [
       'tools.load',
       'meeting.transcript.read',
@@ -317,15 +317,7 @@ try {
       'meeting.notes.update'
     ].includes(item.id)
   );
-  assert.equal(grants.length, 4);
-  await api('/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: grants.map((item) => ({
-      capability: item.id,
-      revision: item.settingsRevision,
-      definitionDigest: item.definitionDigest
-    }))
-  });
+  assert.equal(meetingTools.length, 4);
   const { sessionId } = await api('/api/v1/sessions', {
     commandKey: 'meeting-acceptance-' + randomBytes(12).toString('hex'),
     title: '录音条隔离验收'

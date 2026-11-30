@@ -68,7 +68,7 @@ export function trustedExecutorEpoch(): number {
 /**
  * Register the live owner for a plugin key; returns the withdraw handle.
  * Withdrawal retires the instance: new calls stop seeing it, calls sealed to
- * its epoch keep it (B03).
+ * its epoch keep it.
  */
 export function registerTrustedPluginExecutor(executor: PluginOperationExecutor): () => void {
   const withdraw = registry.register(executor);

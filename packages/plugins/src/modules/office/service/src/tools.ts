@@ -71,11 +71,13 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     ' ' +
     PPTX_PROGRESS_GUIDANCE,
   export:
+    '将完成的文档或报告导出为 Word、Excel、PPT 文件和可下载附件。\n' +
     'Publish the exact current document as a downloadable platform attachment. When continuing an interrupted export in a later turn, set resumeReview:true to finish the saved review against its original materials. Omit it for a fresh review against updated materials. A PPTX whose outline still has pages to write is refused: finish them with generatepage, or undo to generation.baseVersion to drop the generation.',
   generatepage:
     'Generate EXACTLY ONE PPTX slide using the saved outline. On a preserved page, plan.slots maps inspected slots[].key to text, repeated card contents, table body rows or native chart data. Use null to remove a slot. Pass a single slide object directly as plan, or put that same object inside plan.slides[0]. Put headline, drawing and chart on that slide. On canvas position local callouts as drawing text. Optional bullets occupy the lower caption area (y=68 to 96); keep the illustration above that area when using it. For quote or figure the outline title is already the main exhibit; put only its source or meaning and status in bullets. Leave out a repetition of the displayed number, quote or measurement status. Always pass generationId from startgeneration/inspect and an explicit one-based pageIndex. Wait for each page to succeed before requesting the next page; do not batch several dependent pages in one model response. Retrying the same page content preserves the saved result; changed content explicitly replaces that page. Theme and designMode belong to the outline, never to an individual slide. Text layouts use available geometry, not a fixed bullet count; agenda supports a two-column directory. There is no automatic pagination in this operation. If content cannot fit, the error identifies the layout or text box. Adjust the pending outline/layout or content grouping, preserving all requested information, and retry the same pageIndex. Inspect existing progress after an interruption; do not recreate completed pages. A page someone edited by hand since it was bound to the outline is not written over: the call fails and names the page. Pass overwrite:true only when the user asked to replace those edits. Inspect again after startgeneration or updateoutline, because a copied page has element ids of its own. ' +
     PPTX_PROGRESS_GUIDANCE,
   inspect:
+    '查阅已有文档的内容和版本，检查演示文稿进度。\n' +
     'Read an existing working document by its observed documentId. Optional targetVersion reads that exact saved revision; omitting it reads the current head.',
   listproposals: 'List immutable proposals and candidate inspect views for human review.',
   open: 'Import an owner-authorized platform attachment into the document authority (import only).',
@@ -99,6 +101,7 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     '创建 PPT 演示文稿时，先查可用的幻灯片内容模板，例如周例会汇报、方案提案和季度经营复盘。' +
     ' List Office templates the current user can use. Optional format (pptx, docx, xlsx), kind (template or theme), tag and source (personal, enterprise, builtin). An empty list means none are available; it does not mean the Office plugin is disabled.',
   listthemes:
+    '列出幻灯片、演示文稿可用的主题清单，选择配色与字体。\n' +
     'List Office themes shipped with the plugin and any themes available to the current user. Optional format pptx, docx or xlsx. Each shipped theme includes scenes and variants. A presentation theme also includes layouts. Pass a variant id to create for any of the three formats, or to rearrangeTheme for a presentation. A variant only changes colors. An unknown variant, or a variant on a content template, is refused. Omit variant to keep the file colors. Preview a presentation choice with render, using the user title. Word and Excel have no drawing on that path.',
   savetemplate:
     'Save a personal Office template from an owner-authorized attachment or the current document. Fields: name, format, kind, and either attachmentId or documentId. key is optional; an omitted key is assigned. Purposes stay empty until a person confirms them.',

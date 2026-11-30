@@ -5,7 +5,12 @@ import {
   normalizeManagementPathname,
   resolveManagementRoute
 } from './resolve';
-import { firstAccessiblePage, visibleApplicationsForScope, visiblePages } from './visibility';
+import {
+  firstAccessiblePage,
+  visibleApplicationsForScope,
+  visibleManagementApplications,
+  visiblePages
+} from './visibility';
 import { searchMenuGroups } from './search';
 import { restoredManagementCapabilities } from './restoredCapabilities';
 import {
@@ -35,9 +40,9 @@ it.each(['web', 'desktop'])(
           ['token', 'billing'].includes(page.id)
         )
       ).toBe(false);
-      expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(
-        false
-      );
+      expect(
+        application.pages.some((page) => ['delegations', 'exit', 'downloads'].includes(page.id))
+      ).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -258,6 +263,20 @@ describe('permission aggregation', () => {
     expect(visiblePages(models, context(['model_admin'])).map(({ id }) => id)).not.toContain(
       'gateway-security'
     );
+  });
+
+  it('hides organization administration when the management scope is not an organization', () => {
+    const grants = (kind: 'personal' | 'team' | 'organization') =>
+      visibleManagementApplications({
+        signedIn: true,
+        roles: tenantAdminRoles,
+        managementEnabled: true,
+        managementScopes: [{ tenantId: 'tenant-0001', roles: tenantAdminRoles, kind }]
+      }).map(({ id }) => id);
+    expect(grants('personal')).not.toContain('tenant.organization');
+    expect(grants('team')).not.toContain('tenant.organization');
+    expect(grants('organization')).toContain('tenant.organization');
+    expect(grants('personal')).toContain('tenant.overview');
   });
 
   it('hides tenant applications without a tenant context', () => {

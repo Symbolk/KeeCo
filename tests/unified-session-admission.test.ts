@@ -286,7 +286,7 @@ describe('SessionService admission (US03, in-memory twin)', () => {
     expect(replay.inputSeq).toBe(first.inputSeq);
     const conflict = await submitText(h, token, { text: 'different' });
     expect(conflict).toMatchObject({ ok: false, code: 'submission_conflict' });
-    // Unknown tokens never land (F06).
+    // Unknown tokens never land.
     const unknown = await submitText(h, 'tok-does-not-exist', { text: 'x' });
     expect(unknown).toMatchObject({ ok: false, code: 'draft_expired' });
     // Submission status recovery by token.

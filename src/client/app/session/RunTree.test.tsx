@@ -336,6 +336,10 @@ describe('RunTree approval affordance', () => {
     expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(
       `/api/v1/reports/${id}/download`
     );
+    fireEvent.click(screen.getByRole('link', { name: '行业报告' }));
+    const frame = screen.getByRole('dialog').querySelector('iframe')!;
+    expect(frame.getAttribute('src')).toBe(`/api/v1/reports/${id}/preview`);
+    expect(frame.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox');
     rerender(<RunTree item={callItem({ ...(item.payload as object), status: 'failed' })} />);
     expect(screen.queryByRole('link', { name: '行业报告' })).toBeNull();
   });

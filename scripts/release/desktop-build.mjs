@@ -343,6 +343,7 @@ async function main() {
   if (!args.includes('--skip-build')) {
     runNpm(['run', 'build:server']);
     runNpm(['run', 'build:client']);
+    runNpm(['run', 'build:docs']);
   }
   await copyFile(
     join(repo, 'apps/desktop/src/preload.cjs'),

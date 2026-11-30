@@ -8,7 +8,7 @@ import type { AccountLogin, AccountPrincipal } from './account-contract.js';
  * AccountIdentityService, so managed deployments keep their exact behavior.
  * The SQLite adapter (`account-store-sqlite.ts`) implements the same use
  * cases as ONE atomic batch on the single local owner database — the same
- * contract, asserted by the same behavioral tests (S24), not mirrored prose.
+ * contract, asserted by the same behavioral tests, not mirrored prose.
  *
  * The port deliberately covers only what a local entry needs to authenticate
  * its default actor (localDefault / resolve / logout); password, Feishu and
@@ -24,7 +24,7 @@ export interface AccountUseCaseMetadata {
 
 export interface AccountIdentityStorePort {
   /**
-   * The trusted local-mode bootstrap/login (T04): creates the default account
+   * The trusted local-mode bootstrap/login: creates the default account
    * — personal tenant, owner user, tenant_admin binding, unusable credential,
    * audit trail and a live session — as one atomic unit on first call, then
    * mints sessions for the SAME account forever after. A second default can

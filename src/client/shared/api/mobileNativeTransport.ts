@@ -70,6 +70,7 @@ import {
   MobileNativeBridgeError,
   createMobileNativeBridge,
   readNativeBridgeCarrier,
+  mobileFilesPayloads,
   mobileSessionCreateSchema,
   type MobileNativeBridge,
   type MobileNativeBridgeCarrier
@@ -289,7 +290,7 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'sessionAuthoring',
       'sessionPluginCommands',
       'sessionRecommendations',
-      'personalCompanion',
+      'sessionResourceDeliveries',
       'knowledge',
       'matterHistory',
       'workflowCatalog',
@@ -1011,6 +1012,28 @@ async function dispatchMobileNativeRequest(
     }
   }
   try {
+    if (route === 'GET /api/v1/files' || route === 'GET /api/v1/files/entry') {
+      if (readiness.minor < 23) return unavailableResponse(path);
+      const operation = route.endsWith('/entry') ? 'files.get' : 'files.list';
+      const parsed = mobileFilesPayloads[operation].safeParse(
+        operation === 'files.get'
+          ? { kind: query.get('kind'), id: query.get('id') }
+          : {
+              parentId: query.get('parentId') ?? undefined,
+              view: query.get('view') ?? undefined,
+              type: query.get('type') ?? undefined,
+              query: query.get('query') ?? undefined,
+              offset: Number(query.get('offset') ?? 0)
+            }
+      );
+      if (!parsed.success)
+        return jsonResponse(400, {
+          error: { code: 'invalid_file_request', message: '文件请求无效。' }
+        });
+      const result = await bridge.request(operation, parsed.data, options);
+      if (!isObject(result)) return transportFailureResponse(path);
+      return entryRefusalResponse(result) ?? jsonResponse(200, result);
+    }
     const projectRoute = barePath.match(/^\/api\/v1\/projects\/([^/]+)(\/sessions)?$/u);
     const navigationOperation =
       route === 'POST /api/v1/projects/session-pages'

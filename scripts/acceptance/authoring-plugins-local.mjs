@@ -106,7 +106,6 @@ try {
   await api('/api/self/v1/models/default', { defaultModelId: entry.id });
   const commands = (await api('/api/v1/session-commands')).commands;
   const { items } = await api('/api/v1/session-plugins');
-  const capabilities = (await api('/api/v1/account/capability-authorizations')).capabilities;
   const db = host.runtime.context.sqliteDatabase;
   const store = host.runtime.context.personalLocalModelCatalog.catalog;
   const generate = createGovernedAdHocModelCall({
@@ -133,18 +132,6 @@ try {
         operations.every((op) => selection?.operations.includes(op)),
         'Session plugin unavailable: ' + plugin
       );
-      const allowed = capabilities.filter(
-        (c) => [...operations, 'tools.load'].includes(c.id) && !c.defaultAllowed
-      );
-      if (allowed.length)
-        await api('/api/v1/account/capability-settings/batch', {
-          enabled: true,
-          items: allowed.map((c) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          }))
-        });
       // Restrict the Session to the operations in this scenario.
       const plugins = [{ ...selection, operations }];
       await api('/api/v1/session-plugins/compose', { plugins });

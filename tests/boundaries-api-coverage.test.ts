@@ -1341,7 +1341,7 @@ describe('api coverage ledger', () => {
     expect(await run(upgrade('WS', 'WS /api/public/v1/phantom'))).toEqual([]);
   });
 
-  // §20.4 (R11): the committed ledger (docs/migration/api-coverage.json) was
+  // §20.4: the committed ledger (docs/migration/api-coverage.json) was
   // restored from git history and resynced with --write after the R-series
   // edits moved route locators. There is no pending branch anymore: a missing
   // or drifting ledger fails this test outright — coverage evidence must be

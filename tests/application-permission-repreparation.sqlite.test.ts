@@ -137,18 +137,9 @@ it('ignores old operation settings when preparing an enabled package', async () 
   const f = await fixture();
   try {
     const key = f.permissions.applicationPolicyKey(f.capability)!;
-    const setting = (await f.permissions.snapshot(f.owner.userId, key)).capabilities.find(
-      (entry) => entry.id === f.capability
-    )!;
-    await f.permissions.setMode(
-      f.owner.userId,
-      {
-        capability: f.capability,
-        revision: setting.settingsRevision,
-        definitionDigest: setting.definitionDigest
-      },
-      'deny',
-      key
+    await f.db.query(
+      "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,updated_at) VALUES (?,?,?,0,1,'deny',?)",
+      [f.owner.ownerId, key, f.capability, new Date().toISOString()]
     );
     const offer = await f.permissions.offer(f.run, f.capability, f.args);
     expect(offer).toMatchObject({ providerEnabled: true, canRemember: false, canAllowTask: false });

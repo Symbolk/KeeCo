@@ -17,10 +17,10 @@ import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
  * Classification rules (fail-closed):
  * - Personal tenants (kind='personal') → governance 'none': the account owner
  *   may export and exit; personal data must survive enterprise/cloud exit
- *   untouched (I02/I08).
+ *   untouched.
  * - Organization tenants → governance 'restricted': enterprise policy keeps
  *   resources at their authority; an exiting member exports nothing owned by
- *   the organization (I08/I16).
+ *   the organization.
  * - Unknown tenant → null: the exit plan blocks rather than guessing.
  */
 export type ExitGovernance = 'none' | 'restricted';

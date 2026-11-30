@@ -28,7 +28,7 @@ import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
  * 2. digest parity with `node:crypto` (the desktop transport's checksum) so
  *    migration bookkeeping means the same thing on both hosts;
  * 3. the refusals the bridge adds on top of the port — non-exclusive hosts,
- *    unsafe integer reads (R22), and the pre-migration host hook ordering.
+ *    unsafe integer reads, and the pre-migration host hook ordering.
  *
  * `NodeSqliteBinding` (`tests/helpers/mobile-sqlite-binding.ts`) is a TEST
  * ADAPTER, not a product host: it implements the same synchronous binding

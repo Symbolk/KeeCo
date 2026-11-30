@@ -911,7 +911,7 @@ export class CollaborationCompat {
    * Missing provenance remains with the original owner. Event-type → message-type mapping is
    * conservative (question.asked → 'question', input.accepted → 'text',
    * anything else → 'system_notice'); content prefers the input excerpt the
-   * admission surface records (US10) and degrades to the event type.
+   * admission surface records and degrades to the event type.
    */
   async messages(
     resolved: LegacyCollaborationHandle,

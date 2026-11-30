@@ -138,7 +138,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
               await client.query<ApprovalRow>(
                 `UPDATE agent_run_tool_approvals
                SET status=$3, decided_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, decided_by=$4,
-                   policy_revision=$5, reason=$6, explanation=$7 WHERE run_id=$1 AND call_id=$2 RETURNING *`,
+                   policy_revision=$5, reason=$6, explanation=$7, policy_side_effect=COALESCE($8,policy_side_effect)
+               WHERE run_id=$1 AND call_id=$2 RETURNING *`,
                 [
                   input.runId,
                   input.callId,
@@ -146,7 +147,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
                   change.approver,
                   change.revision,
                   change.reason,
-                  input.explanation ?? null
+                  input.explanation ?? null,
+                  input.policySideEffect ?? null
                 ]
               )
             ).rows[0]!

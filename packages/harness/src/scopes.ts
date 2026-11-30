@@ -1,5 +1,5 @@
 /**
- * Scopes and in-flight call leases (handoff C06).
+ * Scopes and in-flight call leases.
  *
  * Visibility and registration ownership use the local scope primitives from
  * ./runtime/scope.ts — `createScope`, parent binding, scope-carrier dispatch
@@ -24,7 +24,7 @@ export interface ExecutionLeaseToken {
   readonly value: string;
 }
 
-/** Why a drain ended the way it did (C06.10). */
+/** Why a drain ended the way it did. */
 export type DrainOutcome = 'drained' | 'cancelled' | 'external-unknown' | 'release-failed';
 
 export interface DrainReport {
@@ -84,7 +84,7 @@ export class GenerationAdmission {
   }
 }
 
-/** Facts a lease freezes at acquisition time (C06.5). */
+/** Facts a lease freezes at acquisition time. */
 export interface ExecutionLeaseFacts {
   readonly generationId: string;
   readonly publicationId: string;
@@ -92,7 +92,7 @@ export interface ExecutionLeaseFacts {
   readonly kind: 'tool' | 'model' | 'agent' | 'background';
 }
 
-/** One accepted in-flight call (C06.6, C06.7). */
+/** One accepted in-flight call. */
 export class ExecutionLease {
   readonly token: ExecutionLeaseToken;
   readonly facts: ExecutionLeaseFacts;
@@ -100,7 +100,7 @@ export class ExecutionLease {
   private releasePromise: Promise<void> | undefined;
   /** Drain cancels through this controller; the caller composes run signals. */
   readonly cancellation = new AbortController();
-  /** Optional commit hook covering necessary result persistence (C06.6). */
+  /** Optional commit hook covering necessary result persistence. */
   private readonly onRelease: (() => Promise<void>) | undefined;
 
   constructor(facts: ExecutionLeaseFacts, onRelease?: () => Promise<void>) {
@@ -113,7 +113,7 @@ export class ExecutionLease {
     return this.releaseState === 'released';
   }
 
-  /** Idempotent release; repeated calls share the same completion (C06.7). */
+  /** Idempotent release; repeated calls share the same completion. */
   release(): Promise<void> {
     if (this.releasePromise) return this.releasePromise;
     if (this.releaseState === 'released') return Promise.resolve();
@@ -130,7 +130,7 @@ export class ExecutionLease {
   }
 }
 
-/** Drain policy knobs (C06.8—C06.10). */
+/** Drain policy knobs. */
 export interface DrainOptions {
   readonly reason: string;
   readonly deadlineMs: number;
@@ -160,7 +160,7 @@ export class DrainController {
   }
 
   async drain(options: DrainOptions): Promise<DrainReport> {
-    // 1. Close admission synchronously BEFORE any waiting (C06.8).
+    // 1. Close admission synchronously BEFORE any waiting.
     this.admission.close();
     // 2. Wait for accepted leases until the deadline.
     const deadline = Date.now() + options.deadlineMs;
@@ -261,18 +261,18 @@ export class ScopeIdentityMap {
   }
 }
 
-/** A scope plus its registration bookkeeping (C06.3). */
+/** A scope plus its registration bookkeeping. */
 export interface OwnedScope {
   readonly scope: ScopeHandle;
   readonly key: ScopeKey;
-  /** Dispose awaits async inertia; repeated calls share one result (C06.11). */
+  /** Dispose awaits async inertia; repeated calls share one result. */
   dispose(): Promise<void>;
 }
 
 /**
  * Mint a scope owned by the calling context's Fiber. Registrations made
  * through `scope.ctx` are owned by that Fiber and withdrawn with it — never
- * register scope-owned work from a root service context (C06.3). The local
+ * register scope-owned work from a root service context. The local
  * `createScope` performs the parent binding itself, so minting must not
  * pre-bind the key (a second bind throws by design).
  */

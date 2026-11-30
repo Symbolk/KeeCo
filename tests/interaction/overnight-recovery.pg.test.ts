@@ -18,7 +18,7 @@ import { desktopSurfaceKey, makeSpec, testScope } from './helpers/fixtures.js';
  * WP13 跨天恢复 against the real migration DDL, two independent pools as two
  * control processes: what process B (the next morning's API) honestly finds
  * after process A abandoned a task mid-flight — the browser face reaps and
- * recovers by re-opening with history retained; the desktop surface (§9.2)
+ * recovers by re-opening with history retained; the desktop surface
  * stays quiescent-pending and blocks same-surface re-grants ACROSS ROWS and
  * ACROSS PROCESSES until journal-evidenced confirmQuiescent releases it. A
  * driven clock stands in for the overnight wait — the point is precisely that

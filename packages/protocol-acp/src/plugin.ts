@@ -20,7 +20,7 @@ import type { AcpProtocolStore } from './store.js';
 import type { AcpObservationSink } from './types.js';
 
 /**
- * Official Cordis plugin for the ACP v1 adapter (P25c). BOTH roles live in
+ * Official Cordis plugin for the ACP v1 adapter. BOTH roles live in
  * ONE service; the app bootstrap (not this plugin) creates the Context,
  * process and entrypoints — there is no second Cordis runtime here.
  *
@@ -28,7 +28,7 @@ import type { AcpObservationSink } from './types.js';
  *   BORROWED (owned elsewhere, never closed here):
  *     - ctx (root Context: bootstrap)          - AcpAuthorizationPort (auth ports)
  *     - AcpProtocolStore (memory or PG owner)  - AcpExternalAgentRegistry
- *     - AgentRunService / RunStore (E01)       - AcpAgentHostPort (P07 / trusted host)
+ *     - AgentRunService / RunStore       - AcpAgentHostPort (P07 / trusted host)
  *   OWNED (created and released here):
  *     - AcpAgentRole  (admission, per-connection handlers, recovery)
  *     - AcpClientRole (approved-peer host connections)

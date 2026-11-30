@@ -11,13 +11,13 @@ metadata:
         en:
           title: Using KeeCo device connections
   title: KeeCo 设备连接
-  description: 把两台运行 KeeCo 的设备配对，让它们可以安全地互相访问。配对通过邀请完成：一端创建邀请，另一端确认加入，双方都保留配对记录，可以随时撤销。配对之后可以为对方指定可用的资源、会话和操作，逐项授权或收回。网络与诊断里可以查看设备状态、设置监听网络、续签设备证书，以及选择直连或中继。
+  description: 连接 KeeCo 设备，管理可访问的会话和资源。
   purpose: integrations
   section: builtin
   i18n:
     en:
       title: KeeCo device connections
-      description: 'Pair two devices that run KeeCo so they can reach each other securely. Pairing works through an invitation: one device creates it, the other confirms and joins, and both keep a record they can revoke at any time. After pairing, choose which resources, conversations and operations the other device may use and grant or withdraw them one by one. Network and diagnostics cover device status, the listening network, certificate renewal, and direct or relayed connections.'
+      description: Connect KeeCo devices and manage access to conversations and resources.
   tags:
     zh-CN:
       - 设备配对

@@ -10,7 +10,7 @@
  *   (agent_publication_controls_skill_selection), and steering a sealed run
  *   may only subset its pinned skills (steer_cannot_expand_skill_authority).
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import {

@@ -49,6 +49,7 @@ export interface PeerPair {
   state: PeerPairState;
   expiresAt: string;
   acknowledged: boolean;
+  useOwnerSessions?: true;
   revocationPending: boolean;
   updatedAt?: string;
   relayRoutes?: PeerRelayRoute[];

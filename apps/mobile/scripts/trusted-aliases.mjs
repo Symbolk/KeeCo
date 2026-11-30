@@ -272,6 +272,7 @@ export function trustedAliases(repoRoot) {
     // Node-crypto host-token module.
     '@keeco/document/portable': resolve(repoRoot, 'packages/document/src/portable.ts'),
     '@keeco/document': resolve(repoRoot, 'packages/document/src/portable.ts'),
+    '@keeco/files': resolve(repoRoot, 'packages/files/src/index.ts'),
     '@keeco/contracts/language-protocol': resolve(
       repoRoot,
       'packages/contracts/src/language-protocol.ts'

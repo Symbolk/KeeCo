@@ -16,6 +16,7 @@ import {
 import type { StandardPluginService } from './standard-service.js';
 import {
   StandardPluginError,
+  type StandardRevision,
   type StandardResourceContext,
   type StandardResourceOwner
 } from './standard-types.js';
@@ -116,9 +117,7 @@ export class BundleHostOwner implements StandardResourceOwner {
     const metadata = parsePluginPackageMetadata(manifest);
     if (metadata.format !== 'keeco' || !metadata.name || !metadata.version)
       throw new Error('An adapted KeeCo Bundle is required');
-    const store = metadata.runtime?.bundle?.entry
-      ? this.options.store.forBundleEntry(metadata.packageKey!)
-      : this.options.store;
+    const store = this.options.store.forBundleEntry(metadata.packageKey!, context.packageId);
     const installed = await sealPortablePackage({
       store,
       files: files.map((file) => ({ path: file.path, content: file.bytes })),
@@ -217,6 +216,18 @@ export class BundleHostOwner implements StandardResourceOwner {
     }
     await owned.runtime.dispose();
     this.owned.delete(context.acquisitionKey);
+  }
+
+  async deleteLocalPackageFiles(revisions: readonly StandardRevision[]) {
+    for (const release of revisions) {
+      if (!release.components.some((part) => part.kind === 'bundle-host')) continue;
+      const metadata = parsePluginPackageMetadata(release.originalManifest);
+      const key = metadata.packageKey ?? release.packageKey;
+      const removed = await this.options.store.forBundleEntry(key, release.packageId).sweep();
+      if (removed.retained.length) throw new Error('Local package remains in use');
+      if (metadata.runtime?.bundle?.entry) await this.options.store.forBundleEntry(key).sweep();
+      else if (metadata.name) await this.options.store.sweep(metadata.name);
+    }
   }
 
   isReady(installationId: string): boolean {

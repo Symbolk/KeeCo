@@ -9,7 +9,6 @@ import { expect, it } from 'vitest';
 import {
   detectMcpClientInstallations,
   frameworkMcpConnections,
-  readFrameworkMcpSnapshot,
   localListeningUrls,
   localMcpListenerScan
 } from '../apps/api/src/local-mcp-discovery.js';
@@ -174,7 +173,7 @@ it('reads layered OpenCode JSONC and distinguishes streaming HTTP and SSE in CLI
   }
 });
 
-it('syncs owner-scoped source records, preserving IDs on retry and registering only eligible connections', async () => {
+it('projects redacted client metadata and preserves historical owner-scoped source records', async () => {
   const home = await mkdtemp(join(tmpdir(), 'mcp-source-registry-'));
   const database = await SqliteDatabase.open(join(home, 'sources.sqlite'));
   try {
@@ -190,31 +189,35 @@ it('syncs owner-scoped source records, preserving IDs on retry and registering o
         }
       })
     );
-    const snapshot = await readFrameworkMcpSnapshot(home, join(home, '.codex'), 'cursor', [
-      { id: 'tool', entry: '/approved/tool', args: ['serve'] }
-    ]);
-    expect([...snapshot.registrations.keys()]).toEqual(['approved']);
-    expect(JSON.stringify([...snapshot.registrations.values()])).not.toContain('private-value');
+    const { peers } = await frameworkMcpConnections(home, home, 'cursor');
+    expect(peers).toHaveLength(4);
+    expect(peers).toContainEqual({
+      name: 'privateUrl',
+      framework: 'cursor',
+      transport: 'http',
+      origin: 'https://example.test',
+      enabled: true
+    });
+    expect(JSON.stringify(peers)).not.toMatch(/private-value|\/approved\/tool/);
     const registry = await openFrameworkMcpRegistry(database);
-    const owner = newEntityId(),
-      installationId = newEntityId();
-    const rows = snapshot.peers.map((peer) =>
-      peer.name === 'approved' ? { ...peer, installationId } : peer
+    const id = newEntityId();
+    const owner = newEntityId();
+    const installationId = newEntityId();
+    await database.query(
+      'INSERT INTO framework_mcp_sources (id,owner,framework,name,transport,enabled,installation) VALUES (?,?,?,?,?,?,?)',
+      [id, owner, 'cursor', 'approved', 'stdio', 1, installationId]
     );
-    await registry.replace(owner, 'cursor', rows);
-    const first = await registry.list(owner);
-    expect(first).toHaveLength(4);
+    expect(await registry.list(owner)).toEqual([
+      {
+        id,
+        framework: 'cursor',
+        name: 'approved',
+        transport: 'stdio',
+        enabled: true,
+        installationId
+      }
+    ]);
     expect(await registry.list(newEntityId())).toEqual([]);
-    await registry.replace(owner, 'cursor', rows);
-    expect(await registry.list(owner)).toEqual(first);
-    const kept = first.find((row) => row.name === 'approved')!;
-    await registry.replace(
-      owner,
-      'cursor',
-      rows.filter((row) => row.name === 'approved')
-    );
-    expect(await registry.list(owner)).toEqual([kept]);
-    expect(JSON.stringify(first)).not.toContain('private-value');
   } finally {
     await database.close();
     await rm(home, { recursive: true, force: true });

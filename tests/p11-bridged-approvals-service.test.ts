@@ -1,7 +1,7 @@
 /**
  * P11 (V94 审批继续): the bridge approval SERVICE and the orchestrator's
  * terminal convergence, in-memory. WRITTEN, NOT RUN — the unified
- * verification phase (§28.10) executes these.
+ * verification phase executes these.
  *
  * Part A proves the BridgeApprovalService mapping against a scripted
  * approvals port:

@@ -4,10 +4,10 @@ import { conversionProductName, conversionSkillKey } from './identity.js';
 import type { ExperienceAcceptance, ExperienceGoal, ExperienceSnapshot } from './types.js';
 
 /**
- * Experience snapshot sealing (P21e), ported from the legacy Go
+ * Experience snapshot sealing, ported from the legacy Go
  * `capabilityconversion/domain/experience.go`. The digest is a sha256 over the
  * Go `encoding/json` marshaling of the snapshot — cross-implementation
- * compatibility matters because the Matter evidence authority (P16) seals
+ * compatibility matters because the Matter evidence authority seals
  * snapshots and this package re-verifies them. The encoder below replicates
  * Go exactly: declaration field order, PascalCase field names (the domain
  * struct has no json tags), HTML-safe string escaping (`<`/`>`/`&` →

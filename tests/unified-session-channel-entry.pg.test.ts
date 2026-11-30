@@ -11,11 +11,11 @@
  *
  * Covers: alias find-or-create convergence (advisory-lock serialization),
  * deterministic-token replay/drift, queued-then-run outcome projection,
- * tenant/workspace-scope defense (B08/G4), terminal outcome vocabulary,
+ * tenant/workspace-scope defense, terminal outcome vocabulary,
  * drive-loop dedupe + exactly-once completion + close abort, and the
  * honest degradation contract.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the suite skips silently without .local/test-database.yaml.
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -317,7 +317,7 @@ describePg('US11 channel entry over the unified session ledger', () => {
       answer: 'the final reply',
       failureCode: ''
     });
-    // Root settled → the next message schedules its OWN run (F03).
+    // Root settled → the next message schedules its OWN run.
     const failed = await h.starter.startConversation({
       ...CHANNEL_EVENT,
       commandId: 'channel-event-pg-fail',

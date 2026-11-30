@@ -142,8 +142,8 @@ it.each(['on_demand', 'on_risk'] as const)(
       const offer = async (id: string, args = {}) => (await permissions.offer(run, id, args))!;
       const initial = await offer(ids[0]!);
       expect(initial.scope).toMatchObject({ taskRead: { resourceId: folder } });
-      expect(await permissions.allows(owner.userId, initial, run, {})).toBe(false);
-      expect(await nextCall(ids[0]!)).toMatchObject({ kind: 'ask', requiresAuthorization: true });
+      expect(await permissions.allows(owner.userId, initial, run, {})).toBe(true);
+      expect(await nextCall(ids[0]!)).toMatchObject({ kind: 'allow' });
       const approvals = new SqliteRunToolApprovalPort(db);
       const digest = 'a'.repeat(64);
       const pending = (callId: string, toolName: string, args: Record<string, unknown> = {}) =>
@@ -160,9 +160,10 @@ it.each(['on_demand', 'on_risk'] as const)(
         });
       const callId = 'folder-list';
       await pending(callId, ids[0]!);
-      await permissions.remember(run, callId, digest, principal, permissionDigest(initial), true);
+      await permissions.approveTask(run, callId, digest, principal, permissionDigest(initial));
       const read = await offer(ids[1]!, { path: 'b.json' });
       expect(await permissions.allows(owner.userId, read, run, { path: 'b.json' })).toBe(true);
+      expect(await permissions.matchesTaskGrant(run, read)).toBe(true);
       const changedMode = {
         ...run,
         approvalPolicy: {
@@ -176,14 +177,17 @@ it.each(['on_demand', 'on_risk'] as const)(
         true
       );
       expect(await nextCall(ids[1]!, { path: 'b.json' })).toMatchObject({ kind: 'allow' });
-      expect(await permissions.allows(owner.userId, await offer(ids[2]!), run, {})).toBe(false);
+      const write = await offer(ids[2]!);
+      expect(await permissions.matchesTaskGrant(run, write)).toBe(false);
+      expect(await nextCall(ids[2]!, {}, 'idempotent')).toMatchObject({ kind: 'ask' });
       const previousFolder = folder;
       folder = newEntityId();
       expect(await permissions.allows(owner.userId, read, run, { path: 'b.json' })).toBe(false);
       await expect(permissions.assertCall(run, ids[0]!, {}, callId)).rejects.toThrow();
       folder = previousFolder;
       catalog[1]!.schema.description = 'new contract';
-      expect(await permissions.allows(owner.userId, await offer(ids[1]!), run, {})).toBe(false);
+      expect(await permissions.allows(owner.userId, read, run, {})).toBe(false);
+      expect(await permissions.matchesTaskGrant(run, await offer(ids[1]!))).toBe(false);
 
       await pending('folder-reject', ids[0]!);
       await permissions.reject(run, 'folder-reject', digest, principal);
@@ -199,14 +203,14 @@ it.each(['on_demand', 'on_risk'] as const)(
       expect(consultOffer.scope).toMatchObject({
         recipient: { kind: 'skill', id: 'one', revision: '1'.repeat(64) }
       });
+      expect(await permissions.allows(owner.userId, consultOffer, run, consultation)).toBe(false);
       await pending('consult-first', 'catalog.consult', consultation);
-      await permissions.remember(
+      await permissions.approveTask(
         run,
         'consult-first',
         digest,
         principal,
-        permissionDigest(consultOffer),
-        true
+        permissionDigest(consultOffer)
       );
       const consult = (args: Record<string, unknown>) =>
         nextCall('catalog.consult', args, 'idempotent');
@@ -243,10 +247,25 @@ it.each(['on_demand', 'on_risk'] as const)(
       await expect(
         permissions.assertCall(run, 'catalog.consult', consultation, 'consult-first')
       ).rejects.toThrow('capability_permission_denied');
-      await permissions.setEnabled(owner.userId, 'catalog.consult', false, 0);
-      await expect(
-        permissions.assertCall(run, 'catalog.consult', consultation, 'consult-first')
-      ).rejects.toThrow('capability_permission_denied');
+      await pending('consult-once', 'catalog.consult', consultation);
+      await approvals.decideApproval({
+        runId,
+        callId: 'consult-once',
+        decision: 'approved',
+        requestDigest: digest,
+        decidedBy: owner.userId,
+        now: new Date()
+      });
+      expect(
+        await permissions.allows(
+          owner.userId,
+          consultOffer,
+          run,
+          consultation,
+          undefined,
+          'consult-once'
+        )
+      ).toBe(true);
     } finally {
       await db.close();
       await rm(directory, { recursive: true, force: true });

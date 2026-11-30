@@ -37,6 +37,8 @@ export function PluginProcessRow({ row }: { row: SessionPluginRow }) {
         }
       >
         <Button
+          type="text"
+          inline
           ref={trigger}
           className="sess-plugin-trigger"
           aria-label={pluginSpokenLabel(row)}
@@ -47,7 +49,7 @@ export function PluginProcessRow({ row }: { row: SessionPluginRow }) {
             if (event.key === 'Escape') setOpen(false);
           }}
         >
-          <SessionPluginTag name={row.name} product={row.product} />
+          <SessionPluginTag name={row.name} product={row.product} catalogKind={row.catalogKind} />
           <PluginStateBadge row={row} />
         </Button>
       </PickerPopover>

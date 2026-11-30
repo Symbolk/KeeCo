@@ -23,9 +23,9 @@ type Pool = ReturnType<typeof createPool>;
  * device-trust tables do not exist yet.
  *
  * Semantics asserted here mirror `personal-local-device-trust.test.ts`
- * (SQLite): presented-proof derivation (I07), single-use attempt-burning
- * invitations (H07), atomic generation swap (I15), floored deadlines (H14),
- * total-null endpoint liveness, and the sealed outbound registry (P1).
+ * (SQLite): presented-proof derivation, single-use attempt-burning
+ * invitations, atomic generation swap, floored deadlines,
+ * total-null endpoint liveness, and the sealed outbound registry.
  */
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

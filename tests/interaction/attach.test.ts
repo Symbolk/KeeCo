@@ -24,11 +24,11 @@ import {
 } from './helpers/browser-site.js';
 
 /**
- * WP09 attach (§10.3) — CDP attach against a host-registered browser, driven
+ * WP09 attach — CDP attach against a host-registered browser, driven
  * end to end against a REAL pinned Chromium standing in for the user's
  * browser (spawned with --remote-debugging-port, pre-existing tab loaded).
  *
- * What must hold (A16/P3): the resource scopes to ONE tab this provider
+ * What must hold: the resource scopes to ONE tab this provider
  * creates; the user's other tabs are never listed, read or harvested;
  * downloads queue only for the resource's own tab; close and host-shutdown
  * dispose DETACH (our tab + disconnect) — the user's browser process, profile
@@ -329,7 +329,7 @@ describe.skipIf(!chromiumReady)('WP09 attach (real host browser)', () => {
     expect((await store.listResourcesByOwner(FAKE_AUTHORITY_ACCOUNT)).length).toBe(before);
   });
 
-  // -- WP12 step 1: the enterprise overlay (A23) ------------------------------
+  // -- WP12 step 1: the enterprise overlay ------------------------------
   //
   // The enterprise resolver is stubbed at this layer (the unit and PG suites
   // prove its live-membership truth); what ONLY a real host browser can prove

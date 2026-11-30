@@ -1,5 +1,5 @@
 /**
- * Knowledge service (P16 batch 3), ported from the legacy Go
+ * Knowledge service, ported from the legacy Go
  * `knowledge/service/service.go`: tenant/authorization/input invariants ahead
  * of persistence and the pluggable retrieval engine. A null engine is the
  * legacy degraded mode — base CRUD works while ingestion, chunk editing and

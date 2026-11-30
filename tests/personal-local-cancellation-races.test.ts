@@ -39,7 +39,7 @@ const iso = (date: Date) => date.toISOString();
  *
  * Store-level cancel convergence (canceling → canceled receipt on the legacy
  * dispatch loop) is asserted in tests/personal-local-run-store.test.ts; the
- * delegation cancel-first barrier (R17) in tests/personal-local-delegation-inbox.test.ts.
+ * delegation cancel-first barrier in tests/personal-local-delegation-inbox.test.ts.
  */
 describe('execution: personal local cancellation races (bridge takeover, receipts, approvals)', () => {
   let directory: string;

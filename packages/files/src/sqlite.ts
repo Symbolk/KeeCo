@@ -1,6 +1,10 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
-import { documentDigest, type DocumentRevision, type SqliteDocumentStore } from '@keeco/document';
+import {
+  documentDigest,
+  type DocumentRevision,
+  type SqliteDocumentStore
+} from '@keeco/document/portable';
 import type {
   SqliteDriverPort as SqliteDatabase,
   SqliteDriverStatement as SqliteStatement
@@ -157,9 +161,7 @@ export class SqliteFileCatalog {
         expectRows: 1
       }
     ];
-    const version = createHash('sha256')
-      .update(JSON.stringify([row ?? null, documents, artifacts]))
-      .digest('hex');
+    const version = sha256Hex(JSON.stringify([row ?? null, documents, artifacts]));
     return { row, state, sources, guards, version };
   }
   private entries(state: State, sources: Entry[]): Entry[] {
@@ -230,13 +232,18 @@ export class SqliteFileCatalog {
       data: rows.slice(input.offset, input.offset + 100)
     };
   }
-  async get(actor: Actor, input: { kind: 'attachment' | 'document'; id: string }) {
+  async get(
+    actor: Actor,
+    input: { kind: 'attachment' | 'document'; id: string },
+    includePreview = true
+  ) {
     const { state, sources } = await this.snapshot(actor);
     const found = this.entries(state, sources).find(
       (e) => e.id === input.id && e.kind === input.kind
     );
     if (!found) throw new FileError(404, '文件不存在或不可访问');
     const preview =
+      includePreview &&
       found.kind === 'document' &&
       ['text/plain', 'text/markdown'].includes(found.mediaType) &&
       found.sizeBytes <= 1048576
@@ -249,7 +256,7 @@ export class SqliteFileCatalog {
               )
           )
         : undefined;
-    return { ...found, kind: input.kind, preview };
+    return { ...found, kind: input.kind, ...(preview !== undefined ? { preview } : {}) };
   }
   async search(actor: Actor, input: { query: string; take: number }) {
     const { state, sources } = await this.snapshot(actor, true);
@@ -364,9 +371,7 @@ export class SqliteFileCatalog {
         {
           commandId: input.commandId,
           expectedVersion: input.expectedVersion,
-          fingerprint: createHash('sha256')
-            .update(JSON.stringify([input.expectedVersion, operation]))
-            .digest('hex')
+          fingerprint: sha256Hex(JSON.stringify([input.expectedVersion, operation]))
         },
         guarded
       )

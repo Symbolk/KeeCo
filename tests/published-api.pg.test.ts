@@ -45,7 +45,7 @@ it.skipIf(!existsSync(resolve('.local/test-database.yaml')))(
       logging: { level: 'silent' },
       database: boundedTestDatabase(loaded.database, schema),
       // The published composition is an exact contract over the api profile,
-      // which promises the workflow graph lane (P14/F06) — and that lane
+      // which promises the workflow graph lane — and that lane
       // composes only over the database-backed model catalog, which requires
       // a secrets box. A production deployment always carries one; the
       // fixture must too or the mounted composition diverges from the pin.

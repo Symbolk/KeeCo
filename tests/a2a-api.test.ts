@@ -606,7 +606,7 @@ async function startProductionHarness(
                 userId === owner.id && agentId === agent.id && releaseId === release.id
             }
           : {}),
-        // REAL machine authentication (P01c C5): the authority re-reads the
+        // REAL machine authentication: the authority re-reads the
         // key store AND the account on every call; the execution-principal
         // mint is the adapter's DEFAULT (E01 http-api-key, no override).
         machine: {
@@ -1317,7 +1317,7 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
     try {
       const account = await h.createServiceAccount({ name: 'Gate Bot' });
       // No protocol-use grant: the key verifies, the account is active, the
-      // tenant matches — and the A2A endpoint stays CLOSED (P01c §2.3).
+      // tenant matches — and the A2A endpoint stays CLOSED.
       const { token: noGrant } = await h.gatewayKeys.create({
         tenantId: SCOPE.tenantId,
         name: 'no a2a grant',

@@ -344,7 +344,8 @@ function EnterpriseConsoleJourney() {
 
 function TabJourney() {
   const { pathname } = useLocation();
-  const activeKey = pathname === '/platform' ? 'overview' : pathname.split('/').at(-1)!;
+  const page = pathname.split('/')[2];
+  const activeKey = page === 'models' || page === 'users' ? page : 'overview';
   return (
     <>
       <AdminPageTabs
@@ -360,6 +361,9 @@ function TabJourney() {
       />
       <Link to="/platform/models?search=keeco">打开模型</Link>
       <Link to="/platform/users">打开成员</Link>
+      <Link to="/center/models/?search=latest">通过别名打开模型</Link>
+      <Link to="/center">通过别名打开首页</Link>
+      <Link to="/center/unlisted">打开没有菜单项的页面</Link>
       <output data-testid="current-path">
         {useLocation().pathname}
         {useLocation().search}
@@ -370,6 +374,22 @@ function TabJourney() {
 
 describe('management page close operations', () => {
   afterEach(cleanup);
+  it('reuses the same page and pinned home tab across console aliases', () => {
+    render(
+      <MemoryRouter initialEntries={['/platform']}>
+        <TabJourney />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '打开模型' }));
+    fireEvent.click(screen.getByRole('link', { name: '通过别名打开模型' }));
+    expect(screen.getByRole('tab', { name: '模型' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('link', { name: '通过别名打开首页' }));
+    expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('link', { name: '打开没有菜单项的页面' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: '模型' }));
+    expect(screen.getByTestId('current-path').textContent).toBe('/center/models/?search=latest');
+  });
   it('closes a range, restores the stored query, and keeps home after closing all', async () => {
     render(
       <MemoryRouter initialEntries={['/platform']}>

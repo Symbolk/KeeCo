@@ -1,5 +1,5 @@
 /**
- * Node pairing administration (WP10, design §14/§3.2) — the owner-facing
+ * Node pairing administration — the owner-facing
  * HTTP surface of the PairingAuthority:
  *
  *   POST /api/v1/interactions/node-pairings           issue a pairing code

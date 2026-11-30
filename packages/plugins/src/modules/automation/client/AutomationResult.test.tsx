@@ -21,8 +21,8 @@ const run = {
   scheduledAt: '2026-11-13T00:00:00Z',
   executionId: 'execution'
 } satisfies AutomationRunRecord;
-function show(payload: unknown) {
-  result.data = { payload, reports: [] };
+function show(payload: unknown, reports: typeof result.data.reports = []) {
+  result.data = { payload, reports };
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <AutomationUIHostContext.Provider
@@ -50,4 +50,20 @@ it('explains an empty result without displaying null', () => {
   show(null);
   expect(screen.getByText('本次任务没有生成可展示的内容')).toBeTruthy();
   expect(screen.queryByText('null')).toBeNull();
+});
+
+it('opens a saved report in the current window and keeps its download available', async () => {
+  const saved = {
+    artifactId: 'report',
+    title: '简报',
+    previewUrl: '/api/v1/reports/report/preview',
+    downloadUrl: '/api/v1/reports/report/download'
+  };
+  show(null, [saved]);
+  fireEvent.click(screen.getByRole('link', { name: '简报' }));
+  expect(await screen.findByRole('dialog', { name: '简报' })).toBeTruthy();
+  expect(screen.getByTitle('简报').getAttribute('src')).toBe(saved.previewUrl);
+  expect(screen.getByRole('link', { name: '下载报告', hidden: true }).getAttribute('href')).toBe(
+    saved.downloadUrl
+  );
 });

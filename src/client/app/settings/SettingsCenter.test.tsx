@@ -236,7 +236,10 @@ it.each([false, true])(
     expect(state.connection).not.toHaveBeenCalled();
     expect(screen.queryByText('我的账号')).toBeNull();
     expect(screen.queryByRole('link', { name: '个人中心' })).toBeNull();
-    for (const name of ['账号', '我的设备', 'API Keys', 'Token 用量', '费用账单'])
+    expect(screen.getByRole('link', { name: '我的设备' }).getAttribute('href')).toBe(
+      '/profile/devices'
+    );
+    for (const name of ['账号', 'API Keys', 'Token 用量', '费用账单'])
       expect(screen.queryByRole('link', { name })).toBeNull();
     expect(screen.queryByRole('link', { name: '服务连接' })).toBeNull();
   }

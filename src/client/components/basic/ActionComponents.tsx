@@ -146,7 +146,6 @@ export function HighImpactActionButton({
   loading,
   children,
   className,
-  type,
   onConfirm,
   ...buttonProps
 }: HighImpactActionButtonProps) {
@@ -155,7 +154,6 @@ export function HighImpactActionButton({
   const [confirmLoading, setConfirmLoading] = useState(false);
   const tone = confirm.tone ?? 'danger';
   const isDisabled = disabled || Boolean(disabledReason);
-  const resolvedType = type ?? 'text';
   const mergedClassName = [
     'tm-high-impact-action-button',
     tone === 'warning' ? 'tm-high-impact-action-button-warning' : '',
@@ -167,7 +165,6 @@ export function HighImpactActionButton({
   const button = (
     <Button
       {...buttonProps}
-      type={resolvedType}
       className={mergedClassName}
       danger={tone === 'danger'}
       disabled={isDisabled}
@@ -222,6 +219,7 @@ export interface TableActionItem {
   ariaLabel?: string;
   icon?: ReactNode;
   type?: ButtonProps['type'];
+  variant?: ButtonProps['variant'];
   primary?: boolean;
   danger?: boolean;
   loading?: boolean;
@@ -370,6 +368,7 @@ function renderTableActionButton(
         loading={action.loading}
         size={size}
         type={buttonType}
+        variant={action.variant}
         confirm={action.confirm}
         onConfirm={() => runAction(action)}
       >
@@ -390,6 +389,7 @@ function renderTableActionButton(
       loading={action.loading}
       size={size}
       type={buttonType}
+      variant={action.variant}
       onMouseDown={stopActionPropagation}
       onClick={(event: MouseEvent<HTMLElement>) => {
         stopActionPropagation(event);

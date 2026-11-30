@@ -13,8 +13,7 @@ import {
   CapabilityPermissions,
   SqliteCapabilityPermissionStorage,
   createRunToolApprovalPolicy,
-  createSessionApprovalPolicy,
-  permissionDigest
+  createSessionApprovalPolicy
 } from '@keeco/execution-plane';
 import { browserNativeToolSpecs } from '../apps/api/src/interaction-compose.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
@@ -240,10 +239,9 @@ it('opens and reads pages after consecutive answers under the original interacti
       approvalReason: 'mandatory-confirmation'
     });
     const files = (await permissions.offer(run, 'files.read', {}))!;
-    expect(await permissions.allows(userId, files, run, {})).toBe(false);
+    expect(await permissions.allows(userId, files, run, {})).toBe(true);
 
-    // Persisted narrow grants keep their original meaning for callers that cannot
-    // establish the current interactive baseline.
+    // An archived browser grant cannot supplement today's session policy.
     const grantId = newEntityId();
     const sourceCallId = newEntityId();
     const offer = (await permissions.offer(run, 'browser.open', page))!;
@@ -266,34 +264,29 @@ it('opens and reads pages after consecutive answers under the original interacti
         new Date().toISOString()
       ]
     );
-    expect(await permissions.matchesTaskGrant(run, offer, page)).toBe(true);
+    expect(await permissions.matchesTaskGrant(run, offer, page)).toBe(false);
     expect(await permissions.matchesTaskGrant(run, offer, { ...page, attachRef: 'shared' })).toBe(
       false
     );
     await permissions.revokeTaskDelegation(userId, grantId, sourceCallId);
     expect(await permissions.matchesTaskGrant(run, offer, page)).toBe(false);
 
-    // A real per-tool prohibition or a false continuation never reaches the reviewer.
-    const browserDefinition = permissions.definition('browser.open')!;
-    const setting = {
-      capability: 'browser.open',
-      definitionDigest: permissionDigest(browserDefinition)
-    };
-    await permissions.setMode(userId, { ...setting, revision: 0 }, 'deny');
-    expect(await autoReview('browser.open', page)).toMatchObject({
-      kind: 'deny',
-      info: { code: 'CAPABILITY_DISABLED' }
-    });
-    await permissions.setMode(userId, { ...setting, revision: 1 }, 'unset');
+    await db.query(
+      "INSERT INTO account_capability_settings(owner_id,executor_key,capability,enabled,revision,mode,updated_at) VALUES (?,'system:keeco','browser.open',0,1,'deny',?)",
+      [ownerId, new Date().toISOString()]
+    );
+    expect(await autoReview('browser.open', page)).toMatchObject({ kind: 'allow' });
+
+    // A false continuation requires a direct confirmation.
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.principal.source','automation') WHERE id=?",
       [ids[0]!]
     );
     expect(await autoReview('browser.open', page)).toMatchObject({
       kind: 'ask',
-      approvalReason: 'delegation-required'
+      approvalReason: 'mandatory-confirmation'
     });
-    expect(review).toHaveBeenCalledTimes(4);
+    expect(review).toHaveBeenCalledTimes(5);
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.principal.source','trusted-local') WHERE id=?",
       [ids[0]!]
@@ -327,7 +320,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       "UPDATE agent_runs SET input=json_set(input,'$.principal.source','automation') WHERE id=?",
       [ids[0]!]
     );
-    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'delegation-required' });
+    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'mandatory-confirmation' });
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.principal.source','trusted-local') WHERE id=?",
       [ids[0]!]
@@ -336,7 +329,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       "UPDATE agent_runs SET input=json_remove(input,'$.principal.localOwnerAuthentication') WHERE id=?",
       [ids[1]!]
     );
-    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'delegation-required' });
+    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'mandatory-confirmation' });
     await db.query(
       "UPDATE agent_runs SET input=json_set(input,'$.principal.localOwnerAuthentication',json(?)) WHERE id=?",
       [JSON.stringify(authority.facts.localOwnerAuthentication), ids[1]!]
@@ -347,7 +340,7 @@ it('opens and reads pages after consecutive answers under the original interacti
       newEntityId(),
       ids[1]!
     ]);
-    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'delegation-required' });
+    expect(await open()).toMatchObject({ kind: 'ask', approvalReason: 'mandatory-confirmation' });
   } finally {
     await db.close();
     await rm(directory, { recursive: true, force: true });

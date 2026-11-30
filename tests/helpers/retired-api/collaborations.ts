@@ -34,7 +34,7 @@ export interface CollaborationRoutesOptions {
   compat: () => CollaborationCompat | null;
   monitor: MonitorService;
   /**
-   * Non-blocking execution kick (R09): mutating handlers call it after the
+   * Non-blocking execution kick: mutating handlers call it after the
    * durable accept; the app's single-flight pump runs session convergence plus
    * the scheduler lane off the request path.
    */
@@ -175,7 +175,7 @@ export function registerCollaborationRoutes(
     return member?.status === 'active' && compat.envelope(resolved).workspaceId === workspaceOf();
   };
 
-  /** Role gate (S2): membership + the legacy action table over the mapped role. */
+  /** Role gate: membership + the legacy action table over the mapped role. */
   const requireAction = async (
     compat: CollaborationCompat,
     request: FastifyRequest,
@@ -660,7 +660,7 @@ export function registerCollaborationRoutes(
         }
       });
     }
-    // Durable accept only (R09): the scheduler mints the ledger run off the
+    // Durable accept only: the scheduler mints the ledger run off the
     // request path, so the honest response carries the accepted input, not a
     // fabricated run id. Legacy consumers of this route were the WS plane;
     // its translated successor (slice b) reads the run from the ledger.

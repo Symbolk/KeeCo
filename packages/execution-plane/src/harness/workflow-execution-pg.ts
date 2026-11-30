@@ -6,6 +6,7 @@ import {
   workflowExecutionRecord,
   type WorkflowExecutionStore,
   type WorkflowExecutionListFilter,
+  type WorkflowExecutionUsage,
   type CreateWorkflowExecution,
   type WorkflowExecutionClaim,
   type WorkflowExecutionOutcome
@@ -106,6 +107,28 @@ export class PgWorkflowExecutionStore implements WorkflowExecutionStore {
       )
     ).rows[0];
     return Number(row?.count ?? 0);
+  }
+  async usageByWorkflow(tenantId: string, workflowIds: readonly string[]) {
+    const usage = new Map<string, WorkflowExecutionUsage>();
+    const ids = [...new Set(workflowIds)].filter((id) => id.length > 0);
+    if (ids.length === 0) return usage;
+    const result = await this.pool.query(
+      `SELECT workflow_id,
+         count(*) AS total,
+         count(*) FILTER (WHERE status='failed') AS failed,
+         count(*) FILTER (WHERE status IN ('pending','running')) AS active
+       FROM workflow_executions WHERE tenant_id=$1 AND workflow_id=ANY($2::text[])
+       GROUP BY workflow_id`,
+      [tenantId, ids]
+    );
+    for (const row of result.rows) {
+      usage.set(String(row.workflow_id), {
+        total: Number(row.total ?? 0),
+        failed: Number(row.failed ?? 0),
+        active: Number(row.active ?? 0)
+      });
+    }
+    return usage;
   }
   async claimPending(input: { workerId: string; now?: Date; staleClaimMs: number; limit: number }) {
     assertWorkflowClaimOptions(input);

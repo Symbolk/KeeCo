@@ -42,8 +42,8 @@ export interface ApprovalCardOwner {
   pager: ReactNode;
   busy: boolean;
   error?: string;
-  allowPersistentPermission: boolean;
-  onDecide(decision: 'approved' | 'rejected' | 'remember' | 'task', offerDigest?: string): void;
+  allowTaskPermission: boolean;
+  onDecide(decision: 'approved' | 'rejected' | 'task', offerDigest?: string): void;
 }
 
 declare module '@keeco/client-ui' {

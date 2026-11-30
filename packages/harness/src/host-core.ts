@@ -1,5 +1,5 @@
 /**
- * The unified Harness host (handoff C04).
+ * The unified Harness host.
  *
  * One host supervises several generations. A generation is a full native
  * world on the local Cordis kernel: its own root Cordis Context, real
@@ -9,11 +9,11 @@
  * preloaded from a digest-locked package closure. Candidates and the active
  * generation are genuinely isolated — a candidate's LLM provider routes can
  * never collide with the running generation's, because they are different
- * service instances in different contexts (C04.5).
+ * service instances in different contexts.
  *
  * The host owns generation handles, admission, drains, and release order.
  * It never hands its root Context or Fibers to HTTP callers; every port
- * returns structured data or a scoped handle (C04.9).
+ * returns structured data or a scoped handle.
  */
 
 import { newEntityId } from '@keeco/ids';
@@ -51,7 +51,7 @@ import {
   type OwnedScope
 } from './scopes.js';
 
-/** Host version facts every publication locks and reports (C01.6). */
+/** Host version facts every publication locks and reports. */
 export interface HarnessHostVersion {
   readonly cordis: string;
   readonly loader: string;
@@ -66,7 +66,7 @@ export const harnessHostVersion: HarnessHostVersion = {
   coreServices: '0.1.0'
 };
 
-/** Cordis FiberState.ACTIVE — restated locally so every check reads one name (C01.5). */
+/** Cordis FiberState.ACTIVE — restated locally so every check reads one name. */
 const FIBER_ACTIVE = FiberState.ACTIVE;
 
 export type GenerationState =
@@ -79,7 +79,7 @@ export type GenerationState =
   | 'preparation-failed'
   | 'release-failed';
 
-/** Loader whose module table was preloaded from the package closure (C03.6). */
+/** Loader whose module table was preloaded from the package closure. */
 function makeControlledLoader(
   modules: ReadonlyMap<string, Plugin>,
   contracts: ReadonlyMap<string, PluginDeclaration>
@@ -110,7 +110,7 @@ export interface GenerationSpec {
   readonly systemPromptConfig?: { personaPrefix?: string };
   readonly agentLoopConfig?: { maxParallelToolCalls?: number };
   /**
-   * The production session-persistence backend plugin (F01, §28.2): mounted
+   * The production session-persistence backend plugin: mounted
    * as a core service right after `sessions`, so the generation's agent loop
    * persists and resumes session logs through the REAL durable storage
    * instead of in-process memory. A generation without it keeps in-process
@@ -136,7 +136,7 @@ export interface GenerationEntryStatus {
   readonly state: string;
 }
 
-/** Sanitized generation snapshot (C04.10). */
+/** Sanitized generation snapshot. */
 export interface GenerationSnapshot {
   readonly id: string;
   readonly publicationId: string;
@@ -164,7 +164,7 @@ export interface LeaseAcquireRequest {
   readonly kind: 'tool' | 'model' | 'agent' | 'background';
 }
 
-/** Result of releasing a generation: every failure retained (C04.7). */
+/** Result of releasing a generation: every failure retained. */
 export interface GenerationReleaseReport {
   readonly generationId: string;
   readonly released: boolean;
@@ -179,7 +179,7 @@ export class HarnessGeneration {
   readonly admission = new GenerationAdmission();
   readonly drainController: DrainController;
   readonly scopeIdentities = new ScopeIdentityMap();
-  /** The generation's own root context — private to the host (C04.9). */
+  /** The generation's own root context — private to the host. */
   private readonly rootCtx: Context;
   private readonly loaderScopeCtx: Context;
   private loaderFiber: Fiber | undefined;
@@ -329,13 +329,13 @@ export class HarnessGeneration {
    * Prepare the generation: mount native services, preload the closure,
    * mount entries through the controlled Loader, and run real readiness
    * checks. On any failure every acquired resource is released in reverse
-   * order and each release error is retained (C04.6, C04.7).
+   * order and each release error is retained.
    */
   async prepare(): Promise<void> {
     const errors: unknown[] = [];
     try {
       this.releasePackages = await this.spec.moduleResolver.retain?.();
-      // 1. Native core services with real instances (C04.2).
+      // 1. Native core services with real instances.
       const services: [string, Plugin, unknown][] = [
         ['llm', LlmRuntime, undefined],
         ['systemPrompt', SystemPrompt, this.spec.systemPromptConfig],
@@ -355,7 +355,7 @@ export class HarnessGeneration {
         if (fiber.state !== FIBER_ACTIVE)
           throw new Error(`core service ${name} did not become active (state ${fiber.state})`);
       }
-      // 1.5. The production session-persistence backend (F01): a core
+      // 1.5. The production session-persistence backend: a core
       // service, mounted before any entry can depend on it, tracked and
       // released with the other service fibers. Its own apply() registers
       // the upstream `sessionPersistence` service plus the live-event
@@ -378,7 +378,7 @@ export class HarnessGeneration {
         if (fiber.state !== FIBER_ACTIVE) throw new Error('host adapter did not become active');
       }
       // 2. Preload the module table from the locked closure. Entry names that
-      //    are not in the closure fail HERE, before anything mounts (C03.6).
+      //    are not in the closure fail HERE, before anything mounts.
       const modules = this.preparedModules;
       for (const entry of this.spec.entries) {
         if (entry.disabled) continue;
@@ -429,7 +429,7 @@ export class HarnessGeneration {
         this.entryFibers.set(entry.id, fiber);
       }
       // 5. Real readiness: services resolvable and capability projection
-      //    constructible — not merely settled promises (C04.6).
+      //    constructible — not merely settled promises.
       for (const name of this.spec.requiredServices ?? defaultRequiredServices) {
         if (this.rootCtx.get(name) === undefined)
           throw new Error(`required service ${name} is not resolvable after mount`);
@@ -455,7 +455,7 @@ export class HarnessGeneration {
     } catch (cause) {
       this.preparationError = sanitizeReason(cause);
       errors.push(cause);
-      // Reverse-order release with every error retained (C04.7).
+      // Reverse-order release with every error retained.
       const cleanup = await this.releaseOwned();
       this.state = cleanup.errors.length ? 'release-failed' : 'preparation-failed';
       throw new HarnessOperationError(
@@ -476,7 +476,7 @@ export class HarnessGeneration {
 
   /**
    * Dispose every owned resource in reverse acquisition order. Re-entrant:
-   * repeated calls share one completion (C04.8). Never throws; failures are
+   * repeated calls share one completion. Never throws; failures are
    * collected in the report (I-09).
    */
   async release(): Promise<GenerationReleaseReport> {
@@ -544,7 +544,7 @@ export class HarnessGeneration {
     return { generationId: this.id, released: errors.length === 0, errors };
   }
 
-  /** Sanitized projection for snapshots and diagnostics (C04.10). */
+  /** Sanitized projection for snapshots and diagnostics. */
   snapshot(isDefault: boolean): GenerationSnapshot {
     const entries: GenerationEntryStatus[] = this.spec.entries.map((entry) => {
       const fiber = this.entryFibers.get(entry.id);
@@ -725,7 +725,7 @@ export class HarnessHost {
   /**
    * Admit one controlled call. Admission checks state and identity facts,
    * synchronously enters the in-flight count, and returns the lease whose
-   * release is idempotent (handoff §10.3). Authorization is the bridge's
+   * release is idempotent. Authorization is the bridge's
    * responsibility; the host enforces the version boundary (I-03, I-08).
    */
   async acquire(request: LeaseAcquireRequest): Promise<ExecutionLease> {
@@ -791,14 +791,14 @@ export class HarnessHost {
     return lease;
   }
 
-  /** Close a generation's admission and drain accepted work (C06.8). */
+  /** Close a generation's admission and drain accepted work. */
   async drain(generation: HarnessGeneration, options: DrainOptions): Promise<HostDrainResult> {
     if (generation.state === 'active') generation.state = 'draining';
     const report = await generation.drainController.drain(options);
     return { ...report, generationId: generation.id };
   }
 
-  /** Release a generation fully; every failure is retained (C04.7). */
+  /** Release a generation fully; every failure is retained. */
   async release(generation: HarnessGeneration): Promise<GenerationReleaseReport> {
     const pending = this.preparing.get(generation.id);
     if (pending) await Promise.allSettled([pending]);

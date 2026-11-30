@@ -4,6 +4,7 @@ import {
   AgentPlatformError,
   type AgentAuthoringService,
   type AgentSpec,
+  type AgentReleaseRecord,
   type AgentLifecycleService
 } from '@keeco/plugins/agents';
 
@@ -40,7 +41,8 @@ export async function executableAgentConfigs(
   lifecycle: AgentLifecycleService,
   tenantId: string,
   checkGraph?: (spec: AgentSpec) => void,
-  personalUseBy?: string
+  personalUseBy?: string,
+  mayUseRelease?: (release: AgentReleaseRecord) => Promise<boolean>
 ): Promise<Map<string, AgentSpec | undefined>> {
   const installations = await lifecycle.listInstallations(tenantId);
   const specs = new Map<string, AgentSpec | undefined>();
@@ -55,6 +57,7 @@ export async function executableAgentConfigs(
       });
       if (checkGraph && resolved.candidate.canonicalSpec.graph.nodes.length)
         checkGraph(resolved.candidate.canonicalSpec);
+      if (mayUseRelease && !(await mayUseRelease(resolved.release))) continue;
       specs.set(installation.agentId, resolved.canonicalSpec);
     } catch (error) {
       if (!(error instanceof AgentPlatformError)) throw error;

@@ -17,6 +17,7 @@
     "@keeco/cordis": "0.1.0",
     "@keeco/document": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
+    "@keeco/files": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",

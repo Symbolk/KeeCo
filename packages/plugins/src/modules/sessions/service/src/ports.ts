@@ -2,7 +2,7 @@
  * Persistence port for the unified Session domain (contract §3). The store
  * owns transactional seq allocation (inputs, events), the alias registry and
  * run binding. Execution facts stay in the run ledger; admission decisions
- * stay in the service (US03) — this port is the durable substrate both rely
+ * stay in the service — this port is the durable substrate both rely
  * on. Lock ordering: submission → session row → run row → interaction row.
  */
 

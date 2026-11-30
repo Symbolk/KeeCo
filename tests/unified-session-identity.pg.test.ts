@@ -5,7 +5,7 @@
  * binding on agent_runs, and transactional seq allocation with source-id
  * dedupe.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * against a throwaway schema; the suite skips silently without
  * .local/test-database.yaml.
  */

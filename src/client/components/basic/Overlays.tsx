@@ -1,5 +1,6 @@
 import { LoadFailureScope } from './LoadFailure';
 import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
+import { ButtonDefaultType } from './Controls';
 import { createContext, forwardRef, useContext, useMemo } from 'react';
 import {
   App as AntApp,
@@ -162,7 +163,9 @@ function ResponsiveModal({
             if (keyboard !== false && !confirmLoading) onCancel?.(event);
           }}
         >
-          {modalRender ? modalRender(node) : node}
+          <ButtonDefaultType.Provider value="default">
+            {modalRender ? modalRender(node) : node}
+          </ButtonDefaultType.Provider>
         </div>
       )}
       children={
@@ -212,6 +215,11 @@ function modalOptions({
     ...props,
     centered: true,
     width: overlayWidth(overlaySize),
+    modalRender: (node) => (
+      <ButtonDefaultType.Provider value="default">
+        {props.modalRender ? props.modalRender(node) : node}
+      </ButtonDefaultType.Provider>
+    ),
     className: overlayClass(
       'modal',
       [className, overlaySize === 'screen' && 'keeco-overlay-screen'].filter(Boolean).join(' ')
@@ -461,6 +469,7 @@ export function Drawer({
   open,
   onClose,
   onKeyDown,
+  drawerRender,
   ...props
 }: DrawerProps) {
   const vertical = placement === 'top' || placement === 'bottom';
@@ -472,6 +481,11 @@ export function Drawer({
   return (
     <AntDrawer
       {...props}
+      drawerRender={(node) => (
+        <ButtonDefaultType.Provider value="default">
+          {drawerRender ? drawerRender(node) : node}
+        </ButtonDefaultType.Provider>
+      )}
       open={open}
       keyboard={keyboard}
       onClose={onClose}

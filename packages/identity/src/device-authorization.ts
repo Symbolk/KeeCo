@@ -4,7 +4,7 @@
  *
  * 1. `resolveDevicePrincipal` — a DEVICE principal is derived from the
  *    presented device credential (its active generation), never from a
- *    self-reported device/account id (I07). A blocked, expired, retired or
+ *    self-reported device/account id. A blocked, expired, retired or
  *    unknown credential names NO principal, so every authorization built on a
  *    stale device identity fails closed.
  * 2. The authorization cache — decisions the ONLINE authority already made
@@ -96,7 +96,7 @@ export interface DeviceAuthorizationPort {
   /**
    * Seed the offline cache for one decision key. The hard deadline is
    * `min(authorityTtlMs?, cacheTtlMs)` from EFFECTIVE time; the floor
-   * ratchets (H14).
+   * ratchets.
    */
   cacheAuthorization(input: {
     deviceKey: string;

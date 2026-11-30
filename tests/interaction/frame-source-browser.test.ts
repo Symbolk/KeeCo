@@ -326,7 +326,7 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
     const lastFrameId = hub.ring(resourceId)!.latest()!.frameId;
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(hub.ring(resourceId)!.latest()!.frameId).toBe(lastFrameId);
-    // The ring survives close: a reconnecting viewer still resumes (A27) even
+    // The ring survives close: a reconnecting viewer still resumes even
     // though no new frames can arrive from a disposed browser.
     expect(hub.ring(resourceId)!.latest()).not.toBeNull();
 

@@ -12,7 +12,7 @@ import { isOfficeFormat } from './format-capabilities.js';
 import { validateOutline, type GenerationOutline } from './generation.js';
 
 /**
- * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
+ * Office tool arguments, ported from runtime/service.go Arguments.
  * The body contains document controls only: no tenantId, actorId, URL,
  * filesystem path, credentials or base64 file fields — authority comes from
  * the authenticated invocation context, never from tool input.

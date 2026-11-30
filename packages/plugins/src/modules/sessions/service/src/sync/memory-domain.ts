@@ -75,7 +75,7 @@ export interface MemorySyncDomainOptions extends SyncHorizonOptions {
   placeholder?: (index: number) => string;
   projectionGeneration?: string;
   /**
-   * Explicit memory record id/time selection (S09). Scope visibility still
+   * Explicit memory record id/time selection. Scope visibility still
    * comes from `visibleScopes`; selection can only narrow it. There is no
    * workspace column here, so `workspaceIds` is refused.
    */

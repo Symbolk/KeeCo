@@ -229,6 +229,13 @@ export class SqlitePeerAuthorizationStore {
     try {
       const pair = await this.trust.pair(binding.pairingId);
       if (pair.state !== 'paired' || pair.peerDeviceId !== binding.deviceId) return false;
+      if (binding.grantId === pair.id)
+        return Boolean(
+          binding.revision === 1 &&
+          pair.acknowledged &&
+          !pair.revocationPending &&
+          pair.useOwnerSessions
+        );
       const grant = (await this.grants(pair.id)).find((g) => g.id === binding.grantId);
       if (
         !grant ||

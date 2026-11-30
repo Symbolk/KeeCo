@@ -1,5 +1,5 @@
 /**
- * Role-bound installation lifecycle surface (handoff B02, §10.2).
+ * Role-bound installation lifecycle surface.
  *
  * One factory assembles everything an API or Worker process needs to mount
  * generations from installation records: the package store, the durable
@@ -23,7 +23,7 @@ export interface InstallationLifecycleSurfaceOptions {
   readonly pool: Pool;
   readonly bootstrap: HarnessBootstrap;
   readonly role: 'api' | 'worker' | 'cli' | 'acp';
-  /** Digest-addressed content root for installed package closures (C03). */
+  /** Digest-addressed content root for installed package closures. */
   readonly packageStoreRoot: string;
   /** Store override; defaults to a new PgPluginPlatformStore over the pool. */
   readonly store?: PluginPlatformStore;

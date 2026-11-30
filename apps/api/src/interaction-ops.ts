@@ -48,7 +48,7 @@ export interface InteractionOpsHealthConfig {
 }
 
 /**
- * In-process retention of the last sweep facts (WP12 step 5). The sweep owns
+ * In-process retention of the last sweep facts. The sweep owns
  * the writes (scan/reap/failure); the ops route owns the reads. Retention is
  * memory by design — the ledger stays the only authority; after a restart
  * the honest answer is "no sweep has run in this process yet".

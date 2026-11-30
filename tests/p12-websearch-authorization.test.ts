@@ -9,7 +9,7 @@ import {
 import type { WebSearchActor } from '@keeco/websearch';
 
 /**
- * P12/B03 — websearch dispatch-time authorization (V86).
+ * P12/B03 — websearch dispatch-time authorization.
  *
  * WRITTEN, NOT RUN (未运行): static delivery under the P01–P15 no-execution
  * rule; exercised at P16 unified verification.

@@ -20,7 +20,7 @@ export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'
   /** Bound independent Workflow id; omitted means unbound. */
   boundWorkflowId?: string;
   /**
-   * Server-side avatar identity (T1): a bundled static asset path or
+   * Server-side avatar identity: a bundled static asset path or
    * `attachment:<id>` on the agent attachment plane. Omitted means the
    * platform default; never a data URL.
    */
@@ -54,7 +54,7 @@ export interface AgentDraft {
   digest: string;
   version: number;
   /**
-   * Post-save agent projection returned by the unified draft update (T1) so
+   * Post-save agent projection returned by the unified draft update so
    * the studio can reset pending binding/avatar state from the server row.
    */
   agent?: Agent;

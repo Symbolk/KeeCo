@@ -329,6 +329,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    usageMeter,
     slotActions,
     extensionActions,
     commands,
@@ -379,6 +380,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    usageMeter?: import('react').ReactNode;
     slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
     commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
@@ -461,6 +463,7 @@ vi.mock('@keeco/components/advanced', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      {usageMeter}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>
       {alert ? (
         <p role="alert">
@@ -1472,6 +1475,16 @@ function runtimeModeCatalog(items: unknown[]) {
 }
 
 describe('unified session composer', () => {
+  it.each([
+    { account: 'Web', local: false, scope: 'new' },
+    { account: 'local owner', local: true, scope: 'new' },
+    { account: 'Web', local: false, scope: 'project:p1' }
+  ] as const)('shows context statistics for a $account draft in $scope', ({ local, scope }) => {
+    auth.local = local;
+    renderWithProps(hookWith(okSubmit()), { scope });
+    expect(screen.getByRole('button', { name: '上下文统计' })).toBeTruthy();
+  });
+
   it('selects a Cordis plugin for default and published Agents through the same session grant', async () => {
     command.mockReset().mockResolvedValue({ entries: [] });
     get.mockResolvedValue({

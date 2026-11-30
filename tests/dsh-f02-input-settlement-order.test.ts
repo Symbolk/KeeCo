@@ -1,6 +1,6 @@
 /**
- * F02.3/F02.4 (§28): settlement ordering on the REAL bridge path. WRITTEN,
- * NOT RUN — the unified verification phase (§28.10) executes these.
+ * F02.3/F02.4: settlement ordering on the REAL bridge path. WRITTEN,
+ * NOT RUN — the unified verification phase executes these.
  *
  * What this proves through the real AgentRunOrchestrator over the fixture
  * MemoryRunLedger:
@@ -12,7 +12,7 @@
  *   it (no empty catch anywhere on this path).
  * - A successful settlement releases the run — which stops its lease
  *   renewal (proved by the ledger refusing to renew the released fence).
- * - Claim-time reconcile (F02.4): an input persisted before the claim is
+ * - Claim-time reconcile: an input persisted before the claim is
  *   delivered by the claim itself and arms settlement — an input the agent
  *   consumed is never stranded behind a missing terminal projection.
  */

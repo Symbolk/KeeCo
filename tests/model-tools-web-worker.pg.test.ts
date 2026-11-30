@@ -286,7 +286,7 @@ test.each(['web', 'worker'] as const)(
     }
 
     const settings = async () => {
-      const result = await call('/api/v1/account/capability-authorizations');
+      const result = await call('/api/v1/account/permission-activity');
       const entries = result.capabilities as CapabilitySetting[];
       expect(entries.some(({ id }) => isRetired(id))).toBe(false);
       return entries.filter(({ id }) => capabilities.includes(id));
@@ -294,15 +294,6 @@ test.each(['web', 'worker'] as const)(
     const current = await settings();
     expect(current.map(({ id }) => id).sort()).toEqual([...capabilities].sort());
     expect(current.map(({ enabled }) => enabled)).toEqual([false, false]);
-    await call('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: current.map(({ id, settingsRevision, definitionDigest }) => ({
-        capability: id,
-        revision: settingsRevision,
-        definitionDigest
-      }))
-    });
-    expect((await settings()).map(({ enabled }) => enabled)).toEqual([true, true]);
 
     const submission = {
       kind: 'advance' as const,

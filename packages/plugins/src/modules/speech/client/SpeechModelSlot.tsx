@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import type { PluginModelOwner } from '@keeco/client-ui';
 import { useTranslation } from 'react-i18next';
 import { localizedAssetField } from '@keeco/contracts';
-import { Button, Select } from '@keeco/components/basic';
+import { RefreshCw, Settings2 } from 'lucide-react';
+import { Button, IconButton, Select } from '@keeco/components/basic';
 import {
   AppearanceRow,
   appearanceSelectProps
@@ -128,16 +129,19 @@ export function SpeechModelSlot({
         </p>
       ) : null}
       <div className="speech-model-actions">
-        <a href="/settings/models?tab=services">{interfaceCopy('管理模型服务')}</a>
         <Button
-          type="text"
-          size="small"
-          aria-label={interfaceCopy('刷新转写模型')}
+          href="/settings/models?tab=services"
+          variant="outlined"
+          icon={<Settings2 size={16} />}
+        >
+          {interfaceCopy('管理模型服务')}
+        </Button>
+        <IconButton
+          label={interfaceCopy('刷新转写模型')}
+          icon={<RefreshCw size={16} />}
           disabled={Boolean(disabledReason) || loading}
           onClick={() => (onRefresh ? onRefresh() : setRevision((n) => n + 1))}
-        >
-          {interfaceCopy('刷新')}
-        </Button>
+        />
       </div>
     </div>
   );

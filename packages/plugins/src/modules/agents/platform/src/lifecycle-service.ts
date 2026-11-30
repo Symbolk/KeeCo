@@ -51,7 +51,7 @@ function requirePersonalReleaseOwner(release: AgentReleaseRecord, userId: string
 }
 
 /**
- * Admission / release lifecycle service (P12b). Chain: draft (P12a) →
+ * Admission / release lifecycle service. Chain: draft →
  * candidate (canonical, suites declared) → attested decisions (append-only,
  * revocation supersedes approval) → revision minted WITH candidate/decision
  * provenance on approval → release (channel, idempotent) → revocation

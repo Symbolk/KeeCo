@@ -1,5 +1,5 @@
 /**
- * Durable ControlGate over the plugin-platform tables (handoff B02, C05.1).
+ * Durable ControlGate over the plugin-platform tables.
  *
  * Implements `@keeco/harness`'s ControlGate on migration 0146's
  * `plugin_management_operations` / `plugin_operation_resources` /
@@ -8,7 +8,7 @@
  * coordinator's queue; correctness across processes comes from THIS gate:
  * the CAS on control_version, the unsettled-idempotency-key partial unique
  * index, and phase/resource records that survive requester disconnect and
- * process crash (C05.3, §10.6).
+ * process crash.
  */
 
 import * as crypto from 'node:crypto';
@@ -74,7 +74,7 @@ function toRecord(
 /**
  * PostgreSQL-backed ControlGate. Every method is safe to call from any
  * process of the deployment; only the CAS and the unique indexes decide who
- * wins (V61—V63, V65).
+ * wins.
  */
 export class PgControlGate implements ControlGate {
   constructor(private readonly options: PgControlGateOptions) {}
@@ -476,7 +476,7 @@ export class PgControlGate implements ControlGate {
     // by the fence that just adopted this row — counts as dead; that is a
     // steal, not liveness evidence, and the CAS refuses it outright.
     if (!(options.claimAfterMs > 0)) return false;
-    // Liveness-evidenced ownership CAS (R05): claimable only while the last
+    // Liveness-evidenced ownership CAS: claimable only while the last
     // durable heartbeat is older than the claim window. A live owner racing
     // this update keeps the row — its heartbeat moved past the predicate.
     const adopted = await this.options.pool.query(

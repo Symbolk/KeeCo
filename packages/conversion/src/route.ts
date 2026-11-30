@@ -1,5 +1,5 @@
 /**
- * Route policy (P21e), ported from the legacy Go
+ * Route policy, ported from the legacy Go
  * `capabilityconversion/domain/route.go`. The construction-provider choice is
  * sealed at create time from verified request facts; recovery reuses the
  * stored binding and never re-queries "latest".

@@ -263,8 +263,8 @@ try {
     });
   }
   if (connected) {
-    const available = await req('/api/v1/account/capability-authorizations');
-    const authorizedCapabilities = [
+    const available = await req('/api/v1/account/permission-activity');
+    const expectedCapabilities = [
       'tools.load',
       'agent.plan',
       'agent.finish',
@@ -276,16 +276,11 @@ try {
       'office.inspect',
       'office.export'
     ];
-    for (const id of authorizedCapabilities) {
+    for (const id of expectedCapabilities) {
       const capability = available.capabilities.find((item) => item.id === id);
       assert.ok(capability?.registered, `${id} must be available in the isolated personal host`);
-      await req('/api/v1/account/capability-settings', {
-        capability: id,
-        enabled: true,
-        revision: capability.settingsRevision
-      });
     }
-    report.authorizedLocalCapabilities = authorizedCapabilities;
+    report.availableLocalCapabilities = expectedCapabilities;
   }
   const preferences = await req('/api/v1/account/decision-preferences');
   await req('/api/v1/account/decision-preferences', { ...preferences, completion: 'human' });

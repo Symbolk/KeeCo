@@ -26,7 +26,7 @@ import type { FastifyInstance } from 'fastify';
 
 /**
  * B-batch connection transport routes (interfaces.md §9.3) — WRITTEN, NOT
- * RUN — executed in the unified verification phase (A05).
+ * RUN — executed in the unified verification phase.
  *
  * Fastify inject over REAL identity stores on one fresh SQLite database,
  * wired exactly like the personal-local entry: the bootstrap device is minted
@@ -260,7 +260,7 @@ describe('connection transport routes (real identity stores)', () => {
       }
     });
     expect(consumed.statusCode).toBe(200);
-    // The invitation binds to the INVITING account (I03).
+    // The invitation binds to the INVITING account.
     expect(consumed.json().accountId).toBe(accountId);
     expect(consumed.json().generation).toBe(1);
 

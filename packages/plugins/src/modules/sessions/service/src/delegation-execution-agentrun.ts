@@ -16,7 +16,7 @@
  *    minimum of 1s — the facade has already rejected past-deadline orders
  *    before submit, so the clamp only guards schema validity, never admits
  *    a late order).
- *  - Budget (R16/R24): budgetReference is NOT converted into a reservation
+ *  - Budget: budgetReference is NOT converted into a reservation
  *    here — personal-local has no cross-service budget ledger, so this
  *    binding never refuses budget_unprepared (a cloud/PG twin verifies the
  *    reference instead). No assumed transaction either way.

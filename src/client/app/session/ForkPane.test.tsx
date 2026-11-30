@@ -1,7 +1,7 @@
 /**
  * G3 分支采纳 — ForkPane surface behavior: lineage list, role-shaped adoption
  * gesture, idempotent-server retry semantics, and open-branch navigation.
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

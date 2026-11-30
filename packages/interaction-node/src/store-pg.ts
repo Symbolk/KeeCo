@@ -5,7 +5,7 @@ import type { PairingStore, PairingChallengeRecord, StoredCredentialRecord } fro
 import type { ControlPlaneSettlements } from './control-plane.js';
 
 /**
- * PostgreSQL pairing/settlement persistence (WP10, design §14) — the durable
+ * PostgreSQL pairing/settlement persistence — the durable
  * PairingStore and ControlPlaneSettlements behind migration 0264.
  *
  * consumeChallenge is a single DELETE … RETURNING: the database row is the
@@ -218,7 +218,7 @@ export class PgPairingStore implements PairingStore {
 
 /**
  * Durable control-plane settlements: which invocations this control plane
- * already holds settled receipts for (§14 step 5). Restart-safe — a node's
+ * already holds settled receipts for. Restart-safe — a node's
  * reconnect resendSettled stream is cross-checked against the table, not
  * against whichever process happened to be alive.
  */

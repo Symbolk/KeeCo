@@ -80,7 +80,7 @@ export function PeerContentGrant({
             <nav className="local-peer-actions" aria-label={interfaceCopy('授权目录')}>
               <span>{prefix || interfaceCopy('项目根目录')}</span>
               <Button
-                type="text"
+                variant="outlined"
                 disabled={!prefix || busy}
                 onClick={() => setPrefix(prefix.split('/').slice(0, -1).join('/'))}
               >
@@ -97,7 +97,7 @@ export function PeerContentGrant({
               .map((e) => (
                 <Button
                   key={e.name}
-                  type="text"
+                  variant="outlined"
                   disabled={busy}
                   onClick={() => setPrefix([prefix, e.name].filter(Boolean).join('/'))}
                 >
@@ -124,11 +124,7 @@ export function PeerContentGrant({
             ]}
           />
         </label>
-        <p>
-          {interfaceCopy(
-            '允许对端智能体只读获取此范围内的材料。撤销后停止后续读取，已接收的副本不会删除。'
-          )}
-        </p>
+        <p>{interfaceCopy('此设备上的智能体可读取所选文件。撤销后，已接收的副本仍会保留。')}</p>
         <Button
           type="primary"
           loading={busy}

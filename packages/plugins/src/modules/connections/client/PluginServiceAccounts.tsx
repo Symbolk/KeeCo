@@ -11,6 +11,7 @@ import {
   ConnectionDialogTitle,
   DisconnectAccountButton
 } from '@keeco/components/basic/ConnectionDialogTitle';
+import { FormActions } from '@keeco/components/basic/FormLayout';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -304,7 +305,9 @@ export function PluginServiceAccounts({
                           browseRepositories(connection.connectionId)}
                         {hasResourceBrowser && canManage && (
                           <Button
-                            type={connection.status === 'active' ? 'text' : 'primary'}
+                            {...(connection.status === 'active'
+                              ? { variant: 'outlined' as const }
+                              : { type: 'primary' as const })}
                             disabled={!service}
                             onClick={() => {
                               setTarget({
@@ -364,7 +367,7 @@ export function PluginServiceAccounts({
           )}
           {!readOnly && !hasConnectionMethods && (
             <Button
-              type={hasResourceBrowser && !hasAccounts ? 'primary' : 'text'}
+              {...(!hasAccounts ? { type: 'primary' as const } : { variant: 'outlined' as const })}
               icon={hasResourceBrowser && <Plus size={16} aria-hidden />}
               disabled={!service || accounts.isPending || accounts.isError}
               onClick={() => {
@@ -491,7 +494,7 @@ export function PluginServiceAccounts({
               !readOnly &&
               (!hasConnectionMethods || !hasPrimaryAccount) && (
                 <ConnectAccountRow
-                  centered={!summaryRows.length}
+                  prompt={!summaryRows.length}
                   label={interfaceCopy(
                     hasConnectionMethods && !primaryAvailable
                       ? '配置日历同步'
@@ -525,9 +528,11 @@ export function PluginServiceAccounts({
                 <p>{interfaceCopy('当前后端没有启用此服务。')}</p>
               )}
               {primaryAvailable && secondaryAvailable && !readOnly && (
-                <Button type="primary" onClick={() => setCalendarOpen(true)}>
-                  {interfaceCopy('配置日历同步')}
-                </Button>
+                <FormActions>
+                  <Button type="primary" onClick={() => setCalendarOpen(true)}>
+                    {interfaceCopy('配置日历同步')}
+                  </Button>
+                </FormActions>
               )}
             </PluginAccessPanel>
           )}

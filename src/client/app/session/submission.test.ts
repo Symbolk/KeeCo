@@ -40,21 +40,25 @@ it('presents rejected submissions without raw API codes or resource identities',
   ).toBe('当前执行流程无法在运行中接收补充。请改为下一轮发送，输入内容已保留。');
 });
 
-it.each(['model_not_authorized', 'model_parameters_invalid', 'model_parameter_profile_drift'])(
-  'presents the wrapped preflight refusal %s the same as its direct code',
-  (code) => {
-    const direct = Object.assign(new ApiError(422, code), {
-      status: 422,
-      body: { error: { code } }
-    });
-    const wrapped = Object.assign(new ApiError(422, code), {
-      status: 422,
-      body: { error: { code: 'model_admission_refused', message: code } }
-    });
-    expect(presentSessionSubmissionError(wrapped)).toBe(presentSessionSubmissionError(direct));
-    expect(presentSessionSubmissionError(wrapped)).not.toBe('发送失败，请稍后重试。');
-  }
-);
+it.each([
+  'model_not_authorized',
+  'model_parameters_invalid',
+  'model_parameter_profile_drift',
+  'plugin_operation_revoked',
+  'skill_selection_ambiguous',
+  'skill_selection_unavailable'
+])('presents the wrapped preflight refusal %s the same as its direct code', (code) => {
+  const direct = Object.assign(new ApiError(422, code), {
+    status: 422,
+    body: { error: { code } }
+  });
+  const wrapped = Object.assign(new ApiError(422, code), {
+    status: 422,
+    body: { error: { code: 'model_admission_refused', message: code } }
+  });
+  expect(presentSessionSubmissionError(wrapped)).toBe(presentSessionSubmissionError(direct));
+  expect(presentSessionSubmissionError(wrapped)).not.toBe('发送失败，请稍后重试。');
+});
 
 it.each([
   ['external_agent_authorization_required', '执行授权未生效或已变更'],

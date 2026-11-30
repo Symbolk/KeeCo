@@ -18,7 +18,7 @@ export type LocalRuntimeStage = z.infer<typeof localRuntimeStageSchema>;
 /**
  * Domains a local host reports individually. `connectivity` and `maintenance`
  * are reported even while disconnected from every remote: local data use must
- * never be blocked on remote availability (H25).
+ * never be blocked on remote availability.
  */
 export const localCapabilityDomainSchema = z.enum([
   'identity',
@@ -60,7 +60,7 @@ export const localRuntimeCapabilitySchema = z.strictObject({
 export type LocalRuntimeCapability = z.infer<typeof localRuntimeCapabilitySchema>;
 
 /**
- * Backup-maintenance facts (S23). Every value is a measured or configured
+ * Backup-maintenance facts. Every value is a measured or configured
  * fact, never an inference: `lastRecoveryPointAt` is the mtime of the newest
  * retained snapshot that was produced by a VERIFIED online backup and still
  * has its verification manifest beside it. `null` means no such file exists —
@@ -108,8 +108,8 @@ export type LocalRuntimeStatus = z.infer<typeof localRuntimeStatusSchema>;
 /**
  * Persisted input state for the personal data slice. `saved`/`pending` are
  * durable facts the server owns; `accepted` exists only once execution
- * admission committed a Run (A2). Treating a save as accepted is exactly the
- * fake-success this enum forbids (L10).
+ * admission committed a Run. Treating a save as accepted is exactly the
+ * fake-success this enum forbids.
  */
 export const localInputPersistenceSchema = z.enum(['saved', 'pending', 'accepted']);
 export type LocalInputPersistence = z.infer<typeof localInputPersistenceSchema>;

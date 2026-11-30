@@ -1,5 +1,5 @@
 /**
- * Startup adoption scan (handoff §28.2 F01.5): the durable set of bridged
+ * Startup adoption scan: the durable set of bridged
  * runs THIS process can legitimately adopt after a restart or crash.
  *
  * A run is adoptable when its code and session history are recoverable from
@@ -9,12 +9,12 @@
  * - `pending` + sealed `harness` + (no sealed publication, or the one this
  *   process's active generation serves): never started, or claimed but never
  *   fed — its inputs, if any, sit durably undelivered and reconcile at claim
- *   time (F02.4).
+ *   time.
  * - `running` + sealed `harness` + a session mapping whose writer lease is
  *   dead or released: the previous holder is gone; claimQueuedRun legitimizes
  *   the takeover (dead-fence adoption), demotes the dead holder's unsettled
  *   intents to external-unknown, and the stored session log replays from the
- *   database (F01).
+ *   database.
  *
  * A running run with a LIVE mapping lease is somebody's active hold — the
  * scan excludes it, and even a race between scan and route collapses into

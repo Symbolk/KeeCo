@@ -1,5 +1,5 @@
 /**
- * Native DSH Bundle/Profile compilation (handoff C02).
+ * Native DSH Bundle/Profile compilation.
  *
  * KeeCo composes Cordis Loader entry lists with the SAME patch semantics the
  * upstream Include package applies at boot: `applyEntryPatches` over an empty
@@ -55,7 +55,7 @@ export interface ProfileLayer {
   readonly assetDigest?: string;
 }
 
-/** Explicit deployment policy over upstream-allowed patch features (C02.5). */
+/** Explicit deployment policy over upstream-allowed patch features. */
 export interface DeploymentPatchPolicy {
   /** Patch fields KeeCo refuses even though Include supports them. */
   readonly forbiddenPatchFields?: readonly string[];
@@ -106,7 +106,7 @@ export function parsePatchDocument(
   return parseBundlePatch(text, sourceLabel, expressionsAllowed).patches;
 }
 
-/** Recursively refuse `!!js` expression nodes outside approved layers (C02.7). */
+/** Recursively refuse `!!js` expression nodes outside approved layers. */
 function rejectExpressions(value: unknown, sourceLabel: string): void {
   if (value !== null && typeof value === 'object' && Object.hasOwn(value, '__jsExpr'))
     throw new Error(
@@ -121,7 +121,7 @@ function rejectExpressions(value: unknown, sourceLabel: string): void {
   }
 }
 
-/** Enforce deployment policy over fields Include would accept (C02.5). */
+/** Enforce deployment policy over fields Include would accept. */
 export function validateLayerPatches(
   patches: readonly PatchOptions[],
   policy: DeploymentPatchPolicy
@@ -168,7 +168,7 @@ function flattenEntries(entries: readonly EntryOptions[]): EntryOptions[] {
   ]);
 }
 
-/** Hook contract the caller supplies to detect unresolvable rows (C02.11). */
+/** Hook contract the caller supplies to detect unresolvable rows. */
 export type ModuleResolutionProbe = (entry: EntryOptions) => boolean | Promise<boolean>;
 
 /** Options for {@link compileNativeProfile}. */
@@ -176,7 +176,7 @@ export interface CompileProfileOptions {
   readonly policy?: DeploymentPatchPolicy;
   /** Returns true when the module for an entry is resolvable in the package closure. */
   readonly resolveModule?: ModuleResolutionProbe;
-  /** Returns the assigned role for an entry, or undefined when unassigned (C02.11). */
+  /** Returns the assigned role for an entry, or undefined when unassigned. */
   readonly assignRole?: (entry: EntryOptions) => string | undefined;
   /** Roles whose entries are required for the compilation to be usable. */
   readonly requiredRoles?: readonly string[];
@@ -197,7 +197,7 @@ export interface CompiledProfile {
   readonly identity: ProfileIdentity;
 }
 
-/** Immutable identity of one profile parse (C02.8). */
+/** Immutable identity of one profile parse. */
 export interface ProfileIdentity {
   readonly compilerVersion: string;
   /** Digest over layer order, sources, asset digests, and canonical patches. */
@@ -366,7 +366,7 @@ export async function compileNativeProfile(
   return { ...compiled, diagnostics };
 }
 
-/** sha256 over raw asset bytes (C02.8). */
+/** sha256 over raw asset bytes. */
 export function digestAsset(bytes: Uint8Array | string): string {
   return typeof bytes === 'string' ? sha256Hex(bytes) : sha256BytesHex(bytes);
 }

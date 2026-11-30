@@ -196,6 +196,7 @@ export function AppearanceSettings({
               aria-label={t('settings.appearance.themePackage')}
               value={themePackageId}
               onChange={onThemePackageChange}
+              listHeight={320}
               options={[
                 ...listThemePackagesForMode(resolvedThemeMode).map((id) => ({
                   value: id,
@@ -204,7 +205,7 @@ export function AppearanceSettings({
                       <span
                         aria-hidden="true"
                         style={{
-                          background: getThemeHalf(id, resolvedThemeMode).semanticBases.primary
+                          backgroundColor: getThemeHalf(id, resolvedThemeMode).semanticBases.primary
                         }}
                       />
                       {t(adminThemePackages[id].labelKey)}

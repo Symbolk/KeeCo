@@ -51,7 +51,7 @@ type WebSearchOptions = Parameters<typeof createWebSearchPlugin>[0];
 type NativeToolsOptions = Parameters<typeof createNativeAgentToolsPlugin>[0];
 
 /**
- * The five mounted plugin constructors (R07.4). The default sources are this
+ * The five mounted plugin constructors. The default sources are this
  * deployment's compiled-in factories; the archive-backed sources load the
  * SAME factories from a publication's pinned bytes, so a Worker restoring an
  * old release mounts the pinned plugin code, not whatever the current
@@ -223,7 +223,7 @@ export interface WorkerCapabilityRegistrations {
  * premature call surfaces as a loud error rather than a silent no-op. The
  * mounted plugin constructors come from `sources` — this deployment's
  * compiled-in factories by default, or a publication's pinned archive bytes
- * on the recovery path (R07.4).
+ * on the recovery path.
  */
 export function buildWorkerCapabilityRegistrations(
   deps: WorkerCapabilityBuildDeps,

@@ -6,7 +6,7 @@ import {
 import type { TargetKind } from './types.js';
 
 /**
- * Construction briefs (P21e), ported verbatim from the legacy Go
+ * Construction briefs, ported verbatim from the legacy Go
  * `capabilityconversion/domain/brief.go`. The brief is the first
  * collaboration message: it pins MCP write-back identity and keeps the
  * employee's requirement intact.

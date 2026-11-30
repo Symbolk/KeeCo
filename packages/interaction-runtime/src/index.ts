@@ -1,6 +1,6 @@
 /**
  * @keeco/interaction-runtime — resource owner, lease and provider runtime for
- * the interaction plugin system (design §6). WP02 shipped the ports and
+ * the interaction plugin system. WP02 shipped the ports and
  * provider contracts; WP03 adds the resource lifecycle, lease and operation
  * ledger: store port (store.ts), in-memory single-process implementation
  * (store-memory.ts) and the multi-process PostgreSQL authority (store-pg.ts).

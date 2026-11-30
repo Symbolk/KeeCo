@@ -84,7 +84,7 @@ export interface BoundModelClientDeps {
   /** Recheck the selected model/route and grant before extra counting and generation transmissions. */
   readonly validateCurrentBinding?: () => Promise<void>;
   /**
-   * Reads the CURRENT provider row per call, for the CREDENTIAL only (E01).
+   * Reads the CURRENT provider row per call, for the CREDENTIAL only.
    * When configured it is the authority and fails closed: a rotated key keeps
    * working, but a failed lookup, a removed or disabled provider, a missing
    * credential, or a row that drifted from the sealed binding (tenant,

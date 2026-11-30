@@ -132,7 +132,11 @@ export async function readDeviceModelResponse(
   };
   try {
     for (;;) {
-      const next = await reader.read();
+      const next = await reader.read().catch((cause: unknown) => {
+        options.signal.throwIfAborted();
+        if (streamed) throw new Error('provider_stream_interrupted', { cause });
+        throw cause;
+      });
       options.signal.throwIfAborted();
       if (next.done) break;
       received += next.value.byteLength;
@@ -145,6 +149,10 @@ export async function readDeviceModelResponse(
           const line = pending.slice(0, newline);
           pending = pending.slice(newline + 1);
           if (line.trim()) await accept(line);
+        }
+        if (completed) {
+          if (pending.trim()) throw new Error('connected_model_invalid_stream');
+          return result;
         }
       }
       if (utf8ByteLength(pending) > MAX_FRAME_BYTES)

@@ -17,7 +17,10 @@ export type ThemePackageId =
   | 'cyan'
   | 'pink'
   | 'bluegray'
-  | 'black';
+  | 'black'
+  | 'red'
+  | 'yellow'
+  | 'purple';
 export type ThemeSelectionId = ThemePackageId | 'custom';
 
 export type ThemeSurfaceTokens = {
@@ -80,16 +83,19 @@ export const themeColorRoles: Array<{ labelKey: string; role: ThemeColorRole }> 
 
 export const themePackageIds: ThemePackageId[] = [
   'black',
-  'default',
-  'deepsea',
+  'red',
   'sunshine',
+  'yellow',
   'forest',
+  'cyan',
+  'default',
+  'purple',
+  'deepsea',
   'dusk',
   'porcelain',
   'starry',
   'aurora',
   'amber',
-  'cyan',
   'pink',
   'bluegray'
 ];
@@ -100,6 +106,12 @@ export const productPrimaryBase: Record<ResolvedThemeMode, string> = {
   dark: '#3264d6'
 };
 export const defaultCustomThemeColor = productPrimaryBase.light;
+const monochromeTagBase: Record<ResolvedThemeMode, string> = {
+  light: '#3d6193',
+  dark: '#9cb9e2'
+};
+const grayscaleHex = /^#([0-9a-f]{2})\1\1$/i;
+
 /** Older package ids remapped so stored preferences keep working. */
 export const legacyThemePackageAliases: Record<string, ThemePackageId> = {
   ocean: 'deepsea',
@@ -233,6 +245,9 @@ function accentPackage(id: ThemePackageId, light: string, dark: string): ThemePa
 
 export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
   black: accentPackage('black', '#171717', '#ededed'),
+  red: accentPackage('red', '#a6362b', '#fca499'),
+  yellow: accentPackage('yellow', '#805e00', '#f2d671'),
+  purple: accentPackage('purple', '#6d28b6', '#c6a0ff'),
   amber: accentPackage('amber', '#b45309', '#fbbf24'),
   cyan: accentPackage('cyan', '#0e7490', '#22d3ee'),
   pink: accentPackage('pink', '#be185d', '#f472b6'),
@@ -389,7 +404,7 @@ export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
   )
 };
 
-export const defaultThemePackageId: ThemePackageId = 'deepsea';
+export const defaultThemePackageId: ThemePackageId = 'black';
 
 export const defaultThemePalette: ThemePalette = themePackagePalette(defaultThemePackageId);
 
@@ -602,7 +617,7 @@ export function deriveSemanticScale(
   resolvedMode: ResolvedThemeMode,
   surface: ThemeSurfaceTokens
 ): ThemeSemanticScale {
-  if (/^#([0-9a-f]{2})\1\1$/i.test(base)) {
+  if (grayscaleHex.test(base)) {
     return resolvedMode === 'dark'
       ? {
           base,
@@ -724,6 +739,9 @@ function buildCssVars(
     roles.map((role) => [role, deriveSemanticScale(lockedBases[role], resolvedMode, surfaces)])
   ) as Record<ThemeSemanticRole, ThemeSemanticScale>;
   const dangerScale = deriveSemanticScale(fixedDangerBase[resolvedMode], resolvedMode, surfaces);
+  const tagScale = grayscaleHex.test(normalizeCustomThemeColor(scales.primary.base))
+    ? deriveSemanticScale(monochromeTagBase[resolvedMode], resolvedMode, surfaces)
+    : scales.primary;
 
   const softAlpha = resolvedMode === 'dark' ? 0.16 : 0.11;
   const accentAlpha = resolvedMode === 'dark' ? 0.2 : 0.13;
@@ -737,6 +755,10 @@ function buildCssVars(
     '--keeco-color-primary-border': scales.primary.border,
     '--keeco-color-primary-on-soft': scales.primary.onSoft,
     '--keeco-color-primary-muted': scales.primary.muted,
+    '--keeco-color-tag': tagScale.base,
+    '--keeco-color-on-tag': themeForeground(tagScale.base),
+    '--keeco-color-tag-soft': tagScale.soft,
+    '--keeco-color-tag-on-soft': tagScale.onSoft,
     '--keeco-color-info': scales.info.base,
     '--keeco-color-info-hover': scales.info.hover,
     '--keeco-color-info-active': scales.info.active,

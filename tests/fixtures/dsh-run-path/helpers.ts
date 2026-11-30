@@ -170,7 +170,7 @@ export interface CorrelationRow {
   receiptRecordedAt?: string;
   receipt?: DispatchReceipt;
   /**
-   * The attempt id the RECEIPT write carried (F03.3): one dispatch mints one
+   * The attempt id the RECEIPT write carried: one dispatch mints one
    * attempt id before the intent and reuses it at the receipt — a value
    * differing from `attemptId` is exactly the reminted-at-receipt defect.
    */
@@ -178,7 +178,7 @@ export interface CorrelationRow {
 }
 
 /**
- * The run-row facts the atomic claim decides on (F02.1): the ledger status
+ * The run-row facts the atomic claim decides on: the ledger status
  * and the sealed composition publication. Tests seed these the way an
  * entry's durable accept leaves them — pending with a null seal is the
  * 'legacy-or-bridge' route the API's store produces for fresh submissions.
@@ -269,7 +269,7 @@ export class MemoryRunLedger implements RunLedgerPort {
   /** Ordered trace shared with the scripted client: begin:new < provider < receipt. */
   readonly events: string[] = [];
   /**
-   * Renewals that a released or re-fenced claim REFUSED (P06/F07): the S04
+   * Renewals that a released or re-fenced claim REFUSED: the S04
    * suites poll this to observe lease-loss convergence while a start() is
    * still inside its preparing phase (no run object exists yet to read
    * holdState() from).
@@ -298,11 +298,11 @@ export class MemoryRunLedger implements RunLedgerPort {
   >();
   private readonly correlations = new Map<string, CorrelationRow>();
   private readonly inputs = new Map<string, FixtureInputRow>();
-  /** Per-run monotonic input order — assigned at record time (P05). */
+  /** Per-run monotonic input order — assigned at record time. */
   private readonly inputSeqByRun = new Map<string, number>();
   private readonly runToSession = new Map<string, string>();
   private readonly runs = new Map<string, MemoryRunFacts>();
-  /** Optional run-status probe (P11/V94); null allows every dispatch. */
+  /** Optional run-status probe; null allows every dispatch. */
   private readonly runStatusOf: ((runId: string) => string | undefined) | null;
 
   constructor(
@@ -352,7 +352,7 @@ export class MemoryRunLedger implements RunLedgerPort {
       : undefined;
   }
 
-  /** Seed one run row exactly as a durable accept leaves it (F02.1). */
+  /** Seed one run row exactly as a durable accept leaves it. */
   seedRun(runId: string, facts: Partial<MemoryRunFacts> = {}): void {
     this.runs.set(runId, {
       status: facts.status ?? 'pending',
@@ -486,7 +486,7 @@ export class MemoryRunLedger implements RunLedgerPort {
       // same monotonic run event tail the UI reads.
       this.events.push(`run:started:${record.runId}`);
     }
-    // The dead holder's unsettled intents are unknowable, not retryable (F02.6).
+    // The dead holder's unsettled intents are unknowable, not retryable.
     for (const row of this.correlations.values()) {
       if (
         row.runId === record.runId &&
@@ -1301,7 +1301,7 @@ export class MemorySessionPersistence extends SessionPersistence {
     const row: StoredSessionRow = {
       header: meta,
       inheritedEventCount: (options?.inheritedEventCount ?? 0) as SessionLogOffset,
-      // The ONE physical stored log (P06): the ledger's accept transaction
+      // The ONE physical stored log: the ledger's accept transaction
       // and this backend read and write the same event array, exactly as
       // PgSessionPersistence and PgRunLedgerPort share agent_session_logs.
       events: this.table.ensure(key),

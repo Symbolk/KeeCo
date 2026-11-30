@@ -103,7 +103,7 @@ export {
 export type { CompositionPatch } from './compose.js';
 
 // Deterministic first-party code archives shared by the API stager and the
-// CLI Worker, so both roles derive identical digests for the same pins (B01).
+// CLI Worker, so both roles derive identical digests for the same pins.
 export {
   buildCodeArchive,
   decodeCodeArchive,

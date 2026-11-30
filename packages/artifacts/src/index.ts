@@ -18,7 +18,7 @@ export { InMemoryArtifactMetaStore } from './memory.js';
 export { PgArtifactMetaStore } from './pg.js';
 export { SqliteArtifactMetaStore } from './sqlite.js';
 export { ArtifactService, type ArtifactLimits } from './service.js';
-// Stage A reference protection (A03): retain/release lifecycle that keeps
+// Stage A reference protection: retain/release lifecycle that keeps
 // artifact bytes alive while Sessions/Runs still reference them.
 export * from './references.js';
 export { SqliteArtifactReferenceIndex } from './references-sqlite.js';

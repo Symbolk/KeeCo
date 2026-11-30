@@ -111,7 +111,7 @@ describe('in-flight delegation run budget extension (R08, SQLite)', () => {
     inbox = new SqliteDelegationInboxStore(database);
     await inbox.initialize();
     // Every order seals 'resv-08' — reserved by the initiator side under
-    // the deterministic identity before the wire (R16/R24).
+    // the deterministic identity before the wire.
     budget = new MemoryBudgetReservations();
     expect(
       await budget.reserve({

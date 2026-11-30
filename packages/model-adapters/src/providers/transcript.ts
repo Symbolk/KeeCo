@@ -86,7 +86,7 @@ export function openAiToolNameRestorer(
 }
 
 /**
- * Verified skill instructions (E01 round-5) joined into one system document —
+ * Verified skill instructions joined into one system document —
  * null when the call pinned no skills. Adapters place this in their
  * provider's system channel; the documents themselves are digest-verified
  * upstream and must not be reworded here.

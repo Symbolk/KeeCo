@@ -21,7 +21,7 @@ import { testHost } from './host.js';
 
 // The theme loop ports the legacy per-theme matrix case (native layouts keep
 // text, notes and editable styles). The legacy CLI compose roundtrip inside
-// this case is excluded — it belongs to the host adapter (P14-5b).
+// this case is excluded — it belongs to the host adapter.
 const LAYOUT_BULLETS: Record<string, string[]> = {
   cover: ['主持人持续推进', '智能体按能力分工', '交付附带可核验证据'],
   hero: ['战略聚焦', '增长路径', '组织协同'],

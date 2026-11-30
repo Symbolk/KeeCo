@@ -1,5 +1,5 @@
 /**
- * Playwright provider (WP05) — implements the WP02 Provider port for the
+ * Playwright provider — implements the WP02 Provider port for the
  * browser family on an isolated, pinned Chromium.
  *
  * Session model: one live browser session per resource. `open` on a resource
@@ -8,13 +8,13 @@
  * Envelope validation at act/observe time checks the binding's activation
  * generation against the generation the service recorded after provision —
  * an envelope from a replaced activation refuses as a replaced target, and
- * stale element refs fail resolution organically anyway (A06).
+ * stale element refs fail resolution organically anyway.
  *
- * Attach mode (§10.3, WP09): `launchMode: 'attach'` connects to a
+ * Attach mode: `launchMode: 'attach'` connects to a
  * HOST-REGISTERED CDP endpoint (config), creates one owned tab in that
  * browser, and never egress-filters or traces the shared context. Closing an
  * attached session detaches (our tab + disconnect); the user's browser
- * process and their other tabs survive (A16).
+ * process and their other tabs survive.
  */
 
 import { existsSync } from 'node:fs';
@@ -91,7 +91,7 @@ export interface PlaywrightProviderOptions {
   readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   readonly launch: LaunchOptions;
   readonly attachments: OwnedAttachmentPort;
-  /** Host-registered attach endpoints (§10.3); empty/omitted = attach off. */
+  /** Host-registered attach endpoints; empty/omitted = attach off. */
   readonly attach?: AttachOptions;
 }
 
@@ -120,7 +120,7 @@ interface DriverSession {
   resizing?: { page: Page; done: Promise<void> };
 }
 
-/** Live-session lifecycle the frame source subscribes to (§12.1). */
+/** Live-session lifecycle the frame source subscribes to. */
 export type SessionChange = { resourceId: string; kind: 'started' | 'stopped' };
 
 export class PlaywrightProvider implements BrowserDriverProvider {
@@ -298,9 +298,9 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         })
         .catch(() => {});
     });
-    // Unexpected-death wiring (WP09 step 3): when OUR tab is closed or the
+    // Unexpected-death wiring: when OUR tab is closed or the
     // browser/context under it vanishes, the session dies NOW — element refs
-    // and revisions are invalid (A06), the frame source hears 'stopped', and
+    // and revisions are invalid, the frame source hears 'stopped', and
     // every later call refuses honestly instead of driving a dead target.
     // Normal close()/restart paths delete the map entry first, so this guard
     // never double-emits on our own disposal.
@@ -333,7 +333,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     };
   }
 
-  /** Host-registered attach refs (§10.3); models quote these, never URLs. */
+  /** Host-registered attach refs; models quote these, never URLs. */
   registeredAttachRefs(): string[] {
     return (this.options.attach?.endpoints ?? []).map((endpoint) => endpoint.ref);
   }
@@ -534,7 +534,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     // Pre-flight refusals are receipts, not throws: the action never reached
     // a browser, so the effect is honestly 'none' and the operation settles
     // through the ledger. A THROWN error stays reserved for the crash window
-    // the recovery scan owns (A09) — mid-execution driver failures inside
+    // the recovery scan owns — mid-execution driver failures inside
     // executeAction already return outcomes instead of throwing.
     const driver = this.sessions.get(envelope.binding.resourceId);
     if (!driver)
@@ -945,7 +945,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const results: DownloadOutcome[] = [];
     const keep: Download[] = [];
     // stageDownload bounded-waits for settle and refuses pending downloads —
-    // an incomplete download is never delivered as an artifact (A13).
+    // an incomplete download is never delivered as an artifact.
     for (const download of driver.downloadQueue) {
       const outcome = await stageDownload({
         download,

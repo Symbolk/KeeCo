@@ -182,13 +182,6 @@ try {
   await page.screenshot({ path: join(evidence, 'general-light.png') });
   report.checks.push('legacy appearance URL opens general settings in the native desktop');
   assert.equal(await page.getByRole('navigation', { name: '设置分类' }).count(), 0);
-  assert.equal(
-    await page
-      .getByRole('navigation', { name: '主导航' })
-      .getByRole('link', { name: '能力与授权' })
-      .getAttribute('href'),
-    '/authorizations'
-  );
   for (const name of ['语音输入', '性能与存储']) {
     assert.equal((await page.getByRole('region', { name, exact: true }).count()) > 0, true);
   }
@@ -259,11 +252,10 @@ try {
     await page.getByRole('heading', { name: '设置', exact: true }).waitFor();
     assert.equal(await page.getByRole('navigation', { name: '设置分类' }).count(), 0);
   }
-  await page.goto(origin + '/settings?section=authorizations');
-  await page.waitForURL(origin + '/authorizations');
-  await page.getByRole('main', { name: '能力与授权' }).waitFor();
-  await page.screenshot({ path: join(evidence, 'authorizations.png') });
-  report.checks.push('legacy authorization URL redirects to its independent application page');
+  await page.goto(origin + '/permission-control');
+  await page.getByRole('heading', { name: '权限许可', exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'permission-activity.png') });
+  report.checks.push('permission activity opens from its own route');
   await page.goto(origin + '/settings?section=general');
   await choose('字体大小', '大 · 16 px');
   await choose('字体', '宋体');

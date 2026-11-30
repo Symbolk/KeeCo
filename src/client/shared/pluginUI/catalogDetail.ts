@@ -8,6 +8,9 @@ import type { ReactNode } from 'react';
 export interface PluginDetailSection {
   key: string;
   label?: ReactNode;
+  action?: ReactNode;
+  /** Supplementary reading can be opened in place below the task controls. */
+  collapsible?: boolean;
   children: ReactNode;
 }
 
@@ -19,7 +22,7 @@ export interface PluginDetailMenuLink {
 }
 
 type Declaration = Extract<PluginDeclaration, { specVersion: '1.1' }>;
-export type CatalogPlatformState = 'active' | 'failed' | 'unavailable';
+export type CatalogPlatformState = 'active' | 'failed' | 'unavailable' | 'installed_disabled';
 
 /** Read-only catalog and installation facts for a shipped plugin's detail view. */
 export interface CatalogDetailContext {
@@ -27,6 +30,7 @@ export interface CatalogDetailContext {
     packageKey: string;
     hostKey?: string;
     platformState?: CatalogPlatformState;
+    runtimeControl?: { active: boolean };
     builtin?: string;
     digest: string;
     hostRequirement?: string;
@@ -52,6 +56,7 @@ export interface CatalogDetailContext {
 
 export interface CatalogDetailContribution {
   hideActiveBadges?: boolean;
+  hideSkills?: boolean;
   accountLayout?: boolean;
   description?: string;
   accounts?: ReactNode;

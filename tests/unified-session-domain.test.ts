@@ -4,7 +4,7 @@
  * role gating, stop-epoch CAS semantics, input status machine and the
  * one-live-root rule — no database required.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
+ * WRITTEN, NOT RUN — the unified verification phase executes these.
  */
 import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';

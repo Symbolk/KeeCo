@@ -168,6 +168,24 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
       const owner = b.owner;
       if (execution) {
         await writeFile(join(b.directory, 'project', 'numbers.json'), JSON.stringify(values));
+        const capabilities = (
+          await b.runtime.app.inject({
+            method: 'GET',
+            url: '/api/v1/account/permission-activity',
+            headers: b.headers
+          })
+        ).json().capabilities;
+        const ids = [
+          'tools.load',
+          'agent.result',
+          'agent.plan',
+          'agent.finish',
+          'project.files.list',
+          'project.files.read',
+          'project.files.edit'
+        ];
+        const selected = capabilities.filter((item: { id: string }) => ids.includes(item.id));
+        expect(selected).toHaveLength(ids.length);
         const draft = await b.post('/api/v1/session-drafts', {});
         const source = await b.post('/api/v1/session-inputs', {
           submissionToken: draft.json().submissionToken,

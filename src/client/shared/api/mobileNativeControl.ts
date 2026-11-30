@@ -37,6 +37,22 @@ export async function mobileNativeControlResponse(
   const permission = /^\/api\/v1\/genui\/runs\/([^/]+)\/permissions\/([^/]+)$/u.exec(path);
   const projectMemory = /^\/api\/v1\/projects\/([^/]+)\/memory$/u.exec(path);
   const memoryCall = /^\/api\/v1\/sessions\/([^/]+)\/memory-calls\/([^/]+)$/u.exec(path);
+  const json = (status: number, result: unknown) =>
+    new Response(JSON.stringify(result), {
+      status,
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+    });
+  if (
+    (method === 'POST' &&
+      /^\/api\/v1\/account\/(?:capability-settings(?:\/(?:mode|batch))?|capability-authorizations(?:\/[^/]+\/revoke)?)$/u.test(
+        path
+      )) ||
+    (method === 'GET' && /^\/api\/v1\/account\/capability-authorizations$/u.test(path)) ||
+    (method === 'GET' &&
+      /^\/api\/v1\/runs\/[^/]+\/approvals\/[^/]+\/persistent-offer$/u.test(path)) ||
+    (method === 'POST' && /^\/api\/v1\/runs\/[^/]+\/approvals\/[^/]+\/remember$/u.test(path))
+  )
+    return json(410, { error: { code: 'capability_settings_retired' } });
   if (projectMemory && (method === 'GET' || method === 'POST')) {
     operation = method === 'GET' ? 'memory.document.get' : 'memory.document.save';
     const scope = { kind: 'project', id: decodeURIComponent(projectMemory[1]!) };
@@ -81,15 +97,11 @@ export async function mobileNativeControlResponse(
       sessionId: decodeURIComponent(memoryCall[1]!),
       itemId: decodeURIComponent(memoryCall[2]!)
     };
-  } else if (path === '/api/v1/account/capability-authorizations' && method === 'GET') {
-    operation = 'capability.authorizations.list';
-    payload = query?.get('executorKey') ? { executorKey: query.get('executorKey') } : {};
-  } else if (path === '/api/v1/account/capability-settings/mode' && method === 'POST') {
-    operation = 'capability.mode.set';
-    payload = object;
-  } else if (path === '/api/v1/account/capability-settings/batch' && method === 'POST') {
-    operation = 'capability.settings.batch';
-    payload = object;
+  } else if (path === '/api/v1/account/permission-activity' && method === 'GET') {
+    operation = 'permission.activity.list';
+    const executorKey = query?.get('executorKey');
+    const scope = query?.get('scope');
+    payload = { ...(executorKey ? { executorKey } : {}), ...(scope ? { scope } : {}) };
   } else if (account && (method === 'GET' || method === 'POST')) {
     operation =
       method === 'GET' ? 'decision.account.preferences.get' : 'decision.account.preferences.set';
@@ -117,21 +129,13 @@ export async function mobileNativeControlResponse(
       callId: decodeURIComponent(match[2]!)
     };
   } else if (
-    method === 'GET' &&
-    /^\/api\/v1\/runs\/[^/]+\/approvals\/[^/]+\/persistent-offer$/u.test(path)
+    (method === 'GET' || method === 'POST') &&
+    /^\/api\/v1\/runs\/[^/]+\/approvals\/[^/]+\/task-authorization$/u.test(path)
   ) {
     // This host implements single-call approval, with no durable permission offer owner.
-    return new Response(JSON.stringify({ error: { code: 'NOT_FOUND' } }), {
-      status: 404,
-      headers: { 'content-type': 'application/json' }
-    });
+    return json(404, { error: { code: 'NOT_FOUND' } });
   }
   if (!operation) return null;
-  const json = (status: number, result: unknown) =>
-    new Response(JSON.stringify(result), {
-      status,
-      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
-    });
   const valid = payloadSchemas[operation].safeParse(payload);
   if (!valid.success)
     return json(400, {

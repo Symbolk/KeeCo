@@ -29,7 +29,7 @@ import type {
 } from '@keeco/interaction-contracts';
 
 /**
- * WP06 client contract (A25/A07/A27/A28) — form-independent semantics:
+ * WP06 client contract — form-independent semantics:
  * identical facts project identically for web/desktop/mobile/cli; input
  * maps to the SAME SemanticAction union the model uses; IME composition
  * never leaks pinyin; resync discards queued input instead of replaying it;

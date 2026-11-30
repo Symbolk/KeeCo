@@ -64,7 +64,13 @@ const catalog = z
       catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish()
     })
   )
-  .max(10000);
+  .max(10_000);
+const catalogResponse = z.union([
+  catalog,
+  z
+    .object({ items: catalog, total: z.number().int().nonnegative() })
+    .transform(({ items }) => items)
+]);
 export const capabilitySubmission = z.strictObject({
   expectedPublisherId: z.uuid(),
   expectedTeamId: z.uuid().optional(),
@@ -226,7 +232,7 @@ export class LinkeeCommunity {
     });
     try {
       const { data, site } = await this.catalogRequest(actor, '/api/capabilities', query);
-      return catalog
+      return catalogResponse
         .parse(data)
         .filter((item) =>
           category === 'agents'

@@ -411,7 +411,7 @@ try {
 
   // --- 5. Rotation. The production rotate route presents the stored device
   // key as its Bearer proof; the target's credential twin accepts a non-`acs_`
-  // Bearer (A01, 2026-10-18). A 200 that advances the generation is the
+  // Bearer. A 200 that advances the generation is the
   // REQUIRED answer now; a 401 is a real regression, never a blocked phase.
   const rotation = await request(
     source,

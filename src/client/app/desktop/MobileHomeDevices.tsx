@@ -42,6 +42,7 @@ export function MobileHomeDevices({
   };
   const trigger = (
     <Button
+      type={variant === 'sidebar' ? 'text' : undefined}
       ref={triggerRef}
       htmlType="button"
       className={variant === 'sidebar' ? 'session-device-trigger' : 'mobile-device-trigger'}

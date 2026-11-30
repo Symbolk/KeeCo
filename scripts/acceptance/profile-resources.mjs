@@ -259,28 +259,15 @@ try {
       '/profile',
       '/profile/devices',
       '/profile/connections',
-      '/authorizations',
+      '/permission-control',
       '/settings',
       '/files'
     ]) {
       await smoke.goto(`${origin}${route}`, { waitUntil: 'networkidle' });
       assert.equal(await smoke.locator('vite-error-overlay').count(), 0);
-      if (route === '/authorizations') {
-        await smoke.locator('.cap-row-name').first().click();
-        await smoke.getByRole('dialog').waitFor();
-        await smoke
-          .getByRole('dialog')
-          .getByRole('button', { name: /^(Close|关闭)$/ })
-          .click();
-        await smoke.getByRole('dialog').waitFor({ state: 'hidden' });
-        await smoke
-          .locator('.cap-bulk-control [role="switch"][aria-checked="false"]:not([disabled])')
-          .first()
-          .click();
-        const batchDialog = smoke.getByRole('dialog', { name: '确认批量授权' });
-        await batchDialog.waitFor();
-        await batchDialog.getByRole('button', { name: '取消', exact: true }).click();
-        await batchDialog.waitFor({ state: 'hidden' });
+      if (route === '/permission-control') {
+        await smoke.getByRole('tab', { name: '记录', exact: true }).click();
+        await smoke.getByRole('tabpanel', { name: '记录', exact: true }).waitFor();
       }
     }
   }

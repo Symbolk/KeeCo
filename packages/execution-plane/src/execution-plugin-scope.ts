@@ -17,7 +17,7 @@ import {
  * Boundary honesty: this scope owns COMPOSITION and LIFECYCLE only. Durable
  * resource owners (Office compute host, installed-MCP owners) keep owning
  * their resources; the effect receipt proves the per-execution surface was
- * torn down, and a failed release is a visible event (F4), never a silent
+ * torn down, and a failed release is a visible event, never a silent
  * one. Authorization still comes from the sealed binding and the binding
  * authority — the scope adds no second authority.
  */

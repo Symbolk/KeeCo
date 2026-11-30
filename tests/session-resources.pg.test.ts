@@ -11,7 +11,7 @@ import { GenuiSurfaces } from '@keeco/genui';
  * resource half — bytes stay in the artifacts/document authorities; only
  * (resource_id, version_ref) relations land here.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { existsSync } from 'node:fs';

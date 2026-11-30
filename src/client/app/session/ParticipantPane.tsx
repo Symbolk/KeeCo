@@ -148,8 +148,7 @@ export default function ParticipantPane({
       )}
       {allowNotes &&
         members &&
-        ((viewer?.kind === 'local-owner' && !hasMobileNativeCarrier()) ||
-          members.filter((m) => m.status === 'active').length > 1) &&
+        (!hasMobileNativeCarrier() || members.filter((m) => m.status === 'active').length > 1) &&
         (role === 'owner' || role === 'editor') &&
         typeof policyRevision === 'number' && (
           <SessionMemberNote

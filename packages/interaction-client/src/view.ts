@@ -1,14 +1,14 @@
 /**
- * View negotiation (WP06, design §3.4/§12.1) — client side, pure.
+ * View negotiation — client side, pure.
  *
  * A view session is PRESENTATION: which transport carries live frames to this
  * client and which presentation-only features it may use. Negotiation can
- * never widen authority (A25): the same grants produce the same effective
+ * never widen authority: the same grants produce the same effective
  * capabilities for web, desktop, mobile and cli — only the transport choice
  * and presentation features differ, because those describe what the client
  * can render, not what it is allowed to do. Watching is also NOT input: a
  * view ticket admits frames to an audience; the control channel checks the
- * controller lease separately (A19) — that split lives in the server gateway,
+ * controller lease separately — that split lives in the server gateway,
  * the types here are what a client holds.
  */
 
@@ -121,7 +121,7 @@ export function negotiateView(input: ViewNegotiationInput): ViewNegotiationOutco
   }
   // A client that cannot render images (or one whose only common transport is
   // 'none') still negotiates — it gets the text-only transport precisely, not
-  // a refusal: text states and step cards remain fully usable (A28).
+  // a refusal: text states and step cards remain fully usable.
   const renderable = candidates.filter((transport) => transport !== 'none');
   const transport: ViewTransport =
     presentation.rendersImages && renderable.length > 0 ? renderable[0]! : 'none';

@@ -27,7 +27,7 @@ import {
  * stream); every diagnostic goes to the caller-provided bounded, redacted
  * stderr sink. Admission is REQUIRED — a stdio connection without a
  * host-minted admission handle is refused; a local process is not a
- * principal by itself (C4).
+ * principal by itself.
  */
 
 export interface AcpServeConfigInput {

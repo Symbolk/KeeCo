@@ -237,7 +237,7 @@ describe('execution: personal local delegation actual bills (R21 model usage →
     const pendingAfter = await budget.pending(100);
     expect(pendingAfter.some((row) => row.id === 'resv-bill')).toBe(false);
     // The adjustment keeps BOTH halves on record: settled-conservative vs
-    // actual, delta auditable forever (R21).
+    // actual, delta auditable forever.
     const adjustment = await usage.adjustmentFor('tenant-9', 'resv-bill');
     expect(adjustment).toMatchObject({
       budgetReference: 'resv-bill',

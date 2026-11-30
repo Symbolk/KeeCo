@@ -11,7 +11,7 @@ import type {
  * MCP server descriptor parser (legacy `pluginruntime` descriptor codec
  * shape). Static classification only. Fail-closed transport rule: a
  * `command`/stdio descriptor asks this process to spawn a local executable —
- * that is the isolated host's job (P07), so it blocks here. Remote (`url`)
+ * that is the isolated host's job, so it blocks here. Remote (`url`)
  * descriptors are classifiable; their tools map to capabilities, with any
  * effect token outside the contracts enum recorded as 'external-unknown'.
  * Environment values are NEVER recorded — only key names (secret hygiene).

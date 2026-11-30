@@ -193,41 +193,28 @@
   padding: 0;
   background: var(--keeco-color-bg-container);
 }
-.memory-core .plugin-personal-account {
-  padding: var(--keeco-space-3) var(--keeco-space-4);
-}
-.memory-core .plugin-personal-account,
-.memory-setting-card {
+.memory-core .plugin-account-box > :is(.plugin-personal-account, .memory-setting-row) {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
   box-sizing: border-box;
   min-width: 0;
   min-height: 68px;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
 }
 .memory-core .plugin-account-identity {
   padding-block: 0;
 }
-.memory-core .plugin-connection-icon,
-.memory-setting-icon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
+.memory-core .plugin-connection-icon {
   width: 36px;
   height: 36px;
   border-radius: var(--keeco-radius-md);
 }
-.memory-setting-icon {
+button.memory-setting-row .plugin-connection-icon {
   color: var(--keeco-color-text-secondary);
   background: var(--keeco-color-bg-fill);
 }
-.memory-library-entry .memory-setting-icon {
-  color: var(--keeco-color-primary-on-soft);
-  background: var(--keeco-color-primary-soft);
-}
 .memory-service-meta,
-.memory-core-controls,
-.memory-setting-label,
 .memory-open-action {
   display: flex;
   align-items: center;
@@ -253,33 +240,25 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.memory-core-controls {
-  gap: var(--keeco-space-2);
-}
-.memory-setting-card {
-  width: 100%;
-  justify-content: space-between;
+.memory-core .plugin-account-box > .memory-setting-row {
+  flex-direction: row;
+  line-height: inherit;
   text-align: start;
   text-decoration: none;
-  cursor: pointer;
 }
-.memory-setting-label {
-  min-width: 0;
-  gap: var(--keeco-space-3);
+.memory-core .memory-library-entry:hover {
+  background: var(--keeco-color-bg-fill);
 }
-.memory-setting-copy {
-  display: grid;
-  gap: var(--keeco-space-1);
-  overflow-wrap: anywhere;
+.memory-core .memory-setting-row:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
 }
-.memory-setting-copy strong,
 .memory-address-form label,
 .memory-dialog-section h3 {
   font-size: var(--keeco-font-label);
   font-weight: var(--keeco-weight-medium);
   color: var(--keeco-color-text-heading);
 }
-.memory-setting-copy small,
 .memory-dialog-section small,
 .memory-address-form > p,
 .memory-dialog-section > p {
@@ -292,7 +271,7 @@
   color: var(--keeco-color-primary-on-soft);
   font-size: var(--keeco-font-label);
 }
-.memory-setting-card > svg {
+.memory-setting-row > svg {
   flex: none;
 }
 .memory-core .plugin-account-box > [role='alert'] {
@@ -330,10 +309,6 @@
 .memory-dialog-section h3,
 .memory-dialog-section > p {
   margin: 0;
-}
-.memory-address-form > button {
-  justify-self: end;
-  margin-top: var(--keeco-space-2);
 }
 .memory-dialog-section {
   padding-top: var(--keeco-space-4);
@@ -380,6 +355,63 @@
   margin-inline-start: auto;
   color: var(--keeco-color-primary-on-soft);
 }
+.memory-dialog-section li .memory-configured-service {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  justify-content: stretch;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+}
+.memory-dialog-section li .memory-configured-service:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+.memory-dialog-section li .memory-configured-service:disabled {
+  cursor: default;
+  opacity: 0.55;
+  background: transparent;
+}
+.memory-configured-service-icon {
+  display: grid;
+  place-items: center;
+  inline-size: var(--keeco-space-8);
+  block-size: var(--keeco-space-8);
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+.memory-configured-service-identity {
+  display: grid;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+  line-height: 1.3;
+}
+.memory-configured-service-identity small {
+  font-weight: var(--keeco-weight-regular);
+}
+.memory-configured-service-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.memory-configured-service-status::before {
+  content: '';
+  flex: none;
+  inline-size: var(--keeco-space-1);
+  block-size: var(--keeco-space-1);
+  border-radius: 50%;
+  background: currentColor;
+}
+.memory-configured-service-status[data-connected='true']::before {
+  background: var(--keeco-color-success);
+}
+.memory-dialog-section li .memory-configured-service > svg {
+  color: var(--keeco-color-text-secondary);
+}
 .memory-management-dialog .mcp-drawer-sharing {
   height: auto;
 }
@@ -392,7 +424,7 @@
   padding: var(--keeco-space-4) 0 0;
 }
 @container (max-width: 32rem) {
-  .memory-core .plugin-personal-account {
+  .memory-core .plugin-account-box > :is(.plugin-personal-account, .memory-setting-row) {
     padding-inline: var(--keeco-space-3);
   }
   .memory-service-meta code {

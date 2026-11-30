@@ -1,10 +1,10 @@
 /**
- * R07 (§27.2) migration 0149: the `content_digest` column seals the installed
+ * R07 migration 0149: the `content_digest` column seals the installed
  * content identity beside the import digest on `plugin_packages`. `digest`
  * stays the manifest identity the dependency lock pins; `content_digest`
  * addresses the immutable tree in the harness package store and is written at
  * content-install time via `sealContentDigest`. WRITTEN, NOT RUN — the
- * unified verification phase (§20) executes these against a throwaway schema
+ * unified verification phase executes these against a throwaway schema
  * (skipped silently without .local/test-database.yaml).
  */
 import { existsSync } from 'node:fs';

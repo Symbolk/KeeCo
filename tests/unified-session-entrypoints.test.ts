@@ -17,7 +17,7 @@
  * aliases on the same shared core. No collaborations row is ever written.
  * Automations are by-design session-less background tasks.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';

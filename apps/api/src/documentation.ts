@@ -1,19 +1,18 @@
 import staticFiles from '@fastify/static';
 import { realpath, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import type { FastifyInstance } from 'fastify';
-import type { SessionGuard } from './session-auth.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /** Documentation is a separate authenticated site, never a product SPA fallback. */
 export async function registerDocumentation(
   app: FastifyInstance,
   directory: string,
-  guard: SessionGuard | null
+  authenticate: (request: FastifyRequest, reply: FastifyReply) => boolean | Promise<boolean>
 ): Promise<void> {
   await app.register(async (docs) => {
     docs.addHook('onRequest', async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
-      if (!guard) {
+      if (!(await authenticate(request, reply)) && !reply.sent) {
         return reply.code(401).send({
           error: {
             code: 'AUTHENTICATION_REQUIRED',
@@ -22,7 +21,6 @@ export async function registerDocumentation(
           }
         });
       }
-      await guard.require(request, reply);
     });
     await docs.register(staticFiles, {
       root: directory,

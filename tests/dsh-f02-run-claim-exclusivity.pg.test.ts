@@ -1,6 +1,6 @@
 /**
- * F02 (§28): cross-process run-claim exclusivity on the REAL PostgreSQL
- * ledger. WRITTEN, NOT RUN — the unified verification phase (§28.10) executes
+ * F02: cross-process run-claim exclusivity on the REAL PostgreSQL
+ * ledger. WRITTEN, NOT RUN — the unified verification phase executes
  * these against `.local/test-database.yaml` (skips silently without it, the
  * repo convention for *.pg.test.ts).
  *
@@ -1112,7 +1112,7 @@ describe.skipIf(!existsSync(configPath))('F02 run-claim exclusivity (PostgreSQL)
       { leaseMs: 30_000 }
     );
     if (!claim.claimed) throw new Error('f02: settle claim failed');
-    // No receipts at all: idle quiescence is NOT success (R01.4/R04.8).
+    // No receipts at all: idle quiescence is NOT success.
     await expect(
       ledger.settleBridgedRun(submitted.run.id, {
         output: null,

@@ -41,7 +41,7 @@ import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';
 // (R16/R24); production wires exactly this port (local-entry budget seam).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
 
-// SQLite has no server clock — the host epoch IS the ledger clock (T09), so
+// SQLite has no server clock — the host epoch IS the ledger clock, so
 // the whole two-facade loop runs on one mutable epoch.
 const T0 = new Date();
 const BINDING: SessionRunBindingPort = {
@@ -252,7 +252,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
     const runId = (await target.readReceipt('tenant-a', 'delegation:del_i1'))?.runId;
     expect(runId).toBeTruthy();
     // Crash-before-accept replay: the SAME sealed order re-sends with the
-    // same key, seq and digest — the target answers the SAME run (R01).
+    // same key, seq and digest — the target answers the SAME run.
     await delegations.setDelegationState(SCOPE, 'sess_i', 'del_i1', 'pending', new Date(nowMs));
     await initiator.reconcile(SCOPE, 'sess_i', 10);
     expect(sentOrders).toHaveLength(2);
@@ -367,7 +367,7 @@ describe('remote delegation initiator (SQLite, full loop)', () => {
     });
     expect(sent.status).toBe('dispatched');
     // The outbox sealed the envelope VERBATIM and DERIVED its digest — a
-    // re-send (R01) carries the same bytes and the same derived digest.
+    // re-send carries the same bytes and the same derived digest.
     const order = await outbox.getOrder('tenant-a', 'delegation:del_i1');
     expect(order?.payload.materials).toEqual(envelope);
     expect(order?.payload.materialsDigest).toBe(delegationMaterialsDigest(envelope));

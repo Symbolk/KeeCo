@@ -10,7 +10,7 @@ import { wechatEncrypt, wechatSignature } from '@keeco/plugins/connections/chann
  * plugin (plaintext + encrypted callbacks, binding-code detection, echostr
  * verification, custom-send outbound). This PG test drives the wired stack:
  * fail-closed without rows, the encrypted ingress over the real seam, the
- * live URL-verification echo, the bounded binding boundary (P01 gap), and
+ * live URL-verification echo, the bounded binding boundary, and
  * the honest bounded admission on the unwired identity port.
  */
 

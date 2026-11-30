@@ -376,15 +376,6 @@ try {
     });
     modelId = process.env.ANTHROPIC_MODEL;
   }
-  const caps = await req('/api/v1/account/capability-authorizations');
-  for (const c of caps.capabilities.filter(
-    (c) => c.registered && /^(office\.|office.use$|agent\.)/.test(c.id)
-  ))
-    await req('/api/v1/account/capability-settings', {
-      capability: c.id,
-      enabled: true,
-      revision: c.settingsRevision
-    });
   const catalogPlugins = await req('/api/v1/session-plugins');
   const officePlugin = catalogPlugins.items.find((x) => x.packageKey === 'office' && x.selectable);
   assert.ok(officePlugin?.selection);

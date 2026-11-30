@@ -5,7 +5,7 @@
  * registered as a company-provided device. Membership is the sole
  * entitlement: consumers resolve eligibility by joining the caller's LIVE
  * account memberships, so a left/suspended member or a revoked row drops out
- * of the next resolution with no cache to invalidate (A23). This module owns
+ * of the next resolution with no cache to invalidate. This module owns
  * only the registry rows; who may see them is identity's question and stays
  * at the composition boundary.
  *

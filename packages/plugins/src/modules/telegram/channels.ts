@@ -23,7 +23,7 @@ import {
 } from '@keeco/channels/delivery';
 
 /**
- * Telegram bot channel adapter (P19 batch 39) — a fidelity port of the legacy
+ * Telegram bot channel adapter — a fidelity port of the legacy
  * Go `plugins/builtin/channel/telegram` (handleDecode / handleSend). The
  * Telegram callback contract:
  *
@@ -41,7 +41,7 @@ import {
  *  - binding command `/^\/start(?:@\S+)?\s+([0-9a-fA-F]{4,16})$/` is checked
  *    BEFORE the group/private policy, so a binding code works in group chats
  *    too (legacy order); it returns the legacy binding descriptor — the host
- *    surface reports it bounded (P01 gap), never acknowledged as bound;
+ *    surface reports it bounded, never acknowledged as bound;
  *  - non-private chats without a binding code answer ignored
  *    "group_requires_mention"; empty text answers ignored "empty_message";
  *  - messages use a stable public bot identity, providerTenantId

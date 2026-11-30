@@ -201,7 +201,7 @@ export interface LocalMaintenanceSweepOptions {
 
 interface Snapshot {
   readonly path: string;
-  /** The recovery point: the snapshot file's own mtime (S23). */
+  /** The recovery point: the snapshot file's own mtime. */
   readonly mtimeMs: number;
   /** Completion time recorded by verifiedBackup in the paired manifest. */
   readonly capturedAt: number;
@@ -259,7 +259,7 @@ export class LocalMaintenanceSweep {
    * point before it produces a new one), then kick the boot pass without
    * blocking the caller and arm the tick timer. A scan failure is reported
    * and retried on the next tick; it never aborts host startup — local data
-   * use must not depend on the backup domain (H25).
+   * use must not depend on the backup domain.
    */
   async start(): Promise<void> {
     if (this.started) return;

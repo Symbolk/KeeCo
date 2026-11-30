@@ -83,18 +83,16 @@ export async function decideRunApproval(
   callId: string,
   input: {
     requestDigest: string;
-    decision: 'approved' | 'rejected' | 'remember' | 'task';
+    decision: 'approved' | 'rejected' | 'task';
     offerDigest?: string;
   }
 ): Promise<{ outcome: string }> {
-  if (input.decision === 'remember' || input.decision === 'task') {
+  if (input.decision === 'task') {
     const result = await apiCommand<{ outcome: string }>(
-      `/api/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}/remember`,
+      `/api/v1/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}/task-authorization`,
       {
         requestDigest: input.requestDigest,
-        decision: 'approved',
-        offerDigest: input.offerDigest,
-        taskOnly: input.decision === 'task'
+        offerDigest: input.offerDigest
       }
     );
     window.dispatchEvent(new Event('keeco:authorizations-changed'));

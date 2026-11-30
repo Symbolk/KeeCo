@@ -43,7 +43,9 @@ export function EnterpriseCreatorReviewEntry({
   if (!tenantId) return null;
   return (
     <>
-      <Button onClick={() => setOpen(true)}>创作审核</Button>
+      <Button variant="outlined" onClick={() => setOpen(true)}>
+        创作审核
+      </Button>
       {open && (
         <ReviewInbox
           key={tenantId + kind}

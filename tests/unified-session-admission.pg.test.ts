@@ -5,7 +5,7 @@
  * transaction, dispositions decided against real agent_runs rows, the input
  * evidence state machine, queue claiming, and control idempotency.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * against a throwaway schema; the suite skips silently without
  * .local/test-database.yaml.
  */
@@ -355,7 +355,7 @@ describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
       })
     );
     expect(conflict.outcome).toBe('submission_conflict');
-    // Unknown/expired tokens never land (F06).
+    // Unknown/expired tokens never land.
     expect((await c.admission.accept(acceptInput(newEntityId()))).outcome).toBe('draft_invalid');
     const ttl = await c.admission.createDraft(TENANT, 'u1', -1000, new Date());
     expect((await c.admission.accept(acceptInput(ttl.submissionToken))).outcome).toBe(

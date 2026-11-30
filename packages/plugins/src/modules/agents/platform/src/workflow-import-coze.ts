@@ -13,7 +13,7 @@ import {
 } from './workflow-import.js';
 
 /**
- * Coze canvas import adapter (P12c batch 5b). Faithful port of the legacy Go
+ * Coze canvas import adapter. Faithful port of the legacy Go
  * `integration/source/external/coze` package: the pinned export schema is
  * `coze.canvas/v1`; the only graph that converts directly is exactly one Entry
  * (type "1") with one scalar output, exactly one Exit (type "2") whose single

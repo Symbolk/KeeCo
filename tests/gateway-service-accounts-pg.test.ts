@@ -96,7 +96,7 @@ describePg('P01c PostgreSQL service-account rehearsal', () => {
 
       await pool.query(`INSERT INTO identity_tenants (id, name) VALUES ('${TENANT}', 'P01c Co')`);
       // Legacy world (before 0040): only the reviewed narrow mode may write
-      // projection-only users; a strict store fails loudly on 42P01 (P01b).
+      // projection-only users; a strict store fails loudly on 42P01.
       const legacyUsers = new HistoricalIdentityStore(pool, { preMigrationProjectionWrites: true });
       const users = new HistoricalIdentityStore(pool);
       for (const [id, roles] of [

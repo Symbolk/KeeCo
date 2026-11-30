@@ -1,0 +1,109 @@
+import type { ExecutionBinding } from '@keeco/agent-runtime';
+import { rankSessionCatalog, type SessionCatalogItem } from '@keeco/contracts';
+import { utf8ByteLength } from '@keeco/contracts/utf8';
+import type { AssembledContext } from '@keeco/harness/runtime/context';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { sessionCatalogOwnsTool } from '@keeco/plugins/sessions';
+
+const sections = {
+  skill: 'available_skills',
+  mcp: 'available_mcp_servers',
+  plugin: 'available_plugins'
+} as const;
+
+type Entry = Pick<SessionCatalogItem, 'id' | 'name' | 'description'> & {
+  kind: keyof typeof sections;
+};
+
+export function boundProductSummaries(
+  products: readonly SessionCatalogItem[],
+  binding: Pick<ExecutionBinding, 'tools'>,
+  registered: readonly ToolDefinition[]
+): Entry[] {
+  return products.flatMap((item) => {
+    const { kind, id, name } = item;
+    if ((kind !== 'mcp' && kind !== 'plugin') || item.status !== 'ready') return [];
+    const pins = binding.tools.filter((pin) => sessionCatalogOwnsTool(item, pin));
+    if (!pins.length) return [];
+    let description = item.description;
+    if (kind === 'mcp') {
+      const operations = registered.filter(({ executionPin }) =>
+        pins.some(
+          (pin) =>
+            pin.capability === executionPin?.capability &&
+            executionPin.operation !== undefined &&
+            pin.operations.includes(executionPin.operation)
+        )
+      );
+      if (!operations.length) return [];
+      if (!description.trim() || description.trim().toLowerCase() === name.trim().toLowerCase())
+        description =
+          operations.find((tool) => tool.sideEffect === 'none')?.description ??
+          operations[0]!.description;
+    }
+    return [{ kind, id, name, description }];
+  });
+}
+
+const maxCatalogBytes = 6 * 1024;
+const maxDescriptionCharacters = 96;
+const capabilityGuidance =
+  'If an answer depends on information the user or project already has, check the available capabilities below for a relevant source before searching generic locations or asking where the information is.';
+
+export function capabilityContexts(entries: readonly Entry[], query?: string): AssembledContext[] {
+  const groups = (Object.keys(sections) as Entry['kind'][]).map((kind) => {
+    const tag = sections[kind];
+    const items = [
+      ...new Map(entries.filter((row) => row.kind === kind).map((row) => [row.id, row])).values()
+    ];
+    const occurrences = new Map<string, number>();
+    for (const item of items) {
+      const name = item.name.trim().toLowerCase();
+      occurrences.set(name, (occurrences.get(name) ?? 0) + 1);
+    }
+    const { rows: ranked } = rankSessionCatalog(items, query?.slice(0, 500));
+    const matched = new Set(ranked.map((row) => row.id));
+    const ordered = [
+      ...ranked,
+      ...rankSessionCatalog(items, undefined).rows.filter((row) => !matched.has(row.id))
+    ];
+    const pending = ordered.flatMap((item) => {
+      const name = item.name.trim();
+      const label =
+        name && name.length <= 500 && occurrences.get(name.toLowerCase()) === 1 ? name : item.id;
+      if (!label || label.length > 500) return [];
+      const description = Array.from(item.description.replace(/\s+/g, ' ').trim())
+        .slice(0, maxDescriptionCharacters)
+        .join('');
+      return [JSON.stringify({ name: label, description })];
+    });
+    return { tag, pending, rows: [] as string[] };
+  });
+
+  const loaders = [
+    groups[0]!.pending.length ? 'Read a matching Skill by name with skill.read.' : '',
+    groups.slice(1).some((group) => group.pending.length)
+      ? 'Find a matching MCP service or plugin by name with catalog.search and follow its load action.'
+      : ''
+  ].filter(Boolean);
+  const guidance = [capabilityGuidance, ...loaders].join(' ');
+  let remaining = maxCatalogBytes - utf8ByteLength(guidance) - 2;
+  for (let index = 0; groups.some((group) => index < group.pending.length); index++) {
+    for (const group of groups) {
+      const row = group.pending[index];
+      if (!row) continue;
+      const added = utf8ByteLength(row) + (group.rows.length ? 1 : group.tag.length + 7);
+      if (added > remaining) continue;
+      group.rows.push(row);
+      remaining -= added;
+    }
+  }
+  const catalogs = groups.flatMap(({ tag, rows }) =>
+    rows.length
+      ? [{ name: tag, interpolate: false, text: '{"' + tag + '":[' + rows.join(',') + ']}' }]
+      : []
+  );
+  return catalogs.length
+    ? [{ name: 'session_capabilities', interpolate: false, text: guidance }, ...catalogs]
+    : [];
+}

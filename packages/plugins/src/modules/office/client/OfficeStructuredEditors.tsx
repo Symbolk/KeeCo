@@ -56,6 +56,7 @@ import {
   FileText,
   Italic,
   List,
+  ListTree,
   Bookmark,
   MessageSquarePlus,
   Link2,
@@ -149,6 +150,7 @@ import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
+import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -313,8 +315,17 @@ export function OfficeTextEditor({
   onReferenceSelections,
   focusRequest,
   statusActionsContainer,
-  fitWidth = false
-}: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  fitWidth = false,
+  zoom,
+  onZoom,
+  onFitWidth
+}: Props & {
+  fitWidth?: boolean;
+  statusActionsContainer?: HTMLElement | null;
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  onFitWidth?: () => void;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -332,7 +343,9 @@ export function OfficeTextEditor({
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -1075,7 +1088,48 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  // An existing TOC is a run of at least two consecutive paragraphs that are
+  // only internal hyperlinks — the same shape the engine writes and detects.
+  const hasTableOfContents = (() => {
+    let run = 0;
+    for (const block of blocks) {
+      const entry =
+        block.type === 'paragraph' &&
+        !block.table &&
+        block.outlineLevel === undefined &&
+        !/^Heading[1-6]$/i.test(block.style ?? '') &&
+        Boolean(block.runs?.length) &&
+        block.runs!.every((part) => part.link?.startsWith('#'));
+      run = entry ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  const updateTocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasTableOfContents;
+  const updateToc = () => {
+    if (updateTocUnavailable) return;
+    cancelPainter();
+    void session.run('transact', { commands: [{ type: 'updateTableOfContents' }] });
+  };
+  const updateTocTool = (
+    <TextButton
+      type="text"
+      disabled={updateTocUnavailable}
+      title={
+        updateTocUnavailable
+          ? interfaceCopy('文档中没有可更新的目录')
+          : interfaceCopy('按当前标题重建目录条目，并保持目录位置')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={updateToc}
+    >
+      <ListTree size={15} aria-hidden />
+      {interfaceCopy('更新目录')}
+    </TextButton>
+  );
+  const tocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
     if (tocUnavailable) return;
     cancelPainter();
@@ -2559,7 +2613,9 @@ export function OfficeTextEditor({
       disabled={tocUnavailable}
       title={
         tocUnavailable
-          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          ? hasTableOfContents
+            ? interfaceCopy('文档已有目录，请使用「更新目录」')
+            : interfaceCopy('将段落设为标题样式后即可插入目录')
           : interfaceCopy('为标题生成可点击跳转的文档目录')
       }
       onMouseDown={(event) => event.preventDefault()}
@@ -2605,6 +2661,29 @@ export function OfficeTextEditor({
       {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
     </TextButton>
   );
+  const storyTool = (target: 'header' | 'footer') => (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可编辑{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+          : interfaceCopy('追加一行文字到默认{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (!pageNumberUnavailable) setStoryDialog(target);
+      }}
+    >
+      {target === 'header' ? interfaceCopy('插入页眉') : interfaceCopy('插入页脚')}
+    </TextButton>
+  );
+  const headerTool = storyTool('header');
+  const footerTool = storyTool('footer');
   const columnBreakTool = (
     <TextButton
       type="text"
@@ -2722,8 +2801,11 @@ export function OfficeTextEditor({
         sectionBreakTool,
         dividerTool,
         tocTool,
+        updateTocTool,
         pageNumberTool,
-        pageNumberHeaderTool
+        pageNumberHeaderTool,
+        headerTool,
+        footerTool
       })}
     />
   );
@@ -2896,8 +2978,15 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        updateTocTool={updateTocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        headerTool={headerTool}
+        footerTool={footerTool}
+        zoom={zoom}
+        onZoom={onZoom}
+        fitWidth={fitWidth}
+        onFitWidth={onFitWidth}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3297,6 +3386,14 @@ export function OfficeTextEditor({
             setSettingsDialog(undefined);
             returnToText();
           }}
+        />
+      ) : null}
+      {storyDialog && active ? (
+        <OfficeWordHeaderFooterDialog
+          session={session}
+          target={storyDialog}
+          locked={Boolean(pageNumberUnavailable)}
+          onClose={() => setStoryDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

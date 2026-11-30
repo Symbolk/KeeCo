@@ -27,6 +27,30 @@ const proposal: SessionPlan = {
   return: ['content']
 };
 describe('Session plan admission', () => {
+  it('rejects duplicated branch calls with a repair that preserves the parallel structure', () => {
+    expect(() =>
+      compileSessionPlan({ ...proposal, steps: [read('A'), ...proposal.steps] }, [pin])
+    ).toThrow('A parallel container has only parallel and join, no id');
+    const step = proposal.steps[0]!;
+    if (!('parallel' in step)) throw new Error('missing parallel');
+    const dependent: SessionPlanCall = {
+      id: 'C',
+      op: 'session.resource.read',
+      args: { resourceId: { from: 'A.resourceId' }, versionRef: { from: 'A.versionRef' } }
+    };
+    const corrected = {
+      ...step,
+      parallel: { left: [read('A'), dependent], right: [read('B')] },
+      join: { mode: 'all' as const, export: { content: 'left.C.text' } }
+    };
+    expect(() => compileSessionPlan({ ...proposal, steps: [corrected] }, [pin])).not.toThrow();
+    expect(() =>
+      compileSessionPlan(
+        { ...proposal, steps: [{ ...corrected, id: 'container' }] } as SessionPlan,
+        [pin]
+      )
+    ).toThrow();
+  });
   it('pins the exact implementation and produces the same graph for the same branches', () => {
     const compiled = compileSessionPlan(proposal, [pin]);
     const step = proposal.steps[0]!;

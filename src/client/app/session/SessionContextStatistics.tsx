@@ -124,7 +124,7 @@ export function ContextStatisticsContent({ data }: { data: Statistics }) {
   );
 }
 
-export function SessionContextStatistics({ sessionId }: { sessionId: string }) {
+export function SessionContextStatistics({ sessionId }: { sessionId: string | undefined }) {
   useInterfaceLanguage();
   const api = useSessionApi();
   const [open, setOpen] = useState(false);
@@ -138,14 +138,14 @@ export function SessionContextStatistics({ sessionId }: { sessionId: string }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const heading = useId();
-  const current = loaded?.sessionId === sessionId && loaded.api === api ? loaded : undefined;
+  const current = loaded?.api === api && loaded.sessionId === sessionId ? loaded : undefined;
   const dismiss = () => {
     setOpen(false);
     trigger.current?.focus();
   };
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !sessionId) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refresh = async () => {
@@ -193,7 +193,11 @@ export function SessionContextStatistics({ sessionId }: { sessionId: string }) {
                 icon={<X size={16} aria-hidden />}
               />
             </header>
-            {current?.failed ? (
+            {!sessionId ? (
+              <p className="sess-context-empty">
+                {interfaceCopy('完成一次模型请求后，即可查看上下文构成。')}
+              </p>
+            ) : current?.failed ? (
               <StatusNotice tone="error" role="alert" className="sess-context-empty">
                 <p>{interfaceCopy('上下文统计加载失败，请重试。')}</p>
                 <Button onClick={() => setRetry((value) => value + 1)}>
@@ -215,15 +219,15 @@ export function SessionContextStatistics({ sessionId }: { sessionId: string }) {
         ref={trigger}
         htmlType="button"
         className="sess-context-trigger"
+        icon={<ChartPie size={17} aria-hidden="true" />}
         aria-label={interfaceCopy('上下文统计')}
+        title={interfaceCopy('上下文统计')}
         aria-haspopup="dialog"
         aria-expanded={open}
         onKeyDown={(event) => {
           if (event.key === 'Escape') dismiss();
         }}
-      >
-        <ChartPie size={17} aria-hidden="true" />
-      </Button>
+      />
     </PickerPopover>
   );
 }

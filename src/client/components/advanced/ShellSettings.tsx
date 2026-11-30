@@ -138,7 +138,7 @@ export function ShellSettings({
     }
 
     return (
-      <ControlButton htmlType="button" className="shell-menu-row" onClick={onClick}>
+      <ControlButton type="text" htmlType="button" className="shell-menu-row" onClick={onClick}>
         {innerContent}
       </ControlButton>
     );
@@ -183,6 +183,7 @@ export function ShellSettings({
       {onLogout && (
         <div className="shell-menu-dev">
           <ControlButton
+            type="text"
             htmlType="button"
             className="shell-menu-row shell-menu-row-danger"
             onClick={handleLogoutClick}
@@ -201,7 +202,12 @@ export function ShellSettings({
 
   const appearanceContent = (
     <div className="shell-menu-card">
-      <ControlButton htmlType="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
+      <ControlButton
+        type="text"
+        htmlType="button"
+        className="shell-menu-back"
+        onClick={() => setPanel('menu')}
+      >
         <ChevronLeft size={16} />
         <span>{t('shell.appearance')}</span>
       </ControlButton>
@@ -258,7 +264,12 @@ export function ShellSettings({
 
   const siteContent = (
     <div className="shell-menu-card">
-      <ControlButton htmlType="button" className="shell-menu-back" onClick={() => setPanel('menu')}>
+      <ControlButton
+        type="text"
+        htmlType="button"
+        className="shell-menu-back"
+        onClick={() => setPanel('menu')}
+      >
         <ChevronLeft size={16} />
         <span>{t('shell.siteInfo')}</span>
       </ControlButton>

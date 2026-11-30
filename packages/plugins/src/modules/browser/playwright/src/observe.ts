@@ -163,13 +163,13 @@ export interface ObserveInput {
  * Build one observation of the page's current surfaces: DOM summary for
  * every frame, optional image of the main frame's viewport. All element refs
  * are minted at the CURRENT revision — quoting an older revision at action
- * time is a stale refusal (A06).
+ * time is a stale refusal.
  */
 export async function buildObservation(input: ObserveInput): Promise<Observation> {
   const newId = input.deps.newId ?? newEntityId;
   input.registry.snapshotFrames();
   // Quote the snapshot revision, not the live one: every element minted in
-  // this observation binds to it, so refs and observation always agree (A06).
+  // this observation binds to it, so refs and observation always agree.
   const revision = input.registry.snapshotRevision;
   const parts: ObservationPart[] = [];
   const surfaces = input.registry.listSurfaces().filter((surface) => surface.page === input.page);

@@ -189,7 +189,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'context.compacted': 'notice',
   // US07 DC03: a question IS timeline-visible (one stable item per question;
   // the answer event merges into the same notice row). Delegation lifecycle
-  // events carry no itemId — child work never writes main history (B09).
+  // events carry no itemId — child work never writes main history.
   'question.asked': 'question',
   'question.answered': 'question',
   'surface.published': 'surface',

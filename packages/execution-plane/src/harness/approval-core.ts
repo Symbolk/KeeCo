@@ -1,6 +1,5 @@
 import { permissionControl, type PermissionFacts } from '@keeco/plugins/permission-control';
 import { nativeToolParameters } from './tool-parameters.js';
-import { SYSTEM_PERMISSION_KEY } from '../capability-permissions-core.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
 import { operationRisk } from '../operation-risk.js';
@@ -248,15 +247,10 @@ export function createRunToolApprovalPolicyCore(
           input.callId
         ))
       ) {
-        authorization = offer.providerEnabled
-          ? { kind: 'denied', reason: 'provider_disabled' }
-          : {
-              kind: 'missing',
-              reason:
-                offer.settingsPolicyKey === SYSTEM_PERMISSION_KEY
-                  ? `尚未授权 KeeCo 使用「${offer.title}」。`
-                  : `「${offer.title}」尚未授权给当前智能体。`
-            };
+        authorization =
+          offer.scope.kind === 'resources' && offer.scope.recipient
+            ? { kind: 'missing', reason: '请确认将本次任务内容交给所选智能体或技能。' }
+            : { kind: 'denied', reason: '当前任务缺少使用此资源的权限。' };
       }
 
       taskCovered =

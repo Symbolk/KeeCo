@@ -8,7 +8,7 @@ import type {
 } from '../../apps/mobile/host/sqlite-binding.js';
 
 /**
- * TEST ADAPTER for the mobile SQLite binding (A05).
+ * TEST ADAPTER for the mobile SQLite binding.
  *
  * Not a product host: it implements the same synchronous binding contract a
  * native shell adapter will (one prepared statement per call, `columns()`

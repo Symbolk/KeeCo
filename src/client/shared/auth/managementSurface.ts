@@ -1,10 +1,9 @@
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useContext } from 'react';
-import { readHostBridge } from '../host/hostBridge';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { readHostBridge } from '../host/hostBridge';
 
-/** Backend capabilities select management entry. UI container and screen size
- * do not confer or remove authority; resource authorization still runs on the server. */
+/** The backend advertises route availability and enforces resource authorization. */
 export function hasManagementSurface(
   user:
     | { kind?: string; productSurface?: 'application' | 'web'; managementAvailable?: boolean }
@@ -14,14 +13,13 @@ export function hasManagementSurface(
   return user?.managementAvailable ?? user?.productSurface === 'web';
 }
 
+export function hasManagementEntry(user: Parameters<typeof hasManagementSurface>[0]): boolean {
+  return !readHostBridge() && hasManagementSurface(user);
+}
+
 export function useManagementSurface(): boolean {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const auth = useContext(AuthContext);
   return hasManagementSurface(auth?.user);
-}
-
-/** Desktop clients hide management entry points regardless of server grants. */
-export function hasManagementEntry(user: Parameters<typeof hasManagementSurface>[0]): boolean {
-  return !readHostBridge() && hasManagementSurface(user);
 }

@@ -262,7 +262,7 @@ describe('data: personal local storage hard-refusal boundaries (H05/H10/H15)', (
     try {
       await first.query('CREATE TABLE alive (id TEXT PRIMARY KEY)');
       // A second owner while the first still holds the OS owner lock is a
-      // typed refusal — never two data owners over one file (H05).
+      // typed refusal — never two data owners over one file.
       await expect(SqliteDatabase.open(filename)).rejects.toMatchObject({
         code: 'sqlite_owner_locked'
       });

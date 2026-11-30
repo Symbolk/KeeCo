@@ -69,31 +69,22 @@ export function ProjectFileReader({
   const version = revision?.version;
   const digest = revision?.digest;
   useEffect(() => {
-    let active = true;
     const controller = new AbortController();
     setContent(undefined);
     setError('');
-    const reading =
-      version !== undefined && digest !== undefined
-        ? readProjectFileContent(projectId, path, undefined, {
-            version,
-            digest,
-            signal: controller.signal
-          })
-        : readProjectFileContent(projectId, path);
-    void reading
+    void readProjectFileContent(projectId, path, undefined, {
+      signal: controller.signal,
+      ...(version !== undefined && digest !== undefined ? { revision: { version, digest } } : {})
+    })
       .then((value) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setContent(value);
       })
       .catch((cause: unknown) => {
-        if (active)
+        if (!controller.signal.aborted)
           setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
       });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [projectId, path, attempt, version, digest]);
   return (
     <section className="workspace-file-editor" aria-label={interfaceCopy('文件预览')}>
@@ -269,7 +260,7 @@ function EditableProjectFile({
     };
   }, [tabKey, registerGuard, canLeave, persist]);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     visit.current += 1;
     recoveryReady.current = false;
     setSyncError('');
@@ -283,9 +274,9 @@ function EditableProjectFile({
     setBinary(undefined);
     setError('');
     setNote('');
-    void readProjectFileContent(projectId, path)
+    void readProjectFileContent(projectId, path, undefined, { signal: controller.signal })
       .then((result) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (result.formatClass === 'binary') {
           setBinary(result.file);
           recoveryReady.current = true;
@@ -329,11 +320,11 @@ function EditableProjectFile({
         recoveryReady.current = true;
       })
       .catch((cause) => {
-        if (active)
+        if (!controller.signal.aborted)
           setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
       });
     return () => {
-      active = false;
+      controller.abort();
       visit.current += 1;
     };
   }, [projectId, path, resource, store, attempt]);
@@ -341,16 +332,17 @@ function EditableProjectFile({
   // Read-only reconciliation also catches agent writes and edits from other windows.
   // Recheck the baseline after I/O: a save or a new local edit may have won the race.
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     let checking = false;
     const check = async () => {
       const baseline = current.current.file;
-      if (!active || checking || !baseline || current.current.busy) return;
+      if (signal.aborted || checking || !baseline || current.current.busy) return;
       checking = true;
       setSyncing(true);
       try {
-        const latest = await readProjectFileContent(projectId, path, baseline);
-        if (!active || current.current.busy || current.current.file !== baseline) return;
+        const latest = await readProjectFileContent(projectId, path, baseline, { signal });
+        if (signal.aborted || current.current.busy || current.current.file !== baseline) return;
         setSyncError('');
         if (!latest) return;
         if (latest.file.version === baseline.version && latest.file.digest === baseline.digest)
@@ -383,10 +375,11 @@ function EditableProjectFile({
           setUpdateNotice(interfaceCopy('已载入文件的最新内容'));
         }
       } catch {
-        if (active) setSyncError(interfaceCopy('暂时无法检查文件更新，当前内容和草稿仍保留。'));
+        if (!signal.aborted)
+          setSyncError(interfaceCopy('暂时无法检查文件更新，当前内容和草稿仍保留。'));
       } finally {
         checking = false;
-        if (active) setSyncing(false);
+        if (!signal.aborted) setSyncing(false);
       }
     };
     const visibleCheck = () => {
@@ -409,7 +402,7 @@ function EditableProjectFile({
     window.addEventListener('keeco-project-files-changed', changed);
     window.addEventListener('keeco-project-folder-changed', folderChanged);
     return () => {
-      active = false;
+      controller.abort();
       window.clearInterval(timer);
       window.removeEventListener('focus', visibleCheck);
       document.removeEventListener('visibilitychange', visibleCheck);

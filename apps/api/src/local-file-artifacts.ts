@@ -78,3 +78,18 @@ export function localFileArtifacts(
     }
   };
 }
+
+export function readLocalReport<T>(
+  meta: ArtifactMetaStore,
+  admission: FileAdmission,
+  invocation: ApplicationInvocation,
+  actor: { tenantId: string; userId: string },
+  id: string,
+  read: () => Promise<T>
+): Promise<T | null> {
+  return admission(invocation, actor, 'files.read', { id }, async () => {
+    const key = await meta.readPublicationKey(actor.tenantId, id);
+    if (!key?.startsWith(`research-report:${actor.userId}:`)) return null;
+    return read();
+  });
+}

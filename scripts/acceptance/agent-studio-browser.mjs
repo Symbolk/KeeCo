@@ -2,7 +2,7 @@
 // T9 agent-development seeding: captures a model publication revision, pins a
 // runnable draft agent to it (the client factory's exact spec shape), and
 // drives ONE real debug conversation through the debug-snapshot → session
-// submit chain, so the browser walk opens with genuine 调试历史 (T8) instead
+// submit chain, so the browser walk opens with genuine 调试历史 instead
 // of an empty studio.
 import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';

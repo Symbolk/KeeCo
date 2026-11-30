@@ -6,7 +6,7 @@ import { conversionCreateIdempotencyKey, conversionSkillKey } from '../identity.
 import { ConversionError, type ProductRef } from '../types.js';
 
 /**
- * Real `products` port (P21e round 2): draft-product lookup against the real
+ * Real `products` port: draft-product lookup against the real
  * target-domain catalogs, keyed by the deterministic conversion identities
  * the construction brief pins (`conversion:<jobId>` idempotency key for
  * agent/workflow, `cvt-<alnum(jobId)>` key for skill). Only DRAFTS bind: the

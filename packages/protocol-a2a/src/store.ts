@@ -10,7 +10,7 @@ import type {
 } from './types.js';
 
 /**
- * Persistence port for A2A protocol facts (P25b). Two implementations:
+ * Persistence port for A2A protocol facts. Two implementations:
  * in-memory (tests / trusted-local) and PostgreSQL (pg.ts). Both implement
  * the exact same contract: mutating operations are atomic per call, inbound
  * intents are unique on (peerKey, messageId, agentKey), outbound intents

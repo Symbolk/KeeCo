@@ -98,6 +98,51 @@ describe('AuthProvider', () => {
     client.clear();
   });
 
+  it('recovers when the native bridge rejects before its first readiness report', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    vi.useFakeTimers();
+    const mode = vi
+      .mocked(authApi.getAuthMode)
+      .mockRejectedValueOnce(
+        new ApiError(503, 'Transport failed', { error: { code: 'mobile_native_transport_failed' } })
+      )
+      .mockResolvedValue({ mode: 'local-host' });
+    const owner = {
+      kind: 'local-owner' as const,
+      ownerId: 'owner',
+      deviceId: 'phone',
+      deviceName: 'KeeCo',
+      accountLinks: []
+    };
+    vi.spyOn(authApi, 'localHost').mockResolvedValue(owner);
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue({
+      ...owner,
+      scope: { userId: 'user', tenantId: 'tenant' },
+      productSurface: 'application',
+      roles: [],
+      managementAvailable: false,
+      unavailableFeatures: []
+    });
+    const client = new QueryClient();
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(25));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText('authenticated:')).toBeTruthy();
+      expect(mode).toHaveBeenCalledTimes(2);
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
   it('offers a retry after a native bootstrap failure and then opens the application', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });

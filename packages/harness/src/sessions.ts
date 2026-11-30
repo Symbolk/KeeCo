@@ -19,7 +19,7 @@ import type { AssetLocalization, SessionActivityAction } from '@keeco/contracts'
  */
 
 // Phase 5d portability seam (2026-10-23): the fence is an opaque unique
-// token by contract (R04.5), so the runtime-agnostic entity id (UUID v7,
+// token by contract, so the runtime-agnostic entity id (UUID v7,
 // realm crypto) replaces node:crypto's randomUUID byte-for-byte in role —
 // every mint stays a fresh, never-static string. Portable hosts (the mobile
 // trusted bundle) load this module without Node.
@@ -27,7 +27,7 @@ import { newEntityId } from '@keeco/ids';
 
 import type { SessionEvent } from './runtime/session.js';
 
-/** Durable mapping between KeeCo identities and a DSH session (C10.3). */
+/** Durable mapping between KeeCo identities and a DSH session. */
 export interface SessionOwnershipRecord {
   readonly tenantId: string;
   readonly workspaceId?: string;
@@ -36,7 +36,7 @@ export interface SessionOwnershipRecord {
   /** The DSH session id inside its generation; branded string upstream. */
   readonly runtimeSessionId: string;
   readonly parentSessionId?: string;
-  /** The publication this session's loop runs on — recovery requires it (C10.14). */
+  /** The publication this session's loop runs on — recovery requires it. */
   readonly publicationId: string;
   readonly generationId: string;
   /** The fence of the single writer allowed to advance this session. */
@@ -46,12 +46,12 @@ export interface SessionOwnershipRecord {
 
 /**
  * Input for claiming a session: identity facts only. The fence is minted by
- * the ledger port per actual hold (R04.5) — callers never supply one.
+ * the ledger port per actual hold — callers never supply one.
  */
 export type SessionClaimInput = Omit<SessionOwnershipRecord, 'writerFence'>;
 
 /**
- * Mint a fresh writer fence for one actual hold of a session (R04.5). Every
+ * Mint a fresh writer fence for one actual hold of a session. Every
  * claim — first acquisition, restart, or expiry takeover — gets its own
  * unique fence, so a stale process's late writes are distinguishable from
  * the new holder's writes.
@@ -61,7 +61,7 @@ export function mintWriterFence(role: string): string {
 }
 
 /**
- * Durable state of one logical dispatch (R04.2).
+ * Durable state of one logical dispatch.
  *
  * - `in-flight` — a live writer holds the intent; nobody else dispatches.
  * - `completed` — a replayable receipt exists; consume it, never re-call.
@@ -73,7 +73,7 @@ export type DispatchState =
   'in-flight' | 'completed' | 'external-unknown' | 'refused' | 'superseded';
 
 /**
- * One replayable assembled block of a model stream receipt (F04.4). The same
+ * One replayable assembled block of a model stream receipt. The same
  * values the live consumer saw in its `block-end` chunks — replay re-emits
  * these exactly, so a stream that settled as two text blocks replays as two,
  * never as one concatenated block.
@@ -90,7 +90,7 @@ export type ReceiptBlock =
       readonly arguments: string;
     };
 
-/** Replayable settled outcome of one dispatch (R04.3). */
+/** Replayable settled outcome of one dispatch. */
 export interface DispatchReceipt {
   readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'external-unknown';
   /**
@@ -119,7 +119,7 @@ export interface DispatchReceipt {
   readonly reason?: string;
 }
 
-/** Result of atomically beginning (or replaying) one dispatch (R04.2). */
+/** Result of atomically beginning (or replaying) one dispatch. */
 export type BeginDispatchResult =
   | { readonly state: 'new'; readonly fence: string }
   | { readonly state: 'completed'; readonly receipt: DispatchReceipt }
@@ -184,7 +184,7 @@ export function isSessionPlanWaitIntent(
   );
 }
 
-/** A call correlation row preventing duplicate dispatch and recursion (C10.7). */
+/** A call correlation row preventing duplicate dispatch and recursion. */
 export interface CallCorrelationRecord {
   readonly runId: string;
   readonly callId: string;
@@ -194,18 +194,18 @@ export interface CallCorrelationRecord {
   readonly providerOrTool: string;
   readonly intent?: ToolDispatchIntent;
   readonly modelInput?: import('./model-input.js').ModelDispatchInput;
-  /** `model` or `tool` — the durable dispatch protocol covers both (R04.9). */
+  /** `model` or `tool` — the durable dispatch protocol covers both. */
   readonly kind?: 'model' | 'tool';
   readonly dispatchState?: DispatchState;
   readonly writerFence?: string;
-  /** Recoverable intent written before external dispatch (C10.5). */
+  /** Recoverable intent written before external dispatch. */
   readonly intentRecordedAt?: string;
   readonly receiptRecordedAt?: string;
-  /** The replayable receipt payload, when settled (R04.3). */
+  /** The replayable receipt payload, when settled. */
   readonly receipt?: DispatchReceipt;
 }
 
-/** Writer claim outcome: the lease facts the holder must keep live (R04.5). */
+/** Writer claim outcome: the lease facts the holder must keep live. */
 export interface WriterClaim {
   readonly claimed: boolean;
   readonly fence: string;
@@ -215,7 +215,7 @@ export interface WriterClaim {
   readonly currentFence?: string;
 }
 
-/** Thrown when a late or fenced-out writer tries to persist a receipt (R04.6). */
+/** Thrown when a late or fenced-out writer tries to persist a receipt. */
 export class LateWriteError extends Error {
   constructor(
     readonly detail: {
@@ -249,7 +249,7 @@ export type RunInputConflict =
 
 /**
  * A same-inputId input replay whose role or normalized content differs from
- * the durable record (P05). Input identity is durable: an inputId names ONE
+ * the durable record. Input identity is durable: an inputId names ONE
  * (role, content) pair forever, so a divergent replay is a caller defect, not
  * an update — it refuses instead of silently re-delivering different text
  * under a consumed identity. The stored row IS the normalized form (the
@@ -279,7 +279,7 @@ export interface RunInputResult {
   /** true — this call created the input; deliver it to the agent once. */
   readonly created: boolean;
   /**
-   * Monotonic per-run input order (P05), assigned while the run row lock is
+   * Monotonic per-run input order, assigned while the run row lock is
    * held — the real arrival order, never `created_at` + random id sorting.
    * Legacy rows are backfilled by migration in `(created_at, input_id)` order.
    */
@@ -287,12 +287,12 @@ export interface RunInputResult {
   readonly role: string;
   readonly content: string;
   /**
-   * Session receipt (P05): set when {@link RunLedgerPort.acceptRunInput}
+   * Session receipt: set when {@link RunLedgerPort.acceptRunInput}
    * committed this input's user event into the session log.
    */
   readonly sessionEventSeq?: number;
   /**
-   * Business-processing receipt (P05): set when the driver consumed the input
+   * Business-processing receipt: set when the driver consumed the input
    * ({@link RunLedgerPort.acknowledgeInputProcessed}), proven by a durable
    * turn completion. Legacy delivery alone is not processing evidence.
    */
@@ -304,18 +304,18 @@ export interface RunInputResult {
 export interface RunInputRecord {
   readonly deliveryBoundary?: 'tool';
   readonly inputId: string;
-  /** Monotonic per-run order (P05); recovery reads inputs in this order. */
+  /** Monotonic per-run order; recovery reads inputs in this order. */
   readonly inputSeq: number;
   readonly role: string;
   readonly content: string;
   /**
-   * Session receipt (P05): the stored seq of the `user/message` event this
+   * Session receipt: the stored seq of the `user/message` event this
    * input became. Absent on legacy rows recorded before the accept
    * transaction existed — such rows have NO reliable session-event
    * association and reconcile explicitly instead of replaying blindly.
    */
   readonly sessionEventSeq?: number;
-  /** When the accept transaction committed the session event (P05). */
+  /** When the accept transaction committed the session event. */
   readonly acceptedAt?: string;
   /** When durable turn completion proved processing. */
   readonly processedAt?: string;
@@ -328,7 +328,7 @@ export interface RunInputRecord {
   readonly createdAt: string;
 }
 
-/** Whether the driver already consumed one persisted input (any era) (P05). */
+/** Whether the driver already consumed one persisted input (any era). */
 export function isRunInputProcessed(record: RunInputRecord): boolean {
   return record.processedAt !== undefined;
 }
@@ -394,13 +394,13 @@ export function foldInputProcessing(events: readonly SessionEvent[]): {
   return { completed, unresolved };
 }
 
-/** Whether one persisted input was confirmed into the session log (P05). */
+/** Whether one persisted input was confirmed into the session log. */
 export function isRunInputAccepted(record: RunInputRecord): boolean {
   return record.sessionEventSeq !== undefined;
 }
 
 /**
- * The claim-time reconcile candidate (P05): persisted, never session-confirmed
+ * The claim-time reconcile candidate: persisted, never session-confirmed
  * and never processed — the explicit legacy/unconfirmed branch. Inputs with a
  * session receipt recover from the session log itself; processed inputs never
  * re-deliver.
@@ -410,7 +410,7 @@ export function runInputNeedsDelivery(record: RunInputRecord): boolean {
 }
 
 /**
- * Why {@link RunLedgerPort.acceptRunInput} refused (P05). Programmatic —
+ * Why {@link RunLedgerPort.acceptRunInput} refused. Programmatic —
  * entries branch on `reason` instead of parsing message text.
  */
 export type AcceptRunInputRefusal =
@@ -428,7 +428,7 @@ export type AcceptRunInputRefusal =
   /** The target seq slot already holds a different event (log integrity). */
   | 'session-event-conflict';
 
-/** Typed refusal from the input-confirmation transaction (P05). */
+/** Typed refusal from the input-confirmation transaction. */
 export class AcceptRunInputRefusalError extends Error {
   constructor(
     readonly detail: {
@@ -454,7 +454,7 @@ export class AcceptRunInputRefusalError extends Error {
   }
 }
 
-/** Input to the input-confirmation core transaction (P05; S01–S03). */
+/** Input to the input-confirmation core transaction. */
 export interface AcceptRunInputInput {
   readonly runId: string;
   readonly runtimeSessionId: string;
@@ -478,7 +478,7 @@ export interface AcceptRunInputInput {
   readonly event: SessionEvent;
 }
 
-/** Result of the input-confirmation transaction (P05). */
+/** Result of the input-confirmation transaction. */
 export interface AcceptRunInputResult {
   /** The input's durable identity order. */
   readonly inputSeq: number;
@@ -494,7 +494,7 @@ export interface AcceptRunInputResult {
   readonly nextSessionEventCount: number;
 }
 
-/** Why a queued-run claim refused (F02.1). Programmatic — entries branch on it. */
+/** Why a queued-run claim refused. Programmatic — entries branch on it. */
 export type QueuedRunClaimRefusal =
   /** The run row does not exist. */
   | 'not-found'
@@ -509,7 +509,7 @@ export type QueuedRunClaimRefusal =
   | 'binding-changed';
 
 /**
- * Result of atomically claiming one queued run (F02.1): the pending→running
+ * Result of atomically claiming one queued run: the pending→running
  * transition and the session writer claim commit together or not at all, so
  * submission, the legacy dispatch loop, and the bridge agree on ONE durable
  * execution authority.
@@ -537,7 +537,7 @@ export type QueuedRunClaim =
     };
 
 /**
- * The persistence seam the agent bridge calls (C10.5—C10.7; R04.2—R04.6).
+ * The persistence seam the agent bridge calls.
  * Every external model/tool dispatch writes intent and takes the execution
  * right BEFORE the call, records the replayable receipt BEFORE the loop
  * consumes the final result, and every write verifies the current fence.
@@ -606,7 +606,7 @@ export interface RunLedgerPort {
    * live writer holds it, refuse or wait; `external-unknown` — a prior
    * attempt crashed unsettled, block blind retry; `refused` — no effect.
    *
-   * Run-liveness (P11/V94): the run row must be `running` for a FRESH
+   * Run-liveness: the run row must be `running` for a FRESH
    * dispatch intent — a terminal row (a user cancel settles it directly)
    * refuses with reason `run-not-running` so the holder's loop converges
    * at this boundary wherever it runs. Replays of already-settled
@@ -630,7 +630,7 @@ export interface RunLedgerPort {
     readonly continuedFrom?: import('./model-input.js').NativeInputContinuation;
   }): Promise<BeginDispatchResult>;
   /**
-   * Persist the settled, replayable receipt (R04.3, R04.6). Verifies the
+   * Persist the settled, replayable receipt. Verifies the
    * writer still holds the live fence; a late or fenced-out write throws
    * {@link LateWriteError} and persists nothing.
    */
@@ -638,7 +638,7 @@ export interface RunLedgerPort {
     record: CallCorrelationRecord & { readonly writerFence: string },
     receipt: DispatchReceipt
   ): Promise<void>;
-  /** Read intents/receipts (with payload) for recovery (C10.6, R04.3).
+  /** Read intents/receipts (with payload) for recovery.
    * Omitted callIds reads the Run; an explicit list bounds evidence reads. */
   loadCorrelations(
     runId: string,
@@ -649,7 +649,7 @@ export interface RunLedgerPort {
     calls: readonly { runId: string; callId: string }[]
   ): Promise<readonly CallCorrelationRecord[]>;
   /**
-   * Atomically claim the writer right for one session (R04.5): a fresh
+   * Atomically claim the writer right for one session: a fresh
    * unique fence is minted per hold; a row with a live lease refuses; an
    * absent, released, or expired lease adopts the new fence. Evaluated with
    * the database clock in one statement — two racing processes cannot both
@@ -660,7 +660,7 @@ export interface RunLedgerPort {
     options?: { readonly leaseMs?: number }
   ): Promise<WriterClaim>;
   /**
-   * Atomically claim one queued run AND its session writer (F02.1): under one
+   * Atomically claim one queued run AND its session writer: under one
    * row lock on the run, the legal `pending → running` transition (with its
    * `run.started` event), the conversion of stale foreign in-flight intents
    * to `external-unknown`, and the per-hold writer fence commit together.
@@ -676,7 +676,7 @@ export interface RunLedgerPort {
       readonly expectedExecution?: { readonly generation: number; readonly bindingDigest: string };
     }
   ): Promise<QueuedRunClaim>;
-  /** Extend the current holder's lease; false when the hold was lost (R04.6). */
+  /** Extend the current holder's lease; false when the hold was lost. */
   renewWriter(
     record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
       readonly writerFence: string;
@@ -688,14 +688,14 @@ export interface RunLedgerPort {
   isRunCancellationRequested(
     record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId' | 'writerFence'>
   ): Promise<boolean>;
-  /** Voluntarily release the writer claim; a later claim may adopt (R04.6). */
+  /** Voluntarily release the writer claim; a later claim may adopt. */
   releaseWriter(
     record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
       readonly writerFence: string;
     }
   ): Promise<void>;
   /**
-   * Resolve the KeeCo run that owns one DSH session (R04.1): the trusted
+   * Resolve the KeeCo run that owns one DSH session: the trusted
    * session→Run direction the dispatch path uses; never derive run identity
    * from the session string.
    */
@@ -718,7 +718,7 @@ export interface RunLedgerPort {
     readonly role?: string;
   }): Promise<RunInputResult>;
   /**
-   * The input-confirmation core transaction (P05; S01–S03): in ONE PG
+   * The input-confirmation core transaction: in ONE PG
    * transaction, under `FOR UPDATE` locks on the run-input row, the mapping
    * row, and the session log row —
    * 1. verify the mapping's tenant matches `tenantId`;
@@ -739,7 +739,7 @@ export interface RunLedgerPort {
    */
   acceptRunInput(input: AcceptRunInputInput): Promise<AcceptRunInputResult>;
   /**
-   * Business-processing receipt (P05): the driver consumed the input. Fenced
+   * Business-processing receipt: the driver consumed the input. Fenced
    * through the mapping — a stale or fenced-out holder's acknowledgment
    * throws {@link LateWriteError} and persists nothing; a replay for an
    * already-processed input is a no-op returning false. This REPLACES the
@@ -753,7 +753,7 @@ export interface RunLedgerPort {
     readonly writerFence: string;
   }): Promise<boolean>;
   /**
-   * Read one run's persisted inputs in `inputSeq` order (F02.3/F02.4; P05):
+   * Read one run's persisted inputs in `inputSeq` order:
    * claim-time recovery explicitly reconciles inputs that are neither
    * session-confirmed nor processed ({@link runInputNeedsDelivery}), inputs
    * with a session receipt recover from the session log itself, and
@@ -838,7 +838,7 @@ export interface RunToolApprovalPort {
   cancelPendingApprovals(runId: string): Promise<number>;
 }
 
-/** One durable bridged approval row (P11), as persisted. */
+/** One durable bridged approval row, as persisted. */
 export interface BridgedToolApprovalRecord {
   readonly explanation?: string | null;
   /** Trusted classification persisted in the existing reason column; old free text has no classification. */
@@ -872,7 +872,7 @@ export type BridgedApprovalRecordOutcome =
 
 /**
  * Disposition of one session when its owner goes away or the process
- * restarts (C10.13, C10.14), decided from durable facts at bridge start:
+ * restarts, decided from durable facts at bridge start:
  * persisted history is kept per retention policy; an unrecoverable
  * publication yields an explicit state, never a silent re-route to the
  * newest code.

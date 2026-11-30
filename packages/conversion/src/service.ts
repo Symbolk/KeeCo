@@ -46,7 +46,7 @@ import {
 } from './types.js';
 
 /**
- * Conversion use cases (P21e), ported from the legacy Go
+ * Conversion use cases, ported from the legacy Go
  * `capabilityconversion/service/service.go`. The persistent job is the single
  * authority: construction runs, receipts and product lookups only ever
  * advance the stored row. Recovery is lease-based (a background sweep claims

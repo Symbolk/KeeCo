@@ -5,9 +5,9 @@ import { GatewayKeyError } from './types.js';
 import type { GatewayApiKeyView, GatewayAppKind, GatewayKeyPurpose } from './types.js';
 
 /**
- * Gateway Bearer authentication + scope enforcement + quota (P09 batch 3).
+ * Gateway Bearer authentication + scope enforcement + quota.
  * A gateway key is a tenant-scoped machine credential, orthogonal to user
- * sessions (P01): `authenticate` maps `Authorization: Bearer lkdg_…` to a
+ * sessions: `authenticate` maps `Authorization: Bearer lkdg_…` to a
  * GatewayPrincipal; it never mints or impersonates a user session. Scope
  * arrays in the key's `scopes` jsonb restrict endpoints/models/workspaces —
  * an absent array means unrestricted for that dimension, `'*'` matches all.

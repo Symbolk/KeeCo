@@ -9,11 +9,11 @@
  * with one shared meaning; they never parse message text.
  */
 
-/** Result kinds every management port distinguishes (handoff §5.3). */
+/** Result kinds every management port distinguishes. */
 export type ManagementResultKind =
   'applied' | 'pending' | 'restart-required' | 'rejected' | 'failed';
 
-/** Stable error families (handoff §5.4). */
+/** Stable error families. */
 export const HarnessErrorCode = {
   packageNotFound: 'package-not-found',
   packageDigestMismatch: 'package-digest-mismatch',

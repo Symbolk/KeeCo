@@ -790,6 +790,23 @@ describe('ProfilePage', () => {
       expect(screen.queryByRole('link', { name })).toBeNull();
   });
 
+  it('omits downloads from local and connected account settings on Web and desktop', () => {
+    try {
+      vi.stubGlobal('keecoHost', undefined);
+      for (const mode of ['cloud', 'local']) {
+        connectionMock.mockReturnValue({ data: { mode, connections: [] } });
+        const view = renderProfile('/profile');
+        expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
+        view.unmount();
+      }
+      vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+      renderProfile();
+      expect(screen.queryByRole('link', { name: '下载应用' })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     [{ isLoading: true }, '正在读取账号 ID…'],
     [{ isError: true }, '账号 ID 读取失败'],

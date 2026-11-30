@@ -38,7 +38,7 @@ const T0 = new Date();
 const iso = (date: Date) => date.toISOString();
 
 /**
- * T09 assertion source (L13/L14/L18): the SQLite RunLedger + tool-approval
+ * T09 assertion source: the SQLite RunLedger + tool-approval
  * ports against the single owner file, seeded through the real T08
  * SqliteRunStore. The runtime_sessions tables below are the verbatim DDL of
  * migrations-sqlite/0001_runtime_sessions.sql (A03's domain) so accept/ack

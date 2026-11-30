@@ -132,10 +132,10 @@ export function useAuthSession() {
     enabled: sessionFlag,
     // Native identity lives on the device, including when the WebView is offline.
     networkMode: native ? 'always' : 'online',
+    // The native bridge may reject before it can report startup readiness.
     retry: (failures, error) => {
       if (!native || !(error instanceof ApiError)) return false;
       const code = apiProblemCode(error);
-      // The first handshake may time out while the owner finishes restoring.
       return code === 'mobile_native_runtime_not_ready'
         ? failures < 10
         : code === 'mobile_native_transport_failed' && failures < 2;

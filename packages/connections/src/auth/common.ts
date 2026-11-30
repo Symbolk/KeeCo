@@ -95,13 +95,23 @@ export function authResultOf(
     ['accessToken', 'token'].some((alias) => alias in data && data[alias] !== token)
   )
     throw new AuthMethodError('token_exchange_invalid', '令牌端点未返回一致的访问令牌');
-  const expiresIn = typeof data['expires_in'] === 'number' ? data['expires_in'] : null;
+  const expiresIn = data['expires_in'];
+  if (
+    typeof expiresIn === 'number' &&
+    (!Number.isSafeInteger(expiresIn) ||
+      expiresIn <= 0 ||
+      !Number.isFinite(now.getTime() + expiresIn * 1000))
+  )
+    throw new AuthMethodError('token_exchange_invalid', '令牌端点返回了无效的有效期');
   const scope = typeof data['scope'] === 'string' ? data['scope'] : null;
   return {
     kind: 'completed',
     credential: data,
     grantedScopes: scope !== null ? scope.split(' ').filter(Boolean) : [...attempt.requestedScopes],
-    expiresAt: expiresIn === null ? null : new Date(now.getTime() + expiresIn * 1000).toISOString()
+    expiresAt:
+      typeof expiresIn === 'number'
+        ? new Date(now.getTime() + expiresIn * 1000).toISOString()
+        : null
   };
 }
 

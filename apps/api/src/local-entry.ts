@@ -177,8 +177,7 @@ import { LocalBootstrapProofs } from './local-host-auth.js';
 import {
   detectMcpClientInstallations,
   frameworkMcpConnections,
-  localMcpListenerScan,
-  readFrameworkMcpSnapshot
+  localMcpListenerScan
 } from './local-mcp-discovery.js';
 import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
 import { localMeetingAuthority } from './local-meeting-authority.js';
@@ -201,6 +200,7 @@ import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
+import { installedMemoryGuide } from './memory-guide.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -644,7 +644,7 @@ import { createDelegationSourceReader } from './local-delegation-sources.js';
 import { localDirectoryAuthority } from './local-directory-authority.js';
 import { mountLocalDocumentFiles } from './local-document-files.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
-import { localFileArtifacts } from './local-file-artifacts.js';
+import { localFileArtifacts, readLocalReport } from './local-file-artifacts.js';
 import { coreFilesPermissionScope, localFilesAuthority } from './local-files-authority.js';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { createLocalGraphPort } from './local-graph.js';
@@ -2994,6 +2994,12 @@ export async function startPersonalLocal(
   const staticRoot =
     options.staticRoot ??
     staticRootCandidates.find((candidate) => existsSync(join(candidate, 'index.html')));
+  // Dev can finish building the docs after the API starts. The packaged backend
+  // always has a staged client next to the documentation directory.
+  const documentationDirectory = resolvePath(
+    staticRoot ?? resolvePath(moduleDir, '../../../dist/client'),
+    '../documentation'
+  );
   const calendarProductApps = resolveCalendarProductApps(config.calendarConnections);
   const bootstrapProofs = new LocalBootstrapProofs();
   const app = createLocalHttpApp({
@@ -3017,6 +3023,7 @@ export async function startPersonalLocal(
     owners,
     resolveActor,
     ...(config.dev?.ui ? { devUi: config.dev.ui } : {}),
+    documentationDirectory,
     ...(staticRoot === undefined ? {} : { staticRoot })
   });
   for (const warning of configurationDeprecations(config)) app.log.warn(warning);
@@ -3028,7 +3035,8 @@ export async function startPersonalLocal(
     async () =>
       (await managementStores.tenants.list({ status: 'active' })).map((tenant) => ({
         id: String(tenant.id),
-        name: String(tenant.name)
+        name: String(tenant.name),
+        ...(typeof tenant.kind === 'string' ? { kind: tenant.kind } : {})
       }))
   );
   if (options.hostProfile !== 'mobile') {
@@ -3517,27 +3525,24 @@ export async function startPersonalLocal(
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
     options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
-  const pluginMcpSharing =
-    options.hostProfile !== 'mobile'
-      ? await registerPluginMcpSharing(app, {
-          frameworkHome,
-          codexProfile: frameworkCodexProfile,
-          db: database,
-          current: () => owners.current(),
-          authorization: runtime.context.authorization,
-          principal: async (owner) => ({
-            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-            kind: 'local-owner',
-            scope: { tenantId: owner.tenantId, userId: owner.userId }
-          }),
-          memory: sharedMemoryMcp(database, runtimePluginControls, () =>
-            !memoryTarget?.clientOnly() && runtime.context.get('memory')?.available
-              ? localMemory?.core
-              : undefined
-          ),
-          plugins: sharedPlugins
-        })
-      : undefined;
+  const pluginMcpSharing = memoryTarget
+    ? await registerPluginMcpSharing(app, {
+        frameworkHome,
+        codexProfile: frameworkCodexProfile,
+        db: database,
+        current: () => owners.current(),
+        authorization: runtime.context.authorization,
+        principal: async (owner) => ({
+          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+          kind: 'local-owner',
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }),
+        memory: sharedMemoryMcp(database, runtimePluginControls, memoryTarget.serverControl, () =>
+          runtime.context.get('memory')?.available ? localMemory?.core : undefined
+        ),
+        plugins: sharedPlugins
+      })
+    : undefined;
   const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(database)
     : undefined;
@@ -5524,11 +5529,10 @@ export async function startPersonalLocal(
     : undefined;
   if (hostedMemory) app.addHook('onClose', () => hostedMemory.close());
   const memoryServer =
-    pluginMcpSharing && memoryTarget
+    pluginMcpSharing && memoryTarget && hostedMemory
       ? createMemoryServerHost({
           target: memoryTarget,
           hosted: hostedMemory,
-          controls: runtimePluginControls,
           listener: pluginMcpSharing,
           currentOwner: () => owners.current(),
           coordinate: database.coordinate.bind(database),
@@ -5544,7 +5548,9 @@ export async function startPersonalLocal(
             localMcp?.memoryConnectionIssue(actor, id, url),
           connect: async (actor, id, url, consent, version) =>
             localMcp?.connectMemory(actor, id, url, consent, version),
-          engineAvailable: () => !!runtime.context.get('memory')?.available,
+          available: () => !!localMcp,
+          legacyCoreActive: async () =>
+            (await runtimePluginControls.view(memoryProjection.key)).active,
           restoreFailed: (error, step) => {
             const { code } = (error ?? {}) as { code?: unknown };
             app.log.warn(
@@ -5563,6 +5569,7 @@ export async function startPersonalLocal(
   ) => {
     pluginPlatform = await openLocalPluginHost({
       workspaceId: config.runtime.workspaceId,
+      runtimeControls: runtimePluginControls,
       mcpRegistry: {
         outbound: (actor) =>
           recentRegistryCalls(
@@ -5579,37 +5586,6 @@ export async function startPersonalLocal(
                 pluginClientNames: await pluginMcpSharing.clientConfigNames(ownerId),
                 calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
-              syncFramework: (ownerId, framework, register) =>
-                database.coordinate(`framework-mcp:${ownerId}:${framework}`, async () => {
-                  const { peers, registrations } = await readFrameworkMcpSnapshot(
-                    frameworkHome,
-                    frameworkCodexProfile,
-                    framework,
-                    config.mcp?.executables
-                  );
-                  const pluginClients =
-                    (await pluginMcpSharing.clientConfigNames(ownerId))[framework] ?? [];
-                  const previous = await frameworkMcpRegistry.list(ownerId);
-                  const sources = [];
-                  for (const peer of peers) {
-                    if (pluginClients.includes(peer.name)) {
-                      // Preserve the receipt of a previously synchronized connector without importing it again.
-                      const old = previous.find(
-                        (item) => item.framework === framework && item.name === peer.name
-                      );
-                      if (old?.installationId)
-                        sources.push({ ...peer, installationId: old.installationId });
-                      continue;
-                    }
-                    const registration = registrations.get(peer.name);
-                    const installationId = registration && (await register(registration));
-                    sources.push(installationId ? { ...peer, installationId } : peer);
-                  }
-                  await frameworkMcpRegistry.replace(ownerId, framework, sources);
-                  return {
-                    count: sources.filter((peer) => !pluginClients.includes(peer.name)).length
-                  };
-                }),
               installations: async () =>
                 detectMcpClientInstallations(
                   (await externalDiscovery?.scan()) ?? [],
@@ -7417,6 +7393,8 @@ export async function startPersonalLocal(
       community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
+      memoryGuide: (actor, service) =>
+        installedMemoryGuide(localMcp?.session, actor, 'trusted-local', service),
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,
@@ -7555,7 +7533,11 @@ export async function startPersonalLocal(
                     });
                   return localWorkflows.debugExecutions.create(input);
                 }
-              }
+              },
+              workflowUsage: (tenantId: string, workflowIds: readonly string[]) =>
+                localWorkflows
+                  ? localWorkflows.executions.usageByWorkflow(tenantId, workflowIds)
+                  : Promise.resolve(new Map())
             }
           : {}),
         actor: resolveActor
@@ -7581,7 +7563,6 @@ export async function startPersonalLocal(
           : {})
       });
     }
-    if (localAgents) await localPermissionStorage?.migrateNativeExecutors();
     if (localAgents && secrets) {
       const authoringGovernance = {
         ...(await localModelGovernance(database)),
@@ -7597,6 +7578,11 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        controls: runtimePluginControls,
+        publishCreationTools: (tools) => {
+          if (tools.length) localTools?.registerOwnedContributions(tools);
+          sessionPluginContexts.invalidate();
+        },
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
           connectedModels,
@@ -10429,22 +10415,24 @@ export async function startPersonalLocal(
     sessionLoop.start();
     sessionLoop.kick();
   }
+  const requestFilesAuthority = (request: FastifyRequest) => {
+    const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
+    if (!localFileAdmission || principal?.kind !== 'local-owner')
+      throw Object.assign(new Error('文件服务暂不可用。'), {
+        statusCode: 503,
+        applicationPublicMessage: '文件服务暂不可用。'
+      });
+    return { admission: localFileAdmission, invocation: { kind: 'human' as const, principal } };
+  };
   mountLocalArtifactRoutes(app, {
     service: artifacts,
     forRequest: (request, actor) => {
-      const principal = (request as { keecoPrincipal?: Principal | null }).keecoPrincipal;
-      if (!localFileAdmission || principal?.kind !== 'local-owner')
-        throw Object.assign(new Error('文件服务暂不可用。'), {
-          statusCode: 503,
-          applicationPublicMessage: '文件服务暂不可用。'
-        });
-      return localFileArtifacts(
-        artifacts,
-        meta,
-        localFileAdmission,
-        { kind: 'human', principal },
-        actor
-      );
+      const { admission, invocation } = requestFilesAuthority(request);
+      return localFileArtifacts(artifacts, meta, admission, invocation, actor);
+    },
+    withReportRead: (request, actor, id, read) => {
+      const { admission, invocation } = requestFilesAuthority(request);
+      return readLocalReport(meta, admission, invocation, actor, id, read);
     }
   });
   mountLocalAgentAttachments(

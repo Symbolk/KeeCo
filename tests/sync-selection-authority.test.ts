@@ -8,7 +8,7 @@
  * stored row that cannot be decoded fails as `sync_selection_corrupt` instead
  * of widening the projection.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (A05).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  */
 import { describe, expect, it } from 'vitest';
 import {

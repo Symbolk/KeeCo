@@ -7,7 +7,7 @@ import {
 } from './helpers/remote-harness.js';
 
 /**
- * WP10 revocation and pairing discipline (design §14): pairing codes are
+ * WP10 revocation and pairing discipline: pairing codes are
  * single-use and expiring; the node credential is a separate revocable
  * secret; possession proves per handshake; revocation epoch moves; the
  * authority-domain scope refuses out-of-scope envelopes; a disconnect fails

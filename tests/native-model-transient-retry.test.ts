@@ -485,6 +485,36 @@ describe('a bridged run meets a transient refusal', () => {
     expect(result.modelCalls[0]!.receipt?.outcome).toBe('failed');
   });
 
+  it('preserves the public summary, usage and failure code of a billed interruption', async () => {
+    const usage = { promptTokens: 7, completionTokens: 5, totalTokens: 12 };
+    const result = await runToSettlement('billed-interruption', (_attempt, request) => {
+      request.onDelta?.({ reasoning: 'Provider continuity' });
+      request.onDelta?.({ reasoningSummary: '先核对条件。' });
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        502,
+        'Model stream interrupted',
+        usage
+      );
+    });
+
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.failureCode).toBe('provider_stream_interrupted');
+    expect(result.modelCalls[0]!.receipt).toMatchObject({
+      outcome: 'failed',
+      usage,
+      result: {
+        finish: { kind: 'error', failure: { code: 'provider_stream_interrupted', status: 502 } }
+      },
+      blocks: [
+        { type: 'reasoning', text: 'Provider continuity' },
+        { type: 'reasoning', text: '先核对条件。', publicSummary: true }
+      ]
+    });
+    expect(result.modelCalls[0]!.receipt?.blocks?.[0]).not.toHaveProperty('publicSummary');
+  });
+
   it('ends the turn with the provider failure once the provider keeps refusing', async () => {
     const result = await runToSettlement('exhausted', (attempt) =>
       Promise.reject(refusal(attempt <= 2 ? 429 : 503))

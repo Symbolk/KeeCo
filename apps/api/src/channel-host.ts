@@ -12,7 +12,7 @@ import {
 import type { CaptureMessagingInstallation } from '@keeco/channels';
 
 /**
- * Channel Host callback surface (P15 batch 3), ported from the legacy Go
+ * Channel Host callback surface, ported from the legacy Go
  * `messaging/transport/http/host.go`, mounted at /host/v1/channels. Out-of-
  * process channel services authenticate with the short-lived bearer
  * capability sealed by ChannelHostTokenSigner — never the session cookie.

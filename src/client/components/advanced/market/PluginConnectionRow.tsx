@@ -1,6 +1,7 @@
 import { SettingsRow } from '@keeco/components/advanced/PageSkeletons';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import './PluginConnectionSection.css';
 
 export function PluginConnectionRow({
   icon: Icon,

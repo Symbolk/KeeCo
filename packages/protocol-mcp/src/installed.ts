@@ -600,7 +600,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   }
   /**
    * Revocation drops the sealed secret and bumps the revision so every bound session is
-   * fenced — and (B06/V88) it withdraws the SERVED component, not only future calls:
+   * fenced — and it withdraws the SERVED component, not only future calls:
    * the durable release protocol runs for every binding this approval feeds. A
    * binding this process owns closes its transport now (revoked tools leave the
    * advertised set on the next catalog-change notification, not the next poll);
@@ -843,6 +843,13 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       case 'stdio_protocol_failure':
       case 'stdout_pollution':
         return 'connection_failed';
+      case 'mcp_authentication_failed':
+      case 'mcp_access_denied':
+      case 'mcp_endpoint_invalid':
+      case 'mcp_service_unavailable':
+        return cause.code;
+      case 'redirect_denied':
+        return 'mcp_endpoint_invalid';
       case 'version_mismatch':
       case 'unsupported_profile':
         return 'protocol_incompatible';
@@ -1255,7 +1262,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   /**
    * Sealed material is opened per request under the approval's AAD; a tampered row
    * cannot yield a secret. For an http approval it is the wire header map; for a
-   * stdio approval (B06/V89) it is the child's ENTIRE environment — the lease
+   * stdio approval it is the child's ENTIRE environment — the lease
    * carries it as `environment` and the process host passes exactly that to the
    * spawn, so the host environment is never inherited.
    */

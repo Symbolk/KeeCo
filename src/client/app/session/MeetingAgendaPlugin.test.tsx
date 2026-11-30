@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
@@ -90,6 +90,32 @@ it('contributes only to the backend-bound project and does not reuse a prior acc
   expect(view.result.current).toBeUndefined();
   await waitFor(() => expect(state.get).toHaveBeenCalledTimes(3));
   expect(view.result.current).toBeUndefined();
+});
+
+it('keeps the project agenda selected when switching its inner tabs', async () => {
+  state.get.mockImplementation(async (path: string) => {
+    if (path.endsWith('/capability')) return { available: true, manualCreate: true };
+    if (path.endsWith('/due')) return { events: [] };
+    return { sources: [], events: [] };
+  });
+  function ProjectLocation() {
+    return <output aria-label="项目地址">{useLocation().search}</output>;
+  }
+  render(
+    <MemoryRouter initialEntries={['/projects?project=owned-project&tab=agenda']}>
+      <MeetingAgendaProjectSurface />
+      <ProjectLocation />
+    </MemoryRouter>
+  );
+  function params() {
+    return new URLSearchParams(screen.getByLabelText('项目地址').textContent ?? '');
+  }
+  fireEvent.click(await screen.findByRole('tab', { name: '日程来源' }));
+  expect(params().get('tab')).toBe('agenda');
+  expect(screen.getByRole('tab', { name: '日程来源', selected: true })).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '日程列表' }));
+  expect(params().get('tab')).toBe('agenda');
+  expect(screen.getByRole('tab', { name: '日程列表', selected: true })).toBeTruthy();
 });
 
 it('hides the discovery shortcut once the native project exists', async () => {

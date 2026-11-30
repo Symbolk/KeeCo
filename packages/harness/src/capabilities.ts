@@ -1,5 +1,5 @@
 /**
- * Capability metadata projection (handoff C07, §17.1).
+ * Capability metadata projection.
  *
  * The native registries inside a generation are the ONLY runtime authority on
  * what exists and what executes. This module projects them into serializable
@@ -15,13 +15,13 @@ import { HarnessErrorCode, HarnessOperationError } from './errors.js';
 import type { HarnessGeneration } from './host.js';
 
 /**
- * Conservative side-effect classification (C07.4): a tool that declared
+ * Conservative side-effect classification: a tool that declared
  * nothing about KeeCo side-effect semantics is `unknown` — never presumed
  * read-only or safely retryable. Adapters may declare more precision.
  */
 export type CapabilitySideEffect = 'unknown' | 'read-only' | 'idempotent' | 'non-idempotent';
 
-/** Serializable identity of one bindable capability (§17.1). */
+/** Serializable identity of one bindable capability. */
 export interface CapabilityDescriptor {
   /** KeeCo capability key, stable across generations. */
   readonly key: string;
@@ -40,7 +40,7 @@ export interface CapabilityDescriptor {
   readonly description: string;
 }
 
-/** A tool definition pinned at acquire time, with its descriptor (C07.8). */
+/** A tool definition pinned at acquire time, with its descriptor. */
 export interface PinnedTool {
   readonly descriptor: CapabilityDescriptor;
   /** The exact definition resolved when the lease was granted. */
@@ -82,7 +82,7 @@ export class CapabilityView {
     return tools;
   }
 
-  /** Descriptors for everything visible to a scope (C07.5). */
+  /** Descriptors for everything visible to a scope. */
   list(scope?: ScopeKey): readonly CapabilityDescriptor[] {
     const tools = this.tools();
     return tools.schemas(scope).map((schema) => this.describe(schema.name, scope));
@@ -119,7 +119,7 @@ export class CapabilityView {
   }
 
   /**
-   * Pin one tool definition for a lease's lifetime (C07.8/US05-5): the
+   * Pin one tool definition for a lease's lifetime: the
    * returned execute path runs the registry pipeline against the definition
    * resolved NOW — never a same-name re-resolution — so a re-registration
    * during the lease (a generation switch, a hot update, or a policy wait

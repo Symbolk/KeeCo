@@ -199,24 +199,13 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       if (name === 'image') imageModel = `media/${name}`;
       if (name === 'embedding') embeddingModel = `media/${name}`;
     }
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.media');
     expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.embed');
     const selected = capabilities.filter((c: { id: string }) =>
       ['model.media', 'model.embed'].includes(c.id)
     );
     expect(selected).toHaveLength(2);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: selected.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
     const ids: string[] = [];
     for (const op of ['model.media', 'model.embed']) {
       operation = op;

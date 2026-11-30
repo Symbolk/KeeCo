@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { themeForeground } from '@keeco/shared/theme';
 import { Divider, Select, Tag, Typography } from 'antd';
 import { Button } from './Controls';
 import {
@@ -67,11 +68,11 @@ const tagIconMap: Record<string, LucideIcon> = {
   'panel-top': PanelTop
 };
 
-const systemPrimaryColor = 'var(--keeco-color-primary)';
+const systemTagColor = 'var(--keeco-color-tag)';
 
 const tagThemeColor: Record<string, string> = {
-  system: systemPrimaryColor,
-  primary: systemPrimaryColor,
+  system: systemTagColor,
+  primary: systemTagColor,
   blue: '#7c3aed',
   red: '#f5222d',
   orange: '#fa8c16',
@@ -133,6 +134,10 @@ export function GlobalTag({ tag, size = 'default', muted, showFallbackMark }: Gl
   const resolved = resolveTag(tag);
   const Icon = resolved.iconKey ? tagIconMap[resolved.iconKey] : undefined;
   const accent = tagAccent(resolved);
+  const colorStyle = {
+    '--global-tag-accent': accent,
+    '--global-tag-on-solid': accent === systemTagColor ? undefined : themeForeground(accent)
+  } as CSSProperties;
   const classes = [
     'global-tag',
     size === 'small' ? 'global-tag-small' : '',
@@ -142,7 +147,7 @@ export function GlobalTag({ tag, size = 'default', muted, showFallbackMark }: Gl
     .join(' ');
 
   return (
-    <span className={classes} style={{ '--global-tag-accent': accent } as CSSProperties}>
+    <span className={classes} style={muted ? undefined : colorStyle}>
       {resolved.avatarUrl ? (
         <img className="global-tag-avatar" src={resolved.avatarUrl} alt="" />
       ) : Icon ? (
@@ -280,7 +285,7 @@ export function GlobalTagSelect({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    style={{ '--global-tag-swatch': systemPrimaryColor } as CSSProperties}
+                    style={{ '--global-tag-swatch': systemTagColor } as CSSProperties}
                     onClick={() => setColor('')}
                   />
                   {swatches.map((item) => (
@@ -329,7 +334,7 @@ function SelectedTag({ props, tag }: { props: SelectedTagProps; tag?: GlobalTagV
 }
 
 export function tagAccent(tag: Pick<GlobalTagView, 'colorHex' | 'colorTheme'>) {
-  return tag.colorHex || tagThemeColor[tag.colorTheme || 'system'] || systemPrimaryColor;
+  return tag.colorHex || tagThemeColor[tag.colorTheme || 'system'] || systemTagColor;
 }
 
 function resolveTag(tag: TagLike): GlobalTagView {

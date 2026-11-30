@@ -1,8 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { PeerConnectionView } from '@keeco/contracts';
-import { Button, ProductStatus } from '@keeco/components/basic';
+import { Button, Checkbox, ProductStatus } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ConnectionVerification } from './ConnectionVerification';
+import { useState } from 'react';
 
 export function PeerConnectionStatus({
   pair
@@ -33,12 +34,17 @@ export function PeerConnectionStatus({
 export function PeerPairingStatus({
   pair,
   busy,
+  clientOnly,
+  ownerSessionAccessAvailable,
   onDecide
 }: {
   pair: PeerConnectionView;
   busy: boolean;
-  onDecide(approve: boolean): void;
+  clientOnly?: boolean | undefined;
+  ownerSessionAccessAvailable?: boolean | undefined;
+  onDecide(approve: boolean, useOwnerSessions?: true): void;
 }) {
+  const [useOwnerSessions, setUseOwnerSessions] = useState(false);
   const complete = pair.state === 'paired' && pair.acknowledged;
   return (
     <div className="local-peer-verification">
@@ -81,17 +87,26 @@ export function PeerPairingStatus({
           <ConnectionVerification code={pair.verificationCode} />
           {pair.direction === 'incoming' && (
             <>
-              <p>{interfaceCopy('仅在两台设备显示的数字一致时允许连接。不认识的设备请拒绝。')}</p>
+              <p>{interfaceCopy('数字一致且认识此设备时再确认。')}</p>
+              {ownerSessionAccessAvailable && (
+                <Checkbox
+                  checked={useOwnerSessions}
+                  disabled={busy}
+                  onChange={(event) => setUseOwnerSessions(event.target.checked)}
+                >
+                  {interfaceCopy('这是我的设备，可用我的账号访问会话')}
+                </Checkbox>
+              )}
               <div className="local-peer-actions">
                 <Button
                   type="primary"
                   loading={busy}
                   disabled={!pair.verificationCode}
-                  onClick={() => onDecide(true)}
+                  onClick={() => onDecide(true, useOwnerSessions ? true : undefined)}
                 >
                   {interfaceCopy('一致，允许连接')}
                 </Button>
-                <Button type="text" disabled={busy} onClick={() => onDecide(false)}>
+                <Button variant="outlined" disabled={busy} onClick={() => onDecide(false)}>
                   {interfaceCopy('拒绝')}
                 </Button>
               </div>
@@ -99,19 +114,24 @@ export function PeerPairingStatus({
           )}
         </>
       )}
-      {complete && (
+      {complete && !clientOnly && (
         <StatusNotice
           as="p"
           tone={
+            pair.useOwnerSessions ||
             pair.grants.some((grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now())
               ? 'warning'
               : 'neutral'
           }
         >
           {interfaceCopy(
-            pair.grants.some((grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now())
-              ? '已保留现有访问权限。'
-              : '尚未允许访问本机内容。'
+            pair.useOwnerSessions
+              ? '此设备可用你的账号访问会话。'
+              : pair.grants.some(
+                    (grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now()
+                  )
+                ? '已保留现有访问权限。'
+                : '尚未允许访问本机内容。'
           )}
         </StatusNotice>
       )}

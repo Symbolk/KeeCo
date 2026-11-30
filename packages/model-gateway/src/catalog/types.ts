@@ -150,7 +150,11 @@ export function providerConnectionDigest(provider: ProviderRecord) {
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
-  discoverModels(provider: ProviderRecord, protocol?: LanguageProtocol): Promise<DiscoveredModel[]>;
+  discoverModels(
+    provider: ProviderRecord,
+    protocol?: LanguageProtocol,
+    onPage?: (size: number) => void
+  ): Promise<DiscoveredModel[]>;
   checkProtocol(
     actor: CatalogActor,
     provider: ProviderRecord,

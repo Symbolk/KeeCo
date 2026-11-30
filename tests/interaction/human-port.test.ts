@@ -423,7 +423,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      // The run acts for the SAME user the client port binds (A11): in the
+      // The run acts for the SAME user the client port binds: in the
       // production composition the interaction account IS the acting user, so
       // the pre-open run lease and the human controller are one owner.
       subjectId: ACCOUNT_HUMAN,

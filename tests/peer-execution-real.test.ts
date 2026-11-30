@@ -53,7 +53,7 @@ it.skipIf(process.env.KEECO_REAL_PEER_EXECUTION !== '1')(
       ).toBe(200);
       const capabilities = await desktop.runtime.app.inject({
         method: 'GET',
-        url: '/api/v1/account/capability-authorizations',
+        url: '/api/v1/account/permission-activity',
         headers: desktop.headers
       });
       expect(capabilities.statusCode, capabilities.body).toBe(200);
@@ -68,17 +68,6 @@ it.skipIf(process.env.KEECO_REAL_PEER_EXECUTION !== '1')(
         .json()
         .capabilities.filter((item: { id: string }) => ids.includes(item.id));
       expect(selected).toHaveLength(ids.length);
-      const enabled = await desktop.post('/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: selected.map(
-          (item: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: item.id,
-            revision: item.settingsRevision,
-            definitionDigest: item.definitionDigest
-          })
-        )
-      });
-      expect(enabled.statusCode, enabled.body).toBe(200);
       const localDraft = await desktop.post('/api/v1/session-drafts', {});
       const localSession = await desktop.post('/api/v1/session-inputs', {
         submissionToken: localDraft.json().submissionToken,

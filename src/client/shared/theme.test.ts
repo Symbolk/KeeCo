@@ -5,8 +5,10 @@ import {
   defaultThemePalette,
   coerceThemePackageId,
   getThemeHalf,
+  listThemePackagesForMode,
   themePackagePalette,
   customThemePalette,
+  createThemeCssVars,
   createThemePackageCssVars,
   getCustomThemeHalf,
   normalizeCustomThemeColor,
@@ -25,18 +27,46 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
-  it('defaults to the deep blue accent with readable solid controls in both modes', () => {
-    expect(defaultThemePackageId).toBe('deepsea');
-    expect(defaultThemePalette.primary).toBe('#0369a1');
+  it('defaults to the black theme with readable solid controls in both modes', () => {
+    expect(defaultThemePackageId).toBe('black');
+    expect(defaultThemePalette.primary).toBe('#171717');
     for (const mode of ['light', 'dark'] as const) {
-      expect(coerceThemePackageId(null, mode)).toBe('deepsea');
+      expect(coerceThemePackageId(null, mode)).toBe('black');
       const vars = createThemePackageCssVars(defaultThemePackageId, mode);
-      expect(vars['--keeco-color-primary']).toBe(mode === 'light' ? '#0369a1' : '#38bdf8');
+      expect(vars['--keeco-color-primary']).toBe(mode === 'light' ? '#171717' : '#ededed');
       expect(
         contrastRatio(vars['--keeco-color-primary'], vars['--keeco-color-on-primary'])
       ).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it.each(['light', 'dark'] as const)('offers seven separate hues in %s mode', (mode) => {
+    const colors = ['red', 'sunshine', 'yellow', 'forest', 'cyan', 'default', 'purple'];
+    const choices = listThemePackagesForMode(mode);
+    expect(choices.slice(0, 8)).toEqual(['black', ...colors]);
+    expect(new Set(colors.map((id) => getThemeHalf(id, mode).semanticBases.primary)).size).toBe(7);
+  });
+
+  it.each(['light', 'dark'] as const)(
+    'maps monochrome accents to readable tags in %s mode',
+    (mode) => {
+      const vars = createThemePackageCssVars('black', mode);
+      const tagColor = vars['--keeco-color-tag'];
+      expect(new Set(hexRgb(tagColor)).size).toBeGreaterThan(1);
+      expect(contrastRatio(tagColor, vars['--keeco-color-on-tag'])).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(
+          resolveColorMix(vars['--keeco-color-tag-on-soft']),
+          resolveColorMix(vars['--keeco-color-tag-soft'])
+        )
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(createThemeCssVars(customThemePalette('#777', mode), mode)['--keeco-color-tag']).toBe(
+        tagColor
+      );
+      const colored = createThemePackageCssVars('purple', mode);
+      expect(colored['--keeco-color-tag']).toBe(colored['--keeco-color-primary']);
+    }
+  );
 
   it('resolves swatches, palettes and CSS to the same accent, including unavailable modes', () => {
     for (const id of themePackageIds) {
@@ -49,7 +79,7 @@ describe('admin theme packages', () => {
     }
   });
 
-  it('uses a saved website theme color as the default accent', () => {
+  it('uses a saved website theme color for the legacy blue package', () => {
     const saved = createThemePackageCssVars('default', 'light', '#aa3311');
     const unchanged = createThemePackageCssVars('default', 'light', '#3264D6');
 
@@ -58,7 +88,7 @@ describe('admin theme packages', () => {
     expect(unchanged['--keeco-color-primary']).toBe('#3264d6');
   });
 
-  it('keeps the default accent colored and its foreground readable in both modes', () => {
+  it('keeps the legacy blue accent and its foreground readable in both modes', () => {
     for (const mode of ['light', 'dark'] as const) {
       const vars = createThemePackageCssVars('default', mode);
       const accent = vars['--keeco-color-primary'];

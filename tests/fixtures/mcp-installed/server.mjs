@@ -42,6 +42,13 @@ export function installedFixtureServer(peer, name = 'installed-mcp-fixture') {
     switch (request.params.name) {
       case 'whoami':
         return { content: [{ type: 'text', text: peer.authorization() ?? '' }] };
+      case 'memory_recall':
+        return {
+          content: [],
+          structuredContent: {
+            results: [{ id: 'fixture', content: name, kind: 'note', person: 'fixture' }]
+          }
+        };
       case 'hang':
         await new Promise((resolve) =>
           ctx.mcpReq.signal.addEventListener('abort', resolve, { once: true })

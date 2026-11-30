@@ -80,6 +80,14 @@ interface SheetCell {
   style: number;
 }
 
+/** One column's value filter inside a worksheet autoFilter. `values` lists the
+ *  accepted display values; a blank string means the "(空白)" entry. */
+interface FilterColumn {
+  /** Zero-based offset from the autoFilter range's first column. */
+  colId: number;
+  values: string[];
+}
+
 interface ParsedSheet {
   cells: SheetCell[];
   rowCount: number;
@@ -92,6 +100,7 @@ interface ParsedSheet {
   frozenRows: number;
   frozenColumns: number;
   autoFilter?: string;
+  filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
   tabColor?: string;
   /** True when the tab carries any tabColor, including theme or indexed colors
@@ -1046,6 +1055,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const autoFilterRef = child(root, 'autoFilter');
   const autoFilter = autoFilterRef ? attr(autoFilterRef, 'ref') : undefined;
+  const filterColumns = autoFilterRef ? parseFilterColumns(autoFilterRef) : [];
   const sheetPr = child(root, 'sheetPr');
   const tabColorNode = sheetPr ? child(sheetPr, 'tabColor') : undefined;
   const tabRgb = tabColorNode ? attr(tabColorNode, 'rgb') : undefined;
@@ -1074,9 +1084,50 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(autoFilter ? { autoFilter } : {}),
+    ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
     ...(tabColored ? { tabColored } : {})
   };
+}
+
+/** Parse `<autoFilter><filterColumn colId=N><filters><filter val=V/></filters>`.
+ *  Only value-list filters are read here; custom/number/date criteria are left
+ *  for a later phase and simply contribute no column (no rows hidden by them). */
+function parseFilterColumns(autoFilter: XmlElement): FilterColumn[] {
+  const columns: FilterColumn[] = [];
+  for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+    const colId = Number(attr(column, 'colId'));
+    if (!Number.isInteger(colId) || colId < 0) continue;
+    const filters = child(column, 'filters');
+    if (!filters) continue;
+    const values = directChildren(filters, SHEET, 'filter').map(
+      (filter) => attr(filter, 'val') ?? ''
+    );
+    if (values.length > 0) columns.push({ colId, values });
+  }
+  return columns;
+}
+
+/** Rows inside the autoFilter range whose cell in any filtered column is not
+ *  among that column's accepted values. The range's first row is the header and
+ *  is never hidden. A blank accepted value matches an empty cell. */
+function filterHiddenRows(sheet: ParsedSheet): number[] {
+  const bounds = sheet.autoFilter ? rangeBounds(sheet.autoFilter) : null;
+  if (!bounds || !sheet.filterColumns?.length) return [];
+  const hidden: number[] = [];
+  for (let row = bounds.top + 1; row <= bounds.bottom; row += 1) {
+    for (const column of sheet.filterColumns) {
+      const cellColumn = bounds.left + column.colId;
+      const cell = sheet.cells.find((item) => item.row === row && item.column === cellColumn);
+      const value = cell ? cell.value : '';
+      const accepted = column.values.some((item) => (item === '' ? value === '' : item === value));
+      if (!accepted) {
+        hidden.push(row);
+        break;
+      }
+    }
+  }
+  return hidden;
 }
 
 function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]) {
@@ -6308,6 +6359,17 @@ export class XlsxFormatEngine {
               };
           view['window'] = bounds;
           Object.assign(view, dimensionView(archive.part(entry.part), bounds));
+          if (parsed.filterColumns?.length) {
+            const filtered = filterHiddenRows(parsed);
+            if (filtered.length) {
+              const merged = new Set<number>(
+                Array.isArray(view['hiddenRows']) ? (view['hiddenRows'] as number[]) : []
+              );
+              for (const row of filtered) merged.add(row);
+              view['hiddenRows'] = [...merged].sort((a, b) => a - b);
+            }
+            view['filterColumns'] = parsed.filterColumns;
+          }
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;

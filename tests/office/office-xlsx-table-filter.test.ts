@@ -198,3 +198,64 @@ test('keeps workbook table IDs unique even when an imported ID differs from its 
   expect(attr(parseXml(archive.part('xl/tables/table3.xml')), 'id')).toBe('3');
   expect(archive.has('xl/tables/table2.xml')).toBe(false);
 });
+
+test('inspect hides data rows rejected by a worksheet autoFilter value list', () => {
+  const source = engine.apply(engine.create('Filter read', 'briefing').document, [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:B4',
+      values: [
+        ['Status', 'Count'],
+        ['Keep', 1],
+        ['Other', 2],
+        ['Keep', 3]
+      ]
+    },
+    { type: 'setAutoFilter', sheetId: 's1', range: 'A1:B4', enabled: true }
+  ]).document;
+  // Criteria only, with no <row hidden> marks — the shape some generators emit.
+  const withCriteria = new OoxmlPackage(source).replace(
+    sheetPart,
+    bytes(
+      text(source, sheetPart).replace(
+        '<autoFilter ref="A1:B4"/>',
+        '<autoFilter ref="A1:B4"><filterColumn colId="0"><filters><filter val="Keep"/></filters></filterColumn></autoFilter>'
+      )
+    )
+  );
+  const metadata = engine.inspect(withCriteria).metadata as {
+    sheets: Array<{ hiddenRows?: number[]; filterColumns?: unknown[]; autoFilter?: string }>;
+  };
+  const sheet = metadata.sheets[0]!;
+  // Row 3 is "Other" → hidden; the header row 1 is never hidden.
+  expect(sheet.hiddenRows).toEqual([3]);
+  expect(sheet.autoFilter).toBe('A1:B4');
+  expect(sheet.filterColumns).toEqual([{ colId: 0, values: ['Keep'] }]);
+});
+
+test('inspect keeps an explicit blank filter value matching empty cells', () => {
+  const source = engine.apply(engine.create('Filter blank', 'briefing').document, [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:A4',
+      values: [['Name'], ['Alice'], [''], ['Bob']]
+    },
+    { type: 'setAutoFilter', sheetId: 's1', range: 'A1:A4', enabled: true }
+  ]).document;
+  const withCriteria = new OoxmlPackage(source).replace(
+    sheetPart,
+    bytes(
+      text(source, sheetPart).replace(
+        '<autoFilter ref="A1:A4"/>',
+        '<autoFilter ref="A1:A4"><filterColumn colId="0"><filters><filter val=""/></filters></filterColumn></autoFilter>'
+      )
+    )
+  );
+  const metadata = engine.inspect(withCriteria).metadata as {
+    sheets: Array<{ hiddenRows?: number[] }>;
+  };
+  // Only the empty row 3 is kept; rows 2 and 4 (Alice, Bob) are hidden.
+  expect(metadata.sheets[0]!.hiddenRows).toEqual([2, 4]);
+});

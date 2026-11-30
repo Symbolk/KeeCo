@@ -1371,6 +1371,7 @@ export function ProviderModelsTab({
           )}
           {teams.isError && teams.error.status !== 404 && (
             <Alert
+              className="provider-batch-note"
               showIcon
               type="error"
               title="团队列表读取失败"
@@ -1379,6 +1380,7 @@ export function ProviderModelsTab({
           )}
           {batch.isError && (
             <Alert
+              className="provider-batch-note"
               showIcon
               type="error"
               title="批量启用未完成"
@@ -1387,6 +1389,7 @@ export function ProviderModelsTab({
           )}
           {batch.data && (
             <Alert
+              className="provider-batch-note"
               showIcon
               type={failed.length ? 'warning' : 'success'}
               title={`${team ? '已为' + team.name + '启用' : '已启用'} ${batch.data.results.length - failed.length} 个模型${failed.length ? `，${failed.length} 个未完成` : ''}`}

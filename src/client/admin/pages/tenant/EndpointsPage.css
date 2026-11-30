@@ -316,7 +316,6 @@
   min-width: 0;
 }
 .provider-model-batch-actions,
-.provider-model-batch > .ant-alert,
 .provider-batch-note {
   grid-column: 1 / -1;
 }

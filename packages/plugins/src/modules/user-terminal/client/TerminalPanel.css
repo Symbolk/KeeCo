@@ -58,11 +58,13 @@
 .status-notice.workspace-terminal-unavailable > .status-notice-content {
   flex: 0 1 auto;
 }
+/* The actions slot takes exactly the message line's height and centers the
+   button on it, whatever size antd renders the button at. The slot must not
+   wrap: a wrapped line grows to the button and the centering is a no-op. */
 .status-notice.workspace-terminal-unavailable > .status-notice-actions {
   flex: none;
   margin-inline-start: 0;
-}
-.status-notice.workspace-terminal-unavailable .status-notice-actions .ant-btn {
+  flex-wrap: nowrap;
   block-size: var(--keeco-leading-body);
-  padding-block: 0;
+  align-items: center;
 }

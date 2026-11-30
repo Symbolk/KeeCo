@@ -36,6 +36,18 @@ export function nextDelay(idlePolls: number): number {
   return IDLE_INTERVAL_MS[Math.min(idlePolls - 2, IDLE_INTERVAL_MS.length - 1)]!;
 }
 
+/**
+ * A local launch knows a background page appeared before any poll could see
+ * it. Without this signal a backed-off sidebar would surface the new page up
+ * to the slowest idle step late. Polling still has to discover pages opened
+ * outside this client, so the signal complements the cadence instead of
+ * replacing it.
+ */
+const pagesChanged = new EventTarget();
+export function notifyBrowserPagesChanged() {
+  pagesChanged.dispatchEvent(new Event('change'));
+}
+
 /** One owner-authorized poll for the whole sidebar, independent of mounted tabs. */
 export function BrowserActivityProvider({
   enabled,
@@ -53,6 +65,9 @@ export function BrowserActivityProvider({
     let timer: ReturnType<typeof setTimeout> | undefined;
     // How many consecutive idle polls we have taken; drives the back-off step.
     let idlePolls = 0;
+    // Set when a launch signal lands while a poll is in flight, so the next
+    // schedule runs immediately instead of waiting out the back-off step.
+    let demanded = false;
     const refresh = async () => {
       clearTimeout(timer);
       if (disposed || controller || document.hidden) return;
@@ -94,14 +109,20 @@ export function BrowserActivityProvider({
           )
         );
       } catch {
-        // A failed poll is treated as idle: the locator is hidden anyway, and
-        // backing off keeps a broken provider from being retried every 2s.
-        idlePolls += 1;
-        if (!disposed && !current.signal.aborted) setLocations([]);
+        // An abort comes from hiding the tab or unmounting; visibility or a
+        // fresh provider owns the next cadence, so an aborted poll is not a
+        // miss. A real failure is treated as idle, but capped at the first
+        // step: the hidden locator may cover an active page, so recover
+        // faster than a full idle back-off would.
+        if (current.signal.aborted) return;
+        idlePolls = Math.min(idlePolls + 1, 2);
+        if (!disposed) setLocations([]);
       } finally {
         controller = undefined;
-        if (!disposed && !document.hidden)
-          timer = setTimeout(() => void refresh(), nextDelay(idlePolls));
+        if (!disposed && !document.hidden) {
+          timer = setTimeout(() => void refresh(), demanded ? 0 : nextDelay(idlePolls));
+          demanded = false;
+        }
       }
     };
     const visibility = () => {
@@ -111,16 +132,24 @@ export function BrowserActivityProvider({
         // Coming back to the tab is a fresh look: drop any back-off so the
         // locator is not stuck waiting out an idle interval the user never saw.
         idlePolls = 0;
+        demanded = false;
         void refresh();
       }
     };
+    const pagesChangedListener = () => {
+      idlePolls = 0;
+      if (controller) demanded = true;
+      else void refresh();
+    };
     document.addEventListener('visibilitychange', visibility);
+    pagesChanged.addEventListener('change', pagesChangedListener);
     void refresh();
     return () => {
       disposed = true;
       clearTimeout(timer);
       controller?.abort();
       document.removeEventListener('visibilitychange', visibility);
+      pagesChanged.removeEventListener('change', pagesChangedListener);
     };
   }, [enabled]);
   return <Context.Provider value={enabled ? locations : []}>{children}</Context.Provider>;

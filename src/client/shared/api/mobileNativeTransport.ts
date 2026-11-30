@@ -1436,9 +1436,9 @@ async function dispatchMobileNativeRequest(
       if (!isObject(view)) return transportFailureResponse(path);
       return jsonResponse(200, view);
     }
-    if (method === 'POST' && barePath.startsWith('/api/v1/account/resources/')) {
+    if (method === 'POST' && /^\/api\/v1\/account\/resources\/[^/]+$/u.test(barePath)) {
       const action = accountResourceActionSchema.safeParse(segments[4]);
-      if (action.success && segments.length === 5) {
+      if (action.success) {
         const resource = accountResourceRequestSchema.safeParse(body);
         if (!resource.success)
           return jsonResponse(400, {

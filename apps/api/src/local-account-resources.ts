@@ -1,10 +1,6 @@
 import { requestAccountTodos } from '@keeco/plugins/todos/remote';
 import { requestAccountResource } from '@keeco/plugins/enterprise-link/flow';
-import {
-  accountResourceActionSchema,
-  accountResourceRequestSchema,
-  mobileAccountTodoSchema
-} from '@keeco/contracts';
+import { accountResourceRequestSchema, mobileAccountTodoSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { OutboundCredentialPort, SqliteAccountConnections } from '@keeco/identity';
 
@@ -40,7 +36,16 @@ export function registerLocalAccountResources(
       return reply.code(Number(result.status)).send({ error: result });
     return result;
   });
-  for (const action of accountResourceActionSchema.options) {
+  // The coverage ledger discovers the individual HTTP routes from this list.
+  for (const action of [
+    'catalog',
+    'summary',
+    'model',
+    'agent',
+    'result',
+    'cancel',
+    'approval'
+  ] as const) {
     app.post(`/api/v1/account/resources/${action}`, async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const owner = async () => deps.actor(request)?.ownerId ?? null;

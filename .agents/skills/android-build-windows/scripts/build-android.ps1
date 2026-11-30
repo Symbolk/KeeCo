@@ -4,8 +4,10 @@ Builds the KeeCo Android APK from the current workspace and optionally installs 
 .DESCRIPTION
 Mirrors the build steps in apps/mobile/README.md. The first build creates the
 shared UI and the Capacitor plugin project; afterwards Gradle's preBuild reruns
-both, so only Gradle runs. Stops at the first failing step and prints the APK
-path, size and package summary at the end.
+both, so only Gradle runs. npm run build:server runs first because build:ui
+consumes packages/*/dist through the package export maps (-SkipServerBuild
+skips it). Stops at the first failing step and prints the APK path, size and
+package summary at the end.
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\build-android.ps1
 .EXAMPLE
@@ -14,6 +16,8 @@ powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\sc
 powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\build-android.ps1 -Variant release
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\build-android.ps1 -Quiet -Install
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\build-android.ps1 -InstallRoot D:\Softwares -Install
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +25,9 @@ param(
     [string]$Variant = 'debug',
     [switch]$Install,
     [switch]$SkipSync,
+    [switch]$SkipServerBuild,
     [switch]$Quiet,
+    [string]$InstallRoot,
     [string]$Serial
 )
 
@@ -68,15 +74,19 @@ function Invoke-Checked([string]$Command, [string[]]$Arguments, [string]$Working
     }
 }
 
-# Toolchain: prefer the user environment, fall back to the documented D:\Softwares layout.
-$jdkHome = if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe'))) { $env:JAVA_HOME } else { 'D:\Softwares\jdk-21' }
-if (-not (Test-Path (Join-Path $jdkHome 'bin\java.exe'))) {
-    throw "JDK 21 not found at $jdkHome. Run install-android-toolchain.ps1 or open a new terminal."
+# Toolchain: the user environment written by install-android-toolchain.ps1 wins;
+# -InstallRoot names the local directory that holds jdk-21 and android-sdk when
+# those variables are not visible in this terminal.
+function Resolve-ToolchainHome([string]$EnvValue, [string]$Leaf, [string]$Probe, [string]$Label) {
+    if ($EnvValue -and (Test-Path (Join-Path $EnvValue $Probe))) { return $EnvValue }
+    if ($InstallRoot) {
+        $candidate = Join-Path $InstallRoot $Leaf
+        if (Test-Path (Join-Path $candidate $Probe)) { return $candidate }
+    }
+    throw "$Label not found. Open a new terminal so the variables written by install-android-toolchain.ps1 apply, or pass -InstallRoot <directory> containing $Leaf."
 }
-$sdkHome = if ($env:ANDROID_HOME -and (Test-Path (Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'))) { $env:ANDROID_HOME } else { 'D:\Softwares\android-sdk' }
-if (-not (Test-Path (Join-Path $sdkHome 'platform-tools\adb.exe'))) {
-    throw "Android SDK not found at $sdkHome. Run install-android-toolchain.ps1 or open a new terminal."
-}
+$jdkHome = Resolve-ToolchainHome $env:JAVA_HOME 'jdk-21' 'bin\java.exe' 'JDK 21'
+$sdkHome = Resolve-ToolchainHome $env:ANDROID_HOME 'android-sdk' 'platform-tools\adb.exe' 'Android SDK'
 foreach ($tool in 'node', 'npm', 'sh') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is not on PATH; Gradle calls npm through sh -lc." }
 }
@@ -91,6 +101,15 @@ if (-not (Test-Path $localProperties)) {
     $sdkLine = 'sdk.dir=' + (($sdkHome -replace '\\', '\\') -replace ':', '\:')
     Set-Content -LiteralPath $localProperties -Value $sdkLine -Encoding ASCII
     Write-Step "Wrote $localProperties : $sdkLine"
+}
+
+# build:ui resolves @keeco/* through the package export maps (packages/*/dist), so the
+# workspace packages must be built from the current sources; the root `npm run build`
+# does the same before building the client. tsc -b is incremental, so this is quick when
+# nothing changed, and it is what keeps a branch switch from producing MISSING_EXPORT.
+if (-not $SkipServerBuild) {
+    Write-Step 'Building workspace packages (npm run build:server)'
+    Invoke-Checked 'npm' @('run', 'build:server') $repoRoot
 }
 
 # First build: Capacitor needs dist-ui and its generated cordova plugin project.

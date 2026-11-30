@@ -7,15 +7,17 @@ against the vendor APIs), installs the SDK packages the project needs, then
 writes the user-level JAVA_HOME / ANDROID_HOME / ANDROID_SDK_ROOT / ADB_LIBUSB
 variables, the PATH entries, apps/mobile/android/local.properties and the
 Gradle proxy settings. Existing components are kept unless -Force is given.
+InstallRoot is required: it is the local directory the user chose for the
+toolchain (it will hold jdk-21 and android-sdk), so the script has no default.
 See ../references/toolchain-setup.md for the manual steps and the reasons.
 .EXAMPLE
-powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\install-android-toolchain.ps1
+powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\install-android-toolchain.ps1 -InstallRoot D:\Softwares
 .EXAMPLE
-powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\install-android-toolchain.ps1 -DryRun -Proxy http://127.0.0.1:7897
+powershell -ExecutionPolicy Bypass -File .agents\skills\android-build-windows\scripts\install-android-toolchain.ps1 -InstallRoot D:\Softwares -DryRun -Proxy http://127.0.0.1:7897
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallRoot = 'D:\Softwares',
+    [string]$InstallRoot,
     [string]$Proxy,
     [string[]]$SdkPackages = @('platform-tools', 'platforms/android-36', 'build-tools/35.0.0'),
     [switch]$Force,
@@ -25,6 +27,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+
+if (-not $InstallRoot) {
+    throw 'Pass -InstallRoot <directory>: the local directory that will hold the toolchain (example: D:\Softwares). It is a per-user choice, so there is no default.'
+}
+$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 
 $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = (Resolve-Path (Join-Path $scriptRoot '..\..\..\..')).Path

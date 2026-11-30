@@ -3035,7 +3035,8 @@ export async function startPersonalLocal(
     async () =>
       (await managementStores.tenants.list({ status: 'active' })).map((tenant) => ({
         id: String(tenant.id),
-        name: String(tenant.name)
+        name: String(tenant.name),
+        kind: typeof tenant.kind === 'string' ? tenant.kind : undefined
       }))
   );
   if (options.hostProfile !== 'mobile') {

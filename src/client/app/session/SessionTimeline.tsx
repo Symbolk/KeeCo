@@ -484,6 +484,14 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   );
 }
 
+function messageSourceHref(search: string, itemId: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('highlightResource');
+  params.delete('highlightVersion');
+  params.set('highlightItem', itemId);
+  return '?' + params.toString();
+}
+
 function UserMessageItem({
   item,
   text,
@@ -524,13 +532,7 @@ function UserMessageItem({
               {' '}
               ·{' '}
               <a
-                href={
-                  '?' +
-                  new URLSearchParams({
-                    ...Object.fromEntries(new URLSearchParams(window.location.search)),
-                    highlightItem: 'input:' + author.relation.inputId
-                  }).toString()
-                }
+                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
               >
                 {author.relation.kind === 'review'
                   ? '受托核对的原发言'
@@ -929,8 +931,6 @@ function AgentAnswerSourceView({
   const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
-  const params = new URLSearchParams(search);
-  if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
     remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
@@ -958,7 +958,7 @@ function AgentAnswerSourceView({
             <dt>发起请求的成员</dt>
             <dd>
               <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
-              · <a href={'?' + params.toString()}>查看原始请求</a>
+              · <a href={messageSourceHref(search, request.itemId)}>查看原始请求</a>
             </dd>
           </>
         )}

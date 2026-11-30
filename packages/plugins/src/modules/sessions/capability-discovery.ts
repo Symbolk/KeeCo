@@ -12,7 +12,8 @@ import {
   defaultToolSearchLimit,
   rankToolQuery,
   searchToolCatalog,
-  selectToolNames
+  selectToolNames,
+  toolDiscoveryUnavailableMessage
 } from './discovery.js';
 
 export interface CapabilityDiscoveryCatalog {
@@ -236,31 +237,31 @@ export function productCatalogTool(
       );
       const operationAction =
         'Bound operations also match these words. Load the listed operations with tools.load when they fit the task.';
+      const mcpAction =
+        query.source === 'host' &&
+        listed.some((item) => item.kind === 'mcp' && item.status === 'ready' && !item.use)
+          ? 'A ready MCP entry without a use action has no callable operation listed for this turn. Search tools.load by purpose to find available operations within the current permissions.'
+          : undefined;
+      const nextAction =
+        match === 'operations'
+          ? 'No product text matches these words, but bound operations do. Load the listed operations with tools.load to do the work; a product is listed when it owns them.'
+          : match === 'partial'
+            ? 'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
+              (unowned.length ? ' ' + operationAction : '')
+            : unowned.length
+              ? operationAction
+              : !listed.length && query.query
+                ? 'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
+                : undefined;
       return {
         unavailableSources: result.unavailableSources,
         hasMore: hasMore || items.length > query.limit,
         items: listed,
         ...(match ? { match } : {}),
         ...(unowned.length ? { operations: { tool: 'tools.load' as const, names: unowned } } : {}),
-        ...(match === 'operations'
-          ? {
-              nextAction:
-                'No product text matches these words, but bound operations do. Load the listed operations with tools.load to do the work; a product is listed when it owns them.'
-            }
-          : match === 'partial'
-            ? {
-                nextAction:
-                  'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
-                  (unowned.length ? ' ' + operationAction : '')
-              }
-            : unowned.length
-              ? { nextAction: operationAction }
-              : !listed.length && query.query
-                ? {
-                    nextAction:
-                      'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
-                  }
-                : {})
+        ...(nextAction || mcpAction
+          ? { nextAction: [nextAction, mcpAction].filter(Boolean).join(' ') }
+          : {})
       };
     }
   };
@@ -305,7 +306,9 @@ export function capabilityDiscoveryTool(
         .array(z.string().min(1))
         .min(1)
         .max(maxLoadNames)
-        .describe(`Exact operation ids to load; at most ${maxLoadNames} per call.`)
+        .describe(
+          `Exact callable names or unambiguous MCP operation names. At most ${maxLoadNames} per call.`
+        )
         .optional(),
       limit: z
         .number()
@@ -445,13 +448,13 @@ export function capabilityDiscoveryTool(
           : visible;
         if (input['module'] && !input['query'] && !input['names'])
           return { module: input['module'], operations: candidates.map((tool) => tool.id) };
-        if (available && Array.isArray(input['names'])) {
-          const boundNames = new Set(catalog.map((tool) => tool.id));
-          for (const name of input['names'] as string[]) {
-            if (!boundNames.has(name) || available.has(name)) continue;
+        if (searchInput.names && matches) {
+          const unavailable = matches.loadedTools.filter((name) => !available.has(name));
+          for (const name of unavailable) {
             const reason = authority.unavailableReason?.(run, name);
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
+          if (unavailable.length) throw new Error(toolDiscoveryUnavailableMessage);
         }
         const found = purpose
           ? {
@@ -463,7 +466,7 @@ export function capabilityDiscoveryTool(
               ),
               hasMore: matches?.hasMore ?? false
             }
-          : searchToolCatalog(candidates, searchInput, ranking);
+          : (matches ?? searchToolCatalog(candidates, searchInput, ranking));
         found.hasMore ||= candidates.length > found.loadedTools.length;
         if (!found.loadedTools.length)
           return {

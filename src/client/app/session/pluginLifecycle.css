@@ -10,13 +10,18 @@
   max-width: min(100%, 16rem);
   vertical-align: middle;
 }
-.sess-plugin-trigger {
+.sess-plugin-trigger.keeco-button {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--keeco-space-1);
   max-inline-size: 100%;
   min-inline-size: 0;
+  border-inline-width: 0;
   cursor: pointer;
+}
+.sess-plugin-trigger > .sess-plugin-tag {
+  padding-inline-start: 0;
 }
 .sess-plugin-state {
   display: inline-flex;

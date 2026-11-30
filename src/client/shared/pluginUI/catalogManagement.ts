@@ -16,6 +16,7 @@ export type ManagedMcpComponent = {
   };
 };
 export type ManagedPluginSnapshot = {
+  standaloneMcp?: true;
   memoryEndpoint?: string;
   managedRevisionDigest?: string;
   codeApproved?: boolean;
@@ -31,6 +32,7 @@ export type ManagedPluginSnapshot = {
     packageKey: string;
     digest: string;
     originalVersion: string | null;
+    originalManifest?: { description?: unknown };
     components: ManagedMcpComponent[];
   };
   control: { phase: string; acquisitions: { componentId: string; failure?: string }[] };
@@ -58,7 +60,7 @@ export interface CatalogConnectionPresentation {
     componentId?: string | undefined;
     approvalReady: boolean;
     currentApproval(component: ManagedMcpComponent): ManagedMcpApproval | undefined;
-    editor(component: ManagedMcpComponent, compact?: boolean): ReactNode;
+    editor(component: ManagedMcpComponent, compact?: boolean, readOnly?: boolean): ReactNode;
     failures: { componentId: string; failure?: string }[];
     describeFailure(reason: string): string;
     revoke(component: ManagedMcpComponent, approval: ManagedMcpApproval): ReactNode;
@@ -68,14 +70,17 @@ export interface CatalogConnectionPresentation {
   }): ReactNode;
 }
 export interface CatalogMcpPresentation {
-  defaultCredentialMethod?: 'bearer';
   tools?(context: { active: boolean; approval: ManagedMcpApproval | undefined }): ReactNode;
 }
 
 // Catalog and runtime surfaces use the same host-owned authorization editors.
 export type McpManagementContentProps = { packageKey: string; installationId: string } & (
   | { kind: 'sharing'; onIssuing(busy: boolean): void; onComplete(): void }
-  | { kind: 'connection'; componentId: string }
+  | {
+      kind: 'connection';
+      componentId: string;
+      credentials?: import('@keeco/contracts').McpRegistrationCredentialDraft | undefined;
+    }
 );
 export const McpManagementContentContext =
   createContext<ComponentType<McpManagementContentProps> | null>(null);

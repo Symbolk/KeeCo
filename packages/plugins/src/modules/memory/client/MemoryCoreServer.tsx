@@ -2,19 +2,12 @@ import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  Cable,
-  ChevronRight,
-  Database,
-  Server,
-  Share2,
-  type LucideIcon
-} from 'lucide-react';
-import { Button, Modal, StatusSteps, Switch } from '@keeco/components/basic';
+import { ArrowRight, Cable, ChevronRight, Database, Server, Share2 } from 'lucide-react';
+import { ListItemButton, Modal, StatusSteps, Switch } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   PluginAccountRow,
+  PluginConnectionIdentity,
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -239,15 +232,19 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
         )}
         {libraryHref && !control.isPending && (
           <Link
-            className="memory-setting-card memory-library-entry"
+            className="memory-setting-row memory-library-entry"
             to={libraryHref}
             state={location.state}
             aria-label={copy('打开记忆')}
           >
-            <RowLabel
-              icon={Database}
-              title={copy('记忆库')}
-              detail={ready ? scopeSummary : connected.map((row) => row.name).join(' · ')}
+            <PluginConnectionIdentity
+              icon={<Database size={18} />}
+              name={copy(ready ? '记忆库' : '外部记忆库')}
+              status={
+                ready
+                  ? scopeSummary
+                  : [copy('已连接'), ...connected.map((row) => row.name)].join(' · ')
+              }
             />
             <span className="memory-open-action">
               {copy('打开记忆')} <ArrowRight size={15} aria-hidden />
@@ -260,31 +257,33 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
       </PluginConnectionSection>
       <PluginConnectionSection title={copy('共享与连接')}>
         {local && state === 'running' && (
-          <Button
-            className="memory-setting-card"
+          <ListItemButton
+            variant="navigation"
+            className="memory-setting-row"
             aria-haspopup="dialog"
             onClick={() => setDialog({ kind: 'sharing' })}
           >
-            <RowLabel
-              icon={Share2}
-              title={copy('管理共享')}
-              detail={copy('按客户端设置记忆范围和读写权限。')}
+            <PluginConnectionIdentity
+              icon={<Share2 size={18} />}
+              name={copy('管理共享')}
+              status={copy('按客户端设置记忆范围和读写权限。')}
             />
             <ChevronRight size={16} aria-hidden />
-          </Button>
+          </ListItemButton>
         )}
-        <Button
-          className="memory-setting-card"
+        <ListItemButton
+          variant="navigation"
+          className="memory-setting-row"
           aria-haspopup="dialog"
           onClick={() => setDialog({ kind: 'connections' })}
         >
-          <RowLabel
-            icon={Cable}
-            title={copy('连接其他服务端')}
-            detail={copy('配置外部 LinkeeMem 服务的地址和凭据。')}
+          <PluginConnectionIdentity
+            icon={<Cable size={18} />}
+            name={copy('连接其他服务端')}
+            status={copy('配置外部 LinkeeMem 服务的地址和凭据。')}
           />
           <ChevronRight size={16} aria-hidden />
-        </Button>
+        </ListItemButton>
         {libraries.isError && (
           <LoadFailure title={copy('无法读取独立记忆库')} onRetry={libraries.refetch} />
         )}
@@ -325,27 +324,5 @@ function MemoryServicePanel({ installed, busy }: { installed: boolean; busy: boo
         </Modal>
       )}
     </section>
-  );
-}
-
-function RowLabel({
-  icon: Icon,
-  title,
-  detail
-}: {
-  icon: LucideIcon;
-  title: string;
-  detail?: string;
-}) {
-  return (
-    <span className="memory-setting-label">
-      <span className="memory-setting-icon" aria-hidden>
-        <Icon size={18} />
-      </span>
-      <span className="memory-setting-copy">
-        <strong>{title}</strong>
-        {detail && <small>{detail}</small>}
-      </span>
-    </span>
   );
 }

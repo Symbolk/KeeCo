@@ -81,7 +81,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   ...Object.values(row.i18n?.translations ?? {}).map((t) => t.name),
                   ...('remoteAssetId' in row.source
                     ? [row.source.remoteAssetId]
-                    : row.source.kind === 'standard'
+                    : 'slug' in row.source
                       ? [row.source.slug, row.source.packageKey]
                       : [row.source.publisher])
                 ].some((text) => text?.toLocaleLowerCase().includes(query))

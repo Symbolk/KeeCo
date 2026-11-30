@@ -6,7 +6,7 @@ import {
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
 import { DeclaredPluginCapabilities } from './DeclaredPluginCapabilities';
-import { DeclaredOperationGrant, DeclaredPluginConnections } from './DeclaredPluginAccess';
+import { DeclaredPluginAccessPanel, DeclaredPluginConnections } from './DeclaredPluginAccess';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
@@ -210,25 +210,22 @@ export function PluginLibraryRecord({
     !detail.handlesDeclaredAccess && !hasOperationGrants && declaredAccess.length === 0
       ? (pkg.declaredPermissions ?? [])
       : [];
-  const permissionOperations = [
-    ...declaredAccess,
-    ...declaredPermissionList,
-    ...(hasOperationGrants
-      ? protectedTools.map((capability) => ({
-          id: capability.id,
-          title: capability.title,
-          content: (
-            <DeclaredOperationGrant
-              key={enabled.installation.id + pkg.digest + capability.id}
-              pkg={pkg}
-              installationId={enabled.installation.id}
-              capability={capability}
-            />
-          )
-        }))
-      : [])
-  ];
-  const connectionAndAccess = (accounts || permissionOperations.length > 0) && (
+  const permissionOperations = [...declaredAccess, ...declaredPermissionList];
+  const accessTitle = detail.accessTitle ?? copy('操作授权');
+  const access = hasOperationGrants ? (
+    <DeclaredPluginAccessPanel
+      pkg={pkg}
+      installationId={enabled.installation.id}
+      capabilities={protectedTools}
+      readOnlyOperations={permissionOperations}
+      title={accessTitle}
+    />
+  ) : permissionOperations.length > 0 ? (
+    <PluginAccessPanel title={accessTitle} action={copy('查看权限')}>
+      <PluginOperationList operations={permissionOperations} />
+    </PluginAccessPanel>
+  ) : null;
+  const connectionAndAccess = (accounts || access) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -239,14 +236,7 @@ export function PluginLibraryRecord({
       ])}
     >
       {accounts}
-      {permissionOperations.length > 0 && (
-        <PluginAccessPanel
-          title={detail.accessTitle ?? copy('操作授权')}
-          action={copy(hasOperationGrants ? '管理权限' : '查看权限')}
-        >
-          <PluginOperationList operations={permissionOperations} />
-        </PluginAccessPanel>
-      )}
+      {access}
     </div>
   );
   const accessAfterEntry = !management && !accountPage && !!detail.leadingSections?.length;

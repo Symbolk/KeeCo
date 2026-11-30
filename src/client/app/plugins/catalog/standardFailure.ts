@@ -15,6 +15,14 @@ export function standardPluginFailure(reason: string | null | undefined): string
       return interfaceCopy(
         '无法连接插件服务或启动插件程序。请检查服务和程序配置，恢复安装后再启用。'
       );
+    case 'mcp_authentication_failed':
+      return interfaceCopy('MCP 服务未接受凭据。请在 JSON 中更新凭据后重试。');
+    case 'mcp_access_denied':
+      return interfaceCopy('MCP 服务拒绝访问。请核对账号的服务权限后重试。');
+    case 'mcp_endpoint_invalid':
+      return interfaceCopy('MCP 服务地址不可用。请核对 JSON 中的 URL。');
+    case 'mcp_service_unavailable':
+      return interfaceCopy('MCP 服务暂时无法处理请求。请稍后重试。');
     case 'protocol_incompatible':
       return interfaceCopy('插件服务的协议版本不受当前宿主支持。请核对服务与宿主版本后再启用。');
     case 'manifest_plugin_declaration_unsupported':

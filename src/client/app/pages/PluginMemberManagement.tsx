@@ -25,7 +25,6 @@ import {
   registeredMcpHref
 } from './capabilities/capabilityNavigation';
 import type { CatalogInstall } from './capabilityInventory';
-import { FrameworkSkills } from './FrameworkSkills';
 import { describeInstall, pluginInstallActive, setPluginEnabled } from './pluginEnablement';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
@@ -39,7 +38,7 @@ import {
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { PluginMemberContent, PluginMemberList } from './PluginMemberList';
 import { PluginMemberTags } from './PluginMemberTags';
-import { installedSkillRow, SkillLinksList, useRegisteredSkillLinks } from './SkillRegistry';
+import { installedSkillRow } from './SkillRegistry';
 import { StandardPluginManagement } from './StandardPluginManagement';
 
 /** The catalog supplies presentation. An installed member always resolves against its own receipt. */
@@ -66,8 +65,6 @@ export function PluginMemberManagement({
   const [enableError, setEnableError] = useState('');
   const { user } = useAuth();
   const location = useLocation();
-  const owner = user?.kind === 'local-owner' ? 'local-owner:' + user.ownerId : undefined;
-  const links = useRegisteredSkillLinks(owner, panel === 'skill');
   const go = useNavigate();
   const matches = installations.filter(
     (row) =>
@@ -137,16 +134,6 @@ export function PluginMemberManagement({
   const back =
     typeof origin === 'string' && /^\/market\/plugins(?:\?|$)/.test(origin) ? origin : parent;
   const returnToPlugin = () => go(back, { state: location.state?.catalogState });
-  const component =
-    skill &&
-    (pkg.components.find(
-      (c) =>
-        c.kind === 'agent-skill' &&
-        (c.id === skill.key || c.name === skill.key || c.id === skill.linkComponent)
-    ) ??
-      (skill.linkComponent
-        ? { id: skill.linkComponent, name: skill.key, kind: 'agent-skill' }
-        : undefined));
   const title = selectedMember
     ? localText(selectedMember.name, language)
     : skill
@@ -160,18 +147,6 @@ export function PluginMemberManagement({
             : panel === 'workflow'
               ? copy('工作流')
               : copy('管理共享');
-  const linked =
-    (skill ? links.data : [])?.filter(
-      (row) =>
-        skill &&
-        row.packageKey === pkg.packageKey &&
-        (row.name === skill.slug || (component && row.name === component.name)) &&
-        (row.sourceVersion === pkg.packageId ||
-          (entry &&
-            entry.versions.some((v) =>
-              v.selections.some((pin) => pin.revisionId === row.sourceVersion)
-            )))
-    ) ?? [];
   const installAction = core ? (
     <Link to={parent}>{copy('查看详情')}</Link>
   ) : (
@@ -309,16 +284,6 @@ export function PluginMemberManagement({
             {copy('在会话中使用')}
           </Link>
         )}
-        {component && user?.kind === 'local-owner' && (
-          <section>
-            <h2>{copy('链接到外部智能体')}</h2>
-            <FrameworkSkills
-              owner={`local-owner:${user.ownerId}`}
-              detail={{ packageId: pkg.packageId, components: [component] }}
-            />
-          </section>
-        )}
-        {owner && <SkillLinksList owner={owner} links={links} rows={linked} />}
       </>
     );
   } else if (!install) {

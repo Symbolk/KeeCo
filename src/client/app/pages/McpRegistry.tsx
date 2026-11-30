@@ -5,7 +5,8 @@ import {
   CapabilityListItem,
   CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
-import { Button, ContentState, Disclosure } from '@keeco/components/basic';
+import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
+import { Button, ContentState, Disclosure, IconButton } from '@keeco/components/basic';
 import type {
   DiscoveredMcpService,
   LocalMcpInventory,
@@ -19,9 +20,18 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
+import { Database, Plug, Settings2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import {
+  Link,
+  Navigate,
+  useHref,
+  useLinkClickHandler,
+  useLocation,
+  useSearchParams
+} from 'react-router-dom';
 import { catalogRegistryWorkspace } from '../plugins/catalog/managementContributions';
+import { useSessionPluginCatalog } from '../plugins/catalog/useSessionPlugins';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import './McpRegistry.css';
@@ -52,12 +62,6 @@ export function useMcpRegistry(enabled: boolean) {
   });
 }
 
-const serviceRoles = [
-  { value: 'server', label: '对外服务' },
-  { value: 'server-and-client', label: '内嵌服务' },
-  { value: 'client', label: '外部服务' }
-] as const;
-
 function pluginServiceHref(entry: ManagedService) {
   if (entry.kind === 'embedded')
     return entry.serviceKey === 'keeco.memory' ? pluginMemberHref('linkeemem', 'sharing') : null;
@@ -71,20 +75,43 @@ function pluginServiceHref(entry: ManagedService) {
   });
 }
 
+function MemoryLibraryLink({ to }: { to: string }) {
+  const { pathname, search } = useLocation();
+  const href = useHref(to);
+  const openLibrary = useLinkClickHandler(to, {
+    state: { mcpRegistryReturn: pathname + search }
+  });
+  return (
+    <IconButton
+      type="default"
+      label={copy('打开记忆库')}
+      icon={<Database size={16} aria-hidden />}
+      href={href}
+      onClick={openLibrary}
+    />
+  );
+}
+
 export function McpRegistry({
   registry,
   group,
-  renderFilters,
   search,
   view,
+  connectedOnly,
+  discoverHref,
+  onClearFilters,
+  renderConnectionControl,
   canRegister,
   onRegister
 }: {
   registry: ReturnType<typeof useMcpRegistry>;
   group: string | null;
-  renderFilters(options: { value: string; label: string }[]): ReactNode;
   search: string;
   view: 'registry' | 'discover' | 'calls';
+  connectedOnly: boolean;
+  discoverHref: string;
+  onClearFilters(): void;
+  renderConnectionControl(entry: Extract<ManagedService, { kind: 'connection' }>): ReactNode;
   canRegister: boolean;
   onRegister(service: DiscoveredMcpService): void;
 }) {
@@ -92,6 +119,17 @@ export function McpRegistry({
   const location = useLocation();
   const { user } = useAuth();
   const ownerKey = JSON.stringify([authSubjectId(user), user?.tenantId]);
+  const sessionCatalog = useSessionPluginCatalog(
+    view === 'registry' &&
+      group !== 'sources' &&
+      !!registry.data?.entries.some(
+        (entry) =>
+          entry.kind === 'connection' &&
+          entry.standaloneMcp &&
+          entry.memoryLibrary &&
+          entry.connected
+      )
+  );
   const [params, setParams] = useSearchParams();
   const managedKey = params.get('manage');
   const setManagedKey = (value: string | null) => {
@@ -122,9 +160,6 @@ export function McpRegistry({
               ownerKey={ownerKey}
               search={search}
               pluginClientNames={registry.data.local.pluginClientNames}
-              sources={registry.data.local.sources?.filter(
-                (s) => !registry.data?.local?.pluginClientNames?.[s.framework]?.includes(s.name)
-              )}
             />
           </div>
         )}
@@ -139,26 +174,19 @@ export function McpRegistry({
       if (entry.kind === 'publication')
         serverNames.set(entry.packageKey, localText(entry.name, language));
     }
-    const directions = [
-      { value: 'in', label: copy('入站') },
-      { value: 'out', label: copy('出站') }
-    ];
     return (
-      <>
-        {renderFilters(directions)}
-        <div className="mcp-registry">
-          {refreshError}
-          <McpRecentCalls
-            direction={group}
-            search={search}
-            local={registry.data.local}
-            outbound={registry.data.outbound ?? []}
-            serverNames={serverNames}
-            refresh={() => void registry.refetch()}
-            refreshing={registry.isFetching}
-          />
-        </div>
-      </>
+      <div className="mcp-registry">
+        {refreshError}
+        <McpRecentCalls
+          direction={group}
+          search={search}
+          local={registry.data.local}
+          outbound={registry.data.outbound ?? []}
+          serverNames={serverNames}
+          refresh={() => void registry.refetch()}
+          refreshing={registry.isFetching}
+        />
+      </div>
     );
   }
   const term = search.trim().toLocaleLowerCase();
@@ -179,7 +207,8 @@ export function McpRegistry({
   );
   const entries = catalogEntries.filter(
     (entry) =>
-      (!group || group === entry.role) &&
+      group !== 'sources' &&
+      (!connectedOnly || (entry.kind === 'connection' && entry.connected)) &&
       [
         localText(entry.name, language),
         entry.kind === 'discovered' && entry.url,
@@ -192,22 +221,25 @@ export function McpRegistry({
         .toLocaleLowerCase()
         .includes(term)
   );
-  const catalogSources = registeredSources.filter((source) => {
-    if (registry.data?.local?.pluginClientNames?.[source.framework]?.includes(source.name))
-      return false;
-    const connection = source.installationId && externalConnections.get(source.installationId);
-    return !connection || (connection.standaloneMcp && !connection.coreMemoryClient);
-  });
-  const sources = (!group || group === 'sources' ? catalogSources : []).filter((source) =>
-    [source.name, mcpFrameworkNames[source.framework], source.transport, source.origin]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(term)
-  );
-  const options: { value: string; label: string }[] = [
-    ...serviceRoles.map(({ value, label }) => ({ value, label: copy(label) })),
-    { value: 'sources', label: copy('客户端配置来源') }
-  ];
+  const sources =
+    group === 'client'
+      ? []
+      : registeredSources.flatMap((source) => {
+          if (registry.data?.local?.pluginClientNames?.[source.framework]?.includes(source.name))
+            return [];
+          const connection = source.installationId
+            ? externalConnections.get(source.installationId)
+            : undefined;
+          if (connection && (!connection.standaloneMcp || connection.coreMemoryClient)) return [];
+          if (connectedOnly && (!source.enabled || !connection?.connected)) return [];
+          return [source.name, mcpFrameworkNames[source.framework], source.transport, source.origin]
+            .join(' ')
+            .toLocaleLowerCase()
+            .includes(term)
+            ? [{ source, connection }]
+            : [];
+        });
+  const filtered = Boolean(term || group);
   const managed =
     registry.data.entries.find(
       (entry): entry is ManagedService =>
@@ -223,177 +255,219 @@ export function McpRegistry({
       : undefined);
   const redirect = managed && pluginServiceHref(managed);
   if (redirect) return <Navigate replace to={redirect} />;
-  const manageAction = (entry: ManagedService) => (
-    <Button onClick={() => setManagedKey(serviceIdentifier(entry))}>{copy('连接设置')}</Button>
+  const manageAction = (entry: Extract<ManagedService, { kind: 'connection' }>) => (
+    <>
+      <IconButton
+        type="default"
+        label={copy('连接设置')}
+        icon={<Settings2 size={16} aria-hidden />}
+        onClick={() => setManagedKey(serviceIdentifier(entry))}
+      />
+      {connectedOnly && renderConnectionControl(entry)}
+    </>
   );
   return (
-    <>
-      {renderFilters(options)}
-      <div className="mcp-registry" aria-label={copy('MCP 注册中心')}>
-        {refreshError}
-        {registry.data.local?.scanFailed && (
-          <StatusNotice as="p" tone="warning" role="alert">
-            {copy('无法枚举本机监听端口。')}
-          </StatusNotice>
-        )}
-        {!entries.length && !sources.length && (
-          <ContentState title={copy(term || group ? '没有匹配的结果' : '尚未登记 MCP 服务')} />
-        )}
-        {serviceRoles.map(({ value: role, label }) => {
-          const rows = entries.filter((entry) => entry.role === role);
-          if (!rows.length) return null;
-          return (
-            <CapabilityList key={role} title={copy(label)}>
-              {rows.map((entry) => {
-                const listenerUrl =
-                  entry.kind === 'discovered'
-                    ? entry.url
-                    : entry.kind === 'connection'
-                      ? entry.detectedUrl
-                      : undefined;
-                const listener = registry.data?.local?.listeners.find((s) => s.url === listenerUrl);
-                const key = serviceIdentifier(entry);
-                const identifier =
-                  entry.kind === 'discovered'
-                    ? entry.url
-                    : 'packageKey' in entry
-                      ? entry.packageKey
-                      : undefined;
-                const source =
-                  entry.kind === 'connection'
-                    ? '已登记'
-                    : listener
-                      ? listener.requiresAuthorization
-                        ? '等待连接授权'
-                        : '本机 MCP 握手'
-                      : '实例配置';
-                return (
-                  <CapabilityListItem
-                    key={key}
-                    name={localText(entry.name, language)}
-                    {...(entry.kind === 'connection' && {
-                      description: localText(entry.summary, language)
-                    })}
-                    icon={<CapabilityCatalogMark category="mcp" src={entry.icon} />}
-                    identifier={identifier}
-                    status={
-                      <>
-                        <ServiceRoles role={entry.role} />
-                        {entry.kind === 'connection' && (
-                          <PluginMemberTags tags={entry.localizedTags} />
-                        )}
-                        {entry.kind === 'connection' && (
-                          <PluginCatalogStatus
-                            state={entry.connected ? 'connected' : 'not-connected'}
-                          />
-                        )}
-                      </>
-                    }
-                    meta={copy(source)}
-                    actions={
-                      <>
-                        {entry.kind === 'discovered' && canRegister && (
-                          <Button onClick={() => onRegister(entry)}>{copy('配置客户端')}</Button>
-                        )}
-                        {entry.kind === 'connection' && manageAction(entry)}
-                        {entry.kind === 'connection' && entry.memoryLibrary && (
-                          <Link
-                            to={catalogRegistryWorkspace(entry)!}
-                            state={{ mcpRegistryReturn: location.pathname + location.search }}
-                          >
-                            {copy('打开记忆库')}
-                          </Link>
-                        )}
-                      </>
-                    }
-                  >
-                    <div className="mcp-service-source">
-                      {listener && (
-                        <small>
-                          {[
-                            listener.version && 'v' + listener.version,
-                            listener.process,
-                            listener.pid && 'PID ' + listener.pid
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </small>
-                      )}
-                      {entry.kind === 'connection' && (
-                        <small>{entry.serverOrigin ?? 'stdio'}</small>
-                      )}
-                      {'packageSource' in entry && entry.packageSource && (
-                        <Disclosure className="mcp-package">
-                          <Disclosure.Summary>{copy('软件包来源')}</Disclosure.Summary>
-                          <dl className="mcp-facts">
-                            {entry.packageSource.publisher && (
-                              <>
-                                <dt>{copy('清单发布者')}</dt>
-                                <dd>{entry.packageSource.publisher}</dd>
-                              </>
-                            )}
-                            <dt>{copy('软件包')}</dt>
-                            <dd>
-                              <code>{entry.packageKey}</code>
-                            </dd>
-                            {entry.packageSource.version && (
-                              <>
-                                <dt>{copy('版本')}</dt>
-                                <dd>{entry.packageSource.version}</dd>
-                              </>
-                            )}
-                            <dt>{copy('摘要')}</dt>
-                            <dd>
-                              <code>{entry.packageSource.digest}</code>
-                            </dd>
-                          </dl>
-                        </Disclosure>
-                      )}
-                    </div>
-                  </CapabilityListItem>
-                );
-              })}
-            </CapabilityList>
-          );
-        })}
-        {!!sources.length && (
-          <CapabilityList title={copy('客户端配置来源')}>
-            {sources.map((source) => {
-              const connection = source.installationId
-                ? externalConnections.get(source.installationId)
+    <div className="mcp-registry" aria-label={copy('MCP 注册中心')}>
+      {refreshError}
+      {registry.data.local?.scanFailed && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          {copy('无法枚举本机监听端口。')}
+        </StatusNotice>
+      )}
+      {!entries.length && !sources.length && (
+        <ContentState
+          title={copy(filtered ? '没有匹配的结果' : connectedOnly ? '未连接' : '尚未登记 MCP 服务')}
+          description={
+            connectedOnly && !filtered ? copy('连接服务并选择工具后，可在此管理权限') : undefined
+          }
+          actions={
+            filtered ? (
+              <Button onClick={onClearFilters}>{copy('清除筛选')}</Button>
+            ) : connectedOnly ? (
+              <Link
+                className="mcp-empty-action"
+                to={discoverHref}
+                state={marketDetailOrigin(location)}
+              >
+                {copy('发现 MCP')}
+              </Link>
+            ) : undefined
+          }
+        />
+      )}
+      {!!entries.length && (
+        <CapabilityList title={copy('外部服务')}>
+          {entries.map((entry) => {
+            const listenerUrl =
+              entry.kind === 'discovered'
+                ? entry.url
+                : entry.kind === 'connection'
+                  ? entry.detectedUrl
+                  : undefined;
+            const listener = registry.data?.local?.listeners.find((s) => s.url === listenerUrl);
+            const key = serviceIdentifier(entry);
+            const memoryHref = catalogRegistryWorkspace(entry);
+            const standalone = entry.kind === 'connection' && entry.standaloneMcp;
+            const identifier =
+              entry.kind === 'discovered'
+                ? entry.url
+                : 'packageKey' in entry && !standalone
+                  ? entry.packageKey
+                  : undefined;
+            const source = listener
+              ? listener.requiresAuthorization
+                ? '等待连接授权'
+                : '本机 MCP 握手'
+              : '实例配置';
+            const connection =
+              entry.kind === 'connection' && entry.connected && memoryHref ? entry : null;
+            const recall = connection && `${connection.componentId}#memory_recall`;
+            const selection =
+              recall && !sessionCatalog.isError
+                ? sessionCatalog.data?.items?.find(
+                    ({ selectable, selection }) =>
+                      selectable &&
+                      selection &&
+                      'installationId' in selection &&
+                      selection.installationId === connection.installationId &&
+                      selection.operations.includes(recall)
+                  )?.selection
                 : undefined;
-              return (
-                <CapabilityListItem
-                  key={source.id}
-                  name={source.name}
-                  icon={<McpFrameworkIcon framework={source.framework} />}
-                  status={<ServiceRoles role="client" />}
-                  identifier={source.origin ?? undefined}
-                  description={mcpFrameworkNames[source.framework] + ' · ' + source.transport}
-                  meta={copy(
-                    !source.enabled ? '来源已停用' : connection?.connected ? '已连接' : '已登记'
+            return (
+              <CapabilityListItem
+                key={key}
+                name={localText(entry.name, language)}
+                {...(entry.kind === 'connection' && {
+                  description: localText(entry.summary, language)
+                })}
+                icon={<CapabilityCatalogMark category="mcp" src={entry.icon} />}
+                identifier={identifier}
+                meta={
+                  <>
+                    <ServiceRoles role={entry.role} />
+                    {entry.kind === 'connection' ? (
+                      <>
+                        <PluginCatalogStatus
+                          state={entry.connected ? 'connected' : 'not-connected'}
+                        />
+                        <PluginMemberTags tags={entry.localizedTags} />
+                      </>
+                    ) : (
+                      copy(source)
+                    )}
+                  </>
+                }
+                actions={
+                  <>
+                    {entry.kind === 'discovered' && canRegister && (
+                      <IconButton
+                        type="default"
+                        label={copy('配置客户端')}
+                        icon={<Plug size={16} aria-hidden />}
+                        onClick={() => onRegister(entry)}
+                      />
+                    )}
+                    {entry.kind === 'connection' && manageAction(entry)}
+                    {memoryHref && <MemoryLibraryLink to={memoryHref} />}
+                    {recall && selection && 'installationId' in selection && (
+                      <Link
+                        to="/session"
+                        state={{
+                          sessionPlugins: [
+                            { ...selection, versionPolicy: 'pinned', operations: [recall] }
+                          ]
+                        }}
+                      >
+                        {copy('在会话中使用')}
+                      </Link>
+                    )}
+                  </>
+                }
+              >
+                <div className="mcp-service-source">
+                  {listener && (
+                    <small>
+                      {[
+                        listener.version && 'v' + listener.version,
+                        listener.process,
+                        listener.pid && 'PID ' + listener.pid
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </small>
                   )}
-                  actions={connection && manageAction(connection)}
-                >
-                  {source.enabled && !connection && (
-                    <small>{copy('请从「添加 MCP」选择接入方式。')}</small>
+                  {entry.kind === 'connection' && (
+                    <small>
+                      {(standalone && entry.serverOrigin && URL.parse(entry.serverOrigin)?.host) ||
+                        entry.serverOrigin ||
+                        'stdio'}
+                    </small>
                   )}
-                </CapabilityListItem>
-              );
-            })}
-          </CapabilityList>
-        )}
-        {managed && (
-          <McpServiceDrawer
-            key={managedKey}
-            entry={managed}
-            name={localText(managed.name, language)}
-            ownerKey={ownerKey}
-            local={Boolean(registry.data.local)}
-            onClose={() => setManagedKey(null)}
-          />
-        )}
-      </div>
-    </>
+                  {!standalone && 'packageSource' in entry && entry.packageSource && (
+                    <Disclosure className="mcp-package">
+                      <Disclosure.Summary>{copy('软件包来源')}</Disclosure.Summary>
+                      <dl className="mcp-facts">
+                        {entry.packageSource.publisher && (
+                          <>
+                            <dt>{copy('清单发布者')}</dt>
+                            <dd>{entry.packageSource.publisher}</dd>
+                          </>
+                        )}
+                        <dt>{copy('软件包')}</dt>
+                        <dd>
+                          <code>{entry.packageKey}</code>
+                        </dd>
+                        {entry.packageSource.version && (
+                          <>
+                            <dt>{copy('版本')}</dt>
+                            <dd>{entry.packageSource.version}</dd>
+                          </>
+                        )}
+                        <dt>{copy('摘要')}</dt>
+                        <dd>
+                          <code>{entry.packageSource.digest}</code>
+                        </dd>
+                      </dl>
+                    </Disclosure>
+                  )}
+                </div>
+              </CapabilityListItem>
+            );
+          })}
+        </CapabilityList>
+      )}
+      {!!sources.length && (
+        <CapabilityList title={copy('客户端配置来源')}>
+          {sources.map(({ source, connection }) => (
+            <CapabilityListItem
+              key={source.id}
+              name={source.name}
+              icon={<McpFrameworkIcon framework={source.framework} />}
+              status={<ServiceRoles role="client" />}
+              identifier={source.origin ?? undefined}
+              description={mcpFrameworkNames[source.framework] + ' · ' + source.transport}
+              meta={copy(
+                !source.enabled ? '来源已停用' : connection?.connected ? '已连接' : '已登记'
+              )}
+              actions={connection && manageAction(connection)}
+            >
+              {source.enabled && !connection && (
+                <small>{copy('请从「添加 MCP」导入 MCP JSON。')}</small>
+              )}
+            </CapabilityListItem>
+          ))}
+        </CapabilityList>
+      )}
+      {managed && (
+        <McpServiceDrawer
+          key={managedKey}
+          entry={managed}
+          name={localText(managed.name, language)}
+          ownerKey={ownerKey}
+          local={Boolean(registry.data.local)}
+          onClose={() => setManagedKey(null)}
+        />
+      )}
+    </div>
   );
 }

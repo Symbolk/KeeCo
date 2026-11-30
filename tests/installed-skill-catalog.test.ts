@@ -16,6 +16,7 @@ function fixture() {
     older = newEntityId();
   const receipt = (revisionId: string, actualVersion: string, revoked = false) => ({
     record: {
+      id: newEntityId(),
       localRevisionId: revisionId,
       sourceKey: 'public.https',
       remoteAssetId: 'https://github.com/obra/superpowers#brainstorming',
@@ -31,14 +32,13 @@ function fixture() {
     },
     revision: { id: revisionId, status: 'ready', revoked }
   });
-  const hub = {
-    listInstalled: vi.fn(async () => [
-      receipt(older, 'v1'),
-      receipt(head, 'v2'),
-      receipt(older, 'v1'),
-      receipt(newEntityId(), 'withdrawn', true)
-    ])
-  };
+  const receipts = [
+    receipt(older, 'v1'),
+    receipt(head, 'v2'),
+    receipt(older, 'v1'),
+    receipt(newEntityId(), 'withdrawn', true)
+  ];
+  const hub = { listInstalled: vi.fn(async () => receipts) };
   const installationId = newEntityId(),
     foreign = newEntityId(),
     pluginSkill = newEntityId(),

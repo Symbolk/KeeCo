@@ -177,8 +177,7 @@ import { LocalBootstrapProofs } from './local-host-auth.js';
 import {
   detectMcpClientInstallations,
   frameworkMcpConnections,
-  localMcpListenerScan,
-  readFrameworkMcpSnapshot
+  localMcpListenerScan
 } from './local-mcp-discovery.js';
 import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
 import { localMeetingAuthority } from './local-meeting-authority.js';
@@ -201,6 +200,7 @@ import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
+import { installedMemoryGuide } from './memory-guide.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -5586,37 +5586,6 @@ export async function startPersonalLocal(
                 pluginClientNames: await pluginMcpSharing.clientConfigNames(ownerId),
                 calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
-              syncFramework: (ownerId, framework, register) =>
-                database.coordinate(`framework-mcp:${ownerId}:${framework}`, async () => {
-                  const { peers, registrations } = await readFrameworkMcpSnapshot(
-                    frameworkHome,
-                    frameworkCodexProfile,
-                    framework,
-                    config.mcp?.executables
-                  );
-                  const pluginClients =
-                    (await pluginMcpSharing.clientConfigNames(ownerId))[framework] ?? [];
-                  const previous = await frameworkMcpRegistry.list(ownerId);
-                  const sources = [];
-                  for (const peer of peers) {
-                    if (pluginClients.includes(peer.name)) {
-                      // Preserve the receipt of a previously synchronized connector without importing it again.
-                      const old = previous.find(
-                        (item) => item.framework === framework && item.name === peer.name
-                      );
-                      if (old?.installationId)
-                        sources.push({ ...peer, installationId: old.installationId });
-                      continue;
-                    }
-                    const registration = registrations.get(peer.name);
-                    const installationId = registration && (await register(registration));
-                    sources.push(installationId ? { ...peer, installationId } : peer);
-                  }
-                  await frameworkMcpRegistry.replace(ownerId, framework, sources);
-                  return {
-                    count: sources.filter((peer) => !pluginClients.includes(peer.name)).length
-                  };
-                }),
               installations: async () =>
                 detectMcpClientInstallations(
                   (await externalDiscovery?.scan()) ?? [],
@@ -7424,6 +7393,8 @@ export async function startPersonalLocal(
       community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
+      memoryGuide: (actor, service) =>
+        installedMemoryGuide(localMcp?.session, actor, 'trusted-local', service),
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,

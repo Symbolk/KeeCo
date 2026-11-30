@@ -17,7 +17,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { mcpFrameworkNames, mcpFrameworks } from '@keeco/contracts';
+import { mcpFrameworkNames, mcpFrameworks, type McpRegistrationResult } from '@keeco/contracts';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
   frameworkMcpConfigPath,
@@ -521,6 +521,193 @@ async function verifyCodexClient(
   }
 }
 
+it('imports two LinkeeMem entries and opens each memory library with its own approved headers', async () => {
+  const peers = {
+    linkeemem: await loopbackPeer('Personal memory fixture'),
+    'linkeemem-enterprise': await loopbackPeer('Enterprise memory fixture')
+  };
+  const entries = Object.entries(peers).map(([name, peer]) => {
+    peer.catalog = [{ name: 'memory_recall', inputSchema: { type: 'object' } }];
+    return [
+      name,
+      {
+        type: 'streamableHttp',
+        url: peer.url,
+        headers: { Authorization: 'Bearer fixture-' + name }
+      }
+    ] as const;
+  });
+  const f = await fixture();
+  try {
+    const api = '/api/v1/standard-plugins';
+    const path = api + '/mcp-registrations';
+    const controls = '/api/v1/runtime-plugins/controls';
+    const engine = (await f.get(controls))
+      .json<{ entries: { key: string; revision: number }[] }>()
+      .entries.find((entry) => entry.key === 'keeco.memory')!;
+    const stopped = await f.post(controls, {
+      key: engine.key,
+      enabled: false,
+      expectedRevision: engine.revision,
+      idempotencyKey: 'memory-client-only'
+    });
+    expect(stopped.statusCode, stopped.body).toBe(200);
+    const list = async () => (await f.get(path + '?integration=linkeemem')).json().connections;
+    const memoryClientActive = async () => {
+      const response = await f.get('/api/v1/ui-plugins');
+      expect(response.statusCode, response.body).toBe(200);
+      return response
+        .json<{ bindings: { pluginKey: string; active: boolean }[] }>()
+        .bindings.some((row) => row.pluginKey === 'linkeemem' && row.active);
+    };
+    const guides = async () => {
+      const response = await f.post('/api/v1/session-catalog/search', {
+        kind: 'skill',
+        source: 'host',
+        query: 'LinkeeMem'
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().unavailableSources).not.toContain('skills.builtin');
+      return response.json().items.filter((item: { status: string }) => item.status === 'ready');
+    };
+    const body = {
+      mcpServers: Object.fromEntries(entries),
+      idempotencyKey: 'two-memory-libraries'
+    };
+    const invalid = await f.post(path, {
+      ...body,
+      mcpServers: { ...body.mcpServers, 'linkeemem-enterprise': { url: 'file:///tmp/mcp' } }
+    });
+    expect(invalid.statusCode).toBe(400);
+    expect(await list()).toEqual([]);
+    const registered = await f.post(path, body);
+    expect(registered.statusCode, registered.body).toBe(200);
+    const { plugins } = registered.json<McpRegistrationResult>();
+    expect(plugins.map((row) => row.name)).toEqual(entries.map(([name]) => name));
+    expect(new Set(plugins.map((row) => row.installationId)).size).toBe(2);
+    expect(await list()).toEqual(
+      expect.arrayContaining(
+        plugins.map((row) =>
+          expect.objectContaining({
+            installationId: row.installationId,
+            status: 'installed_disabled',
+            canBrowse: false
+          })
+        )
+      )
+    );
+    const retry = await f.post(path, {
+      ...body,
+      mcpServers: Object.fromEntries([...entries].reverse())
+    });
+    expect(retry.json().plugins).toEqual(plugins);
+    const changed = await f.post(path, {
+      ...body,
+      mcpServers: {
+        ...body.mcpServers,
+        'linkeemem-enterprise': { url: 'https://different.example/mcp' }
+      }
+    });
+    expect(changed.statusCode).toBe(409);
+    expect(await memoryClientActive()).toBe(false);
+    expect(await guides()).toEqual([]);
+    const grants: { installationId: string; packageDigest: string; expectedRevision: number }[] =
+      [];
+    for (const plugin of plugins) {
+      const name = plugin.name as keyof typeof peers;
+      const peer = peers[name];
+      const config = body.mcpServers[name]!;
+      expect(peer.authorizations).toEqual([]);
+      const installationPath = api + '/installations/' + plugin.installationId;
+      const snapshot = await f.get(installationPath);
+      expect(snapshot.body).not.toContain('Bearer fixture-');
+      const { installation, revision } = snapshot.json();
+      expect(revision.components).toMatchObject([
+        {
+          id: 'mcp:linkeemem',
+          descriptor: { config: { type: 'streamable-http', url: peer.url } }
+        }
+      ]);
+      const network = await f.post('/api/v1/mcp/endpoint-addresses', { url: peer.url });
+      expect(network.json()).toEqual({ data: { addresses: ['127.0.0.1'], privateNetwork: true } });
+      const approval = await f.post('/api/v1/mcp/approvals', {
+        installationId: plugin.installationId,
+        componentId: 'mcp:linkeemem',
+        packageDigest: revision.digest,
+        expectedRevision: null,
+        url: peer.url,
+        profile: 'auto',
+        addresses: network.json().data.addresses,
+        allowPrivateNetwork: network.json().data.privateNetwork,
+        headers: config.headers
+      });
+      expect(approval.statusCode, approval.body).toBe(201);
+      expect(approval.body).not.toContain(config.headers.Authorization);
+      grants.push({
+        installationId: plugin.installationId,
+        packageDigest: revision.digest,
+        expectedRevision: approval.json().data.revision
+      });
+      const enabled = await f.post(installationPath + '/enable', {
+        expectedControlVersion: installation.controlVersion
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
+      expect(await memoryClientActive()).toBe(true);
+      expect(await guides()).toEqual([
+        expect.objectContaining({
+          name: '灵玑众忆记忆使用指南',
+          revision: expect.any(String),
+          url: '/market/plugins?plugin=linkeemem&panel=skill&member=skill%3Alinkeemem'
+        })
+      ]);
+      const read = await f.post(path + '/' + plugin.installationId + '/library-content', {
+        view: 'memories',
+        query: 'fixture'
+      });
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.json()).toMatchObject({
+        view: 'memories',
+        results: [
+          {
+            content: name === 'linkeemem' ? 'Personal memory fixture' : 'Enterprise memory fixture'
+          }
+        ]
+      });
+      expect(new Set(peer.authorizations.filter(Boolean))).toEqual(
+        new Set([config.headers.Authorization])
+      );
+    }
+    expect(await list()).toEqual(
+      expect.arrayContaining(
+        plugins.map((row) =>
+          expect.objectContaining({
+            name: row.name,
+            installationId: row.installationId,
+            canBrowse: true,
+            availableToolCount: 1
+          })
+        )
+      )
+    );
+    expect((await f.get(api + '/builtins/memory/server')).json()).toMatchObject({
+      state: 'stopped'
+    });
+    const [guide] = await guides();
+    for (const [index, grant] of grants.entries()) {
+      const revoked = await f.post('/api/v1/mcp/approvals/revoke', {
+        ...grant,
+        componentId: 'mcp:linkeemem'
+      });
+      expect(revoked.statusCode, revoked.body).toBe(200);
+      expect(await memoryClientActive()).toBe(index === 0);
+      expect(await guides()).toEqual(index === 0 ? [guide] : []);
+    }
+  } finally {
+    await f.close();
+    await Promise.all(Object.values(peers).map((peer) => peer.close()));
+  }
+}, 30_000);
+
 it('uses one installed client at a discovered LinkeeMem address and does not publish a second memory server', async () => {
   const peer = await loopbackPeer('LinkeeMem');
   const f = await fixture(async () => [peer.url]);
@@ -537,15 +724,14 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
       expect.objectContaining({ kind: 'discovered', managedByMemory: true, url: peer.url })
     ]);
     const duplicate = await f.post('/api/v1/standard-plugins/mcp-registrations', {
-      name: 'LinkeeMem',
-      url: peer.url,
-      transport: 'streamable-http',
+      mcpServers: { 'Detected local memory': { url: peer.url } },
       idempotencyKey: 'duplicate'
     });
     expect(duplicate.statusCode, duplicate.body).toBe(409);
+    expect((await f.post(installPath, { endpoint: peer.url })).statusCode).toBe(400);
     const install = await f.post(installPath, {
       idempotencyKey: 'one-memory-client',
-      endpoint: peer.url
+      mcpServers: { linkeemem: { url: peer.url } }
     });
     expect(install.statusCode, install.body).toBe(200);
     const id = install.json().id;
@@ -604,7 +790,7 @@ it('uses one installed client at a discovered LinkeeMem address and does not pub
       endpoint: peer.url,
       installationId: id
     });
-    const offline = await f.post(installPath, { endpoint: peer.url });
+    const offline = await f.post(installPath, { mcpServers: { linkeemem: { url: peer.url } } });
     expect(offline.statusCode, offline.body).toBe(502);
     expect(offline.json().error.code).toBe('memory_client_failed');
   } finally {
@@ -621,10 +807,8 @@ it('reuses the previously authorized LinkeeMem connection without copying creden
     const { supply } = customMcpSupply(
       { tenantId: f.owner.tenantId, subjectId: f.owner.userId, subjectKind: 'user' },
       {
-        name: 'My memory',
         integration: 'linkeemem',
-        transport: 'streamable-http',
-        url: peer.url,
+        mcpServers: { 'My memory': { type: 'streamable-http', url: peer.url } },
         idempotencyKey: 'previous-library'
       }
     );
@@ -655,7 +839,9 @@ it('reuses the previously authorized LinkeeMem connection without copying creden
       headers: { Authorization: 'Bearer isolated-legacy-test' }
     });
     expect(grant.statusCode, grant.body).toBe(201);
-    const core = await f.post(api + '/builtins/memory/install', { endpoint: peer.url });
+    const core = await f.post(api + '/builtins/memory/install', {
+      mcpServers: { linkeemem: { url: peer.url } }
+    });
     expect(core.statusCode, core.body).toBe(200);
     expect(core.json().server).toMatchObject({ state: 'connected', installationId: previous });
     expect(peer.authorizations).toContain('Bearer isolated-legacy-test');
@@ -1042,16 +1228,16 @@ it('installs each supported client format, retries the same grant, and authentic
         const registryPath = '/api/v1/standard-plugins/mcp-registry';
         const inventory = (await f.get(registryPath)).json();
         expect(inventory.local.pluginClientNames.cursor).toContain(alias);
-        const synced = await f.post(registryPath + '/framework', {
+        const legacySync = await f.post(registryPath + '/framework', {
           framework,
           consent: true,
           sync: true
         });
-        expect(synced.json()).toEqual({ count: 1 }); // The pre-existing independent connection.
+        expect(legacySync.statusCode).toBe(400);
+        expect(detected.json().peers).toContainEqual(expect.objectContaining({ name: 'existing' }));
         const refreshed = (await f.get(registryPath)).json();
-        expect(refreshed.local.sources.map((source: { name: string }) => source.name)).toEqual([
-          'existing'
-        ]);
+        expect(refreshed.local.sources).toEqual(inventory.local.sources);
+        expect(refreshed.entries).toEqual(inventory.entries);
       }
       if (framework === 'copilot-cli') expect(entry).toMatchObject({ type: 'http', tools: ['*'] });
       if (framework === 'opencode') expect(entry).toMatchObject({ type: 'remote', oauth: false });

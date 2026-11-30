@@ -82,6 +82,29 @@ export async function browsableMemoryLibraries(
   return available;
 }
 
+export async function readyMemoryLibraries(
+  session: StandardMcpSession,
+  actor: StandardActor,
+  source: 'http-session' | 'trusted-local'
+) {
+  const installations = await session.service.installationContext(actor, 'mcp-server');
+  const owned = installations.filter(
+    (row) =>
+      ['active', 'partially_active'].includes(row.installation.observedState) &&
+      ownedMemoryLibraryComponent(actor, row)
+  );
+  if (!owned.length) return [];
+  const live = await browsableMemoryLibraries(session, actor, source);
+  return owned.flatMap((row) => {
+    const binding = live.get(row.installation.id);
+    return binding?.toolCount &&
+      binding.packageDigest === row.revision.digest &&
+      binding.controlVersion === row.installation.controlVersion
+      ? [[row.installation.id, binding] as const]
+      : [];
+  });
+}
+
 export async function memoryLibraryUIBindings(
   host: readonly { pluginKey: string; active: boolean }[],
   session: StandardMcpSession | null | undefined,
@@ -93,22 +116,7 @@ export async function memoryLibraryUIBindings(
     return [];
   const actor = await resolveActor();
   if (!actor) return [];
-  const installations = await session.service.installationContext(actor, 'mcp-server');
-  const owned = installations.filter(
-    (row) =>
-      ['active', 'partially_active'].includes(row.installation.observedState) &&
-      ownedMemoryLibraryComponent(actor, row)
-  );
-  if (!owned.length) return [];
-  const live = await browsableMemoryLibraries(session, actor, source);
-  const libraries = owned.flatMap((row) => {
-    const binding = live.get(row.installation.id);
-    return binding &&
-      binding.packageDigest === row.revision.digest &&
-      binding.controlVersion === row.installation.controlVersion
-      ? [[row.installation.id, binding] as const]
-      : [];
-  });
+  const libraries = await readyMemoryLibraries(session, actor, source);
   if (!libraries.length) return [];
   libraries.sort(([left], [right]) => left.localeCompare(right));
   return [

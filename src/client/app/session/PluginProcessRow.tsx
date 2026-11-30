@@ -38,6 +38,7 @@ export function PluginProcessRow({ row }: { row: SessionPluginRow }) {
       >
         <Button
           type="text"
+          inline
           ref={trigger}
           className="sess-plugin-trigger"
           aria-label={pluginSpokenLabel(row)}

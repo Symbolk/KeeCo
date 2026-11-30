@@ -1,10 +1,8 @@
 import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-/** What a running turn is doing right now: the call the model is still
- * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
+import { decodeCallValue, officeDocumentName, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureText } from './executionFailure';
@@ -221,6 +219,19 @@ export function TurnLiveStatus({
     );
   }
   const status = liveTaskStatus(live);
+  const label =
+    live.kind === 'starting'
+      ? interfaceCopy('准备开始任务')
+      : live.kind === 'connection'
+        ? interfaceCopy('等待你连接服务')
+        : live.kind === 'approval'
+          ? interfaceCopy('等待你确认操作')
+          : live.kind === 'question'
+            ? interfaceCopy('等待你回答')
+            : live.kind === 'decision' && status === 'waiting'
+              ? interfaceCopy('等待你决定下一步')
+              : undefined;
+  if (compact && !showProgress && !label) return null;
   const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
@@ -233,33 +244,11 @@ export function TurnLiveStatus({
       aria-busy={status !== 'waiting' || undefined}
     >
       {(showProgress || status === 'waiting') && <span className="sess-live-dot" aria-hidden />}
-      {/* The breathing dot is the only motion cue; the label itself stays
-          steady so one status reads as one fact. */}
-      <span className="sess-live-label" role="status">
-        {interfaceCopy(
-          live.kind === 'connection'
-            ? '等待你连接服务'
-            : live.kind === 'continuing'
-              ? '正在继续执行'
-              : live.kind === 'starting'
-                ? '准备开始任务'
-                : live.kind === 'thinking'
-                  ? '正在思考'
-                  : live.kind === 'reply'
-                    ? '正在回复'
-                    : live.kind === 'draft'
-                      ? '正在准备操作'
-                      : live.kind === 'approval'
-                        ? '等待你确认操作'
-                        : live.kind === 'question'
-                          ? '等待你回答'
-                          : live.kind === 'decision'
-                            ? status === 'waiting'
-                              ? '等待你决定下一步'
-                              : '正在继续执行'
-                            : presentCall(live.item.payload).label
-        )}
-      </span>
+      {(label || showProgress) && (
+        <span className={label ? 'sess-live-label' : 'sess-sr-only'} role="status">
+          {label ?? interfaceCopy('运行中')}
+        </span>
+      )}
       {showProgress && status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
       {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}

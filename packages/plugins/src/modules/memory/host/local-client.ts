@@ -67,8 +67,6 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
     actor.tenantId === target.tenant &&
     actor.subjectId === target.subject;
 
-  // An installed receipt without a client target is the host's embedded server.
-  // Only an explicit start may discover and select a different endpoint.
   async function restore(
     actor: StandardActor,
     installation: string,
@@ -123,10 +121,10 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
         if (expectedUrl && saved.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
         return saved;
       }
-      const server = await detectLocalLinkeeMem(scan);
-      if (expectedUrl && server?.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
       current = undefined;
-      if (!server) return;
+      if (!expectedUrl) return;
+      const server = await detectLocalLinkeeMem(scan);
+      if (server?.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
       const target = {
         installation,
         client_installation: await existingClient(actor, installation, server.url),

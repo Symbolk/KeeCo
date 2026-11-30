@@ -69,9 +69,11 @@ export default function AgendaPage({
   onOpenSession,
   onRecord,
   embedded = false,
+  tabParam = 'tab',
   focusEventId
 }: {
   embedded?: boolean;
+  tabParam?: 'tab' | 'agendaTab';
   focusEventId?: string;
   assertActive: () => void;
   onOpenSession?: (sessionId: string) => void;
@@ -108,7 +110,7 @@ export default function AgendaPage({
   const calendarFilter = snapshot?.sources.some((source) => source.id === requestedCalendar)
     ? requestedCalendar!
     : 'all';
-  const tab = params.get('tab') === 'sources' ? 'sources' : 'events';
+  const tab = params.get(tabParam) === 'sources' ? 'sources' : 'events';
   const manualForm = params.get('create') === '1';
   const requestedEvent =
     params.get('event') ||
@@ -363,7 +365,7 @@ export default function AgendaPage({
           activeKey={tab}
           onChange={(next) =>
             replaceParams((query) => {
-              query.set('tab', next);
+              query.set(tabParam, next);
             })
           }
           items={[

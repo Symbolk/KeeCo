@@ -50,12 +50,10 @@ describe('ProductSurfaceNavigation', () => {
   });
 });
 
-it('uses the supplied scope visibility in desktop site navigation', () => {
+it('omits management links in desktop site navigation even when both scopes are visible', () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  render(
-    <ProductSurfaceNavigation current="profile" locale="zh-CN" showAdmin={false} showPlatform />
-  );
+  render(<ProductSurfaceNavigation current="profile" locale="zh-CN" showAdmin showPlatform />);
   expect(screen.queryByRole('link', { name: '控制台' })).toBeNull();
-  expect(screen.getByRole('link', { name: '平台管理' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: '平台管理' })).toBeNull();
   expect(screen.getByRole('link', { name: '个人中心' })).toBeTruthy();
 });

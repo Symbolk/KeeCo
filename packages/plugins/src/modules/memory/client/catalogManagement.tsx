@@ -50,8 +50,6 @@ export const memoryConnectionPresentation: CatalogConnectionPresentation = {
         key={row.installation.id + ':' + (approval?.revision ?? 0)}
         status={row.installation.observedState}
         phase={row.control.phase}
-        version={row.revision.originalVersion}
-        endpoint={component.descriptor.config.url}
         approval={approval}
         serviceIssue={serviceIssue}
         diagnosis={issue ? describeFailure(issue) : undefined}
@@ -59,9 +57,8 @@ export const memoryConnectionPresentation: CatalogConnectionPresentation = {
         actionError={actionError}
         busy={busy}
         act={act}
-      >
-        {editor(component, true)}
-      </MemoryConnectionPanel>
+        config={(readOnly) => editor(component, true, readOnly)}
+      />
     );
   }
 };
@@ -71,11 +68,10 @@ export function memoryMcpPresentation(
 ): CatalogMcpPresentation | undefined {
   if (!isLinkeeMemRegistration(packageKey, componentId)) return undefined;
   return {
-    defaultCredentialMethod: 'bearer',
     tools: ({ active, approval }) =>
       active && approval?.status === 'approved' && !!approval.tools.length ? (
         <>
-          <p>{interfaceCopy('在会话的插件列表中选择这个记忆库，即可使用已连接的工具。')}</p>
+          <p>{interfaceCopy('会话可按需发现此记忆库的工具。')}</p>
           <MemoryLibraryTools tools={approval.tools} />
         </>
       ) : null

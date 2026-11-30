@@ -954,19 +954,17 @@ export class StandardPluginService {
         );
         record = state.audits.at(-1);
       }
-      const allowed =
-        record?.action === 'capability_granted' &&
-        record.detail.contract === contract &&
-        (!record.detail.expiresAt ||
-          Date.parse(String(record.detail.expiresAt)) > this.now().getTime());
+      const grant =
+        record?.action === 'capability_granted' && record.detail.contract === contract
+          ? record
+          : undefined;
+      const expiry = grant?.detail.expiresAt;
+      const allowed = !!grant && (!expiry || Date.parse(String(expiry)) > this.now().getTime());
       return {
-        allowed: !!allowed,
+        allowed,
         choices:
-          allowed && record
-            ? structuredClone(record.detail.choices as PluginPermissionChoice[])
-            : [],
-        expiresAt:
-          allowed && typeof record?.detail.expiresAt === 'string' ? record.detail.expiresAt : null
+          allowed && grant ? structuredClone(grant.detail.choices as PluginPermissionChoice[]) : [],
+        expiresAt: typeof expiry === 'string' ? expiry : null
       };
     };
     return change

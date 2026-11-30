@@ -5072,7 +5072,7 @@ it.each(['header', 'footer'] as const)(
     const input = (await screen.findByRole('textbox', { name: '文字内容' })) as HTMLInputElement;
     fireEvent.change(input, { target: { value: '机密文件' } });
     const dialog = screen.getByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: '插入', exact: true }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '插入' }));
     await waitFor(() =>
       expect(invokeOffice).toHaveBeenCalledWith(
         'transact',

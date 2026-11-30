@@ -123,10 +123,11 @@ export async function saveModelSetup(
       modelTypes: ['text'],
       protocol: values.protocol
     };
-    onStage('验证模型…');
+    onStage('添加模型');
     if (progress.modelId) await selfMaasCatalogApi.update(progress.modelId, model);
     else progress.modelId = (await selfMaasCatalogApi.create(model)).id;
     checkCurrent();
+    onStage('验证模型…');
     const checked = await checkModelReadiness(progress.modelId);
     checkCurrent();
     if (checked.status !== 'available') {

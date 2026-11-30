@@ -247,7 +247,7 @@ export function OfficeWordTools({
             key: 'header-footer',
             label: interfaceCopy('页眉页脚'),
             icon: PanelTop,
-            disabled: true
+            children: wordHeaderFooterItems({ header: headerTool, footer: footerTool })
           },
           {
             key: 'breaks',

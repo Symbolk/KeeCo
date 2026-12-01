@@ -223,6 +223,8 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Page layout is a reading preference; the saved file keeps its own sections.
+  layout: z.enum(['pages', 'continuous', 'web']).optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -495,6 +497,9 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
+  // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
+  const wordLayout = reading.layout ?? 'pages';
   // The page canvas itself goes fullscreen so the editing surface, not the whole
   // app, fills the screen. `fullscreenchange` is the authority: the user can leave
   // with Esc without touching our menu.
@@ -3004,6 +3009,8 @@ export function OfficeTextEditor({
         onFitWidth={onFitWidth}
         fullscreen={wordFullscreen}
         onToggleFullscreen={toggleWordFullscreen}
+        viewLayout={wordLayout}
+        onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3308,7 +3315,7 @@ export function OfficeTextEditor({
       >
         <div
           ref={wordPages}
-          className="office-word-pages"
+          className={`office-word-pages is-${wordLayout}`}
           onClick={(event) => {
             // A click on an internal #bookmark link jumps to the heading that
             // carries that bookmark, then focuses it for continued editing.
@@ -3346,8 +3353,12 @@ export function OfficeTextEditor({
               className="office-word-paper"
               aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
-                width: inspectWordWidth(session),
-                minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
+                // Web layout drops the fixed page box so text reflows to the sheet.
+                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                minHeight:
+                  wordLayout === 'web'
+                    ? 0
+                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,

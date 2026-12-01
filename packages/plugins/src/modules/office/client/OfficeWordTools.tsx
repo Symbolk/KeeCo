@@ -115,6 +115,8 @@ export function OfficeWordTools({
   onFitWidth,
   fullscreen,
   onToggleFullscreen,
+  viewLayout,
+  onViewLayout,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -153,6 +155,9 @@ export function OfficeWordTools({
   /** True while the document canvas owns the browser fullscreen element. */
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /** Reading layout of the page canvas; the saved document is unaffected. */
+  viewLayout?: 'pages' | 'continuous' | 'web';
+  onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -410,9 +415,24 @@ export function OfficeWordTools({
             icon: Maximize,
             disabled: !onToggleFullscreen
           },
-          { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
-          { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
-          { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
+          {
+            key: 'layout:web',
+            label: (viewLayout === 'web' ? '✓ ' : '') + interfaceCopy('Web版式'),
+            icon: Globe,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:continuous',
+            label: (viewLayout === 'continuous' ? '✓ ' : '') + interfaceCopy('连页视图'),
+            icon: Files,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:pages',
+            label: (viewLayout === 'pages' ? '✓ ' : '') + interfaceCopy('分页视图'),
+            icon: File,
+            disabled: !onViewLayout
+          },
           {
             key: 'outline',
             label: expanded
@@ -462,6 +482,10 @@ export function OfficeWordTools({
         return;
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key.startsWith('layout:')) {
+        onViewLayout?.(key.slice('layout:'.length) as 'pages' | 'continuous' | 'web');
+        return;
+      }
       if (key === 'fullscreen') {
         onToggleFullscreen?.();
         return;

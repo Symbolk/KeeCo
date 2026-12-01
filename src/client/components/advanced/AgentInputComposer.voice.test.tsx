@@ -190,6 +190,7 @@ it('uses the explicitly selected stream service on a capable desktop host', asyn
 });
 it('uses the same model service on the web without falling back to browser recognition', async () => {
   vi.stubGlobal('keecoHost', undefined);
+  speech.available = true;
   openComposer();
   await startDictation();
   expect(browserStart).not.toHaveBeenCalled();

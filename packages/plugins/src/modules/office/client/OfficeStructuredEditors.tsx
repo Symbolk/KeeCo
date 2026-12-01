@@ -217,6 +217,9 @@ const sheetReadingSchema = z.object({
   zoom: z.number().min(25).max(400).optional(),
   // Gridlines are a reading preference; hiding them must not touch the file.
   gridlines: z.boolean().optional(),
+  // Dark sheet chrome is a reading preference; explicit cell fills keep their
+  // own colours, so the saved workbook is never recoloured.
+  dark: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -3731,6 +3734,9 @@ export function OfficeSheetEditor({
   const gridlines = reading.gridlines !== false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
+  const darkSheet = reading.dark === true;
+  const toggleDarkSheet = () =>
+    setReading((current) => ({ ...current, dark: current.dark !== true }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -4570,7 +4576,7 @@ export function OfficeSheetEditor({
   );
   return (
     <div
-      className="office-grid-editor office-content-surface"
+      className={`office-grid-editor office-content-surface${darkSheet ? ' is-dark' : ''}`}
       onKeyDownCapture={(event) => {
         if (event.key === 'Escape' && sheetPainter) {
           event.preventDefault();
@@ -4595,6 +4601,8 @@ export function OfficeSheetEditor({
         onZoom={setSheetZoom}
         gridlines={gridlines}
         onToggleGridlines={toggleGridlines}
+        dark={darkSheet}
+        onToggleDark={toggleDarkSheet}
         formatPainterAction={
           <TextButton
             type="text"

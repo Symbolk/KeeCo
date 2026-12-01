@@ -82,6 +82,8 @@ export function OfficeSheetTools({
   onZoom,
   gridlines,
   onToggleGridlines,
+  dark,
+  onToggleDark,
   cellStyleAction,
   formatPainterAction,
   findAction
@@ -102,6 +104,9 @@ export function OfficeSheetTools({
   onZoom?: (zoom: number) => void;
   gridlines?: boolean;
   onToggleGridlines?: () => void;
+  /** Whether the sheet chrome uses a dark palette; explicit cell fills stay. */
+  dark?: boolean;
+  onToggleDark?: () => void;
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
   findAction?: ReactNode;
@@ -807,7 +812,7 @@ export function OfficeSheetTools({
                   selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom },
-                  { gridlines, onToggleGridlines },
+                  { gridlines, onToggleGridlines, dark, onToggleDark },
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),

@@ -1,5 +1,10 @@
 import type { LocalOwner } from './local-owner-store.js';
-import type { ManagementAuthority, ManagementScope } from './management-sessions.js';
+import {
+  managementTenantKind,
+  type ManagementAuthority,
+  type ManagementScope,
+  type ManagementTenantKind
+} from './management-sessions.js';
 import { ROLE_PERMISSION_GRANTS } from './role-directory.js';
 
 /** Trusted authentication facts, never parsed from request parameters. */
@@ -15,7 +20,9 @@ export interface LocalManagementAuthentication {
 export class LocalOwnerManagementAuthority implements ManagementAuthority<LocalManagementAuthentication> {
   constructor(
     private readonly currentOwner: () => Promise<LocalOwner | null>,
-    private readonly organizations: () => Promise<{ id: string; name: string }[]> = async () => []
+    private readonly organizations: () => Promise<
+      { id: string; name: string; kind?: string }[]
+    > = async () => []
   ) {}
   subjectKey(source: LocalManagementAuthentication) {
     return source.ownerId;
@@ -29,21 +36,25 @@ export class LocalOwnerManagementAuthority implements ManagementAuthority<LocalM
       owner.tenantId !== source.tenantId
     )
       return [];
+    const tenantScope = (
+      tenantId: string,
+      name: string,
+      kind: ManagementTenantKind
+    ): ManagementScope & { permissions: readonly string[] } => ({
+      tenantId,
+      userId: owner.userId,
+      name,
+      roles: ['tenant_admin'],
+      permissions: ROLE_PERMISSION_GRANTS.tenant_admin!,
+      kind
+    });
     return [
-      {
-        tenantId: owner.tenantId,
-        userId: owner.userId,
-        name: owner.deviceName,
-        roles: ['tenant_admin'],
-        permissions: ROLE_PERMISSION_GRANTS.tenant_admin!
-      },
-      ...(await this.organizations()).map((tenant) => ({
-        tenantId: tenant.id,
-        userId: owner.userId,
-        name: tenant.name,
-        roles: ['tenant_admin'],
-        permissions: ROLE_PERMISSION_GRANTS.tenant_admin!
-      })),
+      tenantScope(owner.tenantId, owner.deviceName, 'personal'),
+      ...(await this.organizations()).flatMap((tenant) => {
+        if (tenant.id === owner.tenantId) return [];
+        const kind = managementTenantKind(tenant.kind);
+        return kind && kind !== 'personal' ? [tenantScope(tenant.id, tenant.name, kind)] : [];
+      }),
       {
         tenantId: '',
         userId: owner.userId,

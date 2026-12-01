@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { graphemeSegments } from '@keeco/office-kernel/text';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { wordStructuralDraft, wordDraftText } from './officeWordEditing';
@@ -59,6 +60,28 @@ export function officeWordPages(blocks: DocxBlock[]): DocxBlock[][] {
   return pages;
 }
 
+function hasUnsafeWordMatch(block: DocxBlock, text: string, query: string): boolean {
+  if (block.editable === false || block.truncated) return true;
+  const graphemeBoundaries = new Set([text.length]);
+  for (const { index } of graphemeSegments(text)) graphemeBoundaries.add(index);
+  const pictureBoundaries = [];
+  let offset = 0;
+  for (const segment of block.textSegments?.slice(0, -1) ?? []) {
+    offset += segment.length;
+    pictureBoundaries.push(offset);
+  }
+  for (
+    let start = text.indexOf(query);
+    start >= 0;
+    start = text.indexOf(query, start + query.length)
+  ) {
+    const end = start + query.length;
+    if (!graphemeBoundaries.has(start) || !graphemeBoundaries.has(end)) return true;
+    if (pictureBoundaries.some((boundary) => start < boundary && boundary < end)) return true;
+  }
+  return false;
+}
+
 export function OfficeWordTools({
   session,
   onFocusBlock,
@@ -81,8 +104,15 @@ export function OfficeWordTools({
   sectionBreakTool,
   dividerTool,
   tocTool,
+  updateTocTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  headerTool,
+  footerTool,
+  zoom,
+  onZoom,
+  fitWidth,
+  onFitWidth,
   viewLayout,
   onViewLayout,
   toolbarNotice,
@@ -110,8 +140,16 @@ export function OfficeWordTools({
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  updateTocTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  headerTool?: ReactNode;
+  footerTool?: ReactNode;
+  /** Document zoom in percent and its setter; omitted when no zoom control is bound. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  fitWidth?: boolean;
+  onFitWidth?: () => void;
   /** Reading layout of the page canvas; the saved document is unaffected. */
   viewLayout?: 'pages' | 'continuous' | 'web';
   onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
@@ -136,7 +174,7 @@ export function OfficeWordTools({
   }, [expanded, session.document?.documentId]);
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
-  const [panel, setPanel] = useState<'find' | 'outline' | undefined>();
+  const [panel, setPanel] = useState<'find' | 'outline' | 'bookmarks' | undefined>();
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
   const blocks = wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks;
@@ -145,6 +183,11 @@ export function OfficeWordTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const textOf = (block: DocxBlock) => wordDraftText(block, session.values);
+  // Every bookmark the engine reports, paired with the paragraph that holds it
+  // so the panel can jump to the anchor.
+  const bookmarks = blocks.flatMap((block) =>
+    (block.bookmarks ?? []).map((bookmark) => ({ block, bookmark }))
+  );
   const matches = query
     ? blocks.filter((block) => block.text !== undefined && textOf(block).includes(query))
     : [];
@@ -152,7 +195,7 @@ export function OfficeWordTools({
     const text = textOf(block);
     return total + (text.length - text.split(query).join('').length) / query.length;
   }, 0);
-  const unsafeMatch = matches.some((block) => block.editable === false || block.truncated);
+  const unsafeMatch = matches.some((block) => hasUnsafeWordMatch(block, textOf(block), query));
   const replaceAll = async () => {
     const document = session.document;
     if (!document || !query || !matchCount || locked) return;
@@ -194,7 +237,9 @@ export function OfficeWordTools({
           dividerTool,
           tocTool,
           pageNumberTool,
-          pageNumberHeaderTool
+          pageNumberHeaderTool,
+          headerTool,
+          footerTool
         })
       },
       {
@@ -246,7 +291,7 @@ export function OfficeWordTools({
             key: 'header-footer',
             label: interfaceCopy('页眉页脚'),
             icon: PanelTop,
-            disabled: true
+            children: wordHeaderFooterItems({ header: headerTool, footer: footerTool })
           },
           {
             key: 'breaks',
@@ -295,7 +340,12 @@ export function OfficeWordTools({
             icon: List,
             disabled: !tocTool
           },
-          { key: 'update-toc', label: interfaceCopy('更新目录'), icon: ListTree, disabled: true },
+          {
+            key: 'update-toc',
+            label: updateTocTool ?? interfaceCopy('更新目录'),
+            icon: ListTree,
+            disabled: !updateTocTool
+          },
           {
             key: 'toc-settings',
             label: interfaceCopy('设置目录'),
@@ -386,10 +436,25 @@ export function OfficeWordTools({
             key: 'scale',
             label: interfaceCopy('显示比例'),
             icon: ZoomIn,
-            disabled: true,
-            groupStart: true
+            disabled: !onZoom,
+            groupStart: true,
+            children: [
+              ...(onFitWidth
+                ? [
+                    {
+                      key: 'scale:fit',
+                      label: (fitWidth ? '✓ ' : '') + interfaceCopy('适应宽度')
+                    }
+                  ]
+                : []),
+              // Mirror the status-bar zoom select so both controls offer the same steps.
+              ...[60, 75, 90, 100, 110, 125, 150].map((value) => ({
+                key: `scale:${value}`,
+                label: (!fitWidth && zoom === value ? '✓ ' : '') + `${value}%`
+              }))
+            ]
           },
-          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: true },
+          { key: 'scale-100', label: interfaceCopy('显示100%'), icon: Percent, disabled: !onZoom },
           {
             key: 'presentation',
             label: interfaceCopy('开始演示'),
@@ -412,6 +477,18 @@ export function OfficeWordTools({
         return;
       }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
+      if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
+      // Zoom is a view action, so it stays available while the document is locked.
+      if (key === 'scale-100') {
+        onZoom?.(100);
+        return;
+      }
+      if (key.startsWith('scale:')) {
+        const value = key.slice('scale:'.length);
+        if (value === 'fit') onFitWidth?.();
+        else if (Number.isFinite(Number(value))) onZoom?.(Number(value));
+        return;
+      }
       if (locked) return;
       const [kind, value] = key.split(':');
       const pageLayout =
@@ -455,7 +532,12 @@ export function OfficeWordTools({
           disabled: true
         },
         { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
-        { key: 'bookmarks', label: interfaceCopy('查看全部书签'), icon: Bookmark, disabled: true },
+        {
+          key: 'bookmarks',
+          label: interfaceCopy('查看全部书签'),
+          icon: Bookmark,
+          disabled: !bookmarks.length
+        },
         {
           key: 'page-settings',
           label: interfaceCopy('页面设置'),
@@ -489,7 +571,7 @@ export function OfficeWordTools({
           key: 'header-footer',
           label: interfaceCopy('页眉页脚'),
           icon: PanelTop,
-          children: wordHeaderFooterItems
+          children: wordHeaderFooterItems({ header: headerTool, footer: footerTool })
         }
       ]
     },
@@ -497,7 +579,12 @@ export function OfficeWordTools({
       key: 'reference',
       label: interfaceCopy('引用'),
       children: [
-        { key: 'toc', label: interfaceCopy('目录'), icon: List, disabled: true },
+        {
+          key: 'toc',
+          label: tocTool ?? interfaceCopy('目录'),
+          icon: List,
+          disabled: !tocTool
+        },
         { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
         { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
         { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },
@@ -718,6 +805,24 @@ export function OfficeWordTools({
                   {textOf(block) || interfaceCopy('空标题')}
                 </OutlineButton>
               ))}
+          </nav>
+        ) : null}
+        {panel === 'bookmarks' ? (
+          <nav className="office-word-outline" aria-label={interfaceCopy('文档书签')}>
+            <strong>{interfaceCopy('书签')}</strong>
+            {bookmarks.map(({ block, bookmark }) => (
+              <OutlineButton
+                autoInsertSpace={false}
+                htmlType="button"
+                key={`${block.blockId}:${bookmark.name}`}
+                aria-current={activeBlock === block.blockId ? 'location' : undefined}
+                onClick={() => onFocusBlock(block.blockId)}
+                title={interfaceCopy('跳转到 {{v0}}', { v0: bookmark.name })}
+                type="text"
+              >
+                {bookmark.name}
+              </OutlineButton>
+            ))}
           </nav>
         ) : null}
         {panel === 'find' ? (

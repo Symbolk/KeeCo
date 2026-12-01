@@ -118,9 +118,10 @@ export class PackageStore {
     private readonly limits: InstallLimits = defaultInstallLimits
   ) {}
 
-  /** Independent exports share an npm coordinate but each pins its own release bytes. */
-  forBundleEntry(packageKey: string): PackageStore {
-    const key = createHash('sha256').update(packageKey).digest('hex');
+  /** Local releases pin their own bytes even if their npm coordinates match. */
+  forBundleEntry(packageKey: string, packageId?: string): PackageStore {
+    const identity = packageId === undefined ? packageKey : JSON.stringify([packageKey, packageId]);
+    const key = createHash('sha256').update(identity).digest('hex');
     return new PackageStore(join(this.root, 'entries', key), this.limits);
   }
 
@@ -483,11 +484,13 @@ export class PackageStore {
    * deletes under `<root>/packages`; interrupted staging under `tmp/` is
    * removed wholesale — it was never visible.
    */
-  async sweep(): Promise<{ removed: string[]; retained: string[] }> {
-    return this.exclusive(() => this.sweepLocked());
+  async sweep(packageName?: string): Promise<{ removed: string[]; retained: string[] }> {
+    return this.exclusive(() => this.sweepLocked(packageName));
   }
 
-  private async sweepLocked(): Promise<{ removed: string[]; retained: string[] }> {
+  private async sweepLocked(
+    packageName?: string
+  ): Promise<{ removed: string[]; retained: string[] }> {
     const referenced = new Set<string>();
     const usageRoot = join(this.root, 'usage');
     await mkdir(usageRoot, { recursive: true });
@@ -536,8 +539,10 @@ export class PackageStore {
         );
       }
     }
-    await rm(join(this.root, 'tmp'), { recursive: true, force: true }).catch(() => {});
-    await mkdir(join(this.root, 'tmp'), { recursive: true }).catch(() => {});
+    if (packageName === undefined) {
+      await rm(join(this.root, 'tmp'), { recursive: true, force: true }).catch(() => {});
+      await mkdir(join(this.root, 'tmp'), { recursive: true }).catch(() => {});
+    }
     const removed: string[] = [];
     const retained: string[] = [];
     const packagesRoot = join(this.root, 'packages');
@@ -548,6 +553,7 @@ export class PackageStore {
       return { removed, retained };
     }
     for (const name of names) {
+      if (packageName !== undefined && name !== encodeName(packageName)) continue;
       const versionsRoot = join(packagesRoot, name);
       for (const version of await readdir(versionsRoot)) {
         for (const digest of await readdir(join(versionsRoot, version))) {

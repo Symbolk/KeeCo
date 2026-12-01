@@ -97,6 +97,7 @@ import { SessionDocumentPane } from './SessionDocumentPane';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { InteractionView } from './InteractionView';
 import { useInteractionTabs, interactionResourceTab } from './useInteractionTabs';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
 import { ComputerTabStart } from './ComputerTabStart';
 import { BrowserTabStart } from './BrowserTabStart';
@@ -149,7 +150,7 @@ import { PendingFirstMessage } from './SessionUserBubble';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
 import InteractionDock from '../genui/InteractionDock';
-import { pendingApprovals } from '../genui/approvalPresentation';
+import { pendingApprovals, type ApprovalRequest } from '../genui/approvalPresentation';
 import ArtifactPane from './ArtifactPane';
 import { SessionChangesCard } from './SessionChangesCard';
 import { revealHighlightSource } from './highlightsShared';
@@ -180,7 +181,9 @@ import {
 import type { SessionItemView, SessionTargetAnnotationMark } from './types';
 import { useSharedSessionLayout, type SessionLayoutContext } from './SessionLayout';
 
-const EMPTY_APPROVALS: ReturnType<typeof pendingApprovals> = [];
+const EMPTY_APPROVALS: ApprovalRequest[] = [];
+const EMPTY_APPROVALS_BY_ITEM_ID: ReadonlyMap<string, readonly ApprovalRequest[]> = new Map();
+const EMPTY_QUESTIONS: SessionItemView[] = [];
 
 export default function SessionPage() {
   const interfaceLanguage = useInterfaceLanguage();
@@ -790,6 +793,7 @@ function SessionPageContent() {
           url: entry.tab.url,
           ...(sessionId ? { sessionId } : {})
         });
+        notifyBrowserPagesChanged();
         if (!tabs.isCurrent()) {
           await interactionsApi.stop(resource.resourceId, 'browser-restore-cancelled');
           return;
@@ -1168,6 +1172,16 @@ function SessionPageContent() {
   }, [state.items]);
   const rawApprovals = useMemo(() => pendingApprovals(allItems), [allItems, i18n.language]);
   const approvals = rawApprovals.length ? rawApprovals : EMPTY_APPROVALS;
+  const approvalsByItemId = useMemo(() => {
+    if (!approvals.length) return EMPTY_APPROVALS_BY_ITEM_ID;
+    const grouped = new Map<string, ApprovalRequest[]>();
+    for (const request of approvals) {
+      const bucket = grouped.get(request.itemId);
+      if (bucket) bucket.push(request);
+      else grouped.set(request.itemId, [request]);
+    }
+    return grouped;
+  }, [approvals]);
   const activity =
     decisionNeedsResponse ||
     approvals.length ||
@@ -1263,20 +1277,17 @@ function SessionPageContent() {
   });
   const connectionRevoked = state.connection === 'revoked';
   const remoteAccess = state.session?.remoteAccess;
-  const renderTimelineInteraction = useCallback(
-    (itemId: string) => {
-      if (!user || connectionRevoked) return null;
-      const pendingQuestions: typeof questions = [];
-      const pendingCallApprovals =
-        !remoteSession || remoteAccess?.actions.includes('approval.respond')
-          ? approvals.filter((request) => request.itemId === itemId)
-          : [];
-      if (!pendingQuestions.length && !pendingCallApprovals.length) return null;
+  const canRenderInteraction = Boolean(user) && !connectionRevoked;
+  const canRespondApproval =
+    !remoteSession || Boolean(remoteAccess?.actions.includes('approval.respond'));
+  const renderApprovalInteraction = useCallback(
+    (pendingCallApprovals: readonly ApprovalRequest[]) => {
+      if (!canRenderInteraction || !canRespondApproval || !pendingCallApprovals.length) return null;
       return (
         <InteractionDock
           presentation="inline"
-          questions={pendingQuestions}
-          approvals={pendingCallApprovals}
+          questions={EMPTY_QUESTIONS}
+          approvals={[...pendingCallApprovals]}
           allowTaskPermission={!remoteSession}
           onAnswer={(answers) => interactionHandlersRef.current.answer(answers)}
           onDecideApproval={(request, decision, offerDigest) =>
@@ -1291,7 +1302,7 @@ function SessionPageContent() {
         />
       );
     },
-    [user, connectionRevoked, remoteSession, remoteAccess, approvals]
+    [canRenderInteraction, canRespondApproval, remoteSession]
   );
   const timelineCollaboration = useMemo(
     () => (canOpenMembers ? { members, onOpen: openMember } : undefined),
@@ -1681,6 +1692,7 @@ function SessionPageContent() {
                     ...(restartOnly ? { restartOnly } : {}),
                     ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
                   });
+                  notifyBrowserPagesChanged();
                   if (!tabs.isTargetCurrent(replaceTab)) {
                     if (!tabs.isCurrent()) return;
                     if (
@@ -2034,7 +2046,8 @@ function SessionPageContent() {
                         }
                         supplementalEntries={contributionUI.timelineEntries}
                         processDefinitions={contributionUI.processDefinitions}
-                        renderInteraction={renderTimelineInteraction}
+                        approvalsByItemId={approvalsByItemId}
+                        renderApprovalInteraction={renderApprovalInteraction}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
                         state={mainConversation}
@@ -2265,9 +2278,9 @@ function SessionPageContent() {
                                         : { skillReferences: launchSkills }),
                                       oncePerNavigation: true
                                     }
-                                  : launchPrompt
+                                  : launchPrompt || launchPlugins?.length
                                     ? {
-                                        text: launchPrompt,
+                                        text: launchPrompt ?? '',
                                         key: location.key,
                                         plugins: launchPlugins,
                                         materialDraft: remoteSession

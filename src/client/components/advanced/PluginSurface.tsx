@@ -99,13 +99,15 @@ function Surface({
   props,
   background = false,
   silent = false,
-  layout = 'inline'
+  layout = 'inline',
+  loadingScope
 }: {
   binding: Binding | TypedBinding;
   props: object;
   background?: boolean;
   silent?: boolean;
   layout?: SurfaceLayout;
+  loadingScope?: 'initial' | 'module';
 }) {
   const [attempt, setAttempt] = useState(0);
   const [RetryView, setRetryView] = useState(() => binding.View as ComponentType<object>);
@@ -168,7 +170,7 @@ function Surface({
           ) : !background && layout === 'inline' ? (
             <Suspense fallback={<InlineSurfaceLoading />}>{content}</Suspense>
           ) : (
-            <ContentLoadingBoundary layout={layout} enabled={!background}>
+            <ContentLoadingBoundary layout={layout} mode={loadingScope} enabled={!background}>
               {content}
             </ContentLoadingBoundary>
           )}
@@ -306,8 +308,14 @@ export function PluginSurface({
   slot,
   id,
   unavailableTitle,
+  loadingScope,
   ...props
-}: SurfaceProps & { slot: string; id?: string; unavailableTitle?: string }) {
+}: SurfaceProps & {
+  slot: string;
+  id?: string;
+  unavailableTitle?: string;
+  loadingScope?: 'initial' | 'module';
+}) {
   const layout: SurfaceLayout =
     unavailableTitle || slot.startsWith('resource.') || slot === 'market.section'
       ? 'fill'
@@ -364,6 +372,7 @@ export function PluginSurface({
           binding={binding}
           props={props}
           layout={layout}
+          loadingScope={loadingScope}
         />
       ))}
     </>

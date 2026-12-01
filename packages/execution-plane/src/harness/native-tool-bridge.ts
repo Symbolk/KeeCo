@@ -306,6 +306,9 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
       {
         id: schema.name,
         capabilityId: pin.capability,
+        ...(bound.plugin?.provider?.protocol === 'mcp' && pin.operation !== undefined
+          ? { operation: pin.operation }
+          : {}),
         description: schema.description,
         inputSchema:
           pin.operation === undefined

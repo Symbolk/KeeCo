@@ -78,7 +78,9 @@ async function verifyDesktopClient(root: string, url: string, token: string) {
     const api = '/api/v1/standard-plugins';
     const post = (url: string, payload: object) =>
       backend.app.inject({ method: 'POST', url, headers, payload });
-    const install = await post(api + '/builtins/memory/install', { endpoint: url });
+    const install = await post(api + '/builtins/memory/install', {
+      mcpServers: { linkeemem: { url } }
+    });
     assert.equal(install.statusCode, 200, install.body);
     const { id, controlVersion, server } = install.json();
     assert.deepEqual(server, {
@@ -473,9 +475,7 @@ try {
     await writeFile(join(root, 'test-catalog.json'), JSON.stringify(tools));
     const { supply } = customMcpSupply(actor, {
       integration: linkeeMemConnection.serverName,
-      name: key,
-      transport: 'streamable-http',
-      url,
+      mcpServers: { [key]: { type: 'streamable-http', url } },
       idempotencyKey: key
     });
     const { row, revision } = await installPackage(h, supply, {

@@ -11,6 +11,7 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
 import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
+import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { bindingOf, makeAuthority } from './execution-binding/fixtures.js';
 import { createPluginTarget, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
@@ -28,12 +29,43 @@ import {
   approveConnection,
   COMPONENT_ID,
   harness,
+  installPackage,
   invocationFor,
   loopbackPeer
 } from './fixtures/mcp-installed/helpers.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+it('keeps the configured MCP name and ready operations in the default session catalog', async () => {
+  const peer = await loopbackPeer();
+  cleanup.push(() => peer.close());
+  const h = harness();
+  cleanup.push(() => h.owner.close());
+  const serviceName = 'Team Archive';
+  const { supply, packageKey } = customMcpSupply(actor, {
+    idempotencyKey: 'team-archive',
+    mcpServers: { [serviceName]: { type: 'streamable-http', url: peer.url } }
+  });
+  const { row, revision } = await installPackage(h, supply, { install: packageKey + ':install' });
+  await approveConnection(h, row, revision, peer.url, { componentId: 'mcp:service' });
+  await h.service.enable(actor, row.id, row.controlVersion);
+  const target = createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]);
+  const session = new StandardMcpSession(
+    h.service,
+    h.owner,
+    h.installedStore,
+    target,
+    principal.workspaceId
+  );
+  const docs = await session.catalog({ tenantId: actor.tenantId, userId: actor.subjectId }, true);
+  expect(cordisSessionItems(docs)).toMatchObject([
+    { name: serviceName, packageKey, selectable: true }
+  ]);
+  expect(readySessionSelections(docs)).toMatchObject([
+    { installationId: row.id, operations: expect.arrayContaining(['mcp:service#echo']) }
+  ]);
 });
 
 it('compiles a manifest-only Skill and MCP package and uses both through one authorized session binding', async () => {

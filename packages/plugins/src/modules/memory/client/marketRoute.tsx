@@ -2,6 +2,7 @@ import { useContext, useSyncExternalStore } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -55,11 +56,14 @@ export function MemoryWorkspaceSurface() {
   if (status === 'unauthenticated')
     return <GuestAccessEmpty description={copy('登录后查看记忆')} />;
   return (
-    <PluginSurface
-      key={JSON.stringify([authSubjectId(user), user?.tenantId])}
-      {...linkeeMemWorkspaceSurface}
-      unavailableTitle={copy('记忆库')}
-    />
+    <ContentLoadingIsolation>
+      <PluginSurface
+        key={JSON.stringify([authSubjectId(user), user?.tenantId])}
+        {...linkeeMemWorkspaceSurface}
+        unavailableTitle={copy('记忆库')}
+        loadingScope="module"
+      />
+    </ContentLoadingIsolation>
   );
 }
 

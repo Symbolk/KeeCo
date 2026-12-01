@@ -360,6 +360,8 @@ export function officeSheetViewItems(
     onToggleGridlines?: () => void;
     dark?: boolean;
     onToggleDark?: () => void;
+    invert?: boolean;
+    onToggleInvert?: () => void;
   },
   hideColumns?: {
     hidden: boolean;
@@ -462,7 +464,14 @@ export function officeSheetViewItems(
               onClick: () => !grid.dark && grid.onToggleDark!()
             },
             pending('view-theme:system', interfaceCopy('跟随系统')),
-            pending('view-theme:invert', interfaceCopy('表格智能反色'))
+            grid.onToggleInvert
+              ? {
+                  key: 'view-theme:invert',
+                  label: (grid.invert ? '✓ ' : '') + interfaceCopy('表格智能反色'),
+                  disabled: !grid.dark,
+                  onClick: () => grid.onToggleInvert!()
+                }
+              : pending('view-theme:invert', interfaceCopy('表格智能反色'))
           ]
         : pendingItems('view-theme', [
             interfaceCopy('浅色模式'),

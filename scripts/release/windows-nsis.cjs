@@ -2,6 +2,7 @@ const { spawnSync } = require('node:child_process');
 const { cpSync, readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { join } = require('node:path');
+const process = require('node:process');
 
 const [work, ...args] = process.argv.slice(2);
 const cli = require.resolve('electron-builder/out/cli/cli.js');

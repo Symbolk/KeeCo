@@ -4,6 +4,7 @@ import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { useSessionTabs } from './useSessionTabs';
 import { interactionResourceTab } from './useInteractionTabs';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 
 /** Open the installation's entry page in the same workspace as its mention. */
 export function usePluginWebsite(tabs: ReturnType<typeof useSessionTabs>, sessionId?: string) {
@@ -50,6 +51,7 @@ export function usePluginWebsite(tabs: ReturnType<typeof useSessionTabs>, sessio
         url,
         ...(sessionId ? { sessionId } : {})
       });
+      notifyBrowserPagesChanged();
       if (!tabs.isCurrent()) {
         await interactionsApi.stop(resource.resourceId, 'plugin-website-session-changed');
         current();

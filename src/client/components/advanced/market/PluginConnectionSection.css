@@ -4,13 +4,13 @@
   font-weight: var(--keeco-weight-strong);
 }
 .plugin-account-box {
+  --plugin-account-inset: var(--keeco-space-4);
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);
-  padding-inline: var(--keeco-space-4);
+  padding-inline: var(--plugin-account-inset);
   overflow: hidden;
 }
-.plugin-personal-account,
-.plugin-connect-account {
+.plugin-personal-account {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
@@ -75,31 +75,22 @@
   border-top: 1px solid var(--keeco-color-split);
 }
 .plugin-connect-account {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
   width: 100%;
+  min-height: var(--keeco-space-12);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   cursor: pointer;
   color: var(--keeco-color-text-body);
   background: transparent;
-  font: inherit;
-  text-align: start;
-}
-.plugin-connect-account {
-  border: 0;
-  padding: var(--keeco-space-2) 0;
-  color: var(--keeco-color-primary-on-soft);
 }
 /* Rows are the card. Pull the hover fill through the inset so it meets the border. */
 .plugin-account-box > .plugin-connect-account {
-  box-sizing: border-box;
-  width: calc(100% + 2 * var(--keeco-space-4));
-  margin-inline: calc(-1 * var(--keeco-space-4));
-  padding-inline: var(--keeco-space-4);
-  border-radius: 0;
-}
-.plugin-connect-account svg {
-  box-sizing: content-box;
-  padding: var(--keeco-space-2);
-  border-radius: 50%;
-  background: var(--keeco-color-primary-soft);
+  width: calc(100% + 2 * var(--plugin-account-inset));
+  margin-inline: calc(-1 * var(--plugin-account-inset));
 }
 .plugin-access-summary {
   display: flex;

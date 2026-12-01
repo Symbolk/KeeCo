@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { apiCommand, apiQuery } from './client';
 import { withPluginDeactivation } from '../pluginUI/deactivation';
+export const runtimePluginControlsKey = ['runtime-plugin-management'] as const;
+
 export const runtimePluginListSchema = z.object({
   scope: z.string(),
   canManage: z.boolean(),
@@ -29,7 +31,11 @@ export const runtimePluginsApi = {
     expectedRevision: number;
     idempotencyKey: string;
   }) => {
-    const change = () => apiCommand('/api/v1/runtime-plugins/controls', command);
+    const change = () =>
+      apiCommand<{ status: RuntimePluginView['status'] }>(
+        '/api/v1/runtime-plugins/controls',
+        command
+      );
     return command.enabled
       ? change()
       : withPluginDeactivation({ bundledPluginKey: command.key }, change);

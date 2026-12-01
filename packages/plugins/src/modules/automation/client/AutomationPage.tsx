@@ -413,7 +413,7 @@ export default function AutomationPage() {
           <ListToolbar
             className="automation-directory-bar"
             actions={
-              view !== 'runs' && tasks.length > 0 ? (
+              view !== 'runs' && (tasksQuery.isLoading || tasks.length > 0) ? (
                 <>
                   <UnifiedSearchInput
                     className="automation-search"

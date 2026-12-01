@@ -81,7 +81,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
                   ...Object.values(row.i18n?.translations ?? {}).map((t) => t.name),
                   ...('remoteAssetId' in row.source
                     ? [row.source.remoteAssetId]
-                    : row.source.kind === 'standard'
+                    : 'slug' in row.source
                       ? [row.source.slug, row.source.packageKey]
                       : [row.source.publisher])
                 ].some((text) => text?.toLocaleLowerCase().includes(query))
@@ -243,7 +243,7 @@ export function skillTools(host: SkillToolsHost): BuiltinToolContribution[] {
             activity: 'skillRead' as const,
             taskReadScope: 'pinned-instructions' as const,
             description:
-              'Read an available skill by name in this conversation. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',
+              'Read an available skill by name when its description fits the task. Use revisionId and an optional reference path for explicitly selected skills. Omit both to list selected revisions.',
             schema: z.strictObject({
               name: z.string().trim().min(1).max(512).optional(),
               revisionId: z.string().min(1).optional(),

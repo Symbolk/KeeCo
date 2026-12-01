@@ -15,6 +15,7 @@ export interface UnifiedSearchInputProps extends Omit<
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
   searchLabel?: string;
+  showLeadingIcon?: boolean;
   showSearchButton?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   ref?: Ref<InputRef>;
@@ -31,6 +32,7 @@ export function UnifiedSearchInput({
   onSearch,
   className,
   searchLabel = interfaceCopy('搜索'),
+  showLeadingIcon = true,
   showSearchButton,
   disabled,
   placeholder = interfaceCopy('搜索'),
@@ -69,7 +71,11 @@ export function UnifiedSearchInput({
       aria-label={inputProps['aria-label'] ?? placeholder}
       allowClear={allowClear}
       value={editable.value}
-      prefix={<Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />}
+      prefix={
+        showLeadingIcon ? (
+          <Search size={presentation === 'navigation' ? 16 : 15} aria-hidden />
+        ) : undefined
+      }
       suffix={
         hasAction ? (
           <Button

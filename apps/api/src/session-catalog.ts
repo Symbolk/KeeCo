@@ -480,16 +480,22 @@ export function createSessionCatalog(sources: CatalogSources): Search {
                 status: pin ? 'ready' : 'setup-required',
                 ...(pin ? { revision: pin.revisionId } : {}),
                 url:
-                  '/market/skills?' +
+                  (entry.source.kind === 'builtin' ? '/market/plugins?' : '/market/skills?') +
                   new URLSearchParams(
                     entry.source.kind === 'standard'
                       ? { plugin: entry.source.packageKey, member: entry.source.memberKey }
-                      : {
-                          plugin:
-                            entry.source.kind === 'published'
-                              ? 'resource:' + entry.source.itemId
-                              : 'skill:' + entry.skillId
-                        }
+                      : entry.source.kind === 'builtin'
+                        ? {
+                            plugin: entry.source.packageKey,
+                            panel: 'skill',
+                            member: entry.source.memberKey
+                          }
+                        : {
+                            plugin:
+                              entry.source.kind === 'published'
+                                ? 'resource:' + entry.source.itemId
+                                : 'skill:' + entry.skillId
+                          }
                   ).toString()
               };
             });

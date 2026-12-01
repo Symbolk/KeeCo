@@ -162,6 +162,8 @@ export function OfficePptAdvancedTools({
   onPresent,
   guides,
   onToggleGuides,
+  grid,
+  onToggleGrid,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -193,6 +195,9 @@ export function OfficePptAdvancedTools({
   /** Whether centre guides overlay the slide; toggling is view-only. */
   guides?: boolean;
   onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -352,6 +357,8 @@ export function OfficePptAdvancedTools({
                 onNotes={() => setNotesOpen(!notesOpen)}
                 guides={guides}
                 onToggleGuides={onToggleGuides}
+                grid={grid}
+                onToggleGrid={onToggleGrid}
               />
             ) : null}
           </OfficeToolbarTabs>

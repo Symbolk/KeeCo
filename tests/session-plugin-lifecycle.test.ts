@@ -203,6 +203,61 @@ describe('a plugin lifecycle in the session', () => {
     }
   );
 
+  it('records the MCP connection kind from the bound provider through release', async () => {
+    const { store, tenantId, sessionId, writer, project } = await openSession();
+    const runId = newEntityId();
+    const { installationId, tool, binding } = adaptedPlugin('external-ledger');
+    const mcp: BoundTool = {
+      ...tool,
+      plugin: {
+        ...tool.plugin!,
+        provider: {
+          kind: 'package',
+          protocol: 'mcp',
+          sourceId: installationId,
+          sourceRevisionId: 'mcp:ledger',
+          sourceRevisionDigest: digest,
+          providerRevisionId: 'grant',
+          providerRevisionDigest: digest,
+          definitionRevisionDigest: digest,
+          interfaceSchemaDigest: digest,
+          policyDigest: digest
+        }
+      }
+    };
+    const root = new Context();
+    const updates: Parameters<Parameters<typeof pluginLifecycleObserver>[1]>[0][] = [];
+    try {
+      const observer = pluginLifecycleObserver({ ...binding, tools: [mcp] }, (update) =>
+        updates.push(update)
+      );
+      const fiber = root.plugin(() => {});
+      observer.adapter(fiber, 'session-adapter:' + installationId, false);
+      await fiber;
+      await until(() => updates.some((update) => update.state === 'mounted'));
+      await recordSessionPluginAdoption(store, { tenantId, sessionId, runId, tools: [mcp] });
+      const [adoption] = await project();
+      const payload = adoption!.payload as { detail: string };
+      expect(JSON.parse(payload.detail)).toMatchObject({ catalogKind: 'mcp' });
+
+      const mounted = updates.find((update) => update.state === 'mounted')!;
+      const { title, ...checkpoint } = mounted;
+      const installation = { installationId, pluginId: mounted.pluginId, controlVersion: 3, title };
+      await writer.write({ tenantId }, sessionId, runId, installation, checkpoint, new Date());
+      await writer.releaseInterrupted({ tenantId }, sessionId, {
+        runId,
+        installations: [installation],
+        at: new Date()
+      });
+      const [released] = await project();
+      expect(released!.payload).toMatchObject({
+        pluginLifecycle: { catalogKind: 'mcp', state: 'released' }
+      });
+    } finally {
+      await root.fiber.dispose();
+    }
+  });
+
   it('uses the saved product when only a different component of an automatic plugin loads', async () => {
     const { store, tenantId, sessionId, project } = await openSession();
     const runId = newEntityId();

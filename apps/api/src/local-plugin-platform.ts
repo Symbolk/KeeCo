@@ -39,6 +39,7 @@ import {
 export async function openLocalPluginHost(options: {
   workspaceId?: string;
   app: FastifyInstance;
+  runtimeControls?: NonNullable<StandardPluginRoutesOptions['runtimeControls']>;
   cordisInventory?: NonNullable<StandardPluginRoutesOptions['cordisInventory']>;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
@@ -166,6 +167,10 @@ export async function openLocalPluginHost(options: {
     : undefined;
   const service: StandardPluginService = new StandardPluginService(store, {
     artifacts,
+    deleteLocalFiles: async (tenantId, revisions, artifactIds) => {
+      await bundleHost?.deleteLocalPackageFiles(revisions);
+      for (const id of artifactIds) await artifacts.remove(tenantId, id);
+    },
     authority: options.authority,
     ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     owners: {
@@ -186,6 +191,7 @@ export async function openLocalPluginHost(options: {
   );
   registerStandardPluginRoutes(options.app, {
     platformEntries: () => options.hostBundles?.composition.snapshot() ?? [],
+    ...(options.runtimeControls ? { runtimeControls: options.runtimeControls } : {}),
     ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
     ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),

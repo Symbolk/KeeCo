@@ -134,7 +134,7 @@ const Page = lazy(async () => {
   const owner = await (runtime ??= createMeetingAgendaUI());
   const { default: AgendaPage } = await import('./page');
   return {
-    default: function BoundPage() {
+    default: function BoundPage({ tabParam }: { tabParam?: 'agendaTab' }) {
       const active = useSyncExternalStore(owner.registry.subscribe, owner.registry.snapshot);
       const { user } = useAuth();
       const navigate = useNavigate();
@@ -149,6 +149,7 @@ const Page = lazy(async () => {
       return (
         <AgendaPage
           embedded
+          tabParam={tabParam}
           onRecord={startRecording}
           key={authSubjectId(user)!}
           assertActive={() => owner.registry.assertActive()}
@@ -182,7 +183,7 @@ export function MeetingAgendaProjectSurface() {
   return (
     <AgendaBoundary>
       <Suspense fallback={<ContentState busy title={'正在加载日程…'} />}>
-        <Page />
+        <Page tabParam="agendaTab" />
       </Suspense>
     </AgendaBoundary>
   );

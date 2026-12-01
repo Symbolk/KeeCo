@@ -24,7 +24,11 @@ import {
   localizedAssetField,
   sessionPluginSelectionKey
 } from '@keeco/contracts';
-import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import {
+  LOCAL_HOST_STARTUP_MESSAGE,
+  type LocalHostProofPurpose,
+  type LocalHostStartupStage
+} from '@keeco/contracts/local-browser-access';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   ConnectorConnectionInteractions,
@@ -177,8 +181,7 @@ import { LocalBootstrapProofs } from './local-host-auth.js';
 import {
   detectMcpClientInstallations,
   frameworkMcpConnections,
-  localMcpListenerScan,
-  readFrameworkMcpSnapshot
+  localMcpListenerScan
 } from './local-mcp-discovery.js';
 import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
 import { localMeetingAuthority } from './local-meeting-authority.js';
@@ -201,6 +204,7 @@ import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { managementRequestContext } from './management-credentials.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { browsableMemoryLibraries, memoryLibraryUIBindings } from './memory-library-content.js';
+import { installedMemoryGuide } from './memory-guide.js';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { nativePluginHostPeers } from './native-plugin-runtime.js';
@@ -1027,6 +1031,7 @@ export interface PersonalLocalOptions {
   readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
+  readonly onStartupStage?: (stage: LocalHostStartupStage) => void;
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
   nativeAgentLibrary?: import('@keeco/plugins/external-agents').DesktopExternalAgentLibrary;
   readonly feishuConnectionApi?: import('@keeco/plugins/feishu').FeishuApi;
@@ -1683,6 +1688,7 @@ export async function startPersonalLocal(
   if (selectApplicationStorage(config).engine !== 'sqlite')
     throw new Error('Trusted host requires its configured SQLite storage adapter');
   assertPersonalLocalConfig(config);
+  options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
   const capacity = await measurePersonalDataCapacity(layout.root);
@@ -3035,7 +3041,8 @@ export async function startPersonalLocal(
     async () =>
       (await managementStores.tenants.list({ status: 'active' })).map((tenant) => ({
         id: String(tenant.id),
-        name: String(tenant.name)
+        name: String(tenant.name),
+        ...(typeof tenant.kind === 'string' ? { kind: tenant.kind } : {})
       }))
   );
   if (options.hostProfile !== 'mobile') {
@@ -3524,27 +3531,24 @@ export async function startPersonalLocal(
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
     options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
-  const pluginMcpSharing =
-    options.hostProfile !== 'mobile'
-      ? await registerPluginMcpSharing(app, {
-          frameworkHome,
-          codexProfile: frameworkCodexProfile,
-          db: database,
-          current: () => owners.current(),
-          authorization: runtime.context.authorization,
-          principal: async (owner) => ({
-            ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
-            kind: 'local-owner',
-            scope: { tenantId: owner.tenantId, userId: owner.userId }
-          }),
-          memory: sharedMemoryMcp(database, runtimePluginControls, () =>
-            !memoryTarget?.clientOnly() && runtime.context.get('memory')?.available
-              ? localMemory?.core
-              : undefined
-          ),
-          plugins: sharedPlugins
-        })
-      : undefined;
+  const pluginMcpSharing = memoryTarget
+    ? await registerPluginMcpSharing(app, {
+        frameworkHome,
+        codexProfile: frameworkCodexProfile,
+        db: database,
+        current: () => owners.current(),
+        authorization: runtime.context.authorization,
+        principal: async (owner) => ({
+          ...(await localExecutionPrincipal(owner)).localOwnerAuthentication,
+          kind: 'local-owner',
+          scope: { tenantId: owner.tenantId, userId: owner.userId }
+        }),
+        memory: sharedMemoryMcp(database, runtimePluginControls, memoryTarget.serverControl, () =>
+          runtime.context.get('memory')?.available ? localMemory?.core : undefined
+        ),
+        plugins: sharedPlugins
+      })
+    : undefined;
   const frameworkMcpRegistry = pluginMcpSharing
     ? await openFrameworkMcpRegistry(database)
     : undefined;
@@ -5499,6 +5503,7 @@ export async function startPersonalLocal(
     service: Parameters<typeof initializeHostBundle>[0],
     actor: StandardActor
   ) => {
+    options.onStartupStage?.('builtin-apps');
     await restoreLocalBundleResources(service, actor, hostBundles);
     for (const bundle of hostBundles) {
       const available = runtime.composition.snapshot();
@@ -5531,11 +5536,10 @@ export async function startPersonalLocal(
     : undefined;
   if (hostedMemory) app.addHook('onClose', () => hostedMemory.close());
   const memoryServer =
-    pluginMcpSharing && memoryTarget
+    pluginMcpSharing && memoryTarget && hostedMemory
       ? createMemoryServerHost({
           target: memoryTarget,
           hosted: hostedMemory,
-          controls: runtimePluginControls,
           listener: pluginMcpSharing,
           currentOwner: () => owners.current(),
           coordinate: database.coordinate.bind(database),
@@ -5551,7 +5555,9 @@ export async function startPersonalLocal(
             localMcp?.memoryConnectionIssue(actor, id, url),
           connect: async (actor, id, url, consent, version) =>
             localMcp?.connectMemory(actor, id, url, consent, version),
-          engineAvailable: () => !!runtime.context.get('memory')?.available,
+          available: () => !!localMcp,
+          legacyCoreActive: async () =>
+            (await runtimePluginControls.view(memoryProjection.key)).active,
           restoreFailed: (error, step) => {
             const { code } = (error ?? {}) as { code?: unknown };
             app.log.warn(
@@ -5570,6 +5576,7 @@ export async function startPersonalLocal(
   ) => {
     pluginPlatform = await openLocalPluginHost({
       workspaceId: config.runtime.workspaceId,
+      runtimeControls: runtimePluginControls,
       mcpRegistry: {
         outbound: (actor) =>
           recentRegistryCalls(
@@ -5586,37 +5593,6 @@ export async function startPersonalLocal(
                 pluginClientNames: await pluginMcpSharing.clientConfigNames(ownerId),
                 calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
-              syncFramework: (ownerId, framework, register) =>
-                database.coordinate(`framework-mcp:${ownerId}:${framework}`, async () => {
-                  const { peers, registrations } = await readFrameworkMcpSnapshot(
-                    frameworkHome,
-                    frameworkCodexProfile,
-                    framework,
-                    config.mcp?.executables
-                  );
-                  const pluginClients =
-                    (await pluginMcpSharing.clientConfigNames(ownerId))[framework] ?? [];
-                  const previous = await frameworkMcpRegistry.list(ownerId);
-                  const sources = [];
-                  for (const peer of peers) {
-                    if (pluginClients.includes(peer.name)) {
-                      // Preserve the receipt of a previously synchronized connector without importing it again.
-                      const old = previous.find(
-                        (item) => item.framework === framework && item.name === peer.name
-                      );
-                      if (old?.installationId)
-                        sources.push({ ...peer, installationId: old.installationId });
-                      continue;
-                    }
-                    const registration = registrations.get(peer.name);
-                    const installationId = registration && (await register(registration));
-                    sources.push(installationId ? { ...peer, installationId } : peer);
-                  }
-                  await frameworkMcpRegistry.replace(ownerId, framework, sources);
-                  return {
-                    count: sources.filter((peer) => !pluginClients.includes(peer.name)).length
-                  };
-                }),
               installations: async () =>
                 detectMcpClientInstallations(
                   (await externalDiscovery?.scan()) ?? [],
@@ -7424,6 +7400,8 @@ export async function startPersonalLocal(
       community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
+      memoryGuide: (actor, service) =>
+        installedMemoryGuide(localMcp?.session, actor, 'trusted-local', service),
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,
@@ -7607,6 +7585,11 @@ export async function startPersonalLocal(
       const connectedAuthoring = connectedAuthoringModels(connectedModels, authoringGovernance);
       localAuthoring = await openLocalAuthoring({
         composition: runtime.composition,
+        controls: runtimePluginControls,
+        publishCreationTools: (tools) => {
+          if (tools.length) localTools?.registerOwnedContributions(tools);
+          sessionPluginContexts.invalidate();
+        },
         creationWorkspace: {
           workspaceId: config.runtime.workspaceId,
           connectedModels,
@@ -11500,7 +11483,15 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
   // callers stay on the explicit startPersonalLocal option as their own
   // authority and never read this field; absent keeps A1 exactly as before.
   const local = await startPersonalLocal(config, {
-    ...(hostKey === null ? {} : { hostKey }),
+    ...(hostKey === null
+      ? {}
+      : {
+          hostKey,
+          onStartupStage: (stage) => {
+            if (process.connected)
+              process.send?.({ type: LOCAL_HOST_STARTUP_MESSAGE, stage }, () => {});
+          }
+        }),
     admissionRuns: config.personal?.admissionRuns ?? false
   });
   // The OS-created parent/child channel is independent of the public loopback

@@ -209,6 +209,9 @@
 .plugin-directory > .keeco-list-toolbar {
   margin-bottom: var(--keeco-space-6);
 }
+.plugin-directory > .capability-list-section + .application-catalog-groups:not(:empty) {
+  margin-block-start: var(--keeco-space-6);
+}
 .plugin-directory .application-catalog-groups {
   gap: var(--keeco-space-6);
 }

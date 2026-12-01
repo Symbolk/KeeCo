@@ -1,5 +1,5 @@
 import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
-import type { SqliteDatabase } from '@keeco/storage';
+import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { DiscoveredMcpService } from '@keeco/contracts';
 import type { MemoryServerStatus } from '@keeco/plugins/memory/public';
 import { isShippedLinkeeMemDigest } from './offer.js';
@@ -61,14 +61,59 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
       sql: 'ALTER TABLE linkeemem_client_target ADD COLUMN serve_local INTEGER NOT NULL DEFAULT 0'
     }
   ]);
+  await db.migrate('linkeemem-local-server', 1, [
+    {
+      sql: `CREATE TABLE linkeemem_local_server(
+        owner_id TEXT PRIMARY KEY REFERENCES host_owners(owner_id),
+        enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+        revision INTEGER NOT NULL CHECK(revision>=0)
+      )`
+    }
+  ]);
+  const serverControl = {
+    async read(ownerId: string) {
+      const [row] = (
+        await db.query('SELECT enabled,revision FROM linkeemem_local_server WHERE owner_id=?', [
+          ownerId
+        ])
+      ).rows;
+      return row
+        ? { enabled: Number(row.enabled) === 1, revision: Number(row.revision) }
+        : undefined;
+    },
+    async initialize(ownerId: string, enabled: boolean) {
+      await db.query(
+        'INSERT INTO linkeemem_local_server(owner_id,enabled,revision) VALUES(?,?,?) ON CONFLICT(owner_id) DO NOTHING',
+        [ownerId, Number(enabled), enabled ? 0 : 1]
+      );
+    },
+    async set(ownerId: string, enabled: boolean) {
+      await db.query(
+        `INSERT INTO linkeemem_local_server(owner_id,enabled,revision) VALUES(?,?,?)
+        ON CONFLICT(owner_id) DO UPDATE SET enabled=excluded.enabled,
+        revision=linkeemem_local_server.revision +
+          CASE WHEN excluded.enabled=0 THEN linkeemem_local_server.enabled ELSE 0 END`,
+        [ownerId, Number(enabled), enabled ? 0 : 1]
+      );
+    },
+    sharingGuard(ownerId: string, revision: number): SqliteStatement {
+      // Legacy grants have revision zero until the owner stops the server for the first time.
+      return {
+        sql: `SELECT 1 WHERE COALESCE((SELECT CASE WHEN enabled=1 THEN revision ELSE -1 END
+          FROM linkeemem_local_server WHERE owner_id=?),0)=?`,
+        params: [ownerId, revision],
+        expectRows: 1,
+        beforeCommit: true,
+        repeatableRead: true
+      };
+    }
+  };
   let current: Target | undefined;
   const owned = (actor: StandardActor, target: Target) =>
     actor.subjectKind === 'user' &&
     actor.tenantId === target.tenant &&
     actor.subjectId === target.subject;
 
-  // An installed receipt without a client target is the host's embedded server.
-  // Only an explicit start may discover and select a different endpoint.
   async function restore(
     actor: StandardActor,
     installation: string,
@@ -96,20 +141,10 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
   }
 
   return {
+    serverControl,
     restore,
     selected(actor: StandardActor) {
       return current && owned(actor, current) ? current : undefined;
-    },
-    clientOnly() {
-      return !!current && !current.serve_local;
-    },
-    async setServing(actor: StandardActor, serving: boolean) {
-      if (!current || !owned(actor, current)) return;
-      await db.query(
-        'UPDATE linkeemem_client_target SET serve_local=? WHERE installation=? AND tenant=? AND subject=?',
-        [Number(serving), current.installation, actor.tenantId, actor.subjectId]
-      );
-      current.serve_local = Number(serving);
     },
     async select(
       actor: StandardActor,
@@ -123,10 +158,10 @@ export async function openLocalLinkeeMem(db: SqliteDatabase) {
         if (expectedUrl && saved.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
         return saved;
       }
-      const server = await detectLocalLinkeeMem(scan);
-      if (expectedUrl && server?.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
       current = undefined;
-      if (!server) return;
+      if (!expectedUrl) return;
+      const server = await detectLocalLinkeeMem(scan);
+      if (server?.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
       const target = {
         installation,
         client_installation: await existingClient(actor, installation, server.url),

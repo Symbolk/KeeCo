@@ -46,12 +46,7 @@ function Libraries({
   const materials = pathname === '/memory/personal';
   const catalogSearch =
     typeof state?.pluginCatalogSearch === 'string' ? state.pluginCatalogSearch : '';
-  const registryReturn =
-    typeof state?.mcpRegistryReturn === 'string' &&
-    /^\/market\/mcp(?:\?|$)/.test(state.mcpRegistryReturn)
-      ? state.mcpRegistryReturn
-      : undefined;
-  const navigationState = { pluginCatalogSearch: catalogSearch, mcpRegistryReturn: registryReturn };
+  const navigationState = { pluginCatalogSearch: catalogSearch };
   const libraryHref = (id?: string | null, view?: LibrarySection) =>
     linkeeMemWorkspaceHref(id, view, materials);
   const lastLibrary = useRef('');
@@ -67,12 +62,9 @@ function Libraries({
           <ol>
             <li>
               <Link
-                to={
-                  registryReturn ??
-                  (materials ? '/files' : { pathname: '/market/plugins', search: catalogSearch })
-                }
+                to={materials ? '/files' : { pathname: '/market/plugins', search: catalogSearch }}
               >
-                {copy(registryReturn ? 'MCP 注册中心' : materials ? '资料' : '插件')}
+                {copy(materials ? '资料' : '插件')}
               </Link>
             </li>
             <li>
@@ -85,7 +77,7 @@ function Libraries({
                     lastLibrary.current = id;
                   }}
                 >
-                  {materials ? copy('记忆库') : 'LinkeeMem'}
+                  {copy(materials ? '记忆库' : '众忆插件')}
                 </Link>
               ) : (
                 <h1 aria-current="page">{copy('全部记忆库')}</h1>
@@ -122,7 +114,9 @@ function Libraries({
       ) : libraries.isPending ? (
         <ContentState busy title={copy('正在读取连接配置…')} />
       ) : current ? (
-        view && !current.access.sections.some((section) => section === view) ? (
+        view &&
+        view !== 'skills' &&
+        !current.access.sections.some((section) => section === view) ? (
           <ContentState
             title={copy('此内容当前不可访问')}
             actions={

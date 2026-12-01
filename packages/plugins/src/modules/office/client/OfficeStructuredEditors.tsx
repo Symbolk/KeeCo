@@ -500,6 +500,22 @@ export function OfficeTextEditor({
   // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
   // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
   const wordLayout = reading.layout ?? 'pages';
+  // The page canvas itself goes fullscreen so the editing surface, not the whole
+  // app, fills the screen. `fullscreenchange` is the authority: the user can leave
+  // with Esc without touching our menu.
+  const [wordFullscreen, setWordFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleWordFullscreen = () => {
+    const target = wordPages.current;
+    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (document.fullscreenElement === target) void document.exitFullscreen();
+    else void target.requestFullscreen().catch(() => {});
+  };
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -2991,6 +3007,8 @@ export function OfficeTextEditor({
         onZoom={onZoom}
         fitWidth={fitWidth}
         onFitWidth={onFitWidth}
+        fullscreen={wordFullscreen}
+        onToggleFullscreen={toggleWordFullscreen}
         viewLayout={wordLayout}
         onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
         pageBreakTool={

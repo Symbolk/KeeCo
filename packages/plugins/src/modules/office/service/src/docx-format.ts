@@ -1117,6 +1117,12 @@ interface InsertTableOfContentsCommand {
   position?: 'start';
 }
 
+/** Rebuild the existing static table of contents from the current headings,
+ *  keeping its position. Fails when the document has no TOC yet. */
+interface UpdateTableOfContentsCommand {
+  type: 'updateTableOfContents';
+}
+
 interface SplitParagraphCommand {
   type: 'splitParagraph';
   blockId: string;
@@ -1175,7 +1181,7 @@ interface PageLayoutCommand {
   };
 }
 
-type PageNumberCommand =
+type PageStoryCommand =
   | {
       type: 'insertPageNumber';
       /** Default header or footer story; both write a real PAGE field. */
@@ -1184,6 +1190,12 @@ type PageNumberCommand =
   | {
       type: 'removePageNumber';
       target: 'header' | 'footer';
+    }
+  | {
+      /** Append one free-text paragraph to the default header/footer story. */
+      type: 'insertHeaderFooter';
+      target: 'header' | 'footer';
+      text: string;
     };
 
 interface RunStyleFields {
@@ -1238,6 +1250,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | InsertTableOfContentsCommand
+  | UpdateTableOfContentsCommand
   | SplitParagraphCommand
   | InsertSectionBreakCommand
   | DeleteParagraphCommand
@@ -1245,7 +1258,7 @@ type WordCommand =
   | InsertTableCommand
   | SetBookmarkCommand
   | PageLayoutCommand
-  | PageNumberCommand
+  | PageStoryCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1478,6 +1491,15 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as InsertTableOfContentsCommand);
       continue;
     }
+    if (command['type'] === 'updateTableOfContents') {
+      if (Object.keys(command).some((key) => key !== 'type'))
+        throw new OfficeError(
+          'operationInvalid',
+          'Word update table of contents takes no other fields.'
+        );
+      parsed.push(command as unknown as UpdateTableOfContentsCommand);
+      continue;
+    }
     if (command['type'] === 'deleteParagraphRange' || command['type'] === 'replaceParagraphRange') {
       const ranges = command['ranges'];
       if (
@@ -1708,7 +1730,22 @@ function textCommands(raw: unknown): WordCommand[] {
           'operationInvalid',
           'Word page number requires target "header" or "footer".'
         );
-      parsed.push(command as unknown as PageNumberCommand);
+      parsed.push(command as unknown as PageStoryCommand);
+      continue;
+    }
+    if (command['type'] === 'insertHeaderFooter') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target', 'text'].includes(key)) ||
+        (command['target'] !== 'footer' && command['target'] !== 'header') ||
+        typeof command['text'] !== 'string' ||
+        command['text'].length < 1 ||
+        command['text'].length > 1024
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word header/footer text requires target "header" or "footer" and 1-1024 characters.'
+        );
+      parsed.push(command as unknown as PageStoryCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -2111,28 +2148,74 @@ function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCo
   return insertAt(documentPart, body, anchor, markup);
 }
 
-/** Bookmark every heading and insert a matching table-of-contents entry for it.
- * Each entry is a paragraph of the heading text wrapped in an internal
- * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
- * `_Toc_<n>` and are unique per document; a heading that already carries any
- * bookmark is reused instead of re-bookmarked. */
-function applyTableOfContents(
-  archive: OoxmlPackage,
-  documentPart: Uint8Array,
-  command: InsertTableOfContentsCommand
-): Uint8Array {
-  const root = parseXml(documentPart);
-  const body = child(root, 'body');
-  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const ids = paragraphIDs(root, body, documentPart);
-  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
-  const afterBlockId = command.afterBlockId ?? '';
-  if (afterBlockId && !named.has(afterBlockId))
-    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
-  const styleLevels = styleOutlineLevels(archive);
+/** One body-level heading that a table of contents lists. */
+interface TocHeading {
+  paragraph: XmlElement;
+  level: number;
+  text: string;
+  blockId: string;
+}
 
-  // Every bookmark name already present anywhere in the document, so generated
-  // anchors never collide with existing ones.
+/** Headings and existing entries of a static table of contents. Word lists
+ *  body-level headings only, so text inside table cells never becomes an entry. */
+function tocState(
+  archive: OoxmlPackage,
+  root: XmlElement,
+  body: XmlElement,
+  ids: Map<XmlElement, string>
+): { headings: TocHeading[]; existingRun: XmlElement[] } {
+  const styleLevels = styleOutlineLevels(archive);
+  const bodyParagraphs: XmlElement[] = [];
+  const collectBodyParagraphs = (container: XmlElement): void => {
+    for (const node of container.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'p') bodyParagraphs.push(node);
+      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
+        collectBodyParagraphs(node);
+    }
+  };
+  collectBodyParagraphs(body);
+  const headings: TocHeading[] = [];
+  for (const paragraph of bodyParagraphs) {
+    if (!editableParagraph(paragraph)) continue;
+    const level = paragraphHeadingLevel(paragraph, styleLevels);
+    if (level === undefined) continue;
+    const text = wordText(paragraph).trim();
+    if (!text) continue;
+    const blockId = ids.get(paragraph);
+    if (!blockId) continue;
+    headings.push({ paragraph, level, text, blockId });
+  }
+  const headingSet = new Set(headings.map((heading) => heading.paragraph));
+  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
+  // such paragraph can be ordinary content (a plain link line), so an existing
+  // TOC is a run of at least two in a row — which is how this engine writes it.
+  const isEntry = (paragraph: XmlElement): boolean => {
+    if (headingSet.has(paragraph)) return false;
+    const links = directChildren(paragraph, WORD, 'hyperlink');
+    return (
+      links.length > 0 &&
+      links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
+      directChildren(paragraph, WORD, 'r').length === 0
+    );
+  };
+  let run: XmlElement[] = [];
+  let existingRun: XmlElement[] = [];
+  for (const paragraph of bodyParagraphs) {
+    run = isEntry(paragraph) ? [...run, paragraph] : [];
+    if (run.length >= 2 && !existingRun.length) existingRun = run;
+  }
+  return { headings, existingRun };
+}
+
+/** Attach a `_Toc_<n>` bookmark to every heading that lacks a usable anchor.
+ * A reused bookmark must be a valid `#name` anchor target, or the entry link
+ * would be unreadable, so only reuse names that pass the link grammar. */
+function tocBookmarkNames(
+  root: XmlElement,
+  documentPart: Uint8Array,
+  headings: TocHeading[]
+): { document: Uint8Array; names: string[] } {
   const usedNames = new Set<string>();
   const usedIds = new Set<number>();
   walkElements(root, (node) => {
@@ -2150,76 +2233,12 @@ function applyTableOfContents(
     nextId += 1;
     return id;
   };
-
-  // Word's table of contents lists body-level headings only; text inside table
-  // cells is never a TOC entry. Walk the body, descend into content controls
-  // (sdt/sdtContent/customXml) but stop at tables so cell headings stay out.
-  const bodyParagraphs: XmlElement[] = [];
-  const collectBodyParagraphs = (container: XmlElement): void => {
-    for (const node of container.children) {
-      if (node.kind !== 'element' || node.ns !== WORD) continue;
-      if (node.localName === 'p') bodyParagraphs.push(node);
-      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
-        collectBodyParagraphs(node);
-    }
-  };
-  collectBodyParagraphs(body);
-  const headings: Array<{ paragraph: XmlElement; level: number; text: string; blockId: string }> =
-    [];
-  for (const paragraph of bodyParagraphs) {
-    if (!editableParagraph(paragraph)) continue;
-    const level = paragraphHeadingLevel(paragraph, styleLevels);
-    if (level === undefined) continue;
-    const text = wordText(paragraph).trim();
-    if (!text) continue;
-    const blockId = ids.get(paragraph);
-    if (!blockId) continue;
-    headings.push({ paragraph, level, text, blockId });
-  }
-  if (!headings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
-    );
-  // A second insertion would append a whole second TOC: the entries carry no
-  // marker of their own, so nothing downstream can tell the two apart. Refuse
-  // instead of silently stacking duplicates the user cannot remove as a unit.
-  const headingSet = new Set(headings.map((heading) => heading.paragraph));
-  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
-  // such paragraph can be ordinary content (a plain link line), so an existing
-  // TOC is a run of at least two in a row — which is how this engine writes it.
-  const isEntry = (paragraph: XmlElement): boolean => {
-    if (headingSet.has(paragraph)) return false;
-    const links = directChildren(paragraph, WORD, 'hyperlink');
-    return (
-      links.length > 0 &&
-      links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
-      directChildren(paragraph, WORD, 'r').length === 0
-    );
-  };
-  const existingToc = (() => {
-    let run = 0;
-    for (const paragraph of bodyParagraphs) {
-      run = isEntry(paragraph) ? run + 1 : 0;
-      if (run >= 2) return true;
-    }
-    return false;
-  })();
-  if (existingToc)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document already has a table of contents; remove the existing entries before inserting a new one.'
-    );
-
-  // Attach a bookmark to each heading that does not already have a usable one.
-  // A reused bookmark must be a valid `#name` anchor target, or the entry link
-  // would be unreadable, so only reuse names that pass the link grammar.
   let document = documentPart;
-  const bookmarkNames: string[] = [];
+  const names: string[] = [];
   for (const [index, heading] of headings.entries()) {
     const existing = wordParagraphBookmarks(heading.paragraph, wordText)[0]?.name;
     if (existing && validWordLink(`#${existing}`)) {
-      bookmarkNames.push(existing);
+      names.push(existing);
       continue;
     }
     let name = `_Toc_${index + 1}`;
@@ -2242,18 +2261,19 @@ function applyTableOfContents(
         bytes: new TextEncoder().encode(markers)
       }
     ]);
-    bookmarkNames.push(name);
+    names.push(name);
   }
+  return { document, names };
+}
 
-  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
-  const updatedRoot = parseXml(document);
-  const updatedBody = child(updatedRoot, 'body')!;
-  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
-  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
-  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
-  const allocate = paragraphIdAllocator(updatedIds);
-  const prefix = updatedBody.prefix;
-  const entries = headings
+/** One hyperlinked, level-indented entry paragraph per heading. */
+function tocEntriesMarkup(
+  headings: TocHeading[],
+  names: string[],
+  prefix: string,
+  allocate: () => number
+): string {
+  return headings
     .map((heading, index) =>
       insertedParagraph(
         heading.text,
@@ -2261,11 +2281,58 @@ function applyTableOfContents(
         allocate(),
         prefix,
         undefined,
-        `#${bookmarkNames[index]}`,
+        `#${names[index]}`,
         Math.min(heading.level, 8)
       )
     )
     .join('');
+}
+
+/** Bookmark every heading and insert a matching table-of-contents entry for it.
+ * Each entry is a paragraph of the heading text wrapped in an internal
+ * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
+ * `_Toc_<n>` and are unique per document; a heading that already carries any
+ * bookmark is reused instead of re-bookmarked. */
+function applyTableOfContents(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: InsertTableOfContentsCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  if (afterBlockId && !named.has(afterBlockId))
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  const { headings, existingRun } = tocState(archive, root, body, ids);
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
+    );
+  // A second insertion would append a whole second TOC: the entries carry no
+  // marker of their own, so nothing downstream can tell the two apart. Refuse
+  // instead of silently stacking duplicates the user cannot remove as a unit.
+  if (existingRun.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document already has a table of contents; update it instead of inserting another.'
+    );
+  const { document, names } = tocBookmarkNames(root, documentPart, headings);
+  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
+  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
+  const entries = tocEntriesMarkup(
+    headings,
+    names,
+    updatedBody.prefix,
+    paragraphIdAllocator(updatedIds)
+  );
   // `position: 'start'` inserts the entries before any body content, so a
   // document whose first paragraph is a heading still gets its TOC at the top.
   if (command.position === 'start')
@@ -2277,6 +2344,52 @@ function applyTableOfContents(
       }
     ]);
   return insertAt(document, updatedBody, updatedAnchor, entries);
+}
+
+/** Rebuild the existing static table of contents from the current headings.
+ * Heading bookmarks are reused (or added), and the entry paragraphs are
+ * replaced in place, so the TOC keeps its position in the document. */
+function applyUpdateTableOfContents(archive: OoxmlPackage, documentPart: Uint8Array): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const { headings, existingRun } = tocState(archive, root, body, ids);
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before updating the table of contents.'
+    );
+  if (!existingRun.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no table of contents to update; insert one first.'
+    );
+  const { document, names } = tocBookmarkNames(root, documentPart, headings);
+  // Bookmark markers shift the entry offsets, so re-read before replacing them.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updated = tocState(archive, updatedRoot, updatedBody, updatedIds);
+  const run = updated.existingRun;
+  if (!run.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The table of contents entries could not be located after updating heading bookmarks.'
+    );
+  const entries = tocEntriesMarkup(
+    updated.headings,
+    names,
+    updatedBody.prefix,
+    paragraphIdAllocator(updatedIds)
+  );
+  return applyBytePatches(document, [
+    {
+      start: run[0]!.start,
+      end: run.at(-1)!.end,
+      bytes: new TextEncoder().encode(entries)
+    }
+  ]);
 }
 
 /** Merge only a contiguous plain-text selection, retaining both unselected run fragments.
@@ -3010,9 +3123,8 @@ function applySectionBreak(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
-/** A header/footer story holding a single centered `PAGE` field, mirroring the
- *  authoritative markup shipped with the Word themes. */
-function pageNumberStoryXml(story: 'header' | 'footer'): string {
+/** A standalone header/footer story wrapping the supplied paragraph markup. */
+function storyXml(story: 'header' | 'footer', paragraphXml: string): string {
   // The story is a standalone part, so it declares its own `w` prefix rather
   // than inheriting the document's; this keeps it valid even for a document
   // that uses a default (unprefixed) Word namespace.
@@ -3020,7 +3132,7 @@ function pageNumberStoryXml(story: 'header' | 'footer'): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}">` +
-    pageNumberParagraphXml() +
+    paragraphXml +
     `</${n(story === 'footer' ? 'ftr' : 'hdr')}>`
   );
 }
@@ -3034,6 +3146,29 @@ function pageNumberParagraphXml(): string {
     '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
     '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
   );
+}
+
+function textParagraphXml(text: string): string {
+  // Single-line free text centered in the story. Runs carry their own `w:`
+  // prefix declaration so appending to externally authored stories works.
+  return (
+    `<w:p xmlns:w="${WORD}"><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r></w:p>`
+  );
+}
+
+/** Append one free-text paragraph to the default header or footer story. */
+function applyHeaderFooterText(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  text: string
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: textParagraphXml(text),
+    // Free text always appends (the user may add several header lines).
+    alreadyPresent: () => false
+  });
 }
 
 /** True when the header/footer part already renders an automatic page number. */
@@ -3153,6 +3288,24 @@ function applyDefaultPageNumber(
   documentPart: Uint8Array,
   target: 'header' | 'footer'
 ): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: pageNumberParagraphXml(),
+    // A story that already renders a page number is left untouched.
+    alreadyPresent: (part) => storyHasPageField(archive, part)
+  });
+}
+
+/** Append one paragraph to the default header/footer story, creating the story,
+ *  its sectPr reference, content-type override and relationship when absent.
+ *  Shared shell for page numbers and free-text header/footer content; the caller
+ *  supplies the paragraph markup and an `alreadyPresent` predicate so a repeated
+ *  insert is a no-op. */
+function applyStoryParagraph(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  insert: { paragraphXml: string; alreadyPresent: (part: string) => boolean }
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   const root = parseXml(documentPart);
   const body = child(root, 'body');
@@ -3177,10 +3330,10 @@ function applyDefaultPageNumber(
       const story = parseXml(content);
       if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
         throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
-      if (storyHasPageField(archive, part)) return { document: documentPart, parts: {} };
+      if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
       return {
         document: documentPart,
-        parts: { [part]: appendXmlChild(content, story, pageNumberParagraphXml()) }
+        parts: { [part]: appendXmlChild(content, story, insert.paragraphXml) }
       };
     }
   }
@@ -3276,7 +3429,7 @@ function applyDefaultPageNumber(
   return {
     document: updatedDocument,
     parts: {
-      [partName]: encode(pageNumberStoryXml(target)),
+      [partName]: encode(storyXml(target, insert.paragraphXml)),
       '[Content_Types].xml': contentTypes,
       'word/_rels/document.xml.rels': updatedRelations
     }
@@ -4731,8 +4884,10 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'insertTableOfContents',
+        'updateTableOfContents',
         'insertPageNumber',
         'removePageNumber',
+        'insertHeaderFooter',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4790,6 +4945,18 @@ export class DocxFormatEngine {
           properties: {
             type: { const: 'insertPageNumber' },
             target: { type: 'string', enum: ['header', 'footer'] }
+          }
+        },
+        insertHeaderFooter: {
+          type: 'object',
+          required: ['type', 'target', 'text'],
+          additionalProperties: false,
+          description:
+            'Append a centered free-text paragraph to the default header or footer story (target "header" or "footer"). Existing story content is preserved; each call adds a line, so the document keeps the text editable and repeatable.',
+          properties: {
+            type: { const: 'insertHeaderFooter' },
+            target: { type: 'string', enum: ['header', 'footer'] },
+            text: { type: 'string', minLength: 1, maxLength: 1024 }
           }
         },
         setPageLayout: {
@@ -5040,6 +5207,14 @@ export class DocxFormatEngine {
               description: 'Left indent in characters.'
             }
           }
+        },
+        updateTableOfContents: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Rebuild the existing static table of contents from the current headings and keep its position: heading bookmarks are reused or added, and the entry paragraphs are replaced in place. Requires at least one heading and an existing table of contents.',
+          properties: { type: { const: 'updateTableOfContents' } }
         },
         insertTableOfContents: {
           type: 'object',
@@ -5365,6 +5540,12 @@ export class DocxFormatEngine {
         archive = new OoxmlPackage(archive.replaceParts(updated.parts));
         continue;
       }
+      if (command.type === 'insertHeaderFooter') {
+        const updated = applyHeaderFooterText(archive, documentPart, command.target, command.text);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
         continue;
@@ -5421,6 +5602,10 @@ export class DocxFormatEngine {
         documentPart = applyTableOfContents(archive, documentPart, command);
         continue;
       }
+      if (command.type === 'updateTableOfContents') {
+        documentPart = applyUpdateTableOfContents(archive, documentPart);
+        continue;
+      }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
       if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
@@ -5465,7 +5650,8 @@ export class DocxFormatEngine {
         (command) =>
           (command.type === 'setHyperlink' && command.url) ||
           (command.type === 'insertParagraph' && command.link) ||
-          command.type === 'insertTableOfContents'
+          command.type === 'insertTableOfContents' ||
+          command.type === 'updateTableOfContents'
       )
     )
       styles.push('Hyperlink');

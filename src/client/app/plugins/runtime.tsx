@@ -19,8 +19,7 @@ import {
   UISurfaceRegistry,
   UISurfaceProvider,
   RegistryContext,
-  UIAvailabilityContext,
-  type SurfaceProps
+  UIAvailabilityContext
 } from '@keeco/shared/pluginUI/index';
 import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
@@ -509,7 +508,7 @@ export function ApplicationUIProvider({
     </UISurfaceProvider>
   );
 }
-export function ApplicationSurface(props: SurfaceProps & { slot: string; id?: string }) {
+export function ApplicationSurface(props: React.ComponentProps<typeof PluginSurface>) {
   return (
     <ApplicationUIProvider>
       <PluginSurface {...props} />

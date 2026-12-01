@@ -482,7 +482,8 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   inspectedPage = page;
   page.setDefaultTimeout(10_000);
   await page.goto(origin + '/market/mcp');
-  await page.getByRole('button', { name: '发现 MCP', exact: true }).click();
+  await page.getByRole('button', { name: '添加 MCP', exact: true }).click();
+  await page.getByRole('menuitem', { name: '从本机客户端发现', exact: true }).click();
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('Codex');
   await page.getByRole('button', { name: 'Codex · 授权并检测' }).click();
   await page
@@ -492,13 +493,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
     .waitFor();
   expect(await page.locator('body').innerText()).not.toContain('hidden-argument');
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('');
-  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await page.getByRole('button', { name: '返回目录', exact: true }).click();
   await page.getByText('尚未登记 MCP 服务', { exact: true }).waitFor();
   expect(await page.getByRole('listitem').filter({ hasText: 'LinkeeMem' }).count()).toBe(0);
   expect(await page.getByRole('listitem').filter({ hasText: '待办' }).count()).toBe(0);
   // Plugin-owned services keep their sharing controls inside the owning plugin.
   await page.goto(origin + '/market/plugins?plugin=linkeemem');
-  await page.getByRole('switch', { name: '启用本机记忆服务' }).click();
+  await page.getByRole('button', { name: '启动服务端' }).click();
   await expect
     .poll(
       async () => (await call('GET', '/api/v1/standard-plugins/builtins/memory/server')).state,
@@ -507,7 +508,6 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
       }
     )
     .toBe('running');
-  await page.getByRole('link', { name: 'LinkeeMem', exact: true }).click({ timeout: 20_000 });
   await page.getByRole('button', { name: /^管理共享/ }).click();
   await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
   await page.getByRole('button', { name: '仅授权' }).click();

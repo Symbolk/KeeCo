@@ -123,6 +123,88 @@ it('reports unavailable Git without claiming a clean repository', async () => {
   expect(screen.queryByText('没有已跟踪文件的未暂存差异')).toBeNull();
 });
 
+it('removes the refresh overlay when the selected file becomes conflicted', async () => {
+  const before = {
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: [' M a.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  };
+  vi.mocked(getProjectWorkspace)
+    .mockResolvedValueOnce(before)
+    .mockResolvedValueOnce({
+      ...before,
+      status: { ...before.status, entries: ['UU a.ts'] }
+    });
+  vi.mocked(getProjectWorkspaceDiff).mockResolvedValue({
+    exitCode: 0,
+    patch: 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new',
+    truncated: false,
+    totalBytes: 40
+  });
+  vi.mocked(getProjectGitConflict).mockResolvedValue({
+    path: 'a.ts',
+    revision: 'a'.repeat(64),
+    base: { state: 'absent' },
+    current: { state: 'absent' },
+    incoming: { state: 'absent' },
+    working: { state: 'absent' },
+    canResolve: true,
+    hasMarkers: false
+  });
+  render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  fireEvent.click(
+    within(await screen.findByRole('treeitem', { name: '未暂存: a.ts' })).getByText('a.ts')
+  );
+  await waitFor(() => expect(getProjectWorkspaceDiff).toHaveBeenLastCalledWith('p', 'a.ts', false));
+  await screen.findByLabelText('Git 差异');
+
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+
+  await screen.findByRole('region', { name: '处理文件冲突' });
+  expect(screen.queryByText('正在刷新…')).toBeNull();
+});
+
+it('removes the refresh overlay after a status read interrupts a pending diff and fails', async () => {
+  const before = {
+    state: null,
+    status: {
+      branch: 'main',
+      dirtyFiles: 1,
+      entries: [' M a.ts'],
+      entriesTruncated: false,
+      exitCode: 0
+    }
+  };
+  vi.mocked(getProjectWorkspace)
+    .mockResolvedValueOnce(before)
+    .mockResolvedValueOnce(before)
+    .mockRejectedValueOnce(new Error('Git status unavailable'));
+  vi.mocked(getProjectWorkspaceDiff)
+    .mockResolvedValueOnce({
+      exitCode: 0,
+      patch: 'diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-old\n+new',
+      truncated: false,
+      totalBytes: 40
+    })
+    .mockImplementationOnce(() => new Promise(() => {}));
+  render(<ProjectGitWorkspace projectId="p" actionsContainer={null} />);
+  await screen.findByLabelText('Git 差异');
+  await waitFor(() => expect(screen.queryByText('正在刷新…')).toBeNull());
+
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+  await screen.findByText('正在刷新…');
+  await waitFor(() => expect(getProjectWorkspaceDiff).toHaveBeenCalledTimes(2));
+  fireEvent(window, new CustomEvent('keeco-project-files-changed', { detail: 'p' }));
+
+  await screen.findByText('Git status unavailable');
+  expect(screen.queryByText('正在刷新…')).toBeNull();
+});
+
 it('shows the requested file when opening or reusing a project changes tab', async () => {
   vi.mocked(getProjectWorkspace).mockResolvedValue({
     state: null,

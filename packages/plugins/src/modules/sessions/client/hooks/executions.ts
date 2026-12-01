@@ -32,6 +32,29 @@ import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoi
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 
+/** These executions never change again; a poll that observed one can stop. */
+const TERMINAL_EXECUTION_STATUS = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);
+
+/**
+ * Same grading as the collaboration run liveness poll: transient transport
+ * failures keep the cadence, a gone or denied read will not heal and stops
+ * the poll instead of retrying forever.
+ */
+function retryableExecutionRead(error: ApiError): boolean {
+  return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
+/** Stop at terminal states and permanent errors; otherwise keep `activeMs`. */
+function executionRefetchInterval(
+  query: { state: { error: ApiError | null; data?: { status: string } | undefined } },
+  activeMs: number
+): number | false {
+  if (query.state.error && !retryableExecutionRead(query.state.error)) return false;
+  return query.state.data && TERMINAL_EXECUTION_STATUS.has(query.state.data.status)
+    ? false
+    : activeMs;
+}
+
 export function useRuntimeExecutions(
   params?: { runtimeRevisionId?: string; status?: string; limit?: number },
   options?: QueryOpts<WorkflowExecutionView[]>
@@ -39,7 +62,14 @@ export function useRuntimeExecutions(
   return useQuery<WorkflowExecutionView[], ApiError>({
     queryKey: queryKeys.runtimeExecutions.list(params),
     queryFn: async () => (await runtimeExecutionsApi.list(params)).items,
-    refetchInterval: 5_000,
+    // Discovery surface: keep the cadence while any visible run is live.
+    refetchInterval: (query) => {
+      if (query.state.error && !retryableExecutionRead(query.state.error)) return false;
+      const items = query.state.data;
+      return items && items.every((item) => TERMINAL_EXECUTION_STATUS.has(item.status))
+        ? false
+        : 5_000;
+    },
     ...options
   });
 }
@@ -83,7 +113,7 @@ export function useRuntimeExecution(
   return useQuery<WorkflowExecutionView, ApiError>({
     queryKey: queryKeys.runtimeExecutions.detail(executionId ?? 'unresolved'),
     queryFn: () => runtimeExecutionsApi.get(executionId ?? ''),
-    refetchInterval: 1_000,
+    refetchInterval: (query) => executionRefetchInterval(query, 1_000),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });
@@ -150,7 +180,13 @@ export function useRuntimeExecutionObservation(
   return useQuery<WorkflowExecutionObservationView, ApiError>({
     queryKey: queryKeys.runtimeExecutions.observation(executionId ?? 'unresolved'),
     queryFn: () => runtimeExecutionsApi.getObservation(executionId ?? ''),
-    refetchInterval: 5_000,
+    // The observation embeds its execution, so terminal detection works
+    // without reading another query's cache.
+    refetchInterval: (query) =>
+      executionRefetchInterval(
+        { state: { ...query.state, data: query.state.data?.execution } },
+        5_000
+      ),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });
@@ -210,7 +246,7 @@ export function useAgentExecution(
   return useQuery<AgentExecutionView, ApiError>({
     queryKey: queryKeys.agentExecutions.detail(executionId ?? 'unresolved'),
     queryFn: () => agentExecutionsApi.get(executionId ?? ''),
-    refetchInterval: 1_000,
+    refetchInterval: (query) => executionRefetchInterval(query, 1_000),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });
@@ -285,7 +321,11 @@ export function useAgentExecutionObservation(
   return useQuery<AgentExecutionObservationView, ApiError>({
     queryKey: queryKeys.agentExecutions.observation(executionId ?? 'unresolved'),
     queryFn: () => agentExecutionsApi.getObservation(executionId ?? ''),
-    refetchInterval: 1_000,
+    refetchInterval: (query) =>
+      executionRefetchInterval(
+        { state: { ...query.state, data: query.state.data?.execution } },
+        1_000
+      ),
     ...options,
     enabled: Boolean(executionId) && (options?.enabled ?? true)
   });

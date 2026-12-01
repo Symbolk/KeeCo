@@ -5,6 +5,23 @@
   container: mcp-registry / inline-size;
   color: var(--keeco-color-text-body);
 }
+.mcp-registry-filters.keeco-list-toolbar {
+  flex-wrap: nowrap;
+}
+.mcp-registry-filters.keeco-list-toolbar > .keeco-list-filters {
+  flex-basis: 0;
+}
+.mcp-registry-filters > .keeco-page-actions {
+  flex: none;
+}
+@container plugin-directory (max-width: 32rem) {
+  .mcp-registry-filters.keeco-list-toolbar {
+    gap: var(--keeco-space-2);
+  }
+  .mcp-registry-filters .marketplace-tag-filter {
+    gap: var(--keeco-space-1);
+  }
+}
 .mcp-group-heading {
   margin-bottom: var(--keeco-space-2);
 }
@@ -65,6 +82,26 @@
 .mcp-service-source {
   justify-items: start;
   font-size: var(--keeco-font-label);
+}
+.mcp-registry
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(.mcp-service-source) {
+  grid-template-columns: var(--item-icon-size) minmax(0, 1fr);
+  grid-template-rows: var(--card-title) var(--card-tags) auto auto auto;
+  height: auto;
+}
+.mcp-registry .capability-list-item:has(.mcp-service-source) > .capability-item-content {
+  grid-row: 4;
+}
+.mcp-registry
+  .capability-list[data-layout='grid']
+  > .capability-list-item:has(.mcp-service-source)
+  > .capability-item-actions {
+  grid-column: 1 / -1;
+  grid-row: 5;
+  height: auto;
+  margin-block-start: var(--keeco-space-1);
+  flex-wrap: wrap;
 }
 .mcp-service-source a {
   display: inline-flex;
@@ -951,13 +988,4 @@
 }
 .mcp-grant-actions {
   flex-wrap: wrap;
-}
-
-.mcp-sync-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-3);
-  margin-block-start: var(--keeco-space-3);
-  font-size: var(--keeco-font-label);
 }

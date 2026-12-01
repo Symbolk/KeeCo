@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, expect, vi } from 'vitest';
+import Fastify from 'fastify';
 import { skillTools } from '@keeco/plugins/skills';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
@@ -23,6 +24,7 @@ import {
   SqliteHubContributionStore
 } from '@keeco/skills';
 import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { registerSkillRoutes } from '../apps/api/src/skill.js';
 
 describe('community Skill adapter', () => {
   it('uses trusted platform parameters for agent search and exposes only human-reviewed installation', async () => {
@@ -156,6 +158,7 @@ describe('community Skill adapter', () => {
   it('persists install receipts across restart, updates one skill, exports all bytes and reinstalls after uninstall', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'keeco-community-skill-'));
     let db = await SqliteDatabase.open(join(directory, 'owner.sqlite'));
+    const app = Fastify();
     const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
     const tenantId = newEntityId(),
       actorUserId = newEntityId(),
@@ -264,6 +267,27 @@ describe('community Skill adapter', () => {
       });
       expect(upgraded.localSkillId).toBe(installed.localSkillId);
       expect(upgraded.localRevisionId).not.toBe(installed.localRevisionId);
+      registerSkillRoutes(app, {
+        service: skills,
+        acquisitionsFor: () => hub,
+        authorize: async () => true,
+        resolveActor: (request) =>
+          request.headers.authorization === 'test' ? { tenantId, userId: actorUserId } : null
+      });
+      const documentPath = (acquisitionId: string, revisionId: string) =>
+        '/api/v1/skill/installed/document?' +
+        new URLSearchParams({ skillId: installed.localSkillId!, revisionId, acquisitionId });
+      const oldDocument = documentPath(installed.id, installed.localRevisionId!);
+      const headers = { authorization: 'test' };
+      expect((await app.inject(oldDocument)).statusCode).toBe(401);
+      const document = await app.inject({ url: oldDocument, headers });
+      expect(document.statusCode).toBe(200);
+      expect(document.json().content).toContain('version: 1.0.0');
+      expect(document.json().content).toContain(body);
+      expect(
+        (await app.inject({ url: documentPath(upgraded.id, installed.localRevisionId!), headers }))
+          .statusCode
+      ).toBe(404);
       expect(await hub.checkUpdates(tenantId)).toEqual([
         expect.objectContaining({ installedVersion: latest, updateAvailable: false })
       ]);
@@ -286,6 +310,7 @@ describe('community Skill adapter', () => {
         `---\n${body}`
       );
       await hub.uninstall(tenantId, installed.localSkillId!);
+      expect((await app.inject({ url: oldDocument, headers })).statusCode).toBe(404);
       expect((await skills.getSkill(tenantId, { id: installed.localSkillId! })).status).toBe(
         'archived'
       );
@@ -323,6 +348,7 @@ describe('community Skill adapter', () => {
         )
       ).toBeNull();
     } finally {
+      await app.close();
       await db.close();
       await rm(directory, { recursive: true, force: true });
     }

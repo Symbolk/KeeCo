@@ -69,17 +69,19 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       },
       logging: { level: 'silent' }
     });
-    host = await startPersonalLocal(config, {
-      admissionRuns: true,
-      userTerminalHome: root,
-      hostKey: {
-        id: 'test',
-        state: async () => 'available',
-        current: async () => ({ keyId: 'test', key }),
-        historical: async () => null,
-        close: async () => {}
-      }
-    });
+    const start = () =>
+      startPersonalLocal(config, {
+        admissionRuns: true,
+        userTerminalHome: root,
+        hostKey: {
+          id: 'test',
+          state: async () => 'available',
+          current: async () => ({ keyId: 'test', key }),
+          historical: async () => null,
+          close: async () => {}
+        }
+      });
+    host = await start();
     const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
@@ -98,7 +100,10 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     };
 
     const legacy = ['agent-creator', 'skill-creator', 'agent-optimizer', 'skill-optimizer'];
-    const catalog = await api('/api/v1/standard-plugins/packages');
+    const catalogPath = '/api/v1/standard-plugins/packages';
+    const controlsPath = '/api/v1/runtime-plugins/controls';
+    const prefix = '/api/v1/keeco-creation';
+    const catalog = await api(catalogPath);
     const platform = catalog.platformPlugins as {
       key: string;
       components: { kind: string; id: string }[];
@@ -107,6 +112,7 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       expect.objectContaining({
         key: 'keeco-creation',
         platformState: 'active',
+        runtimeControl: { key: 'keeco.creation', revision: 0, active: true, status: 'enabled' },
         name: { 'zh-CN': 'KeeCo 创作', en: 'KeeCo-Creation' }
       })
     );
@@ -138,6 +144,27 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
       expect.objectContaining({ pluginKey: 'keeco.creation', active: true })
     );
+    const hasCreationTool = () =>
+      host!.runtime.harness.capabilityCatalog.list().some(({ id }) => id === 'creation.catalog');
+    const changeCreation = (enabled: boolean, expectedRevision: number) =>
+      api(controlsPath, {
+        key: 'keeco.creation',
+        enabled,
+        expectedRevision,
+        idempotencyKey: 'creation-control-' + expectedRevision
+      });
+    expect(hasCreationTool()).toBe(true);
+    expect(await changeCreation(false, 0)).toMatchObject({ status: 'disabled', active: false });
+    expect(hasCreationTool()).toBe(false);
+    expect((await api(catalogPath)).platformPlugins).toContainEqual(
+      expect.objectContaining({ key: 'keeco-creation', platformState: 'installed_disabled' })
+    );
+    expect((await api('/api/v1/ui-plugins')).bindings).toContainEqual(
+      expect.objectContaining({ pluginKey: 'keeco.creation', active: false })
+    );
+    await api(`${prefix}/sessions`, undefined, 503);
+    expect(await changeCreation(true, 1)).toMatchObject({ status: 'enabled', active: true });
+    expect(hasCreationTool()).toBe(true);
 
     const provider = await api(
       '/api/v1/model-providers?scope=own',
@@ -164,7 +191,6 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
     );
     await api('/api/self/v1/models/default', { defaultModelId: model.data.id });
 
-    const prefix = '/api/v1/keeco-creation';
     const session = async (key: string) => {
       const { sessionId } = await api(
         '/api/v1/sessions',
@@ -513,6 +539,14 @@ it('generates and publishes reviewed session candidates in one KeeCo-Creation pl
       version: recovered.candidate.version
     });
     expect(responses).toEqual([]);
+    expect(await changeCreation(false, 2)).toMatchObject({ status: 'disabled' });
+    await host.close();
+    host = await start();
+    expect(hasCreationTool()).toBe(false);
+    await api(`${prefix}/sessions`, undefined, 503);
+    expect(await changeCreation(true, 3)).toMatchObject({ status: 'enabled' });
+    expect(hasCreationTool()).toBe(true);
+    expect((await api(`${memberSession}/candidate`)).candidate.id).toBe(recovered.candidate.id);
   } finally {
     try {
       await host?.close();

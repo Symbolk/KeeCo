@@ -213,7 +213,17 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
     return Readable.fromWeb(response.body as unknown as ReadableStream<Uint8Array>);
   }
 
-  private async headObject(key: string): Promise<boolean> {
+  async blobInfo(key: string): Promise<{ sizeBytes: number } | null> {
+    const response = await this.headObject(key);
+    if (!response) return null;
+    const length = response.headers.get('content-length');
+    const sizeBytes = Number(length);
+    if (!length || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0)
+      throw new Error('S3 head returned an invalid Content-Length');
+    return { sizeBytes };
+  }
+
+  private async headObject(key: string): Promise<Response | null> {
     const response = await this.request(
       'HEAD',
       this.objectUrl(this.fullKey(key)),
@@ -221,8 +231,8 @@ export class S3ArtifactBlobStore implements ArtifactBlobStore {
       Buffer.alloc(0),
       {}
     );
-    if (response.ok) return true;
-    if (response.status === 404) return false;
+    if (response.ok) return response;
+    if (response.status === 404) return null;
     throw await this.error('head', key, response);
   }
 

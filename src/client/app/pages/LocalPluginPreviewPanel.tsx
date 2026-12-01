@@ -1,5 +1,5 @@
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Disclosure, GlobalTagList } from '@keeco/components/basic';
 import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -82,7 +82,13 @@ function InstallDependency({
   );
 }
 
-export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPreview }) {
+export function LocalPluginPreviewPanel({
+  preview,
+  notice
+}: {
+  preview: LocalPluginPreview;
+  notice?: ReactNode;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -113,6 +119,7 @@ export function LocalPluginPreviewPanel({ preview }: { preview: LocalPluginPrevi
           .filter(Boolean)
           .join(' · ')}
       />
+      {notice}
       {groups.map((group) => (
         <section key={group.label}>
           <h3>{copy(group.label)}</h3>

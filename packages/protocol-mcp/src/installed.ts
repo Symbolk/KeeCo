@@ -843,6 +843,13 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       case 'stdio_protocol_failure':
       case 'stdout_pollution':
         return 'connection_failed';
+      case 'mcp_authentication_failed':
+      case 'mcp_access_denied':
+      case 'mcp_endpoint_invalid':
+      case 'mcp_service_unavailable':
+        return cause.code;
+      case 'redirect_denied':
+        return 'mcp_endpoint_invalid';
       case 'version_mismatch':
       case 'unsupported_profile':
         return 'protocol_incompatible';

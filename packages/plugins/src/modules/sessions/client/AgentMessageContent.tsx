@@ -143,6 +143,38 @@ function nodeText(value: ReactNode): string {
   return '';
 }
 
+function tokenLines(
+  content: string | Prism.Token | Array<string | Prism.Token>,
+  keys: { next: number }
+): ReactNode[][] {
+  if (typeof content === 'string') {
+    return content.split('\n').map((line) => (line ? [line] : []));
+  }
+  if (Array.isArray(content)) {
+    const lines: ReactNode[][] = [[]];
+    for (const token of content) {
+      const [first, ...rest] = tokenLines(token, keys);
+      lines[lines.length - 1].push(...first);
+      for (const line of rest) lines.push(line);
+    }
+    return lines;
+  }
+  const classes = [
+    'token',
+    content.type,
+    ...(Array.isArray(content.alias) ? content.alias : [content.alias])
+  ];
+  return tokenLines(content.content, keys).map((line) =>
+    line.length
+      ? [
+          <span key={keys.next++} className={classes.filter(Boolean).join(' ')}>
+            {line}
+          </span>
+        ]
+      : []
+  );
+}
+
 function CodeSourceLines({ code, language }: { code: string; language: string }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -150,19 +182,14 @@ function CodeSourceLines({ code, language }: { code: string; language: string })
   const prismLanguage = prismLanguageAliases[language.toLowerCase()] ?? language.toLowerCase();
   const grammar = Prism.languages[prismLanguage];
   const highlightedLines = grammar
-    ? Prism.highlight(code, grammar, prismLanguage).split('\n')
+    ? tokenLines(Prism.tokenize(code, grammar), { next: 0 })
     : undefined;
   return (
     <pre>
       <code>
         {lines.map((line, index) => (
           <span className="agent-message-code-line" key={`${index}-${line}`}>
-            {/* Prism escapes source text and only adds its own token spans. */}
-            {highlightedLines ? (
-              <span dangerouslySetInnerHTML={{ __html: highlightedLines[index] || '&nbsp;' }} />
-            ) : (
-              <span>{line || ' '}</span>
-            )}
+            <span>{line ? (highlightedLines?.[index] ?? line) : '\u00a0'}</span>
           </span>
         ))}
       </code>

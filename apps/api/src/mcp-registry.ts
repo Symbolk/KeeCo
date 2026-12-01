@@ -9,7 +9,7 @@ import type {
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import type { McpRegistryProjection } from '@keeco/plugins/composition/mcp-registry';
 import type { HostBundle } from './builtin-bundles.js';
-import { isStandaloneMcpInstallation, type CustomMcpRegistration } from './custom-mcp-connector.js';
+import { isStandaloneMcpInstallation } from './custom-mcp-connector.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 
 export interface McpRegistrySources {
@@ -19,11 +19,6 @@ export interface McpRegistrySources {
   local?(ownerId: string): Promise<LocalMcpInventory>;
   installations?(): Promise<McpClientInstallations>;
   framework?(framework: McpFramework): Promise<{ peers: McpConfiguredPeer[]; found: boolean }>;
-  syncFramework?(
-    ownerId: string,
-    framework: McpFramework,
-    register: (input: CustomMcpRegistration) => Promise<string | undefined>
-  ): Promise<{ count: number }>;
   embedded?: () => Extract<McpRegistryEntry, { kind: 'embedded' }>[];
 }
 
@@ -132,11 +127,12 @@ export async function mcpRegistry(
         ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey)
           ? { standaloneMcp: true as const }
           : {}),
-        name: /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
-          ? name
-          : item && 'displayName' in item
-            ? item.displayName
-            : component.name,
+        name:
+          components.length === 1 && /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
+            ? name
+            : item && 'displayName' in item
+              ? item.displayName
+              : component.name,
         ...(item && 'displayName' in item
           ? {
               ...(Object.values(item.summary).some(Boolean) && { summary: item.summary }),

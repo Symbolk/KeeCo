@@ -4,10 +4,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   BrowserActivityIndicator,
   BrowserActivityProvider,
-  BrowserActivityRow
+  BrowserActivityRow,
+  nextDelay,
+  notifyBrowserPagesChanged,
+  useBrowserActivityLocations
 } from './BrowserActivityIndicator';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { useBrowserActivityNavigation } from './useBrowserActivityNavigation';
+import type { BrowserBackgroundActivity } from '@keeco/contracts/interaction';
 
 const detail = vi.hoisted(() => vi.fn());
 vi.mock('./sessionApi', () => ({ getSessionDetail: detail }));
@@ -171,4 +175,210 @@ it('opens only a resource authorized for the requested session and does not acqu
   );
   expect(takeover).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
+});
+
+it('backs off while nothing is playing and returns to the fast cadence on a hit', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [] });
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // First poll runs immediately, then each miss steps the interval down.
+  expect(activity).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(activity).toHaveBeenCalledTimes(3);
+  // 15s is the cap: a 2s tick must no longer wake it.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13000);
+  });
+  expect(activity).toHaveBeenCalledTimes(4);
+  // A resource resets the cadence, so the locator shows up without waiting.
+  activity.mockResolvedValue({ resources: [resource] });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  expect(screen.getByRole('link', { name: /视频播放中/ })).toBeTruthy();
+  const before = activity.mock.calls.length;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+});
+
+it('drops the idle back-off when the tab becomes visible again', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [] });
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // Reach the slowest step.
+  for (const step of [2000, 5000, 15000]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(step);
+    });
+  }
+  const before = activity.mock.calls.length;
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+  // The cadence restarted at 2s rather than the 15s idle cap.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 2);
+});
+
+it('schedules the idle cadence from the miss count', () => {
+  expect(nextDelay(0)).toBe(2000);
+  expect(nextDelay(1)).toBe(2000);
+  expect(nextDelay(2)).toBe(5000);
+  expect(nextDelay(3)).toBe(15000);
+  expect(nextDelay(99)).toBe(15000);
+});
+
+it('polls immediately when a local launch signals new background pages', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [] });
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // Reach the slowest step.
+  for (const step of [2000, 5000, 15000]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(step);
+    });
+  }
+  const before = activity.mock.calls.length;
+  await act(async () => {
+    notifyBrowserPagesChanged();
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+  // The launch also restarts the cadence at 2s instead of waiting out 15s.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 2);
+});
+
+it('follows up at once when a launch lands during an in-flight poll', async () => {
+  let release: (value: { resources: BrowserBackgroundActivity[] }) => void = () => {};
+  const activity = vi.spyOn(interactionsApi, 'browserActivity').mockImplementation(
+    () =>
+      new Promise<{ resources: BrowserBackgroundActivity[] }>((resolve) => {
+        release = resolve;
+      })
+  );
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  // The signal lands while the first poll is still awaiting its response.
+  await act(async () => {
+    notifyBrowserPagesChanged();
+  });
+  await act(async () => {
+    release({ resources: [] });
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(activity).toHaveBeenCalledTimes(2);
+});
+
+it('caps failed polls at the first idle step instead of the deepest back-off', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockRejectedValue(new Error('down'));
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  const before = activity.mock.calls.length;
+  // A third retry arrives 5s later, not at the 15s idle cap.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(activity.mock.calls.length).toBe(before + 1);
+});
+
+it('does not publish unchanged poll results to context consumers', async () => {
+  const activity = vi
+    .spyOn(interactionsApi, 'browserActivity')
+    .mockResolvedValue({ resources: [resource] });
+  let renders = 0;
+  function Probe() {
+    useBrowserActivityLocations();
+    renders += 1;
+    return null;
+  }
+  render(
+    <MemoryRouter>
+      <BrowserActivityProvider enabled>
+        <Probe />
+        <BrowserActivityIndicator />
+      </BrowserActivityProvider>
+    </MemoryRouter>
+  );
+  await act(async () => {});
+  const settled = renders;
+  expect(settled).toBeGreaterThan(0);
+  // Two polls returning the identical resource must not reach consumers again.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(renders).toBe(settled);
+  // A real change publishes immediately.
+  activity.mockResolvedValue({
+    resources: [resource, { ...resource, resourceId: 'browser-two', sessionIds: [] }]
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(renders).toBe(settled + 1);
 });

@@ -261,7 +261,7 @@ export function CreatorCenterPage() {
     staleTime: 0,
     retry: false
   });
-  const skills = useSkillRegistry(!!user, scope, undefined, '');
+  const skills = useSkillRegistry(!!user, scope, '');
   const plugins = useQuery({
     queryKey: ['creator-works-plugins', authSubjectId(user), user?.tenantId],
     enabled: !!user,

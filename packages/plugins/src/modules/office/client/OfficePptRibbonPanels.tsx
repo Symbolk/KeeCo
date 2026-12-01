@@ -118,7 +118,11 @@ export function OfficePptRibbonPanels({
   notesOpen,
   onNotes,
   ruler,
-  onToggleRuler
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -139,6 +143,12 @@ export function OfficePptRibbonPanels({
   /** Whether the slide ruler is shown; toggling is view-only. */
   ruler?: boolean;
   onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -300,10 +310,26 @@ export function OfficePptRibbonPanels({
             ) : (
               <PendingCheck label={interfaceCopy('标尺')} />
             )}
-            <PendingCheck label={interfaceCopy('参考线')} />
+            {onToggleGuides ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(guides)} onChange={onToggleGuides}>
+                  {interfaceCopy('参考线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('参考线')} />
+            )}
           </div>
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('网格线')} />
+            {onToggleGrid ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(grid)} onChange={onToggleGrid}>
+                  {interfaceCopy('网格线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('网格线')} />
+            )}
             <PendingCheck label={interfaceCopy('智能吸附')} />
           </div>
           <Button type="text" aria-pressed={notesOpen} onClick={onNotes}>

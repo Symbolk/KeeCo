@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { MemoryLibraryBrowser } from '@keeco/plugins/memory/client/MemoryLibraryBrowser';
 import type { LibraryAccess } from '@keeco/plugins/memory/public';
@@ -14,54 +14,134 @@ const fullAccess: LibraryAccess = {
   saveSkill: true
 };
 
-it('scopes a passage search to the selected note, keeps the query on failure and renders source text after retry', async () => {
-  vi.mocked(apiCommand).mockImplementation(async (_path, request) => {
-    const input = request as { view: string };
-    if (input.view === 'graph')
-      return { view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} };
-    if (input.view === 'documents')
-      return {
-        view: 'documents',
-        items: [{ path: 'notes/灯塔.md', source: String.raw`notes\灯塔.md`, size: 360 }]
-      };
-    throw new ApiError(409, 'Conflict', { error: { code: 'document_source_unavailable' } });
-  });
+it.each([false, true])(
+  'opens scoped excerpts when the original is unavailable (reader=%s), and retries a scoped search',
+  async (reader) => {
+    const source = String.raw`notes\灯塔.md`;
+    vi.mocked(apiCommand)
+      .mockClear()
+      .mockImplementation(async (_path, request) => {
+        const input = request as { view: string; query?: string };
+        if (input.view === 'graph')
+          return { view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} };
+        if (input.view === 'documents')
+          return {
+            view: 'documents',
+            items: [{ path: 'notes/灯塔.md', source, size: 360 }]
+          };
+        if (input.view === 'passages' && input.query === '灯塔')
+          return {
+            view: 'passages',
+            results: [
+              { id: 'preview', text: '## 值守记录\n\n灯塔每天开放。', source: 'notes/灯塔.md' }
+            ]
+          };
+        throw new ApiError(409, 'Conflict', { error: { code: 'document_source_unavailable' } });
+      });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryLibraryBrowser
+          access={{ ...fullAccess, ...(reader ? { readDocuments: true } : {}) }}
+          installationId="sample"
+          identity="owner"
+          onSettings={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '文档' }));
+    fireEvent.click(await screen.findByRole('button', { name: '灯塔.md' }));
+    await screen.findByRole('heading', { name: '值守记录' });
+    expect(screen.getByRole('heading', { name: '索引片段' })).toBeTruthy();
+    expect(apiCommand).toHaveBeenLastCalledWith(
+      expect.stringContaining('/sample/library-content'),
+      { view: 'passages', query: '灯塔', source },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    expect(
+      vi
+        .mocked(apiCommand)
+        .mock.calls.some(([, payload]) => (payload as { view: string }).view === 'document')
+    ).toBe(reader);
+    const header = within(screen.getByRole('heading', { name: '灯塔.md' }).closest('header')!);
+    const input = header.getByRole('textbox', { name: '在这份文档中搜索' });
+    fireEvent.change(input, { target: { value: '航海日志' } });
+    fireEvent.click(screen.getByRole('button', { name: '搜索' }));
+    await screen.findByText('无法定位这份文档的索引来源');
+    expect(screen.queryByRole('button', { name: '连接设置' })).toBeNull();
+    expect((input as HTMLInputElement).value).toBe('航海日志');
+    expect(apiCommand).toHaveBeenLastCalledWith(
+      expect.stringContaining('/sample/library-content'),
+      { view: 'passages', query: '航海日志', source },
+      expect.objectContaining({ signal: expect.any(AbortSignal) })
+    );
+    vi.mocked(apiCommand).mockResolvedValueOnce({
+      view: 'passages',
+      results: [{ id: 'chunk', text: '守塔人每天填写航海日志。', source: 'notes/灯塔.md' }]
+    });
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByText('航海日志', { selector: 'mark' });
+    expect(screen.getByText('航海日志', { selector: 'mark' }).parentElement?.textContent).toBe(
+      '守塔人每天填写航海日志。'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '返回阅读' }));
+    await screen.findByRole('heading', { name: '值守记录' });
+    fireEvent.click(header.getByRole('button', { name: '返回文档目录' }));
+    const note = await screen.findByRole('button', { name: '灯塔.md' });
+    expect(document.activeElement).toBe(note);
+  }
+);
+
+it('opens Markdown from the authorized document and continues reading the same version', async () => {
+  const version = 'sha256:' + 'a'.repeat(64);
+  const source = 'notes/手册.md';
+  const first =
+    '# 使用手册\n\n## 准备\n\n检查设备。\n\n![现场图片](https://example.com/private.png)\n';
+  vi.mocked(apiCommand)
+    .mockClear()
+    .mockImplementation(async (_path, request) => {
+      const input = request as { view: string; cursor?: { offset: number; version: string } };
+      if (input.view === 'documents')
+        return { view: 'documents', items: [{ source, path: source, size: 200 }] };
+      if (input.view === 'document')
+        return input.cursor
+          ? {
+              view: 'document',
+              text: '\n## 检查完成\n\n记录结果。',
+              offset: 100,
+              version,
+              next: null
+            }
+          : { view: 'document', text: first, offset: 0, version, next: { offset: 100, version } };
+      throw new Error('unexpected request');
+    });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryLibraryBrowser
-        access={fullAccess}
         installationId="sample"
         identity="owner"
-        onSettings={vi.fn()}
+        access={{
+          ...fullAccess,
+          sections: ['passages', 'skills'],
+          readDocuments: true,
+          searchDocuments: false
+        }}
       />
     </QueryClientProvider>
   );
-  fireEvent.click(screen.getByRole('tab', { name: '文档' }));
-  fireEvent.click(await screen.findByRole('button', { name: '灯塔.md' }));
-  const input = screen.getByRole('textbox', { name: '搜索文档片段' });
-  fireEvent.change(input, { target: { value: '航海日志' } });
-  fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-  await screen.findByText('无法定位这份文档的索引来源');
-  expect(screen.queryByRole('button', { name: '连接设置' })).toBeNull();
-  expect((input as HTMLInputElement).value).toBe('航海日志');
-  expect(apiCommand).toHaveBeenLastCalledWith(
-    expect.stringContaining('/sample/library-content'),
-    { view: 'passages', query: '航海日志', source: String.raw`notes\灯塔.md` },
-    expect.objectContaining({ signal: expect.any(AbortSignal) })
-  );
-  vi.mocked(apiCommand).mockResolvedValueOnce({
-    view: 'passages',
-    results: [{ id: 'chunk', text: '守塔人每天填写航海日志。', source: 'notes/灯塔.md' }]
-  });
-  fireEvent.click(screen.getByRole('button', { name: '重试' }));
-  await screen.findByText('航海日志', { selector: 'mark' });
-  expect(screen.getByText('航海日志', { selector: 'mark' }).parentElement?.textContent).toBe(
-    '守塔人每天填写航海日志。'
-  );
-  await screen.findByText('notes/灯塔.md');
-  fireEvent.click(screen.getByRole('button', { name: '返回文档目录' }));
-  const note = await screen.findByRole('button', { name: '灯塔.md' });
-  expect(document.activeElement).toBe(note);
+  expect(screen.queryByRole('tab', { name: '技能' })).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '手册.md' }));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: '手册.md' }));
+  expect(await screen.findByRole('heading', { name: '准备' })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: '现场图片' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '继续阅读' }));
+  expect(await screen.findByRole('heading', { name: '检查完成' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '准备' })).toBeTruthy();
+  expect(vi.mocked(apiCommand).mock.calls.map(([, payload]) => payload)).toEqual([
+    { view: 'documents' },
+    { view: 'document', source },
+    { view: 'document', source, cursor: { offset: 100, version } }
+  ]);
 });
 
 it.each([false, true])(
@@ -74,7 +154,7 @@ it.each([false, true])(
       const input = request as { action?: string; view?: string; id?: string };
       if (input.view === 'graph')
         return { view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} };
-      if (input.action === 'list' || input.action === 'skills') return { items: [], next: null };
+      if (input.action === 'list') return { items: [], next: null };
       if (input.action === 'create') {
         writes.push(request);
         if (writes.length === 1) throw new Error('response lost');

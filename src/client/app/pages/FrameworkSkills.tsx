@@ -346,7 +346,6 @@ function FrameworkActions({
     mutationFn: (operation: string) => link(operation),
     onSuccess: (result) => {
       client.setQueryData(statusKey, result);
-      void client.invalidateQueries({ queryKey: ['registered-skill-links', owner] });
     },
     onError: () => status.refetch()
   });

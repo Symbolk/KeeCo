@@ -41,6 +41,30 @@
 }
 .workspace-terminal-unavailable {
   color: var(--ant-color-text-secondary);
-  font: var(--keeco-font-caption);
+  /* Body size on purpose: the old `font: var(--keeco-font-caption)` shorthand
+     was invalid CSS (the shorthand requires a family) and never applied, so
+     this notice has always read at the body size. Keep that effective size. */
   overflow-wrap: anywhere;
+}
+.status-notice.workspace-terminal-unavailable > .state-icon {
+  margin-top: calc((var(--keeco-leading-body) - 18px) / 2);
+}
+/* The retry stays on the message line; a long message wraps inside the
+   content instead of pushing the action to its own row. This also beats the
+   sub-480px wrap rule StatusNotice.css applies to notices with actions. */
+.workspace-terminal-launcher > .status-notice.workspace-terminal-unavailable {
+  flex-wrap: nowrap;
+}
+.status-notice.workspace-terminal-unavailable > .status-notice-content {
+  flex: 0 1 auto;
+}
+/* The actions slot takes exactly the message line's height and centers the
+   button on it, whatever size antd renders the button at. The slot must not
+   wrap: a wrapped line grows to the button and the centering is a no-op. */
+.status-notice.workspace-terminal-unavailable > .status-notice-actions {
+  flex: none;
+  margin-inline-start: 0;
+  flex-wrap: nowrap;
+  block-size: var(--keeco-leading-body);
+  align-items: center;
 }

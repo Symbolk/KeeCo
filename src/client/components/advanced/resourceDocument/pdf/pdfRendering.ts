@@ -23,7 +23,11 @@ export async function loadPdf(bytes: Uint8Array) {
 /** Shared canvas renderer. File owners supply bytes; this module never creates or saves files.
  * `zoom` multiplies the page-fit scale; the frame is expected to scroll past the viewport. */
 export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: number, zoom = 1) {
-  const [viewport, setViewport] = useState<ReturnType<PDFPageProxy['getViewport']>>();
+  const [renderedPage, setRenderedPage] = useState<{
+    pdf: PDFDocumentProxy;
+    page: number;
+    viewport: ReturnType<PDFPageProxy['getViewport']>;
+  }>();
   const [rendering, setRendering] = useState(true);
   const [renderError, setRenderError] = useState('');
   const [textError, setTextError] = useState('');
@@ -37,7 +41,7 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
   const canvas = useRef<HTMLCanvasElement>(null);
   const textLayer = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setViewport(undefined);
+    setRenderedPage(undefined);
     setRenderError('');
     setRendering(true);
   }, [pdf]);
@@ -95,7 +99,7 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
       cancel = () => task.cancel();
       await task.promise;
       if (active) {
-        setViewport(next);
+        setRenderedPage({ pdf, page: currentPage, viewport: next });
         setRendering(false);
       }
       if (!active || !textContainer) return;
@@ -133,8 +137,10 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
     };
   }, [pdf, currentPage, bounds, zoom]);
 
+  const displayedPage = renderedPage?.pdf === pdf ? renderedPage : undefined;
   return {
-    viewport,
+    viewport: displayedPage?.viewport,
+    pageReady: displayedPage?.page === currentPage && !rendering && !renderError,
     rendering,
     renderError,
     textError,

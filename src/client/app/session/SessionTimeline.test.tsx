@@ -28,6 +28,7 @@ import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionDetail, SessionItemView } from './types';
+import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import * as sessionApi from './sessionApi';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
@@ -100,7 +101,7 @@ function renderStatusRow(
   );
 }
 
-it('shows the first reply stage inline and keeps its timer above the composer', async () => {
+it('shows task preparation inline and keeps the running clock above the composer', async () => {
   const message = item('u', 'user_message', { text: '你好', inputId: 'input', inputSeq: 1 });
   const model = item('model', 'call', {
     runId: 'r1',
@@ -128,10 +129,11 @@ it('shows the first reply stage inline and keeps its timer above the composer', 
     ]
   });
   const view = render(<SessionTimeline {...props} state={accepted} />);
-  const expectProgress = (label: string) => {
+  const expectProgress = (label?: string) => {
     expect(screen.getAllByText('你好')).toHaveLength(1);
     const reply = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expect(within(reply).getByRole('status').textContent).toBe(label);
+    expect(within(reply).queryByRole('status')?.textContent).toBe(label);
+    if (!label) expect(reply.querySelector('.sess-live')).toBeNull();
     expect(reply.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
     const statusRow = screen.getByRole('group', { name: '会话状态' });
     expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
@@ -143,29 +145,45 @@ it('shows the first reply stage inline and keeps its timer above the composer', 
   view.rerender(
     <SessionTimeline {...props} state={stateWith([message], { liveRun: { id: 'r1' } })} />
   );
-  expectProgress('正在思考');
+  expectProgress();
   const thinking = stateWith([message, model], { liveRun: { id: 'r1' } });
   view.rerender(<SessionTimeline {...props} state={thinking} />);
-  expectProgress('正在思考');
+  expectProgress();
+  const summary = {
+    ...thinking,
+    previews: {
+      reply: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'attempt',
+        streamEpoch: 'epoch',
+        chunks: { 0: '先回应问候。' },
+        chunkKinds: { 0: 'reasoning_summary' as const }
+      }
+    }
+  };
+  view.rerender(<SessionTimeline {...props} state={summary} />);
+  expect(screen.getByRole('button', { name: '思考' }).textContent).toContain('先回应问候。');
+  expectProgress();
+  view.rerender(<SessionTimeline {...props} state={summary} presentation="assistant" />);
+  expect(screen.queryByRole('button', { name: '思考' })).toBeNull();
+  expectProgress();
   view.rerender(
     <SessionTimeline
       {...props}
       state={{
-        ...thinking,
+        ...summary,
         previews: {
           reply: {
-            runId: 'r1',
-            anchorItemId: 'model',
-            attemptId: 'attempt',
-            streamEpoch: 'epoch',
-            chunks: { 0: '很高兴见到你。' },
-            chunkKinds: { 0: 'text' }
+            ...summary.previews.reply,
+            chunks: { 0: '先回应问候。', 1: '很高兴见到你。' },
+            chunkKinds: { 0: 'reasoning_summary', 1: 'text' }
           }
         }
       }}
     />
   );
-  expectProgress('正在回复');
+  expectProgress();
   expect(await screen.findByText('很高兴见到你。')).toBeTruthy();
   view.rerender(
     <SessionTimeline
@@ -311,7 +329,7 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
-  it('explains the last failed tool in the same run after the recovery limit', () => {
+  it.each([false, true])('keeps the last tool error scoped to its run (steered: %s)', (steered) => {
     const busy = (message: string) => ({
       error: JSON.stringify({ code: 'resource_busy', message, recovery: 'retry' })
     });
@@ -327,6 +345,16 @@ describe('SessionTimeline', () => {
             title: '管理标签页',
             receipt: busy('no active lease on the resource')
           }),
+          ...(steered
+            ? [
+                item('steer', 'user_message', { text: '继续处理', inputSeq: 2 }),
+                item('follow-up', 'call', {
+                  runId: 'r1',
+                  tool: 'browser.tabs',
+                  status: 'succeeded'
+                })
+              ]
+            : []),
           item('run:r1', 'notice', {
             runId: 'r1',
             status: 'failed',
@@ -2218,14 +2246,48 @@ describe('SessionTimeline', () => {
       }
     }
   );
-  it('explains a recorded supplement refusal without exposing its internal code', () => {
+  it('refreshes the recorded reason when a settled failure notice is revised', () => {
+    const failure = (code: string) =>
+      item('settled', 'notice', {
+        runId: 'r1',
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code }
+      });
+    const state = stateWith([
+      item('request', 'user_message', { inputSeq: 1, text: '处理文件' }),
+      item('step', 'call', { runId: 'r1', tool: 'project.files.read', status: 'succeeded' }),
+      failure('provider_stream_interrupted'),
+      item('next', 'user_message', { inputSeq: 2, text: '继续' })
+    ]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline state={state} {...props} />);
+    expect(screen.getByText('模型输出中断')).toBeTruthy();
+    const revised = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [{ ...failure('provider_quota_exceeded'), revision: 2 }]
+    });
+    view.rerender(<SessionTimeline state={revised} {...props} />);
+    expect(screen.getByText('模型服务额度不足')).toBeTruthy();
+    expect(screen.queryByText('模型输出中断')).toBeNull();
+  });
+  it.each([
+    ['steer_not_supported', '当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。'],
+    [
+      'plugin_operation_revoked',
+      '所选插件或操作已不可用。请在输入框的 / 菜单打开「插件」，检查会话组合后重新发送。'
+    ],
+    ['skill_revoked', '所选技能当前不可用。请从技能目录重新选择后发送。'],
+    ['delivery_attempt_5:missing_service', '服务暂时不可用，请稍后重试'],
+    ['private diagnostic', '该输入未被接纳']
+  ])('presents a recorded refusal %s without exposing its diagnostics', (reason, message) => {
     render(
       <SessionTimeline
         state={stateWith([
           item('user', 'user_message', {
             text: '补充来源',
             rejected: true,
-            reason: 'steer_not_supported'
+            reason
           })
         ])}
         draft={false}
@@ -2233,10 +2295,8 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('补充来源')).toBeTruthy();
-    expect(
-      screen.getByText('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-    ).toBeTruthy();
-    expect(screen.queryByText('steer_not_supported')).toBeNull();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(reason)).toBeNull();
   });
   it('shows one named file card that opens the version in the artifact panel', async () => {
     vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -2318,16 +2378,19 @@ describe('SessionTimeline', () => {
       ],
       { session: { ...detail.session, projectId: 'project-1' } }
     );
-    render(
-      <FileOpenProvider openFile={() => false} project={project}>
+    const openFile = () => false;
+    const onSurfaceApplied = vi.fn();
+    const timeline = (current: typeof state) => (
+      <FileOpenProvider openFile={openFile} project={project}>
         <SessionTimeline
-          state={state}
+          state={current}
           presentation="assistant"
           draft={false}
-          onSurfaceApplied={vi.fn()}
+          onSurfaceApplied={onSurfaceApplied}
         />
       </FileOpenProvider>
     );
+    const view = render(timeline(state));
     const files = screen.getByRole('list', { name: '文件' });
     const card = within(files).getByRole('button', { name: `打开文件 ${path}` });
     expect(within(files).getAllByRole('button')).toHaveLength(1);
@@ -2340,6 +2403,9 @@ describe('SessionTimeline', () => {
       ['project-1', path, options],
       ['project-1', path, options]
     ]);
+    view.rerender(timeline({ ...state, session: { ...detail.session, projectId: 'project-2' } }));
+    fireEvent.click(screen.getByRole('button', { name: `打开文件 ${path}` }));
+    expect(openProjectFile).toHaveBeenLastCalledWith('project-2', path, options);
   });
   it.each([5, 6])(
     'shows %i files as full conversation results without a heading',
@@ -2575,8 +2641,8 @@ describe('SessionTimeline', () => {
       />
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expect(turn.textContent).toContain('正在思考');
-    expect(turn.lastElementChild?.className).toBe('sess-live');
+    expect(turn.querySelector('.sess-live-elapsed')).toBeTruthy();
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
   });
   it('uses the main agent supplied by the conversation before the first processing step', () => {
     const profile = { name: '研究助手' };
@@ -2693,6 +2759,7 @@ describe('SessionTimeline', () => {
     expect(within(turn).queryByRole('region', { name: '计划' })).toBeNull();
     expect(turn.textContent).not.toContain('排行程');
     expect(turn.querySelector('[data-process-item-id="c2"]')).toBeTruthy();
+    expect(turn.querySelector('.sess-live')).toBeNull();
     expect(turn.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
     const statusRow = screen.getByRole('group', { name: '会话状态' });
     expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
@@ -2717,6 +2784,58 @@ describe('SessionTimeline', () => {
     expect(plan.textContent).toContain('1/2');
     expect(plan.hasAttribute('data-live')).toBe(false);
   });
+  it.each(['office.use', 'plugin.keeco-office', 'office.edit', 'session.office'])(
+    'shows the confirmed filename from an earlier round while streaming an existing Office edit with %s',
+    (toolName) => {
+      const receipt = (key: string, name: string) =>
+        item(key, 'call', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          tool: 'office.use',
+          status: 'succeeded',
+          receipt: { provider: 'office', operation: 'read', output: { documentId: 'doc-1', name } }
+        });
+      let state = stateWith([
+        item('q1', 'user_message', { text: '打开文档', inputSeq: 1 }),
+        receipt('prior', '会议纪要.docx'),
+        { ...receipt('foreign', '另一会话.docx'), sessionId: 's2' },
+        item('q2', 'user_message', { text: '修改文档', inputSeq: 2 }),
+        item('model', 'call', {
+          runId: 'r2',
+          sourceInputSeq: 2,
+          tool: 'model.generate',
+          callId: 'm2',
+          status: 'running'
+        })
+      ]);
+      state = sessionViewReducer(state, {
+        type: 'envelope',
+        envelope: {
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r2',
+            itemId: 'draft',
+            anchorItemId: 'model',
+            attemptId: 'a',
+            streamEpoch: 'e',
+            chunkIndex: 0,
+            contentKind: 'tool',
+            toolName,
+            delta: '{"operation":"transact","arguments":{"documentId":"doc-1","replacement":"正文'
+          }
+        }
+      });
+      render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+      for (const toggle of document.querySelectorAll<HTMLButtonElement>(
+        '[data-turn-process][aria-expanded="false"]'
+      ))
+        fireEvent.click(toggle);
+      const card = screen.getByRole('region', { name: /正在准备/ });
+      expect(card.textContent).toContain('会议纪要.docx');
+      expect(card.textContent).not.toContain('另一会话.docx');
+    }
+  );
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
       operation: 'transact',
@@ -2771,6 +2890,7 @@ describe('SessionTimeline', () => {
     expect(within(card).getByText('3 行')).toBeTruthy();
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
     expect(turn.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
@@ -2808,6 +2928,8 @@ describe('SessionTimeline', () => {
     expect(reasoningRow()?.getAttribute('data-state')).toBe('running');
     expect(reasoningRow()?.hasAttribute('data-preview')).toBe(true);
     expect(screen.getByText('核对')).toBeTruthy();
+    expect(screen.queryByText('正在思考')).toBeNull();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     expect(details()?.querySelector('[data-summary-chevron]')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
@@ -2917,7 +3039,8 @@ describe('SessionTimeline', () => {
     update(3, null);
     update(1, { ...service, attempt: 2 });
     expect(screen.queryByText(/正在重试/)).toBeNull();
-    expect(screen.getByText('正在思考')).toBeTruthy();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
+    expect(view.container.querySelector('.sess-live-label')).toBeNull();
 
     update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
     expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
@@ -3009,7 +3132,6 @@ describe('SessionTimeline', () => {
     const state = stateWith([plugin, model], { liveRun: { id: 'r1' } });
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
     expect(view.container.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     state.previews = {
@@ -3023,10 +3145,7 @@ describe('SessionTimeline', () => {
       }
     };
     view.rerender(<SessionTimeline {...props} state={{ ...state }} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
-    expect(screen.queryByText('正在回复')).toBeNull();
-    const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     const answering = {
       ...state,
       previews: {
@@ -3039,8 +3158,7 @@ describe('SessionTimeline', () => {
     };
     view.rerender(<SessionTimeline {...props} state={answering} />);
     expect(await screen.findByText('你好！')).toBeTruthy();
-    expect(screen.getByText('正在回复')).toBeTruthy();
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     expect(screen.queryByText('Checking the request.')).toBeNull();
     const finished = stateWith([
       plugin,
@@ -3057,8 +3175,7 @@ describe('SessionTimeline', () => {
       })
     ]);
     view.rerender(<SessionTimeline {...props} state={finished} />);
-    expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
@@ -3655,7 +3772,13 @@ describe('SessionTimeline rounds and branching', () => {
         tool: 'model.generate',
         status: 'running'
       });
-      const props = { draft: false, onSurfaceApplied: vi.fn(), tail: renderStatusRow };
+      const renderInteraction = vi.fn((_id: string) => null);
+      const props = {
+        draft: false,
+        onSurfaceApplied: vi.fn(),
+        tail: renderStatusRow,
+        renderInteraction
+      };
       const live = {
         liveRun: { runId: 'r1' },
         inputs: [
@@ -3671,16 +3794,29 @@ describe('SessionTimeline rounds and branching', () => {
           }
         ]
       };
-      const history = [original, first, previous];
+      const history = [
+        original,
+        first,
+        item('historical-read', 'call', {
+          runId: 'r1',
+          answeringInputSeq: 1,
+          tool: 'files.read',
+          status: 'succeeded',
+          receipt: { parameters: { path: '记录.txt' } }
+        }),
+        previous
+      ];
       const view = render(<SessionTimeline {...props} state={stateWith([original], live)} />);
       const clock = () => view.container.querySelector('.sess-status-run .sess-live-elapsed');
       const initialClock = clock();
       expect(initialClock?.textContent).toBe('40 秒');
       view.rerender(<SessionTimeline {...props} state={stateWith([original, steer], live)} />);
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(clock()?.textContent).toBe('40 秒');
       view.rerender(<SessionTimeline {...props} state={stateWith([...history, steer], live)} />);
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(screen.getAllByLabelText('输入 1,000 tokens')).toHaveLength(1);
 
       const active = stateWith([...history, steer, receipt(2, 250, 10), current], live);
@@ -3703,17 +3839,52 @@ describe('SessionTimeline rounds and branching', () => {
           }}
         />
       );
-      expect(screen.getAllByText('正在思考')).toHaveLength(1);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
       expect(screen.getAllByRole('button', { name: '思考' })).toHaveLength(2);
       expect(screen.getByText('已经整理好数据。')).toBeTruthy();
       const activeRound = screen.getByText('再加一节风险。').closest('.sess-round') as HTMLElement;
-      expect(within(activeRound).getByText('正在思考')).toBeTruthy();
+      expect(within(activeRound).getByRole('button', { name: '思考' }).textContent).toContain(
+        '正在梳理风险。'
+      );
       expect(within(activeRound).getByLabelText('输入 1,250 tokens')).toBeTruthy();
       expect(within(activeRound).getByLabelText('输出 50 tokens')).toBeTruthy();
       expect(view.container.querySelectorAll('.sess-live-tokens')).toHaveLength(1);
       expect(clock()).toBe(initialClock);
       act(() => vi.advanceTimersByTime(2000));
       expect(clock()?.textContent).toBe('42 秒');
+
+      const historicalRenders = () =>
+        renderInteraction.mock.calls.filter(([id]) => id === 'historical-read').length;
+      let streaming = active;
+      view.rerender(<SessionTimeline {...props} state={streaming} />);
+      const before = historicalRenders();
+      expect(before).toBeGreaterThan(0);
+      for (const [chunkIndex, delta] of ['{"name":"风险清单.docx","content":"首', '次'].entries()) {
+        streaming = sessionViewReducer(streaming, {
+          type: 'envelope',
+          envelope: {
+            kind: 'preview',
+            frame: {
+              sessionId: 's1',
+              runId: 'r1',
+              itemId: 'draft',
+              anchorItemId: current.itemId,
+              attemptId: 'a',
+              streamEpoch: 'e',
+              chunkIndex,
+              contentKind: 'tool',
+              toolName: 'office.use',
+              delta
+            }
+          }
+        });
+        view.rerender(<SessionTimeline {...props} state={streaming} />);
+      }
+      expect(historicalRenders()).toBe(before);
+      expect(
+        within(activeRound).getByRole('region', { name: /正在准备写入 风险清单.docx/ }).textContent
+      ).toContain('6 B');
 
       const settled = stateWith([
         ...history,
@@ -5068,7 +5239,7 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
   expect(screen.queryByText('旧版本答复')).toBeNull();
 });
 
-it('updates AgentAnswerSource original-request search params reactively inside MemoryRouter', () => {
+it('links the original request without carrying forward an artifact snapshot target', () => {
   const source = {
     ...item('input:req', 'user_message', { inputSeq: 1, text: '核对摘要' }),
     requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
@@ -5100,7 +5271,11 @@ it('updates AgentAnswerSource original-request search params reactively inside M
     );
   }
   render(
-    <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
+    <MemoryRouter
+      initialEntries={[
+        '/session/s1?comparison=1&keep=yes&highlightResource=artifact-1&highlightVersion=version-1'
+      ]}
+    >
       <Routes>
         <Route path="/session/s1" element={<NavHarness />} />
       </Routes>
@@ -5110,10 +5285,597 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');
+  expect(new URLSearchParams(href1).has('highlightResource')).toBe(false);
+  expect(new URLSearchParams(href1).has('highlightVersion')).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: '切换路由参数' }));
   const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
+});
+
+it('skips re-rendering settled historical rounds when items arrive in a later round, while updating a settled round when its own dependency arrives', () => {
+  const histCallRenderCount = vi.fn();
+  const tailCallRenderCount = vi.fn();
+  const histChildRenderCount = vi.fn();
+  const renderExtension = (itemId: string) => {
+    if (itemId === 'call:hist') histCallRenderCount();
+    if (itemId === 'call:tail') tailCallRenderCount();
+    if (itemId === 'call:hist-child') histChildRenderCount();
+    return null;
+  };
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮问题' }),
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'succeeded',
+      input: { path: 'a.txt' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮问题' }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'file.read',
+      status: 'running',
+      input: { path: 'b.txt' }
+    })
+  ]);
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(1);
+
+  // Appending a new answer item and an unrelated Office call receipt in round 2 must NOT re-render settled round 1.
+  const round2Progressed = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office', 'call', {
+        runId: 'run-r2',
+        tool: 'office.create',
+        status: 'succeeded',
+        receipt: {
+          output: { documentId: 'doc-unrelated', name: '无关文档.docx' }
+        }
+      }),
+      item('msg:r2', 'agent_message', {
+        runId: 'run-r2',
+        answeringInputSeq: 2,
+        status: 'succeeded',
+        text: '第二轮完成'
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round2Progressed}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(2);
+
+  // Attaching a direct child call from a DIFFERENT runId to settled call:hist MUST re-render settled round 1 and surface the child.
+  const childForSettled = {
+    ...item('call:hist-child', 'call', {
+      runId: 'run-r1-child',
+      tool: 'files.read',
+      status: 'succeeded',
+      receipt: { parameters: { path: 'child.txt' } }
+    }),
+    parentItemId: 'call:hist'
+  };
+  const round1ChildArrived = sessionViewReducer(round2Progressed, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([childForSettled])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round1ChildArrived}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(2);
+  expect(histChildRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('child.txt')).toBeTruthy();
+});
+
+it('updates settled rounds when matching Office names, automation catalogs, or plugin records arrive later and ignores empty Office names', () => {
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮请求' }),
+    item('call:r1-office', 'call', {
+      runId: 'run-r1',
+      tool: 'office.edit',
+      status: 'succeeded',
+      receipt: {
+        provider: 'office',
+        operation: 'edit',
+        parameters: { documentId: 'doc-shared' }
+      }
+    }),
+    item('call:r1-auto', 'call', {
+      runId: 'run-r1',
+      callId: 'call-r1-auto',
+      tool: 'automation.update',
+      status: 'succeeded',
+      receipt: {
+        parameters: {
+          taskId: 'task-shared',
+          expectedDefinitionDigest: 'dig-1',
+          changes: { name: '新名字', agentId: 'agent-shared' }
+        }
+      },
+      approval: {
+        status: 'approved',
+        decidedBy: 'user-1',
+        requestDigest: 'req-auto-1'
+      }
+    }),
+    item('call:r1-plug', 'call', {
+      runId: 'run-r1',
+      tool: 'custom.search',
+      status: 'succeeded',
+      toolDisplay: { provider: 'pkg-know', name: '检索条目' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮请求' })
+  ]);
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Initial = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandInitial = round1Initial.querySelector('button[aria-expanded]');
+  if (expandInitial?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandInitial);
+  expect(within(round1Initial).queryByText(/预算报告\.docx/)).toBeNull();
+  expect(within(round1Initial).queryByText(/每日晨报/)).toBeNull();
+  expect(
+    round1Initial.querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon')
+  ).toBeNull();
+
+  // Round 2 introduces a matching Office doc receipt, automation.get receipt, and plugin.applied record.
+  const enriched = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-named', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '预算报告.docx' }
+        }
+      }),
+      item('call:r2-auto-get', 'call', {
+        runId: 'run-r2',
+        tool: 'automation.get',
+        status: 'succeeded',
+        receipt: {
+          output: {
+            task: { id: 'task-shared', definitionDigest: 'dig-1', name: '每日晨报' }
+          }
+        }
+      }),
+      item('call:r2-plugin-load', 'call', {
+        runId: 'run-r2',
+        lastEventType: 'plugin.applied',
+        pluginLifecycle: {
+          revision: 1,
+          state: 'mounted',
+          at: '2026-11-27T01:00:00.000Z',
+          pluginId: 'plug-know',
+          installationId: 'inst-know',
+          controlVersion: 1,
+          packageVersion: '1.2.0',
+          product: {
+            sourceNamespace: 'marketplace',
+            packageKey: 'pkg-know',
+            name: '知识订阅',
+            publisher: 'KeeCo',
+            icon: 'https://example.com/know.png'
+          },
+          dependencies: [],
+          effects: { provided: ['search'], capabilities: 1 }
+        }
+      })
+    ])
+  });
+  view.rerender(<SessionTimeline state={enriched} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Enriched = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandEnriched = round1Enriched.querySelector('button[aria-expanded]');
+  if (expandEnriched?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandEnriched);
+  const group = within(round1Enriched).getByRole('button', { name: /^操作组/ });
+  if (group.getAttribute('aria-expanded') === 'false') fireEvent.click(group);
+  expect(within(round1Enriched).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+  expect(within(round1Enriched).getAllByText(/每日晨报/).length).toBeGreaterThan(0);
+  expect(
+    round1Enriched
+      .querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon img')
+      ?.getAttribute('src')
+  ).toBe('https://example.com/know.png');
+
+  // A later succeeded Office receipt with an empty name must NOT shadow the earlier confirmed name.
+  const emptyNameLater = sessionViewReducer(enriched, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-empty', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '' }
+        }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline state={emptyNameLater} draft={false} onSurfaceApplied={vi.fn()} />
+  );
+  const round1AfterEmpty = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(within(round1AfterEmpty).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+});
+
+it('keeps settled rounds memoized across shared steer runs, memberArrival objects, and pending tail approvals', () => {
+  const histApprovalRenderCount = vi.fn();
+  const renderApproval = (approvals: readonly ApprovalRequest[]) => {
+    const first = approvals[0]!;
+    if (first.itemId === 'call:hist') histApprovalRenderCount();
+    return <div data-approval-item={first.itemId}>{first.action}</div>;
+  };
+
+  const requestItem = {
+    ...item('input:r1', 'user_message', {
+      inputSeq: 1,
+      text: '第一轮',
+      timelineAt: '2026-11-27T01:00:00.000Z'
+    }),
+    requestedExecution: { runId: 'run-r1', actorId: 'writer' }
+  };
+  const initial = stateWith([
+    requestItem,
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'running',
+      timelineAt: '2026-11-27T01:00:00.000Z',
+      input: { path: 'a.txt' },
+      approval: { status: 'pending', requestDigest: 'dig-hist' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      timelineAt: '2026-11-27T01:00:01.000Z',
+      text: '第一轮回答'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:02.000Z'
+    }),
+    item('input:r2', 'user_message', {
+      inputSeq: 2,
+      text: '第二轮追问',
+      timelineAt: '2026-11-27T02:00:00.000Z'
+    }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'shell.exec',
+      status: 'running',
+      timelineAt: '2026-11-27T02:00:01.000Z',
+      approval: { status: 'pending', requestDigest: 'dig-tail' }
+    })
+  ]);
+
+  const members1 = [
+    {
+      participantKey: 'm1',
+      name: '协作者',
+      source: 'enterprise' as const,
+      task: '请协作检查',
+      state: 'joined' as const,
+      item: requestItem,
+      runId: 'run-m1',
+      parentRunId: 'run-r1',
+      startedAt: '2026-11-27T01:00:00.000Z'
+    }
+  ];
+  const histApproval: ApprovalRequest = {
+    itemId: 'call:hist',
+    runId: 'run-r1',
+    callId: 'c-hist',
+    requestDigest: 'dig-hist',
+    action: '读取历史文件',
+    category: 'read',
+    reason: '需要确认',
+    changes: ['a.txt'],
+    more: 0
+  };
+  const tailApproval: ApprovalRequest = {
+    itemId: 'call:tail',
+    runId: 'run-r2',
+    callId: 'c-tail',
+    requestDigest: 'dig-tail',
+    action: '运行命令',
+    category: 'shell',
+    reason: '需要确认',
+    changes: ['echo hi'],
+    more: 0
+  };
+  const approvalsMap1 = new Map<string, readonly ApprovalRequest[]>([
+    ['call:hist', [histApproval]],
+    ['call:tail', [tailApproval]]
+  ]);
+
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      collaboration={{ members: members1, onOpen: vi.fn() }}
+      approvalsByItemId={approvalsMap1}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('运行命令')).toBeTruthy();
+
+  // Rerender with rebuilt memberArrival, structurally identical hist approval, updated tail approval,
+  // a shared steer call, and a trajectory-only model call (no modelName/usage).
+  const steeredTrajectory = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-unrelated', 'call', {
+        runId: 'run-r1',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.000Z',
+        input: { path: 'steer.txt' }
+      }),
+      item('call:steer-trajectory', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.500Z'
+      }),
+      item('call:tail-2', 'call', {
+        runId: 'run-r2',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:03.000Z',
+        input: { path: 'tail.txt' }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={
+        new Map([
+          ['call:hist', [{ ...histApproval }]],
+          ['call:tail', [{ ...tailApproval, action: '确认新命令' }]]
+        ])
+      }
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('确认新命令')).toBeTruthy();
+
+  // Removing the tail approval drops its production approval card without invalidating Round 1.
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('确认新命令')).toBeNull();
+
+  // Attribute the shared run to the later turn, keeping the earlier approval memoized.
+  const steeredWithUsage = sessionViewReducer(steeredTrajectory, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-usage', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        modelName: 'gpt-5',
+        timelineAt: '2026-11-27T02:00:04.000Z',
+        receipt: { kind: 'model', usage: { promptTokens: 120, completionTokens: 45 } }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredWithUsage}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  const [earlier, later] = view.container.querySelectorAll<HTMLElement>('.sess-round');
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(within(earlier!).queryByText('↑ 120')).toBeNull();
+  expect(within(later!).getByText('gpt-5')).toBeTruthy();
+  expect(within(later!).getByText('↑ 120')).toBeTruthy();
+  expect(within(later!).getByText('↓ 45')).toBeTruthy();
+});
+
+it('rerenders a settled multi-run round when a backfill event closes an earlier run in process.runStates', () => {
+  const input1 = item('input:r1', 'user_message', {
+    inputSeq: 1,
+    text: '第一轮任务',
+    timelineAt: '2026-11-27T01:00:00.000Z'
+  });
+  const call2a = item('call:r2-a', 'call', {
+    runId: 'run-2',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:01.000Z',
+    input: { path: 'three.txt' }
+  });
+  const call1a = item('call:r1-a', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:02.000Z',
+    input: { path: 'one.txt' }
+  });
+  const call1b = item('call:r1-b', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'running',
+    timelineAt: '2026-11-27T01:00:03.000Z',
+    input: { path: 'two.txt' }
+  });
+  const run1Ctrl = item('ctrl:run-1', 'notice', {
+    runId: 'run-1',
+    inputSeq: 1,
+    status: 'succeeded',
+    lastEventType: 'run.settled',
+    endedAt: '2026-11-27T01:00:04.000Z',
+    timelineAt: '2026-11-27T01:00:04.000Z'
+  });
+  const run2Ctrl: SessionItemView = {
+    ...item('run:run-2', 'notice', {
+      runId: 'run-2',
+      inputSeq: 1,
+      status: 'unknown',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:05.000Z'
+    }),
+    process: {
+      version: 1,
+      kind: 'run',
+      role: 'control',
+      status: 'unknown',
+      title: '运行状态',
+      runId: 'run-2',
+      inputSeq: 1
+    }
+  };
+  const input2 = item('input:r2', 'user_message', {
+    inputSeq: 2,
+    text: '第二轮',
+    timelineAt: '2026-11-27T02:00:00.000Z'
+  });
+
+  const allItems = projectSessionFixture([
+    input1,
+    call2a,
+    call1a,
+    call1b,
+    run1Ctrl,
+    run2Ctrl,
+    input2
+  ]).map((entry) =>
+    entry.itemId === 'run:run-2' ? { ...entry, process: run2Ctrl.process } : entry
+  );
+  const eventFor = (
+    seq: number,
+    src: SessionItemView,
+    type: string
+  ): NonNullable<typeof initial.conversationEvents>[number] => ({
+    eventId: `evt-${seq}`,
+    seq: String(seq),
+    type,
+    itemId: src.itemId,
+    occurredAt: '2026-11-27T01:00:00.000Z',
+    process: (() => {
+      const {
+        title: _t,
+        summary: _s,
+        nextStep: _n,
+        ...rest
+      } = (src.process ?? projectSessionProcess(src)!) as NonNullable<SessionItemView['process']>;
+      return rest;
+    })()
+  });
+
+  const baseEvents = [
+    eventFor(1, allItems[0]!, 'user.message'),
+    eventFor(2, allItems[1]!, 'call.settled'),
+    eventFor(3, allItems[2]!, 'call.settled'),
+    eventFor(4, allItems[3]!, 'call.settled'),
+    eventFor(6, allItems[5]!, 'run.unknown'),
+    eventFor(7, allItems[6]!, 'user.message')
+  ];
+  const initial = sessionViewReducer(initialSessionViewState, {
+    type: 'detailLoaded',
+    detail,
+    items: allItems,
+    conversationEvents: baseEvents
+  });
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1 = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const disclosure = round1.querySelector('button[aria-expanded]');
+  if (disclosure?.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
+  expect(
+    within(round1).getByRole('button', { name: '操作组：正在使用工具 file.read' })
+  ).toBeTruthy();
+
+  // Event-only backfill reveals the already-hydrated ctrl:run-1 item without changing item refs.
+  const backfilled = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: [],
+    conversationEvents: [
+      ...baseEvents.slice(0, 4),
+      eventFor(5, allItems[4]!, 'run.settled'),
+      ...baseEvents.slice(4)
+    ]
+  });
+  view.rerender(<SessionTimeline state={backfilled} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1After = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(
+    within(round1After).getByRole('button', { name: '操作组：1 项进行中，调用 1 次工具' })
+  ).toBeTruthy();
 });

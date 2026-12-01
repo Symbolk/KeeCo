@@ -111,8 +111,10 @@ export function rankSessionCatalog<T extends SessionCatalogSearchRow>(
   const words = lower.split(/\s+/);
   const complete = indexed.filter((entry) => words.every((word) => entry.text.includes(word)));
   if (complete.length) {
-    const named = (entry: (typeof indexed)[number]) =>
-      Number(words.every((word) => entry.fields.name.includes(word)));
+    const named = (entry: (typeof indexed)[number]) => {
+      if (entry.fields.id === lower || entry.fields.name === lower) return 2;
+      return Number(words.every((word) => entry.fields.name.includes(word)));
+    };
     return {
       rows: complete
         .sort((a, b) => named(b) - named(a) || byStatus(a.row, b.row))

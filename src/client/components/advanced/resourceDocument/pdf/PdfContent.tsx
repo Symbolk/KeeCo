@@ -26,10 +26,8 @@ export function PdfContent({
   const [error, setError] = useState('');
   const failure = useRef(onFailure);
   failure.current = onFailure;
-  const { viewport, rendering, renderError, textError, frame, canvas, textLayer } = usePdfPage(
-    pdf,
-    page
-  );
+  const { viewport, pageReady, rendering, renderError, textError, frame, canvas, textLayer } =
+    usePdfPage(pdf, page);
   useEffect(() => {
     const controller = new AbortController();
     let destroy: (() => Promise<void>) | undefined;
@@ -84,7 +82,7 @@ export function PdfContent({
         </StatusNotice>
       ) : null}
       <div className="pdf-content-frame" ref={frame}>
-        {!pdf && !error ? (
+        {!pageReady && !error && !renderError ? (
           <StatusNotice as="p" tone="loading" role="status">
             {interfaceCopy('正在载入 PDF 页面…')}
           </StatusNotice>
@@ -94,7 +92,7 @@ export function PdfContent({
           style={{
             width: viewport?.width || 1,
             height: viewport?.height || 1,
-            visibility: viewport ? 'visible' : 'hidden'
+            visibility: pageReady ? 'visible' : 'hidden'
           }}
         >
           <canvas

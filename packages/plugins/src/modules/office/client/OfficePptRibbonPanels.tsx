@@ -118,7 +118,15 @@ export function OfficePptRibbonPanels({
   notesOpen,
   onNotes,
   zoom,
-  onZoom
+  onZoom,
+  snap,
+  onToggleSnap,
+  ruler,
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -139,6 +147,18 @@ export function OfficePptRibbonPanels({
   /** Deck zoom in percent shared with the status bar; undefined disables the control. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -291,12 +311,44 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('普通视图')} icon={Monitor} />
           <OfficePendingCommand label={interfaceCopy('幻灯片母版')} icon={LayoutTemplate} />
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('标尺')} />
-            <PendingCheck label={interfaceCopy('参考线')} />
+            {onToggleRuler ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(ruler)} onChange={onToggleRuler}>
+                  {interfaceCopy('标尺')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('标尺')} />
+            )}
+            {onToggleGuides ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(guides)} onChange={onToggleGuides}>
+                  {interfaceCopy('参考线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('参考线')} />
+            )}
           </div>
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('网格线')} />
-            <PendingCheck label={interfaceCopy('智能吸附')} />
+            {onToggleGrid ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(grid)} onChange={onToggleGrid}>
+                  {interfaceCopy('网格线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('网格线')} />
+            )}
+            {onToggleSnap ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(snap)} onChange={onToggleSnap}>
+                  {interfaceCopy('智能吸附')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('智能吸附')} />
+            )}
           </div>
           <Button type="text" aria-pressed={notesOpen} onClick={onNotes}>
             <MessageSquareText size={18} />

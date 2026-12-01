@@ -5,11 +5,19 @@ import { permissionOperationClass } from './operation-policy.js';
 import { LoginThrottle } from './throttle.js';
 import type { AccountAuthentication } from './account-authentication.js';
 
+export type ManagementTenantKind = 'personal' | 'team' | 'organization';
+
+export function managementTenantKind(value: string | undefined): ManagementTenantKind | undefined {
+  return value === 'personal' || value === 'team' || value === 'organization' ? value : undefined;
+}
+
 export interface ManagementScope {
   userId: string;
   tenantId: string;
   name: string;
   roles: string[];
+  /** Present for a tenant scope. The platform scope leaves this unset. */
+  kind?: ManagementTenantKind;
 }
 export class ManagementSessionError extends Error {
   readonly statusCode: number;

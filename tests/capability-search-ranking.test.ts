@@ -32,6 +32,50 @@ describe('operation search', () => {
     expect(load('打开网页')).toEqual(['browser.open']);
   });
 
+  it('finds an installed MCP recall operation from its purpose without a service name', async () => {
+    const recall = {
+      id: 'mcp.opaque.first',
+      capabilityId: 'plugin.approved-memory',
+      operation: 'memory_recall'
+    };
+    const unbound = { ...recall, id: 'mcp.opaque.other', capabilityId: 'plugin.other-memory' };
+    const catalog = [
+      { id: 'local.paths.search', description: 'Find files by path.' },
+      { ...recall, id: 'mcp.opaque.save', operation: 'memory_save' },
+      unbound,
+      recall
+    ];
+    const filterDiscoverable = vi.fn(
+      async (_run: RunRecord, ids: readonly string[]) => new Set(ids)
+    );
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null, filterDiscoverable }
+    }).find(({ id }) => id === 'tools.load')!;
+    const run = {
+      binding: {
+        tools: [
+          { capability: 'local.paths.search' },
+          { capability: recall.capabilityId, automaticSessionPlugin: true }
+        ]
+      }
+    } as unknown as RunRecord;
+    const { loadedTools } = await tool.run(
+      tool.schema.parse({ query: '检索记忆' }),
+      run,
+      undefined,
+      {
+        callId: 'search',
+        toolCatalog: catalog
+      }
+    );
+    expect(loadedTools).toMatchObject(expect.arrayContaining([recall.id]));
+    expect(Array.isArray(loadedTools) && loadedTools[0]).toBe(recall.id);
+    expect(loadedTools).not.toContain(unbound.id);
+    expect(loadedTools).not.toContain('mcp.opaque.save');
+    expect(filterDiscoverable).toHaveBeenCalledWith(run, expect.arrayContaining([recall.id]));
+  });
+
   it('ranks a declared purpose above an incidental translated action', () => {
     const tools = [
       { id: 'records.create', description: 'Create a record.' },
@@ -107,6 +151,46 @@ describe('tools.load authorization', () => {
       inputSchema: { properties: { file: { type: 'string' } } }
     }
   ];
+  it('loads a declared MCP operation by its short name within the live binding', async () => {
+    const first = {
+      id: 'linkeemem_memory_save_a',
+      capabilityId: 'plugin.memory-a',
+      operation: 'memory_save'
+    };
+    const second = {
+      id: 'linkeemem_memory_save_b',
+      capabilityId: 'plugin.memory-b',
+      operation: first.operation
+    };
+    const filterDiscoverable = vi.fn(
+      async (_run: RunRecord, ids: readonly string[]) => new Set(ids)
+    );
+    const tool = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: { describeCapability: () => null, filterDiscoverable }
+    }).find((tool) => tool.id === 'tools.load')!;
+    const invoke = (names: string[], bound = [first]) =>
+      tool.run(
+        tool.schema.parse({ names }),
+        {
+          binding: { tools: bound.map((row) => ({ capability: row.capabilityId })) }
+        } as unknown as RunRecord,
+        undefined,
+        { callId: 'search', toolCatalog: [first, second] }
+      );
+
+    expect(await invoke([first.operation])).toMatchObject({ loadedTools: [first.id] });
+    expect(filterDiscoverable).toHaveBeenLastCalledWith(expect.anything(), [first.id]);
+    await expect(invoke([first.operation], [first, second])).rejects.toThrow(
+      'ambiguous short name'
+    );
+    filterDiscoverable.mockImplementation(
+      async (_run, ids) => new Set(ids.filter((id) => id === second.id))
+    );
+    await expect(invoke([first.operation])).rejects.toThrow('Only tools currently available');
+    expect(await invoke([second.id], [first, second])).toMatchObject({ loadedTools: [second.id] });
+  });
+
   it('keeps the original relevance floor after a denied top match', async () => {
     const filterDiscoverable = vi.fn(
       async (_run: RunRecord, ids: readonly string[]) =>
@@ -259,6 +343,17 @@ describe('catalog.search', () => {
       items: [],
       operations: { tool: 'tools.load', names: ['browser.open'] }
     });
+  });
+
+  it('reports unavailable MCP operations within the current run scope', async () => {
+    const mcp = { ...product, kind: 'mcp' as const, name: 'LinkeeMem Enterprise' };
+    const search = rankedCatalog([mcp], []);
+    const result = await search({ query: 'LinkeeMem' });
+    expect(result).toMatchObject({
+      items: [{ kind: 'mcp', status: 'ready' }],
+      nextAction: expect.stringContaining('Search tools.load by purpose')
+    });
+    expect((result.items as SessionCatalogItem[])[0]?.use).toBeUndefined();
   });
 
   it('bounds definitions recommended outside a product too', async () => {

@@ -50,9 +50,12 @@ async function withDesktopHost(
   const expire = vi.fn<() => void>();
   const noop = () => undefined;
   let backgroundThrottling = true;
+  let windowUrl = '';
   const webContents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     isCrashed: () => false,
+    getURL: () => windowUrl,
+    executeJavaScript: async () => {},
     getBackgroundThrottling: () => backgroundThrottling,
     setBackgroundThrottling: (enabled: boolean) => {
       backgroundThrottling = enabled;
@@ -64,7 +67,9 @@ async function withDesktopHost(
     isDestroyed = () => false;
     isVisible = () => true;
     isMinimized = () => false;
-    loadURL = async () => {};
+    loadURL = async (url: string) => {
+      windowUrl = url;
+    };
     show = () => this.emit('show');
     focus = noop;
   }
@@ -93,6 +98,7 @@ async function withDesktopHost(
   vi.doMock('electron', () => ({
     app,
     BrowserWindow,
+    nativeTheme: { shouldUseDarkColors: false },
     powerMonitor,
     ipcMain: {
       handle: (channel: string, listener: (event: unknown) => unknown) =>

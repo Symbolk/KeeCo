@@ -197,6 +197,162 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('toggles the ruler from the compact Page menu when a handler is wired', async () => {
+  const toggle = vi.fn();
+  render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} ruler onToggleRuler={toggle} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '✓ 显示标尺' }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+});
+
+it('toggles comment marks from the compact Page menu when a handler is wired', async () => {
+  const toggle = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      comments={false}
+      onToggleComments={toggle}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示批注' }));
+  expect(toggle).toHaveBeenCalledTimes(1);
+});
+
+it('lists every bookmark and jumps to its paragraph from the Page menu', async () => {
+  const focus = vi.fn();
+  const bookmarked = {
+    ...session,
+    document: {
+      documentId: 'word',
+      result: {
+        inspect: {
+          blocks: [
+            {
+              blockId: 'p1',
+              type: 'paragraph',
+              text: '第一章',
+              editable: true,
+              bookmarks: [{ name: 'Intro', start: 0, end: 3 }]
+            },
+            {
+              blockId: 'p2',
+              type: 'paragraph',
+              text: '正文',
+              editable: true,
+              bookmarks: [{ name: 'Body', start: 0, end: 2 }]
+            }
+          ]
+        }
+      }
+    }
+  } as unknown as OfficeSession;
+  render(<OfficeWordTools session={bookmarked} onFocusBlock={focus} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '查看全部书签' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(entry);
+  const panel = await screen.findByRole('navigation', { name: '文档书签' });
+  expect(
+    within(panel)
+      .getAllByRole('button')
+      .map((item) => item.textContent)
+  ).toEqual(['Intro', 'Body']);
+  fireEvent.click(within(panel).getByRole('button', { name: 'Body' }));
+  expect(focus).toHaveBeenCalledWith('p2');
+});
+
+it('keeps the bookmark list disabled when the document has none', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '查看全部书签' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('sets document zoom from the View menu and offers fit width', async () => {
+  const zoom = vi.fn();
+  const fit = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      zoom={100}
+      onZoom={zoom}
+      fitWidth={false}
+      onFitWidth={fit}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^显示比例/ }));
+  const submenu = (await screen.findByRole('menuitem', { name: /125%/ })).closest(
+    '[role="menu"]'
+  ) as HTMLElement;
+  expect(
+    within(submenu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  ).toEqual(['适应宽度', '60%', '75%', '90%', '✓ 100%', '110%', '125%', '150%']);
+  fireEvent.click(within(submenu).getByRole('menuitem', { name: '125%' }));
+  expect(zoom).toHaveBeenCalledWith(125);
+  fireEvent.click(within(submenu).getByRole('menuitem', { name: '适应宽度' }));
+  expect(fit).toHaveBeenCalledTimes(1);
+});
+
+it('resets the document to 100% from the View menu', async () => {
+  const zoom = vi.fn();
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} zoom={150} onZoom={zoom} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示100%' }));
+  expect(zoom).toHaveBeenCalledWith(100);
+});
+
+it('keeps zoom entries disabled when no zoom control is bound', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(
+    (await screen.findByRole('menuitem', { name: /^显示比例/ })).getAttribute('aria-disabled')
+  ).toBe('true');
+  expect(
+    (await screen.findByRole('menuitem', { name: '显示100%' })).getAttribute('aria-disabled')
+  ).toBe('true');
+});
+
+it('opens header and footer text from the compact Page menu', async () => {
+  const header = vi.fn();
+  const footer = vi.fn();
+  render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      headerTool={<button onClick={header}>插入页眉</button>}
+      footerTool={<button onClick={footer}>插入页脚</button>}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页眉页脚/ }));
+  const submenu = (await screen.findByRole('button', { name: '插入页脚' })).closest(
+    '[role="menu"]'
+  ) as HTMLElement;
+  expect(
+    within(submenu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  ).toEqual(['插入页眉', '插入页脚']);
+  fireEvent.click(within(submenu).getByRole('button', { name: '插入页眉' }));
+  expect(header).toHaveBeenCalledTimes(1);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(
@@ -261,6 +417,122 @@ it('enables the footer page number entry only when a page number tool is supplie
   ).toEqual([true, false, false]);
   fireEvent.click(within(numbers).getByRole('button', { name: '位于页眉' }));
   fireEvent.click(within(numbers).getByRole('button', { name: '位于页脚' }));
+  expect(insert).toHaveBeenCalledTimes(2);
+});
+
+it('switches the page reading layout from the View menu', async () => {
+  const change = vi.fn();
+  const { rerender } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      viewLayout="pages"
+      onViewLayout={change}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  const menu = (await screen.findByRole('menuitem', { name: '✓ 分页视图' })).closest(
+    '[role="menu"]'
+  ) as HTMLElement;
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+      .filter((text) => text && /视图|版式/.test(text))
+  ).toEqual(['Web版式', '连页视图', '✓ 分页视图']);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: '连页视图' }));
+  expect(change).toHaveBeenCalledWith('continuous');
+
+  rerender(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      viewLayout="continuous"
+      onViewLayout={change}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(await screen.findByRole('menuitem', { name: '✓ 连页视图' })).toBeDefined();
+});
+
+it('keeps layout entries disabled when no handler is bound', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  for (const label of ['Web版式', '连页视图', '分页视图'])
+    expect(
+      (await screen.findByRole('menuitem', { name: label })).getAttribute('aria-disabled')
+    ).toBe('true');
+});
+
+it('toggles document fullscreen from the View menu and reflects the current state', async () => {
+  const toggle = vi.fn();
+  const { rerender } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} onToggleFullscreen={toggle} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '全屏模式' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(entry);
+  expect(toggle).toHaveBeenCalledTimes(1);
+
+  rerender(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      fullscreen
+      onToggleFullscreen={toggle}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(await screen.findByRole('menuitem', { name: '退出全屏' })).toBeDefined();
+});
+
+it('keeps the fullscreen entry disabled when no toggle is bound', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(
+    (await screen.findByRole('menuitem', { name: '全屏模式' })).getAttribute('aria-disabled')
+  ).toBe('true');
+});
+
+it('enables the header and footer entries only when their tools are supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页眉页脚' }));
+  let stories = await screen.findByRole('group', { name: '页眉页脚选项' });
+  expect(
+    within(stories)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([true, true]);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          headerTool: <button onClick={insert}>插入页眉</button>,
+          footerTool: <button onClick={insert}>插入页脚</button>
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '页眉页脚' }));
+  stories = await screen.findByRole('group', { name: '页眉页脚选项' });
+  fireEvent.click(within(stories).getByRole('button', { name: '插入页眉' }));
+  fireEvent.click(within(stories).getByRole('button', { name: '插入页脚' }));
   expect(insert).toHaveBeenCalledTimes(2);
 });
 

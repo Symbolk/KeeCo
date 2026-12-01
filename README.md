@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">Lin<strong>KeeCo</strong>-<br />A Linkee-native workspace for personal agents and collaboration</p>
+<p align="center">Lin<strong>KeeCo</strong>-<br />Sustained collaboration between people and agents</p>
 
 <p align="center">
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
@@ -17,7 +17,7 @@
 
 ## What is KeeCo?
 
-**KeeCo is an open-source workspace for personal agents and collaboration, native to [Linkee OS](https://linkee.tlaic.ac.cn/).** It uses conversations as a unified entry point for work and plugins to organize models, skills, tools, memory and external systems. These foundations support sustained work with personal agents, human–agent collaboration and research into collective intelligence.
+**KeeCo is an open-source platform focused on sustained collaboration between people and agents.** It uses conversations as the starting point for work and plugins to bring together models, skills, tools, memory and external systems. Participants can continue work across sessions and hand it off within their permissions.
 
 **Kee(p) Connect: maintain connections and continuity.** The **Co-** in Lin**KeeCo**- represents connection, composition, collaboration, co-creation and shared evolution. The project investigates continuity of personal context, task-specific capability composition, coordination among participants and the reuse of validated experience.
 
@@ -352,6 +352,6 @@ Third-party code retains its own licenses and copyright notices. See the [runtim
 
 **[Tongming Lake Center](https://tlaic.ac.cn/)** (北京通明湖信息技术应用创新中心) is a nonprofit research institution working on shared infrastructure for agent frameworks and an open operating-system ecosystem.
 
-**[Linkee OS](https://linkee.tlaic.ac.cn/)** is an open-source agent operating-system framework led by the center, exploring infrastructure and software for collaboration among people, computing systems and connected things. As a Linkee-native workspace for individuals and teams, KeeCo conducts applied research and engineering work on personal agents, capability composition, collaboration and collective intelligence, connecting capabilities and applications within the ecosystem.
+**[Linkee OS](https://linkee.tlaic.ac.cn/)** is an open-source agent operating-system framework led by the center, exploring infrastructure and software for collaboration among people, computing systems and connected things. KeeCo contributes to the ecosystem by connecting capabilities and applications and conducting applied research and engineering on personal agents, capability composition, collaboration and collective intelligence.
 
 The project welcomes collaboration with researchers, developers, designers and users on research validation, plugin development and practical evaluation. Project discussions and contributions take place on [GitHub](https://github.com/TongmingLAIC/KeeCo). Institutional and ecosystem information is available from [Tongming Lake Center](https://tlaic.ac.cn/) and the [Linkee OS ecosystem portal](https://linkee.tlaic.ac.cn/).

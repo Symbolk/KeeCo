@@ -37,6 +37,7 @@ export function isPageAccessible(
     return context.managementScopes.some(
       (scope) =>
         (application.scope === 'platform' ? scope.tenantId === '' : scope.tenantId !== '') &&
+        (application.id !== 'tenant.organization' || scope.kind === 'organization') &&
         isPageAccessible(page, application, {
           ...context,
           managementScopes: undefined,

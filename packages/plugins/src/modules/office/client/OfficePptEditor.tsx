@@ -64,6 +64,7 @@ import {
   type OfficeThemeInfo
 } from '@keeco/shared/api/types/office';
 import { OfficePptScene } from './OfficePptScene';
+import { OfficePptRuler } from './OfficePptRuler';
 import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import {
@@ -380,7 +381,8 @@ const emptySelectedObjects: string[] = [];
 // Reading aids overlaid on the canvas; toggling them never edits the file.
 const pptViewSchema = z.object({
   grid: z.boolean().optional(),
-  guides: z.boolean().optional()
+  guides: z.boolean().optional(),
+  ruler: z.boolean().optional()
 });
 const emptyPptView: z.infer<typeof pptViewSchema> = {};
 
@@ -422,6 +424,7 @@ export function OfficePptEditor({
     emptyPptView,
     pptViewSchema
   );
+  const rulerVisible = pptView.ruler === true;
   const guidesVisible = pptView.guides === true;
   const gridVisible = pptView.grid === true;
   const active = useContext(OfficeViewActive);
@@ -2009,6 +2012,10 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        ruler={rulerVisible}
+        onToggleRuler={() =>
+          setPptView((current) => ({ ...current, ruler: current.ruler !== true }))
+        }
         guides={guidesVisible}
         onToggleGuides={() =>
           setPptView((current) => ({ ...current, guides: current.guides !== true }))
@@ -2291,6 +2298,7 @@ export function OfficePptEditor({
             aspectRatio: `${pageWidth}/${pageHeight}`
           }}
         >
+          {rulerVisible ? <OfficePptRuler widthEmu={pageWidth} /> : null}
           <OfficePptScene
             svg={draftSvg}
             label={label}

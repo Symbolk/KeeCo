@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  ruler,
+  onToggleRuler,
   guides,
   onToggleGuides,
   grid,
@@ -192,6 +194,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
   /** Whether centre guides overlay the slide; toggling is view-only. */
   guides?: boolean;
   onToggleGuides?: () => void;
@@ -355,6 +360,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                ruler={ruler}
+                onToggleRuler={onToggleRuler}
                 guides={guides}
                 onToggleGuides={onToggleGuides}
                 grid={grid}

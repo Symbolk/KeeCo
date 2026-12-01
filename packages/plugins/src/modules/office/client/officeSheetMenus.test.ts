@@ -218,6 +218,31 @@ it('toggles the dark sheet palette through the view submenu when a handler is su
   expect(onToggleDark).toHaveBeenCalledTimes(1);
 });
 
+it('offers smart invert only in dark mode and runs it when clicked', () => {
+  const onToggleInvert = vi.fn();
+  const build = (dark: boolean, invert: boolean) =>
+    officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, undefined, {
+      dark,
+      invert,
+      onToggleDark: vi.fn(),
+      onToggleInvert
+    }) as Array<{ key?: string; children?: Array<Item & { label?: unknown }> }>;
+  const light = build(false, false).find((item) => item.key === 'view-theme')!;
+  const lightInvert = light.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(lightInvert.disabled).toBe(true);
+
+  const dark = build(true, true).find((item) => item.key === 'view-theme')!;
+  const darkInvert = dark.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(darkInvert.disabled).not.toBe(true);
+  expect(String(darkInvert.label)).toContain('✓');
+  darkInvert.onClick!();
+  expect(onToggleInvert).toHaveBeenCalledTimes(1);
+});
+
 it('toggles the filter through the view submenu when a handler is supplied', () => {
   const onToggle = vi.fn();
   const view = officeSheetViewItems(

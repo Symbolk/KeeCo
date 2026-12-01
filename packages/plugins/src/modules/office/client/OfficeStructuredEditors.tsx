@@ -217,6 +217,9 @@ const sheetReadingSchema = z.object({
   // Dark sheet chrome is a reading preference; explicit cell fills keep their
   // own colours, so the saved workbook is never recoloured.
   dark: z.boolean().optional(),
+  // Smart invert flips only the *rendered* cell fill and ink so a light cell
+  // stays readable on dark chrome; the file keeps its own colours.
+  invert: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -3455,6 +3458,25 @@ function inspectWordWidth(session: OfficeSession) {
   return layout ? `${layout.widthPt}pt` : '595.3pt';
 }
 
+/** Smart invert flips a cell's rendered ink or fill only in dark mode, and only
+ * for a colour it can parse; anything else (theme names, empty) passes through. */
+function invertCellColor(color: string | undefined, enabled: boolean): string | undefined {
+  if (!enabled || !color) return color;
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex =
+    match[1]!.length === 3
+      ? match[1]!
+          .split('')
+          .map((digit) => `${digit}${digit}`)
+          .join('')
+      : match[1]!;
+  const int = Number.parseInt(hex, 16);
+  const channels = [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+  const inverted = channels.map((value) => 255 - value);
+  return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function columnName(column: number): string {
   let name = '';
   for (let value = column + 1; value > 0; value = Math.floor((value - 1) / 26))
@@ -3590,6 +3612,9 @@ export function OfficeSheetEditor({
   const darkSheet = reading.dark === true;
   const toggleDarkSheet = () =>
     setReading((current) => ({ ...current, dark: current.dark !== true }));
+  const smartInvert = darkSheet && reading.invert === true;
+  const toggleSmartInvert = () =>
+    setReading((current) => ({ ...current, invert: current.invert !== true }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -4456,6 +4481,8 @@ export function OfficeSheetEditor({
         onToggleGridlines={toggleGridlines}
         dark={darkSheet}
         onToggleDark={toggleDarkSheet}
+        invert={smartInvert}
+        onToggleInvert={toggleSmartInvert}
         formatPainterAction={
           <TextButton
             type="text"
@@ -5046,14 +5073,14 @@ export function OfficeSheetEditor({
                         textDecoration: style.underline ? 'underline' : undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                        color: style.textColor,
+                        color: invertCellColor(style.textColor, smartInvert),
                         textAlign: style.align as CSSProperties['textAlign']
                       };
                       return (
                         <td
                           key={cell}
                           style={{
-                            backgroundColor: style.fillColor,
+                            backgroundColor: invertCellColor(style.fillColor, smartInvert),
                             verticalAlign:
                               style.vertical === 'center'
                                 ? 'middle'

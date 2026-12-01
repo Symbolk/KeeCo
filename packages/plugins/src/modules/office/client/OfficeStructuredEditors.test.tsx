@@ -1075,6 +1075,34 @@ it('toggles the dark sheet palette from the view menu without writing the workbo
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
 });
 
+it('inverts a coloured cell only when dark smart invert is on', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.cells = [
+    { cell: 'A1', value: '1', format: { fillColor: '#ffffff', textColor: '#000000' } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="反色.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const fill = () => (cell as HTMLElement).style.backgroundColor;
+  expect(fill()).toMatch(/#ffffff|255,\s*255,\s*255/i);
+
+  const pickTheme = async (label: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
+    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
+    const innermost = screen.getAllByRole('menu').at(-1)!;
+    fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
+  };
+  await pickTheme('深色模式');
+  // Dark chrome alone leaves the cell's own fill alone.
+  expect(fill()).toMatch(/#ffffff|255,\s*255,\s*255/i);
+
+  await pickTheme('表格智能反色');
+  await waitFor(() => expect(fill()).toMatch(/#000000|0,\s*0,\s*0/i));
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
 it('opens a proposed Excel value from the changed cell', async () => {
   view = {
     ...view,

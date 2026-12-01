@@ -467,7 +467,7 @@ import {
 } from '@keeco/channels';
 import type { AppConfig } from '@keeco/config';
 import type { OwnerScopeRef } from '@keeco/contracts';
-import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
+import type { SystemStatus } from '@keeco/contracts';
 import type { Fiber } from '@keeco/cordis';
 import {
   DocumentError,
@@ -905,6 +905,10 @@ import { registerManagedAuthMode } from './runtime-identity.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
 import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
+import {
+  buildSystemStatus,
+  registerSystemSurfaceRoutes
+} from './composition/web/system-surface.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -7080,187 +7084,59 @@ async function buildAppCore(
   });
   startupCleanup.handoff();
 
-  async function status(): Promise<SystemStatus> {
-    const database = pool ? await databaseStatus(pool, dbSchema) : 'disabled';
-    let admissionReady = true;
-    if (pool && database === 'ready') {
-      const publicationScope = executionCompositionScope(
-        config.runtime.tenantId,
-        config.runtime.workspaceId
-      );
-      const head = await new PgCompositionPublicationStore(pool).head(publicationScope);
-      admissionReady = options.publishedCompositionId
-        ? head.publicationId === options.publishedCompositionId &&
-          Boolean(
-            await publishedAdmission?.ownerFor(publicationScope, options.publishedCompositionId)
-          )
-        : head.publicationId === null;
-    }
-    const memory = process.memoryUsage();
-    return systemStatusSchema.parse({
-      name: 'KeeCo',
-      version: await releaseIdentity(),
-      profile: 'foundation',
-      ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
-      ready: (database === 'ready' || database === 'disabled') && admissionReady,
-      startedAt,
-      uptimeSeconds: (performance.now() - started) / 1000,
-      nodeVersion: process.versions.node,
+  const status = (): Promise<SystemStatus> =>
+    buildSystemStatus({
+      monitor,
+      database: () => (pool ? databaseStatus(pool, dbSchema) : Promise.resolve('disabled')),
+      publication: {
+        scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
+        ...(options.publishedCompositionId
+          ? { publishedCompositionId: options.publishedCompositionId }
+          : {}),
+        head: (scope) => new PgCompositionPublicationStore(pool!).head(scope),
+        admission: () => publishedAdmission
+      },
+      releaseIdentity,
       cordisVersion: CORDIS_VERSION,
       compositionRevisionId: runtime.compositionRevisionId,
-      instanceId: monitor.instanceId,
-      memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed },
-      database,
-      components: [
-        {
-          id: 'api',
-          name: 'Platform API',
-          state: 'active',
-          description: 'HTTP / JSON · request identity · health'
-        },
-        {
-          id: '@keeco/cordis',
-          name: 'Cordis Runtime',
-          state: 'active',
-          description: 'Vendored Cordis kernel (local identity) · activation scope · cleanup'
-        },
-        {
-          id: 'monitor',
-          name: 'Runtime Monitor',
-          state: 'active',
-          description: 'Bounded diagnostics · SSE · L4 / L5'
-        },
-        {
-          id: 'storage',
-          name: 'PostgreSQL',
-          state:
-            database === 'ready' ? 'active' : database === 'disabled' ? 'disabled' : 'unavailable',
-          description: 'Connection pool · forward-only migrations'
-        },
-        {
-          id: 'harness',
-          name: 'Native Harness',
-          state: 'active',
-          description: 'Run ledger · driver loop · local execution · recovery'
-        },
-        {
-          id: 'model',
-          name: 'Model Provider',
-          state: databaseModelClient ? 'active' : provider ? 'active' : 'disabled',
-          description: databaseModelClient
-            ? 'Database catalog · authorized per-call resolution · sealed credentials'
-            : provider
-              ? `${provider.protocol} · ${provider.model} · YAML dev override`
-              : 'Echo fallback · no provider configured'
-        },
-        {
-          id: 'model-catalog',
-          name: 'Model Catalog',
-          state: modelCatalog ? 'active' : 'disabled',
-          description: modelCatalog
-            ? 'Database providers/models/routes/grants · masked write-only credentials'
-            : pool
-              ? 'Disabled: secrets.masterKey not configured'
-              : 'No database configured'
-        },
-        {
-          id: 'gateway-admin',
-          name: 'Gateway Admin',
-          state: gatewayKeys && usageLedger ? 'active' : 'disabled',
-          description:
-            gatewayKeys && usageLedger
-              ? 'API key lifecycle · usage ledger queries · tenant-scoped'
-              : 'No database configured'
-        },
-        {
-          id: 'metering',
-          name: 'Usage Metering',
-          state: usageMeter ? 'active' : 'disabled',
-          description: usageMeter
-            ? 'Metered model calls · durable outbox · backoff replay'
-            : 'No database configured'
-        },
-        {
-          id: 'quota',
-          name: 'Gateway Quota',
-          state: 'active',
-          description: redisConnection
-            ? 'Redis fixed windows · multi-instance safe'
-            : 'In-memory windows · single-process only (redis not configured)'
-        },
-        {
-          id: 'artifacts',
-          name: 'Artifact Storage',
-          state: artifacts ? 'active' : 'disabled',
-          description: artifacts
-            ? `Content-addressed blobs · idempotent upload · ${artifactBackendDescription(config.artifacts)}`
-            : 'No database or artifacts backend configured'
-        },
-        {
-          id: 'agent-platform',
-          name: 'Agent Authoring',
-          state: agentPlatform ? 'active' : 'disabled',
-          description: agentPlatform
-            ? 'Drafts CAS · editor view · revisions · admission/release lifecycle'
-            : 'No database configured'
-        },
-        {
-          id: 'workflow-authoring',
-          name: 'Workflow Authoring',
-          state: workflowAuthoring ? 'active' : 'disabled',
-          description: workflowAuthoring
-            ? 'Workflow drafts CAS · editor view · revision pins · agent binding'
-            : 'No database configured'
-        },
-        {
-          id: 'session',
-          name: 'Session',
-          state: pool ? 'active' : 'disabled',
-          description: 'Conversation identity · membership · inputs · events'
-        },
-        {
-          id: 'sandbox',
-          name: 'Isolated Tool Host',
-          state: sandbox?.osIsolationActive ? 'active' : 'disabled',
-          description: remoteSandbox
-            ? `OpenSandbox · ${remoteSandbox.capabilityIds.length} tools · denied egress`
-            : config.sandbox
-              ? `${config.sandbox.tools.length} tool(s) · isolation: ${config.sandbox.isolation} · scrubbed env`
-              : 'No out-of-process tools configured'
-        },
-        {
-          id: 'imports',
-          name: 'Ecosystem Imports',
-          state: 'active',
-          description: 'DSH / Skills / MCP · static inspection · ledger records'
-        },
-        {
-          id: 'identity',
-          name: 'Identity',
-          state: identity ? 'active' : 'disabled',
-          description: identity
-            ? 'Session-cookie auth · PG users/sessions · login throttling'
-            : 'No database configured · auth endpoints report unavailable'
-        },
-        {
-          id: 'document',
-          name: 'Document',
-          state: documentHost ? 'active' : 'planned',
-          description: documentHost
-            ? 'Host callbacks /host/v1 · revisions · proposals · receipts · attachments'
-            : 'Content / revisions · proposals · receipts'
-        },
-        {
-          id: 'office-cordis',
-          name: 'Office Cordis Service',
-          state: officeHost && !officeHost.released ? 'active' : 'disabled',
-          description: officeHost
-            ? 'Trusted Cordis scope · Document-backed service · owned bounded compute'
-            : 'Document or artifact authority unavailable'
-        }
-      ]
+      ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
+      startedAt,
+      startedAtMs: started,
+      hasPool: pool !== null,
+      model: {
+        databaseClient: databaseModelClient !== null,
+        provider: provider ? { protocol: provider.protocol, model: provider.model } : null
+      },
+      modelCatalog: modelCatalog !== null,
+      gateway: {
+        keys: gatewayKeys !== null,
+        usageLedger: Boolean(usageLedger),
+        usageMeter: Boolean(usageMeter)
+      },
+      redis: redisConnection !== null,
+      artifacts: {
+        configured: artifacts !== null,
+        description: artifactBackendDescription(config.artifacts)
+      },
+      agentPlatform: agentPlatform !== null,
+      workflowAuthoring: workflowAuthoring !== null,
+      session: pool !== null,
+      sandbox: {
+        osIsolationActive: sandbox?.osIsolationActive ?? false,
+        ...(remoteSandbox ? { remoteToolCount: remoteSandbox.capabilityIds.length } : {}),
+        ...(config.sandbox
+          ? {
+              configured: {
+                toolCount: config.sandbox.tools.length,
+                isolation: config.sandbox.isolation
+              }
+            }
+          : {})
+      },
+      identity: identity !== null,
+      documentHost: documentHost !== null,
+      officeHost: { present: officeHost !== null, released: officeHost?.released ?? false }
     });
-  }
 
   const publisher = config.downloadPublisher;
   const downloadHost =
@@ -7302,25 +7178,7 @@ async function buildAppCore(
     app.get(downloadPublisherPath, async (request) => ({
       publisher: publisherForHost(request.headers.host)
     }));
-    app.get('/health/live', async () => ({ status: 'alive' }));
-    app.get('/health/ready', async (_request, reply) => {
-      const current = await status();
-      return reply
-        .code(current.ready ? 200 : 503)
-        .send({ ready: current.ready, database: current.database, release: current.version });
-    });
-    app.get('/api/v1/system', async (request) => {
-      monitor.record({
-        layer: 'L5',
-        level: 'info',
-        component: 'api',
-        name: 'system.inspected',
-        message: 'Platform status requested',
-        requestId: request.id
-      });
-      return status();
-    });
-    app.get('/api/v1/monitor/events', async () => monitor.snapshot());
+    registerSystemSurfaceRoutes(app, { status, monitor, streams });
     /**
      * Transport token: the Authorization bearer when present, else the session
      * cookie. The routes hand it to the identity port, which owns every proof
@@ -12833,55 +12691,6 @@ async function buildAppCore(
         message:
           'No model provider configured: model execution is unavailable until a model is connected'
       });
-    app.get('/api/v1/monitor/stream', (request, reply) => {
-      if (streams.size >= 32 || monitor.subscriberCount >= 32)
-        return reply.code(503).send({
-          error: {
-            code: 'STREAM_LIMIT',
-            message: 'Monitor stream limit reached',
-            requestId: request.id
-          }
-        });
-      reply.hijack();
-      reply.raw.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-store',
-        'x-accel-buffering': 'no',
-        'x-request-id': request.id
-      });
-      let heartbeat: ReturnType<typeof setInterval> | undefined;
-      let closed = false;
-      let unsubscribe: () => void = () => {};
-      const close = () => {
-        if (closed) return;
-        closed = true;
-        if (heartbeat) clearInterval(heartbeat);
-        unsubscribe();
-        streams.delete(close);
-        reply.raw.end();
-      };
-      const send = () => {
-        if (closed) return;
-        const snapshot = monitor.snapshot();
-        // Each message replaces the diagnostic window. No claim of durable event replay.
-        if (
-          !reply.raw.write(
-            `event: snapshot\nid: ${snapshot.cursor}\ndata: ${JSON.stringify(snapshot)}\n\n`
-          )
-        )
-          close();
-      };
-      streams.add(close);
-      unsubscribe = monitor.subscribe(send);
-      reply.raw.on('close', close);
-      send();
-      if (!closed) {
-        heartbeat = setInterval(() => {
-          if (!reply.raw.write(': heartbeat\n\n')) close();
-        }, 15000);
-        heartbeat.unref();
-      }
-    });
     await registerDocumentation(
       app,
       resolve(options.documentationDirectory ?? 'dist/documentation'),

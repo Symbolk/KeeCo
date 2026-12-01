@@ -377,6 +377,9 @@ const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
+// A drawing grid is a reading aid: it overlays the canvas and never edits the file.
+const pptViewSchema = z.object({ grid: z.boolean().optional() });
+const emptyPptView: z.infer<typeof pptViewSchema> = {};
 
 export function OfficePptEditor({
   session,
@@ -410,6 +413,13 @@ export function OfficePptEditor({
     emptySelectedObjects,
     selectedObjectsSchema
   );
+  const [pptView, setPptView] = useOfficeViewState(
+    session.document?.documentId,
+    'ppt-view',
+    emptyPptView,
+    pptViewSchema
+  );
+  const gridVisible = pptView.grid === true;
   const active = useContext(OfficeViewActive);
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
@@ -1995,6 +2005,8 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        grid={gridVisible}
+        onToggleGrid={() => setPptView((current) => ({ ...current, grid: current.grid !== true }))}
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
@@ -2263,7 +2275,7 @@ export function OfficePptEditor({
           ) : null}
         </div>
         <div
-          className="office-ppt-board"
+          className={`office-ppt-board${gridVisible ? ' is-grid' : ''}`}
           data-office-slide={slide.slideId}
           style={{
             width: width || '100%',

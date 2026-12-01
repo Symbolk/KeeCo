@@ -329,3 +329,52 @@ export function registerSystemSurfaceRoutes(
     }
   });
 }
+
+export interface SystemSurfaceWarningFacts {
+  readonly hasPool: boolean;
+  readonly hasSecrets: boolean;
+  readonly yamlModelOverride: boolean;
+  readonly modelConfigured: boolean;
+}
+
+/** Startup diagnostics for composition facts the status document cannot show. */
+export function recordSystemSurfaceWarnings(
+  monitor: SystemSurfaceMonitor,
+  facts: SystemSurfaceWarningFacts
+): void {
+  if (!facts.hasPool)
+    monitor.record({
+      layer: 'L3',
+      level: 'warn',
+      component: 'agent-runtime',
+      name: 'store.memory_local',
+      message: 'Run ledger is in-memory (no database configured): single local node only'
+    });
+  if (facts.hasPool && !facts.hasSecrets)
+    monitor.record({
+      layer: 'L3',
+      level: 'warn',
+      component: 'model-gateway',
+      name: 'catalog.disabled_no_secrets',
+      message:
+        'Database configured but secrets.masterKey is not: the model catalog surface and database model resolution are disabled'
+    });
+  if (facts.yamlModelOverride)
+    monitor.record({
+      layer: 'L3',
+      level: 'warn',
+      component: 'model-gateway',
+      name: 'model.yaml_override_ignored',
+      message:
+        'models.default is set but the database catalog is the model authority; the YAML block is ignored (dev override for catalog-less environments only)'
+    });
+  if (!facts.modelConfigured)
+    monitor.record({
+      layer: 'L3',
+      level: 'warn',
+      component: 'agent-runtime',
+      name: 'model.not_configured',
+      message:
+        'No model provider configured: model execution is unavailable until a model is connected'
+    });
+}

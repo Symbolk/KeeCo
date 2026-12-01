@@ -907,6 +907,7 @@ import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js'
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import {
   buildSystemStatus,
+  recordSystemSurfaceWarnings,
   registerSystemSurfaceRoutes
 } from './composition/web/system-surface.js';
 import { registerSandboxRoutes } from './sandboxes.js';
@@ -12656,41 +12657,12 @@ async function buildAppCore(
       );
     });
 
-    if (!pool)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'agent-runtime',
-        name: 'store.memory_local',
-        message: 'Run ledger is in-memory (no database configured): single local node only'
-      });
-    if (pool && !secretsBox)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'model-gateway',
-        name: 'catalog.disabled_no_secrets',
-        message:
-          'Database configured but secrets.masterKey is not: the model catalog surface and database model resolution are disabled'
-      });
-    if (config.models?.default && databaseModelClient)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'model-gateway',
-        name: 'model.yaml_override_ignored',
-        message:
-          'models.default is set but the database catalog is the model authority; the YAML block is ignored (dev override for catalog-less environments only)'
-      });
-    if (!databaseModelClient && !provider)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'agent-runtime',
-        name: 'model.not_configured',
-        message:
-          'No model provider configured: model execution is unavailable until a model is connected'
-      });
+    recordSystemSurfaceWarnings(monitor, {
+      hasPool: pool !== null,
+      hasSecrets: Boolean(secretsBox),
+      yamlModelOverride: Boolean(config.models?.default && databaseModelClient),
+      modelConfigured: Boolean(databaseModelClient || provider)
+    });
     await registerDocumentation(
       app,
       resolve(options.documentationDirectory ?? 'dist/documentation'),

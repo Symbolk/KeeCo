@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
 import {
   buildSystemStatus,
+  recordSystemSurfaceWarnings,
   registerSystemSurfaceRoutes,
   type SystemSurfaceDeps,
   type SystemSurfaceMonitor
@@ -244,5 +245,47 @@ describe('registerSystemSurfaceRoutes', () => {
       controller.abort();
       await app.close();
     }
+  });
+});
+
+describe('recordSystemSurfaceWarnings', () => {
+  it('records each degraded composition fact exactly once', () => {
+    const monitor = fakeMonitor();
+    recordSystemSurfaceWarnings(monitor, {
+      hasPool: true,
+      hasSecrets: false,
+      yamlModelOverride: true,
+      modelConfigured: false
+    });
+    expect(monitor.recorded.map((event) => event.name)).toEqual([
+      'catalog.disabled_no_secrets',
+      'model.yaml_override_ignored',
+      'model.not_configured'
+    ]);
+  });
+
+  it('reports the in-memory ledger without a pool', () => {
+    const monitor = fakeMonitor();
+    recordSystemSurfaceWarnings(monitor, {
+      hasPool: false,
+      hasSecrets: false,
+      yamlModelOverride: false,
+      modelConfigured: false
+    });
+    expect(monitor.recorded.map((event) => event.name)).toEqual([
+      'store.memory_local',
+      'model.not_configured'
+    ]);
+  });
+
+  it('stays silent for a fully configured composition', () => {
+    const monitor = fakeMonitor();
+    recordSystemSurfaceWarnings(monitor, {
+      hasPool: true,
+      hasSecrets: true,
+      yamlModelOverride: false,
+      modelConfigured: true
+    });
+    expect(monitor.recorded).toEqual([]);
   });
 });

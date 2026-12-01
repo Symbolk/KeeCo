@@ -63,7 +63,11 @@ import { SqliteSkillPublicationStore } from '@keeco/plugins/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
-import type { Composition } from '@keeco/plugins';
+import type {
+  Composition,
+  PluginRegistration,
+  RuntimePluginControls
+} from '@keeco/plugins/composition';
 import { sessionCapabilityModule } from '@keeco/plugin-metadata';
 import { retainedAuthoringMounts } from './local-authoring-mounts.js';
 import { registerKeeCoCreationRoutes } from './keeco-creation.js';
@@ -88,6 +92,8 @@ import { isConnectedModel, type LocalConnectedModels } from './local-connected-m
 
 export async function openLocalAuthoring(options: {
   composition: Composition;
+  controls: RuntimePluginControls;
+  publishCreationTools(tools: ReturnType<typeof ownKeeCoCreationTools>): void;
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
@@ -120,6 +126,10 @@ export async function openLocalAuthoring(options: {
 }) {
   const { app, db } = options;
   let creationTools: ReturnType<typeof ownKeeCoCreationTools> = [];
+  const creationAvailable = () =>
+    options.composition
+      .snapshot()
+      .some((row) => row.id === keecoCreationPlugin.entryId && row.active);
   if (options.creationWorkspace) {
     const { connectedModels, ...workspace } = options.creationWorkspace;
     const publisher = keecoCreationPublisher({
@@ -152,10 +162,7 @@ export async function openLocalAuthoring(options: {
           ? actor
           : null;
       },
-      available: () =>
-        options.composition
-          .snapshot()
-          .some((row) => row.id === keecoCreationPlugin.entryId && row.active),
+      available: creationAvailable,
       ownsSession,
       generate: async ({
         actor,
@@ -296,9 +303,7 @@ export async function openLocalAuthoring(options: {
             current?.tenantId !== actor.tenantId ||
             current.userId !== actor.userId ||
             !(await ownsSession(actor, sessionId)) ||
-            !options.composition
-              .snapshot()
-              .some((row) => row.id === keecoCreationPlugin.entryId && row.active)
+            !creationAvailable()
           )
             throw Error('当前会话已不可创作。');
         };
@@ -341,12 +346,17 @@ export async function openLocalAuthoring(options: {
           : parseCreationOutput(result, files);
       }
     });
-    await options.composition.mount({
+    const registration = {
       name: keecoCreationPlugin.packageName,
       projection: {
         key: keecoCreationPlugin.uiKey,
         version: keecoCreationPlugin.version,
-        uiService: 'keecoCreation'
+        uiService: 'keecoCreation',
+        management: {
+          name: 'KeeCo 创作',
+          consequence: '停用后，会话暂停使用创作工具。重新启用后可以继续审阅已有候选。',
+          href: '/market/plugins?plugin=' + encodeURIComponent(keecoCreationPlugin.packageName)
+        }
       },
       plugin: {
         name: keecoCreationPlugin.entryId,
@@ -363,7 +373,7 @@ export async function openLocalAuthoring(options: {
         ),
         apply(ctx) {
           ctx.provide('keecoCreation', { available: true });
-          creationTools = ownKeeCoCreationTools(ctx, {
+          const tools = ownKeeCoCreationTools(ctx, {
             service: creationService,
             async actor(run) {
               const principal = run.input.principal;
@@ -386,9 +396,18 @@ export async function openLocalAuthoring(options: {
               };
             }
           });
+          creationTools = tools;
+          ctx.effect(() => () => {
+            creationTools = [];
+            options.publishCreationTools([]);
+          });
+          options.publishCreationTools(tools);
         }
       }
-    });
+    } satisfies PluginRegistration;
+    await options.composition.mount(
+      options.controls.registration(keecoCreationPlugin.uiKey, registration)
+    );
   }
   // Runtime code is a host cache, not a user's uploaded material or a second human account.
   await db.migrate('authoring-code-owner', 1, [

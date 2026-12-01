@@ -16,8 +16,7 @@ export const memoryStartSteps: readonly {
   title: string;
   stages: readonly MemoryStartStage[];
 }[] = [
-  { title: '启用记忆引擎', stages: ['plugin'] },
-  { title: '启动本机服务', stages: ['listener'] },
+  { title: '启动本机服务', stages: ['plugin', 'listener'] },
   { title: '启动记忆引擎', stages: ['environment', 'launch', 'register'] },
   { title: '连接并授权', stages: ['connect'] },
   { title: '启用托管服务', stages: ['enable'] }

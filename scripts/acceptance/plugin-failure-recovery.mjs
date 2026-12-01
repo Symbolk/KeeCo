@@ -151,11 +151,10 @@ try {
     'actual missing approval: safe HTTP and persisted reason, refresh retains diagnosis, failure stops polling, recovery uses refreshed control version and does not enable'
   );
 
-  await page.getByLabel('files 允许的 IP 地址').fill('127.0.0.1');
-  await page.getByLabel('files 允许的工具名').fill('file_digest');
+  await page.getByRole('button', { name: '保存连接配置' }).click();
   await page.getByRole('checkbox', { name: '允许访问私有网络' }).check();
-  await page.getByRole('button', { name: '保存连接授权' }).click();
-  await page.getByText('连接已授权', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '保存连接配置' }).click();
+  await page.getByText('已配置连接', { exact: true }).waitFor();
   await peer.close();
   peer = undefined;
   await failEnable('connection_failed');

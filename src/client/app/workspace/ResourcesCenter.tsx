@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useLocation } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ResourcesCenter.css';
@@ -48,7 +49,18 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
               actions={<div className="resources-heading-tools" ref={setToolsNode} />}
             />
           )}
-          <div className="resources-center-content">{children}</div>
+          <div className="resources-center-content">
+            <ContentLoadingIsolation>
+              <Suspense
+                key={location.pathname}
+                fallback={
+                  <ContentState layout="fill" busy title={interfaceCopy('正在读取资料…')} />
+                }
+              >
+                {children}
+              </Suspense>
+            </ContentLoadingIsolation>
+          </div>
         </div>
       </HeadingToolsContext.Provider>
     </div>

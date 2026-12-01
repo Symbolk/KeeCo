@@ -82,6 +82,7 @@ export async function openLocalSkills(options: {
   workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
   hostBundles?: InstalledCatalogOptions['hostBundles'];
+  memoryGuide?: InstalledCatalogOptions['memoryGuide'];
   skillOrigins?: InstalledCatalogOptions['skillOrigins'];
   publicSkillNetwork?: import('@keeco/websearch').SafeWebTransport;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
@@ -144,6 +145,7 @@ export async function openLocalSkills(options: {
   const catalogOptions: InstalledCatalogOptions = {
     service,
     hostBundles: options.hostBundles,
+    ...(options.memoryGuide ? { memoryGuide: options.memoryGuide } : {}),
     ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
     acquisitionsFor: () => hub,
     resourceManagement: () =>

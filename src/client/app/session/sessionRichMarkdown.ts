@@ -33,8 +33,13 @@ export function articleLink(node?: Element) {
 }
 
 export function sourceEntry(node?: Element) {
-  if (node?.tagName !== 'li' || node.children.length !== 2) return;
-  const [prefix, anchor] = node.children;
+  if (node?.tagName !== 'li') return;
+  const blocks = node.children.filter((child) => child.type !== 'text' || child.value.trim());
+  const paragraph = blocks.length === 1 ? blocks[0] : undefined;
+  const content =
+    paragraph?.type === 'element' && paragraph.tagName === 'p' ? paragraph.children : node.children;
+  if (content.length !== 2) return;
+  const [prefix, anchor] = content;
   if (prefix?.type !== 'text' || anchor?.type !== 'element') return;
   const meta = /^([^·\n]+) · (\d{4}-\d{2}-\d{2}) · (.+) · $/.exec(prefix.value);
   const link = articleLink(anchor);

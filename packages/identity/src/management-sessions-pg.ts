@@ -5,6 +5,7 @@ import type { RoleDirectoryStore } from './role-directory.js';
 import {
   ManagementSessionError,
   ManagementSessionService,
+  managementTenantKind,
   type ManagementSessionStore,
   type ManagementAuthority,
   type ManagementScope
@@ -107,12 +108,14 @@ export class AccountManagementAuthority implements ManagementAuthority<AccountAu
         .filter((member) => member.kind !== 'personal')
         .map(async (member) => {
           const access = await this.directory.effectiveAccess(member.tenant_id, member.id);
+          const kind = managementTenantKind(member.kind);
           return {
             userId: member.id,
             tenantId: member.tenant_id,
             name: member.name,
             roles: access.roles,
-            permissions: access.permissions
+            permissions: access.permissions,
+            ...(kind ? { kind } : {})
           };
         })
     );

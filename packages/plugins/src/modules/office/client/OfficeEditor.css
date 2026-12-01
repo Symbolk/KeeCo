@@ -633,6 +633,36 @@
   flex-shrink: 0;
   box-shadow: 0 1px 5px rgb(15 23 42 / 0.07);
 }
+/* Drawing grid: a pure overlay so the rendered slide and its export stay intact. */
+.office-ppt-board.is-grid::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--keeco-color-split) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--keeco-color-split) 1px, transparent 1px);
+  background-size: 5% 5%;
+  opacity: 0.5;
+}
+/* Centre guides: a pure overlay so the rendered slide and its export stay intact. */
+.office-ppt-board.is-guides::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--keeco-color-primary), var(--keeco-color-primary)),
+    linear-gradient(var(--keeco-color-primary), var(--keeco-color-primary));
+  background-position:
+    50% 0,
+    0 50%;
+  background-size:
+    1px 100%,
+    100% 1px;
+  background-repeat: no-repeat;
+  opacity: 0.45;
+}
 .office-ppt-proposal-review {
   position: absolute;
   z-index: 8;

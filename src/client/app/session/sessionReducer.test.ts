@@ -86,6 +86,19 @@ it('keeps the displayed transcript during a read refresh and a temporary read fa
   expect(revoked).toMatchObject({ status: 'error', connection: 'revoked', items: {} });
 });
 
+it('keeps the state identity when a compensation refetch observes no change', () => {
+  const message = item('input:1', 'user_message', { text: '第一条消息' });
+  const ready = reduce([{ type: 'detailLoaded', detail: detail([]), items: [message] }]);
+  // The 3s compensation poll repeats while a run is pending; a repeated
+  // failure or an unchanged items page must not hand the view a new object,
+  // or every tick re-renders the whole session view.
+  const failed = sessionViewReducer(ready, { type: 'loadFailed', message: '读取会话失败' });
+  expect(sessionViewReducer(failed, { type: 'loadFailed', message: '读取会话失败' })).toBe(failed);
+  expect(sessionViewReducer(ready, { type: 'itemsLoaded', items: [message] })).toBe(ready);
+  const revised = { ...message, revision: 2, payload: { text: '修订后的消息' } };
+  expect(sessionViewReducer(ready, { type: 'itemsLoaded', items: [revised] })).not.toBe(ready);
+});
+
 it('replaces a finalization preview with its saved answer and hides rejected attempts', () => {
   const id = 'message:r1:tool:finish';
   const anchor = 'native-call:r1:tool:finish';

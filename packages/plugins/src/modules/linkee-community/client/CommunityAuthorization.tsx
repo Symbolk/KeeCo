@@ -95,7 +95,7 @@ export function CommunityAuthorization({
     <div className="community-authorization" data-plugin-view={pluginView || undefined}>
       {firstConnection ? (
         <ConnectAccountRow
-          centered
+          prompt
           hint={<span role="status">{identityStatus}</span>}
           label={authorizeLabel}
           loading={launch.isPending}

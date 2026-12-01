@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
+import type { SessionCatalogItem } from '@keeco/contracts';
 import {
   BUILTIN_OPERATION_BASELINE,
   builtinModule,
@@ -729,10 +730,15 @@ describe('builtin session runtime tools', () => {
     const search = tools.find((tool) => tool.id === 'catalog.search')!;
     const load = tools.find((tool) => tool.id === 'tools.load')!;
     const invoke = (run: RunRecord) => search.run(search.schema.parse({ query: 'example' }), run);
-    await expect(invoke(runRecord())).resolves.toMatchObject({
+    const unbound = await invoke(runRecord());
+    expect(unbound).toMatchObject({
       items: products.map(({ kind, id, status }) => ({ kind, id, status }))
     });
-    expect(JSON.stringify(await invoke(runRecord()))).not.toContain('tools.load');
+    expect(unbound).not.toHaveProperty('operations');
+    for (const item of unbound.items as SessionCatalogItem[]) {
+      expect(item).not.toHaveProperty('use');
+      expect(item).not.toHaveProperty('additionalUses');
+    }
     const bound = {
       ...runRecord(),
       binding: {
@@ -770,7 +776,7 @@ describe('builtin session runtime tools', () => {
         tools: operations.map((capability) => ({ ...bound.binding!.tools[1]!, capability }))
       }
     });
-    const items = many.items as import('@keeco/contracts').SessionCatalogItem[];
+    const items = many.items as SessionCatalogItem[];
     const item = items.find((entry) => entry.id === 'selected-mcp');
     if (item?.use?.tool !== 'tools.load') throw new Error('Missing tools.load recommendation');
     const loads = [item.use, ...(item.additionalUses ?? [])];

@@ -9,7 +9,7 @@ import {
   SessionContributions
 } from '@keeco/shared/pluginUI/sessionExtensions';
 import { PluginWorkspaceSurface, type PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
-import { OfficeUse } from './OfficeUse';
+import { OfficeUse, officePollDelay } from './OfficeUse';
 import { invokeOffice } from './api/office';
 
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: vi.fn() }));
@@ -148,4 +148,24 @@ it('opens once for the first saved revision, then refreshes content and style in
     { timeout: 2000 }
   );
   expect(screen.getByRole('region', { name: write.name })).toBe(viewer);
+});
+
+it('keeps the fast cadence for real writes and backs off while the session is idle', () => {
+  const base = { documentId: 'doc', runId: 'run', startedAt: 0, name: 'a.docx', version: 1 };
+  const writing = [{ ...base, status: 'writing' as const }];
+  const finished = [{ ...base, status: 'finished' as const }];
+  // A streaming write still refreshes as fast as before.
+  expect(officePollDelay(writing, 0)).toBe(200);
+  // A session with documents keeps the previous idle cadence.
+  expect(officePollDelay(finished, 0)).toBe(850);
+  expect(officePollDelay(finished, 7)).toBe(850);
+  // No documents: the first miss keeps the cadence, then it steps down and caps.
+  expect(officePollDelay([], 0)).toBe(850);
+  expect(officePollDelay([], 1)).toBe(850);
+  expect(officePollDelay([], 2)).toBe(2000);
+  expect(officePollDelay([], 3)).toBe(5000);
+  expect(officePollDelay([], 99)).toBe(5000);
+  // A write that appears again resets the back-off.
+  expect(officePollDelay(writing, 99)).toBe(200);
+  expect(officePollDelay(finished, 99)).toBe(850);
 });

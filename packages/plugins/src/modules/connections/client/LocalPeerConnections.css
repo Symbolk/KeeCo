@@ -157,7 +157,7 @@
 }
 .profile-peer-current {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: var(--keeco-space-3) var(--keeco-space-4);
   padding: var(--keeco-space-5);
@@ -190,13 +190,10 @@
   font-weight: var(--keeco-weight-strong);
   overflow-wrap: anywhere;
 }
-.profile-peer-current small,
-.profile-peer-empty {
+.profile-peer-current small {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);
-}
-.profile-peer-current small {
   margin-top: var(--keeco-space-1);
   font-size: inherit;
 }
@@ -204,30 +201,33 @@
   flex: none;
 }
 .local-peer[data-current-device] .plugin-account-box {
+  --plugin-account-inset: 0px;
   display: grid;
   gap: var(--keeco-space-2);
-  padding: 0;
   border: 0;
   border-radius: 0;
   overflow: visible;
 }
 .local-peer[data-current-device]
   .plugin-account-box
-  > :is(article, .profile-peer-empty, .plugin-connection-message),
+  > :is(article, .plugin-account-empty, .plugin-connect-account, .plugin-connection-message),
 .local-peer[data-current-device] .local-peer-settings {
   min-width: 0;
-  padding: 0;
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-lg);
+}
+.local-peer[data-current-device] .plugin-account-box > :not(.plugin-connect-account),
+.local-peer[data-current-device] .local-peer-settings {
+  padding: 0;
   background: var(--keeco-color-bg-container);
 }
 .local-peer[data-current-device]
   .plugin-account-box
-  > :is(.profile-peer-empty, .plugin-connection-message) {
-  margin: 0;
-  min-height: 60px;
+  > :is(.plugin-account-empty, .plugin-connection-message) {
   padding: var(--keeco-space-3) var(--keeco-space-4);
-  color: var(--keeco-color-text-secondary);
+}
+.local-peer[data-current-device] .plugin-account-box > .plugin-connection-message {
+  min-height: 60px;
 }
 .local-peer[data-current-device] .plugin-connection-disclosure > .keeco-disclosure-summary {
   display: flex;
@@ -248,11 +248,6 @@
 }
 @container peer-overview (max-width: 420px) {
   .profile-peer-current {
-    grid-template-columns: auto minmax(0, 1fr);
     padding: var(--keeco-space-4);
-  }
-  .profile-peer-current > button {
-    grid-column: 2;
-    justify-self: start;
   }
 }

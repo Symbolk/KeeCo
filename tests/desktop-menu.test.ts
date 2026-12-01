@@ -90,7 +90,8 @@ describe('desktop application menu', () => {
     const send = vi.fn();
     let api: { onNavigate: (listener: (path: string) => void) => () => void } | undefined;
     runInNewContext(readFileSync('apps/desktop/src/preload.cjs', 'utf8'), {
-      process: { argv: [] },
+      process: { argv: [], isMainFrame: true },
+      location: new URL('http://127.0.0.1:43210/'),
       require: () => ({
         contextBridge: {
           exposeInMainWorld: (_name: string, value: typeof api) => {
@@ -117,6 +118,20 @@ describe('desktop application menu', () => {
     unsubscribe();
     expect(callbacks.has(HOST_IPC.navigate)).toBe(false);
     expect(send).toHaveBeenLastCalledWith(HOST_IPC.menuReady, false);
+  });
+
+  it.each([
+    ['data:text/html,KeeCo', true],
+    ['http://127.0.0.1:43210/', false],
+    ['https://example.com/', true]
+  ])('keeps the host bridge out of %s (main frame: %s)', (url, isMainFrame) => {
+    const exposeInMainWorld = vi.fn();
+    runInNewContext(readFileSync('apps/desktop/src/preload.cjs', 'utf8'), {
+      process: { isMainFrame },
+      location: new URL(url),
+      require: () => ({ contextBridge: { exposeInMainWorld }, ipcRenderer: {} })
+    });
+    expect(exposeInMainWorld).not.toHaveBeenCalled();
   });
 });
 

@@ -29,6 +29,7 @@ export default function McpManagementContent(props: McpManagementContentProps) {
       componentId={props.componentId}
       connectionOnly
       registrySettings={{}}
+      mcpCredentialDraft={props.credentials}
       connectionPresentation={catalogConnectionPresentation(props.packageKey, props.componentId)}
     />
   );

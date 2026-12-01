@@ -110,7 +110,7 @@ it('④-4 位置标注：无帧时入口禁用；有帧时开启并等待点选'
       dom={dom}
       controllerToken="tok"
       onSubmit={() => {}}
-      onAnnotate={() => {}}
+      onAnnotate={async () => true}
       onImageModeChange={onImageModeChange}
       frameAvailable={false}
     />
@@ -122,7 +122,7 @@ it('④-4 位置标注：无帧时入口禁用；有帧时开启并等待点选'
       dom={dom}
       controllerToken="tok"
       onSubmit={() => {}}
-      onAnnotate={() => {}}
+      onAnnotate={async () => true}
       onImageModeChange={onImageModeChange}
       frameAvailable
       imageMode

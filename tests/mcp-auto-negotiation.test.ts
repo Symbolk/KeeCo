@@ -3,6 +3,8 @@ import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   McpInputDecisionMailbox,
@@ -66,6 +68,42 @@ describe('installed MCP automatic negotiation', () => {
     await expect(client.listTools(invocation, 'connection')).rejects.toThrow();
     expect(peer.wire.some((entry) => entry.body.method === 'initialize')).toBe(false);
   });
+
+  it.each([
+    { status: 401, reason: 'mcp_authentication_failed', challenge: 'Bearer' },
+    { status: 403, reason: 'mcp_access_denied', challenge: 'Bearer error="insufficient_scope"' },
+    { status: 404, reason: 'mcp_endpoint_invalid' },
+    { status: 503, reason: 'mcp_service_unavailable' }
+  ])(
+    'records a safe activation diagnosis for HTTP $status',
+    async ({ status, reason, challenge }) => {
+      const server = createServer((request, response) => {
+        request.resume();
+        response.writeHead(status, {
+          'Content-Type': 'application/json',
+          ...(challenge && { 'WWW-Authenticate': challenge })
+        });
+        response.end(JSON.stringify({ error: 'private upstream details' }));
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      cleanup.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('No loopback port');
+      const url = `http://127.0.0.1:${address.port}/mcp`;
+      const h = harness();
+      cleanup.push(() => h.owner.close());
+      const { row, revision } = await installPackage(h, buildSupply(url));
+      await approveConnection(h, row, revision, url);
+      const installation = await h.service.enable(actor, row.id, row.controlVersion);
+      expect(installation.observedState).toBe('failed');
+      const snapshot = await h.service.inspect(actor, row.id);
+      expect(snapshot.control.acquisitions).toMatchObject([
+        { componentId: COMPONENT_ID, failure: reason }
+      ]);
+      expect(JSON.stringify(snapshot)).not.toContain('private upstream details');
+    }
+  );
 
   it.each(['stdio', 'legacy-only', 'legacy-silent'])(
     'negotiates %s in the single host-owned child',

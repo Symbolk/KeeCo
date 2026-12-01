@@ -7,6 +7,7 @@ import { useBrowserPreferences } from '@keeco/shared/browserPreferences';
 import googleWordmark from '@keeco/shared/assets/logos/google-wordmark.png';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
+import { notifyBrowserPagesChanged } from './BrowserActivityIndicator';
 import './InteractionView.css';
 
 export function BrowserTabStart({
@@ -41,6 +42,7 @@ export function BrowserTabStart({
         url,
         ...(sessionId ? { sessionId } : {})
       });
+      notifyBrowserPagesChanged();
       const address = resource.url ?? url;
       if (
         !mounted.current ||

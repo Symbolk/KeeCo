@@ -11,7 +11,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import type {
   LocalMcpInventory,
   McpClientCall,
@@ -97,7 +97,6 @@ function FrameworkCard({
   framework,
   term,
   installed,
-  previouslySynced,
   pluginClients,
   visible,
   selected,
@@ -106,24 +105,12 @@ function FrameworkCard({
   framework: McpFramework;
   term: string;
   installed: boolean | undefined;
-  previouslySynced: boolean;
   pluginClients?: string[] | undefined;
   visible: boolean;
   selected: boolean;
   select(client: McpFramework | null): void;
 }) {
   const name = mcpFrameworkNames[framework];
-  const cache = useQueryClient();
-  const sync = useMutation({
-    retry: false,
-    mutationFn: () =>
-      apiCommand<{ count: number }>('/api/v1/standard-plugins/mcp-registry/framework', {
-        framework,
-        consent: true,
-        sync: true
-      }),
-    onSuccess: () => cache.invalidateQueries({ queryKey: ['mcp-registry'] })
-  });
   const scan = useMutation({
     gcTime: 0,
     retry: false,
@@ -188,10 +175,8 @@ function FrameworkCard({
               variant="outlined"
               size="small"
               icon={<RefreshCw size={14} aria-hidden />}
-              disabled={sync.isPending}
               onClick={() => {
                 select(framework);
-                sync.reset();
                 scan.mutate();
               }}
             >
@@ -220,30 +205,8 @@ function FrameworkCard({
               {copy(scan.data?.found ? '配置中没有 MCP 连接' : '未找到该框架的用户配置')}
             </StatusNotice>
           )}
-          {scan.isSuccess && (scan.data.found || previouslySynced) && (
-            <div className="mcp-sync-actions">
-              <Button
-                variant="outlined"
-                size="small"
-                loading={sync.isPending}
-                disabled={scan.isPending}
-                onClick={() => sync.mutate()}
-              >
-                {copy('同步到注册中心')}
-              </Button>
-              {sync.isSuccess && (
-                <StatusNotice as="span" tone="info" role="status">
-                  <Link to="/market/mcp">
-                    {copy('已同步 {{count}} 条 · 查看来源', { count: sync.data.count })}
-                  </Link>
-                </StatusNotice>
-              )}
-              {sync.isError && (
-                <StatusNotice as="span" tone="error" role="alert">
-                  {copy('同步失败，请重试。')}
-                </StatusNotice>
-              )}
-            </div>
+          {scan.isSuccess && !!peers.length && (
+            <Link to="/market/mcp">{copy('转到注册中心导入 MCP JSON')}</Link>
           )}
         </div>
       )}
@@ -254,12 +217,10 @@ function FrameworkCard({
 export function McpFrameworkDiscovery({
   search,
   ownerKey,
-  sources,
   pluginClientNames
 }: {
   search: string;
   ownerKey: string;
-  sources: LocalMcpInventory['sources'];
   pluginClientNames?: LocalMcpInventory['pluginClientNames'];
 }) {
   const term = search.trim().toLocaleLowerCase();
@@ -341,7 +302,6 @@ export function McpFrameworkDiscovery({
                 key={framework}
                 framework={framework}
                 pluginClients={pluginClientNames?.[framework]}
-                previouslySynced={!!sources?.some((source) => source.framework === framework)}
                 term={term}
                 installed={installed?.[framework]}
                 visible={visible(framework)}

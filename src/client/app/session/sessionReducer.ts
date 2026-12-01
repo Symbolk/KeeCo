@@ -200,13 +200,15 @@ export function sessionViewReducer(
         ? state
         : { ...state, status, error: undefined };
     }
-    case 'loadFailed':
-      return {
-        ...state,
-        status: state.session ? 'ready' : 'error',
-        error: action.message,
-        connection: state.connection === 'revoked' ? 'revoked' : 'offline'
-      };
+    case 'loadFailed': {
+      const status = state.session ? 'ready' : 'error';
+      const connection = state.connection === 'revoked' ? 'revoked' : 'offline';
+      return state.status === status &&
+        state.error === action.message &&
+        state.connection === connection
+        ? state
+        : { ...state, status, error: action.message, connection };
+    }
     case 'controlReceipt':
       return state.control?.sessionId === action.sessionId
         ? {
@@ -319,9 +321,13 @@ export function sessionViewReducer(
         ]
       };
     }
-    case 'itemsLoaded':
-      // Folds a refetched items page without disturbing session facts.
-      return {
+    case 'itemsLoaded': {
+      // Folds a refetched items page without disturbing session facts. The
+      // 3s compensation poll refetches while a run is pending, so a page
+      // that observed no change must return the previous state identity:
+      // fold always rebuilds its slices and a fresh object would re-render
+      // the whole view on every tick.
+      const next = {
         ...state,
         ...foldItems(state, action.items),
         conversationEvents: mergeConversationEvents(
@@ -329,6 +335,8 @@ export function sessionViewReducer(
           action.conversationEvents
         )
       };
+      return JSON.stringify(next) === JSON.stringify(state) ? state : next;
+    }
     case 'connection':
       return action.value === 'revoked'
         ? {

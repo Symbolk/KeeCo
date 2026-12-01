@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Badge } from '@keeco/components/basic';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { capabilitySection, capabilitySections } from './capabilitySections';
@@ -17,13 +18,17 @@ const HeadingSlot = createContext<HTMLDivElement | null>(null);
 
 export function CapabilityCatalogHeader({
   title,
+  leading,
   actions
 }: {
   title: string;
+  leading?: ReactNode;
   actions?: ReactNode;
 }) {
   const target = useContext(HeadingSlot);
-  const header = <PageHeader className="catalog-page-header" title={title} actions={actions} />;
+  const header = (
+    <PageHeader className="catalog-page-header" title={title} leading={leading} actions={actions} />
+  );
   return target ? createPortal(header, target) : header;
 }
 
@@ -98,9 +103,11 @@ export function CapabilitiesWorkspace({ children }: { children: ReactNode }) {
       <div className="capabilities-main">
         <div ref={setHeading} />
         <div className="capabilities-content">
-          <HeadingSlot.Provider value={heading}>
-            <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
-          </HeadingSlot.Provider>
+          <ContentLoadingIsolation>
+            <HeadingSlot.Provider value={heading}>
+              <SidebarSlot.Provider value={slot}>{children}</SidebarSlot.Provider>
+            </HeadingSlot.Provider>
+          </ContentLoadingIsolation>
         </div>
       </div>
     </div>

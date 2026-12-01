@@ -5,8 +5,6 @@ import {
 } from '@keeco/plugin-platform';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DiscoveredMcpService } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
-import type { RuntimePluginControls } from '../../../composition/control.js';
 import { detectLocalLinkeeMem, isLocalLinkeeMem, type openLocalLinkeeMem } from './local-client.js';
 import { isShippedLinkeeMemDigest } from './offer.js';
 import {
@@ -20,7 +18,6 @@ import {
 type Owner = { ownerId: string; tenantId: string; userId: string };
 export interface MemoryServerHost {
   target: Awaited<ReturnType<typeof openLocalLinkeeMem>>;
-  controls: Pick<RuntimePluginControls, 'view' | 'change'>;
   listener: {
     status(): { listening: boolean; failed: boolean; origin?: string };
     start(): Promise<unknown>;
@@ -49,21 +46,18 @@ export interface MemoryServerHost {
     consent: boolean,
     protocolVersion?: string
   ): Promise<unknown>;
-  hosted?:
-    | {
-        start(
-          actor: StandardActor,
-          ownerId: string,
-          onStage: (stage: MemoryStartStage) => void
-        ): Promise<void>;
-        origin(): string | undefined;
-        status(
-          actor: StandardActor
-        ): Promise<{ libraryId: string; engineOrigin: string } | undefined>;
-        stop(actor: StandardActor): Promise<void>;
-      }
-    | undefined;
-  engineAvailable(): boolean;
+  hosted: {
+    start(
+      actor: StandardActor,
+      ownerId: string,
+      onStage: (stage: MemoryStartStage) => void
+    ): Promise<void>;
+    origin(): string | undefined;
+    status(actor: StandardActor): Promise<{ libraryId: string; engineOrigin: string } | undefined>;
+    stop(actor: StandardActor): Promise<void>;
+  };
+  available(): boolean;
+  legacyCoreActive(): Promise<boolean>;
   /** A rollback after a failed start, or the restore at boot, did not converge. */
   restoreFailed(error: unknown, step: 'resume' | 'restore' | 'rollback'): void;
 }
@@ -103,6 +97,7 @@ function startFailure(error: unknown, stage: MemoryStartStage): MemoryStartFailu
 
 /** The plugin coordinates its client/server mode; all host effects use injected, authorized ports. */
 export function createMemoryServerHost(options: MemoryServerHost) {
+  const control = options.target.serverControl;
   let resumeHosted: (() => Promise<void>) | undefined;
   let starting = false;
   // The latest server-mode start of this host process, in progress or finished.
@@ -115,40 +110,31 @@ export function createMemoryServerHost(options: MemoryServerHost) {
     status.state === 'starting' || activity?.failure
       ? { ...status, ...(activity ? { activity } : {}) }
       : status;
-  async function startHosted(actor: StandardActor, ownerId: string) {
-    starting = true;
-    try {
-      // The hosted engine always opens with its environment; its own reports follow.
-      if (options.hosted) stage('environment');
-      await options.hosted?.start(actor, ownerId, stage);
-    } finally {
-      starting = false;
-    }
-  }
   async function externalScan(force?: boolean) {
     const scan = await options.scan(force);
-    const ours = [options.listener.status().origin, options.hosted?.origin()];
+    const ours = [options.listener.status().origin, options.hosted.origin()];
     return {
       ...scan,
       listeners: scan.listeners.filter((peer) => !ours.includes(URL.parse(peer.url)?.origin))
     };
   }
-  async function localStatus(actor: StandardActor): Promise<MemoryServerStatus> {
-    if (starting) return withActivity({ state: 'starting' });
-    const engine = await options.controls.view('keeco.memory');
+  async function localStatus(actor: StandardActor, ownerId: string): Promise<MemoryServerStatus> {
+    if (!options.available()) return withActivity({ state: 'unavailable', reason: 'host' });
+    if (starting || resumeHosted) return withActivity({ state: 'starting' });
+    if (!(await control.read(ownerId))?.enabled)
+      return withActivity(
+        activity?.failure?.stage === 'listener'
+          ? { state: 'failed', reason: 'listener' }
+          : { state: 'stopped' }
+      );
     const listener = options.listener.status();
-    if (engine.status === 'failed') return withActivity({ state: 'failed', reason: 'engine' });
-    if (!engine.available) return withActivity({ state: 'unavailable', reason: 'engine' });
-    if (!engine.active || engine.status !== 'enabled')
-      return withActivity({ state: 'stopped', reason: 'engine' });
     if (!listener.listening)
       return withActivity({
         state: listener.failed ? 'failed' : 'stopped',
         reason: 'listener'
       });
-    if (resumeHosted) return withActivity({ state: 'starting' });
-    const hosted = await options.hosted?.status(actor);
-    if (options.hosted && !hosted) return withActivity({ state: 'failed', reason: 'engine' });
+    const hosted = await options.hosted.status(actor);
+    if (!hosted) return withActivity({ state: 'failed', reason: 'engine' });
     // The engine reports its own origin under its own name: `origin` stays the address of the
     // listener, which is the one clients are given.
     return withActivity({
@@ -157,21 +143,16 @@ export function createMemoryServerHost(options: MemoryServerHost) {
       ...hosted
     });
   }
-  async function ownerControl(actor: StandardActor) {
+  async function requireOwner(actor: StandardActor) {
     const owner = await options.currentOwner();
-    const allowed = async () => {
-      const current = await options.currentOwner();
-      return (
-        !!owner &&
-        current?.ownerId === owner.ownerId &&
-        current.tenantId === actor.tenantId &&
-        current.userId === actor.subjectId &&
-        actor.subjectKind === 'user'
-      );
-    };
-    if (!owner || !(await allowed()))
+    if (
+      !owner ||
+      actor.subjectKind !== 'user' ||
+      actor.tenantId !== owner.tenantId ||
+      actor.subjectId !== owner.userId
+    )
       throw new StandardPluginError('unauthorized', 'Host owner required');
-    return { owner, allowed };
+    return owner;
   }
   const server: {
     detect: () => ReturnType<typeof detectLocalLinkeeMem>;
@@ -196,28 +177,23 @@ export function createMemoryServerHost(options: MemoryServerHost) {
       return peers.map(({ url }) => ({ endpoint: url }));
     },
     async stop(actor) {
-      const { owner, allowed } = await ownerControl(actor);
       await options.coordinate('linkeemem-start', async () => {
-        const engine = await options.controls.view('keeco.memory');
-        if (engine.active || engine.status === 'enabled') {
-          const result = await options.controls.change(
-            'keeco.memory',
-            engine.revision,
-            false,
-            newEntityId(),
-            owner.ownerId,
-            allowed
-          );
-          if (result.status !== 'disabled') throw new Error('memory_engine_unavailable');
+        const { ownerId } = await requireOwner(actor);
+        await control.set(ownerId, false);
+        activity = undefined;
+        resumeHosted = undefined;
+        try {
+          await options.hosted.stop(actor);
+        } finally {
+          await options.listener.releaseMemoryListener();
         }
-        await options.hosted?.stop(actor);
-        await options.target?.setServing(actor, false);
-        await options.listener.releaseMemoryListener();
       });
     },
     async status(actor) {
-      const target = options.target?.selected(actor);
-      if (target && options.target) {
+      const { ownerId } = await requireOwner(actor);
+      const local = await localStatus(actor, ownerId);
+      const target = options.target.selected(actor);
+      if (target) {
         const live = await options.availableComponents(actor);
         const id = target.client_installation ?? target.installation;
         const connected = !!live?.some(
@@ -229,39 +205,26 @@ export function createMemoryServerHost(options: MemoryServerHost) {
             : undefined;
         return {
           ...options.target.clientStatus(target, connected, issue),
-          ...(target.serve_local ? { localServer: await localStatus(actor) } : {})
+          ...(local.state !== 'stopped' || local.activity ? { localServer: local } : {})
         };
       }
-      return localStatus(actor);
+      return local;
     },
     async start(actor, installationId, endpoint, mode) {
-      const { owner, allowed } = await ownerControl(actor);
       await options.coordinate('linkeemem-start', async () => {
+        const { ownerId } = await requireOwner(actor);
         const target =
           mode === 'server'
             ? undefined
-            : await options.target!.select(
+            : await options.target.select(
                 actor,
                 installationId,
                 () => externalScan(true),
                 options.existingClient,
                 endpoint
               );
-        const engine = await options.controls.view('keeco.memory');
         if (target) {
-          if (!target.serve_local && engine.active)
-            await options.controls.change(
-              'keeco.memory',
-              engine.revision,
-              false,
-              newEntityId(),
-              owner.ownerId,
-              allowed
-            );
-          if (!target.serve_local) {
-            await options.hosted?.stop(actor);
-            await options.listener.releaseMemoryListener();
-          }
+          if (!(await control.read(ownerId))) await control.set(ownerId, false);
           await options.connect(
             actor,
             target.client_installation ?? installationId,
@@ -272,54 +235,33 @@ export function createMemoryServerHost(options: MemoryServerHost) {
           );
           return;
         }
+        if (!options.available()) throw new MemoryStartError('host_unavailable', 'environment');
+        resumeHosted = undefined;
         const wasListening = options.listener.status().listening;
-        const promoteClient =
-          mode === 'server' && options.target.selected(actor)?.serve_local === 0;
-        let enabledRevision: number | undefined;
-        let listenerAttempted = false;
+        const wasHosted = !!options.hosted.origin();
         const attempt: MemoryStartActivity = {
-          stage: 'plugin',
+          stage: 'listener',
           startedAt: new Date().toISOString()
         };
         activity = attempt;
         starting = true;
         try {
-          if (promoteClient) await options.target.setServing(actor, true);
-          if (engine.status !== 'enabled') {
-            const result = await options.controls.change(
-              'keeco.memory',
-              engine.revision,
-              true,
-              newEntityId(),
-              owner.ownerId,
-              allowed
-            );
-            if (!engine.enabled) enabledRevision = result.revision;
-            if (result.status !== 'enabled')
-              throw new MemoryStartError('engine_unavailable', 'plugin');
-          }
-          listenerAttempted = true;
-          stage('listener');
           await options.listener.start();
-          await startHosted(actor, owner.ownerId);
+          stage('environment');
+          await options.hosted.start(actor, ownerId, stage);
+          if ((await requireOwner(actor)).ownerId !== ownerId)
+            throw new StandardPluginError('unauthorized', 'Host owner changed');
+          await control.set(ownerId, true);
         } catch (error) {
           attempt.failure = startFailure(error, attempt.stage);
           attempt.stage = attempt.failure.stage;
-          if (listenerAttempted && !wasListening)
+          if (!wasHosted && options.hosted.origin())
+            await options.hosted
+              .stop(actor)
+              .catch((cause: unknown) => options.restoreFailed(cause, 'rollback'));
+          if (!wasListening)
             await options.listener
               .releaseMemoryListener()
-              .catch((cause: unknown) => options.restoreFailed(cause, 'rollback'));
-          if (enabledRevision !== undefined)
-            await options.controls
-              .change('keeco.memory', enabledRevision, false, newEntityId(), owner.ownerId, allowed)
-              .then((result) => {
-                if (result.status !== 'disabled')
-                  options.restoreFailed(new Error('memory_engine_not_disabled'), 'rollback');
-              })
-              .catch((cause: unknown) => options.restoreFailed(cause, 'rollback'));
-          if (promoteClient)
-            await options.target
-              .setServing(actor, false)
               .catch((cause: unknown) => options.restoreFailed(cause, 'rollback'));
           throw error;
         } finally {
@@ -335,17 +277,22 @@ export function createMemoryServerHost(options: MemoryServerHost) {
       resumeHosted = undefined;
       if (!resume) return;
       activity = { stage: 'environment', startedAt: new Date().toISOString() };
-      await resume().catch((error: unknown) => {
-        if (activity) {
-          activity.failure = startFailure(error, activity.stage);
-          activity.stage = activity.failure.stage;
-        }
-        options.restoreFailed(error, 'resume');
-      });
+      starting = true;
+      await resume()
+        .catch((error: unknown) => {
+          if (activity) {
+            activity.failure = startFailure(error, activity.stage);
+            activity.stage = activity.failure.stage;
+          }
+          options.restoreFailed(error, 'resume');
+        })
+        .finally(() => {
+          starting = false;
+        });
     },
     async restore(service: StandardPluginService) {
       const owner = await options.currentOwner();
-      if (owner && options.listener && options.target) {
+      if (owner && options.available()) {
         try {
           const installed = await service.listInstallations(
             { tenantId: owner.tenantId, subjectId: owner.userId, subjectKind: 'user' },
@@ -369,29 +316,27 @@ export function createMemoryServerHost(options: MemoryServerHost) {
               receipt.installation.id,
               options.existingClient
             );
-            const engine = await options.controls.view('keeco.memory');
-            if (target && !target.serve_local && engine.active) {
-              await options.controls.change(
-                'keeco.memory',
-                engine.revision,
-                false,
-                newEntityId(),
+            if (!(await control.read(owner.ownerId)))
+              await control.initialize(
                 owner.ownerId,
-                async () => (await options.currentOwner())?.ownerId === owner.ownerId
+                (!target || !!target.serve_local) && (await options.legacyCoreActive())
               );
-            } else if ((!target || target.serve_local) && engine.active) {
+            if ((await control.read(owner.ownerId))?.enabled) {
               await options.listener.start();
-              if (options.hosted)
-                resumeHosted = () =>
-                  options.coordinate('linkeemem-start', async () => {
-                    if (
-                      (await options.currentOwner())?.ownerId === owner.ownerId &&
-                      (await options.controls.view('keeco.memory')).active
-                    )
-                      await startHosted(actor, owner.ownerId);
-                  });
+              resumeHosted = () =>
+                options.coordinate('linkeemem-start', async () => {
+                  if (
+                    (await options.currentOwner())?.ownerId === owner.ownerId &&
+                    (await control.read(owner.ownerId))?.enabled
+                  )
+                    await options.hosted.start(actor, owner.ownerId, stage);
+                });
             }
-          } else if (options.engineAvailable()) await options.listener.restoreMemoryGrants();
+          } else if (
+            (await control.read(owner.ownerId))?.enabled !== false &&
+            (await options.legacyCoreActive())
+          )
+            await options.listener.restoreMemoryGrants();
         } catch (error) {
           options.restoreFailed(error, 'restore');
         }

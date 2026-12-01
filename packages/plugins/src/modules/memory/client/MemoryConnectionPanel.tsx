@@ -5,7 +5,6 @@ import {
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { useState, type ReactNode } from 'react';
 import {
-  Cable,
   CircleCheck,
   CircleHelp,
   LoaderCircle,
@@ -21,8 +20,6 @@ import './MemoryConnectionPanel.css';
 export function MemoryConnectionPanel({
   status,
   phase,
-  version,
-  endpoint,
   approval,
   busy,
   actionError,
@@ -30,12 +27,10 @@ export function MemoryConnectionPanel({
   diagnosis,
   revoke,
   act,
-  children
+  config
 }: {
   status: string;
   phase: string;
-  version: string | null;
-  endpoint: string;
   approval: { status: string; tools: string[] } | undefined;
   diagnosis?: string | undefined;
   revoke: ReactNode;
@@ -43,7 +38,7 @@ export function MemoryConnectionPanel({
   actionError?: string | undefined;
   serviceIssue?: string | undefined;
   act(action: 'enable' | 'disable' | 'recover'): Promise<void>;
-  children: ReactNode;
+  config(readOnly: boolean): ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
   const active = status === 'active' || status === 'partially_active';
@@ -61,7 +56,7 @@ export function MemoryConnectionPanel({
     inspect: [CircleHelp, '连接需要检查', '查看运行诊断，或停用插件后检查连接参数。'],
     active: [CircleCheck, '插件已启用', '暂停客户端组件后可以修改连接授权。'],
     approved: [ShieldCheck, '授权已保存', '启用插件后将连接服务并发现可用工具。'],
-    setup: [SlidersHorizontal, '配置服务授权', '核对允许的 IP 地址并选择凭据方式，然后保存。']
+    setup: [SlidersHorizontal, '配置服务授权', '核对 MCP JSON 后保存连接配置。']
   } as const;
   let mode: keyof typeof notices = granted ? 'approved' : 'setup';
   if (failed) mode = 'recover';
@@ -74,13 +69,6 @@ export function MemoryConnectionPanel({
     <article className="memory-connection-panel">
       <PluginConnectionSection title={copy('连接状态')}>
         <PluginAccountRow
-          icon={<Cable size={18} />}
-          name={copy('MCP 服务地址')}
-          status={<code>{endpoint}</code>}
-        >
-          {version && <small className="memory-endpoint-version">v{version}</small>}
-        </PluginAccountRow>
-        <PluginAccountRow
           heading
           icon={<Icon size={18} />}
           name={copy(title)}
@@ -92,7 +80,7 @@ export function MemoryConnectionPanel({
           {actionError}
         </StatusNotice>
       )}
-      {showEditor && children}
+      {config(!showEditor)}
       {granted && active && !!approval.tools.length && (
         <MemoryLibraryTools tools={approval.tools} />
       )}

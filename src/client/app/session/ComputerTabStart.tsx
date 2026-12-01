@@ -70,10 +70,16 @@ export function ComputerTabStart({
 
   const refresh = useCallback(async () => {
     const visit = scope.current;
+    if (document.visibilityState === 'hidden') return;
     try {
       const page = await interactionsApi.listResources('computer');
       if (visit !== scope.current) return;
-      setResources(page.resources.filter((row) => row.kind === 'computer'));
+      const next = page.resources.filter((row) => row.kind === 'computer');
+      // listResources returns fresh identities; keep the previous list when
+      // unchanged so the 5s poll does not re-render the start page.
+      setResources((previous) =>
+        JSON.stringify(previous) === JSON.stringify(next) ? previous : next
+      );
       setResourceError(null);
     } catch (cause) {
       if (visit === scope.current)
@@ -83,7 +89,10 @@ export function ComputerTabStart({
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refresh();
+    }, 5000);
     return () => {
       scope.current++;
       window.clearInterval(timer);

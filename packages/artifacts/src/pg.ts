@@ -72,10 +72,10 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       access?: Parameters<ArtifactHandoffMetadata['bindAccess']>[0] | undefined;
     } = { broken: false }
   ) {}
-  async findLiveBlob(digest: string): Promise<string | null> {
+  async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     const result = await this.queryOwner.query<{ blob_key: string }>(
-      "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
-      [digest]
+      "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key > $2 ORDER BY blob_key LIMIT 1",
+      [digest, afterKey]
     );
     return result.rows[0]?.blob_key ?? null;
   }

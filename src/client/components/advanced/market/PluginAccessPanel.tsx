@@ -10,12 +10,14 @@ export function PluginAccessPanel({
   title,
   action,
   children,
+  renderDialog,
   open: controlledOpen,
   onOpenChange
 }: {
   title: string;
   action: string;
-  children: ReactNode;
+  children?: ReactNode;
+  renderDialog?: (close: () => void) => ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -25,6 +27,10 @@ export function PluginAccessPanel({
   function change(next: boolean) {
     if (controlledOpen === undefined) setOpen(next);
     onOpenChange?.(next);
+  }
+  function close() {
+    change(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   }
   return (
     <>
@@ -42,21 +48,21 @@ export function PluginAccessPanel({
           {action}
         </Button>
       </div>
-      {open && (
-        <Modal
-          open
-          overlaySize="standard"
-          mobileFullscreen
-          title={title}
-          footer={null}
-          onCancel={() => {
-            change(false);
-            requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
-          }}
-        >
-          {children}
-        </Modal>
-      )}
+      {open &&
+        (renderDialog ? (
+          renderDialog(close)
+        ) : (
+          <Modal
+            open
+            overlaySize="standard"
+            mobileFullscreen
+            title={title}
+            footer={null}
+            onCancel={close}
+          >
+            {children}
+          </Modal>
+        ))}
     </>
   );
 }

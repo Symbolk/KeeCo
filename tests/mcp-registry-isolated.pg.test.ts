@@ -46,7 +46,10 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       method: 'POST',
       url: '/api/v1/standard-plugins/mcp-registrations',
       headers: owner,
-      payload: { ...source, transport: 'streamable-http', idempotencyKey: 'register-memory' }
+      payload: {
+        mcpServers: { [source.name]: { url: source.url } },
+        idempotencyKey: 'register-memory'
+      }
     });
     expect(registered.statusCode, registered.body).toBe(200);
     const connection = expect.objectContaining({

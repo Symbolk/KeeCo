@@ -4,7 +4,11 @@ import {
   type ExecutionPrincipal,
   type ExecutionTarget
 } from '@keeco/agent-runtime';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import {
+  assetLocalization,
+  mergeAssetLocalization,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import type { StandardPluginService } from '@keeco/plugin-platform';
 import {
   describeMcpPluginCapability,
@@ -14,6 +18,8 @@ import {
   type InstalledMcpStore
 } from '@keeco/protocol-mcp';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import { isStandaloneMcpInstallation } from './custom-mcp-connector.js';
+import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import { standardPluginDisplay } from './standard-plugin-display.js';
 const standardActor = (actor: { tenantId: string; userId: string }) => ({
   tenantId: actor.tenantId,
@@ -88,8 +94,20 @@ export class StandardMcpSession {
           operations.length > 0;
         const display = standardPluginDisplay(row.revision)
           .display as unknown as CordisPluginDocument;
+        const name = isStandaloneMcpInstallation(
+          row.revision.packageKey,
+          row.installation.idempotencyKey
+        )
+          ? standardPluginCatalogEntry(row.revision, []).name
+          : undefined;
         return {
           ...display,
+          ...(name && {
+            product: {
+              ...display.product,
+              ...mergeAssetLocalization(display.product, assetLocalization({ name }))
+            }
+          }),
           catalogKind: 'mcp',
           sessionInstallation: {
             id: row.installation.id,

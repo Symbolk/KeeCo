@@ -173,6 +173,27 @@ describe('XLSX native formatting', () => {
     });
   });
 
+  test.each([
+    ['\\¥#,##0.00', '1234.5', '¥1,234.50'],
+    ['yyyy\\年m\\月d\\日', '45000', '2023年3月15日'],
+    ['_¥#,##0', '1234', ' 1,234'],
+    ['0\\"元', '5', '5"元'],
+    ['"¥"#,##0.00', '1234.5', '¥1,234.50']
+  ])(
+    'displays the stored number format %s after reopening',
+    (numberFormat, value, displayValue) => {
+      const source = fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>${value}</v></c></row></sheetData></worksheet>`
+      );
+      const saved = engine.apply(source, [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:A1', style: { numberFormat } }
+      ]);
+      expect(engine.inspect(saved.document).metadata).toMatchObject({
+        sheets: [{ cells: [{ cell: 'A1', value, displayValue, format: { numberFormat } }] }]
+      });
+    }
+  );
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [
@@ -2273,6 +2294,31 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(deleted.document, 'xl/worksheets/sheet1.xml')).toEqual([
       '[1]Data!A1+#REF!A2+[1]Summary!B1+SUM(Table1[Data])+#REF!A3'
     ]);
+  });
+
+  test('keeps pronunciation annotations out of displayed shared and inline cell text', () => {
+    const annotated = '<r><t>東</t></r><r><t>京</t></r><rPh sb="0" eb="2"><t>とうきょう</t></rPh>';
+    const source = new OoxmlPackage(
+      fixture(
+        `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is>${annotated}</is></c><c r="C1" t="s"><v>1</v></c></row></sheetData></worksheet>`
+      )
+    ).replaceParts({
+      'xl/sharedStrings.xml': bytes(
+        `<sst xmlns="${SHEET}"><si>${annotated}</si><si><r><t>Caf</t></r><r><t>é</t></r></si></sst>`
+      )
+    });
+    const view = new XlsxFormatEngine().inspect(source).metadata;
+    expect(view).toMatchObject({
+      sheets: [
+        {
+          cells: [
+            { cell: 'A1', value: '東京', displayValue: '東京', rawValue: '0' },
+            { cell: 'B1', value: '東京', displayValue: '東京' },
+            { cell: 'C1', value: 'Café', displayValue: 'Café', rawValue: '1' }
+          ]
+        }
+      ]
+    });
   });
 
   test('internal hyperlink locations follow sheet renames and invalidate on delete', () => {

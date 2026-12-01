@@ -3,6 +3,7 @@ import { memoryManagement } from '@keeco/plugins/memory/public';
 import { z } from 'zod';
 import { memoryScopeRefSchema, type MemoryScopeRef, type Principal } from '@keeco/contracts';
 import type { RuntimePluginControls } from '@keeco/plugins/composition';
+import type { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { openLocalMemory } from './local-memory.js';
 import type { SharedPluginTool } from './plugin-mcp-sharing.js';
@@ -25,10 +26,12 @@ export type MemoryBinding = {
   version: string;
   scopeKey: string;
   revision: number;
+  serverRevision?: number;
 };
 export function sharedMemoryMcp(
   db: SqliteDatabase,
   controls: RuntimePluginControls,
+  serverControl: Awaited<ReturnType<typeof openLocalLinkeeMem>>['serverControl'],
   current: () => Awaited<ReturnType<typeof openLocalMemory>>['core'] | undefined
 ) {
   const service = () => {
@@ -93,20 +96,29 @@ export function sharedMemoryMcp(
     key: 'keeco.memory' as const,
     tools,
     scopes: (owner: LocalOwner) => service().scopes(actor(owner)),
-    async resolve(id: string): Promise<MemoryBinding | null> {
+    async resolve(id: string, ownerId: string): Promise<MemoryBinding | null> {
       if (id !== 'keeco.memory' || !current() || current()!.closed) return null;
-      const state = await controls.authorizationSnapshot('keeco.memory');
+      const [state, server] = await Promise.all([
+        controls.authorizationSnapshot('keeco.memory'),
+        serverControl.read(ownerId)
+      ]);
+      if (server?.enabled === false) return null;
       return state
         ? {
             packageKey: 'keeco.memory',
             installationId: 'keeco.memory',
             version: memoryManagement.version,
             scopeKey: state.scopeKey,
-            revision: state.revision
+            revision: state.revision,
+            ...(server?.revision ? { serverRevision: server.revision } : {})
           }
         : null;
     },
-    async withCommit<T>(binding: MemoryBinding, task: () => Promise<T>): Promise<T> {
+    async withCommit<T>(
+      ownerId: string,
+      binding: MemoryBinding,
+      task: () => Promise<T>
+    ): Promise<T> {
       return db.withCommitGuard(
         [
           {
@@ -115,7 +127,8 @@ export function sharedMemoryMcp(
             expectRows: 1,
             beforeCommit: true,
             repeatableRead: true
-          }
+          },
+          serverControl.sharingGuard(ownerId, binding.serverRevision ?? 0)
         ],
         task
       );

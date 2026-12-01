@@ -381,25 +381,34 @@ export function parseDelimitedText(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [],
     cell = '',
-    quoted = false;
-  for (let index = 0; index < text.length; index++) {
+    quoted = false,
+    fieldStart = true;
+  const start = text.startsWith('\uFEFF') ? 1 : 0;
+  for (let index = start; index < text.length; index++) {
     const char = text[index];
-    if (char === '"') {
-      if (quoted && text[index + 1] === '"') {
+    if (quoted && char === '"') {
+      if (text[index + 1] === '"') {
         cell += '"';
         index++;
-      } else quoted = !quoted;
+      } else quoted = false;
+    } else if (fieldStart && char === '"') {
+      quoted = true;
+      fieldStart = false;
     } else if (!quoted && (char === delimiter || char === '\n' || char === '\r')) {
       row.push(cell);
       cell = '';
+      fieldStart = true;
       if (char !== delimiter) {
         rows.push(row);
         row = [];
         if (char === '\r' && text[index + 1] === '\n') index++;
       }
-    } else cell += char;
+    } else {
+      cell += char;
+      fieldStart = false;
+    }
     if (rows.length >= 2000) return rows;
   }
-  if (cell || row.length) rows.push([...row, cell]);
+  if (!fieldStart || row.length) rows.push([...row, cell]);
   return rows;
 }

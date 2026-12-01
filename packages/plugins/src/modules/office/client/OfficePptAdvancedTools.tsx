@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  zoom,
+  onZoom,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -188,6 +190,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -345,6 +350,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                zoom={zoom}
+                onZoom={onZoom}
               />
             ) : null}
           </OfficeToolbarTabs>

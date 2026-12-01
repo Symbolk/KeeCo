@@ -96,6 +96,9 @@ import {
 
 interface Props {
   zoom?: number;
+  /** The deck's document zoom in percent, shared with the status bar. */
+  zoomPercent?: number;
+  onZoom?: (zoom: number) => void;
   session: OfficeSession;
   slide: OfficeSlide;
   svg: string;
@@ -381,6 +384,8 @@ const emptySelectedObjects: string[] = [];
 export function OfficePptEditor({
   session,
   zoom = 1,
+  zoomPercent,
+  onZoom,
   slide,
   svg,
   label,
@@ -1995,6 +2000,8 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        zoom={zoomPercent}
+        onZoom={onZoom}
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }

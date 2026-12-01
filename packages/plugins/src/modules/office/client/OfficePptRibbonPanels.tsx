@@ -116,7 +116,9 @@ export function OfficePptRibbonPanels({
   presentDisabled,
   onPresent,
   notesOpen,
-  onNotes
+  onNotes,
+  zoom,
+  onZoom
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -134,6 +136,9 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -297,8 +302,32 @@ export function OfficePptRibbonPanels({
             <MessageSquareText size={18} />
             {interfaceCopy('备注')}
           </Button>
-          <OfficePendingCommand label={interfaceCopy('缩放')} icon={ZoomIn} />
-          <OfficePendingCommand label={interfaceCopy('适应窗口')} icon={Maximize} />
+          {onZoom ? (
+            <label className="office-ppt-zoom-control">
+              <ZoomIn size={18} aria-hidden />
+              <select
+                aria-label={interfaceCopy('幻灯片缩放')}
+                value={String(zoom ?? 100)}
+                onChange={(event) => onZoom(Number(event.target.value))}
+              >
+                {[50, 66, 75, 100, 125, 150, 200].map((value) => (
+                  <option key={value} value={String(value)}>
+                    {`${value}%`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('缩放')} icon={ZoomIn} />
+          )}
+          {onZoom ? (
+            <Button type="text" onClick={() => onZoom(100)}>
+              <Maximize size={18} />
+              {interfaceCopy('适应窗口')}
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('适应窗口')} icon={Maximize} />
+          )}
         </>
       ) : null}
     </div>

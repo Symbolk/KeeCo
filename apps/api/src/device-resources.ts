@@ -1,5 +1,11 @@
-import { deviceModelConversationSchema, DEVICE_MODEL_CONVERSATION_BYTES } from '@keeco/contracts';
-import { assetLocalization } from '@keeco/contracts';
+import {
+  assetLocalization,
+  deviceModelConversationSchema,
+  DEVICE_MODEL_CONVERSATION_BYTES,
+  type AccountResourceCatalog,
+  type AccountResourceCatalogEntry,
+  type EnterpriseCapabilityKind
+} from '@keeco/contracts';
 import { registerAsrStreamRoute, type AsrActor } from './asr.js';
 import type { SpeechModelResources } from './speech-models.js';
 import type { AsrService } from '@keeco/asr';
@@ -12,7 +18,8 @@ import { newEntityId } from '@keeco/ids';
 import {
   readResourceIdentity,
   type DeviceAuthorizationPort,
-  type DeviceResourceAuthentication
+  type DeviceResourceAuthentication,
+  type ResourceIdentityMember
 } from '@keeco/identity';
 import type {
   ModelCatalogService,
@@ -22,6 +29,7 @@ import type {
 import type {
   AgentAuthoringService,
   AgentLifecycleService,
+  AgentReleaseRecord,
   AgentSpec
 } from '@keeco/plugins/agents';
 import {
@@ -33,6 +41,8 @@ import {
 } from '@keeco/agent-runtime';
 import type { RunRoutesOptions } from './runs.js';
 import { executableAgentConfigs } from './agent-center.js';
+import { mayUseAgentCardRelease } from './agent-release-grants.js';
+import type { DeviceCapabilityMetadata } from './device-enterprise-capabilities.js';
 import {
   launchAgentRuntimeSession,
   type AgentRuntimeSessionStore,
@@ -88,6 +98,12 @@ export interface DeviceResourceOptions {
   cancelBridgedRun?: RunRoutesOptions['cancelBridgedRun'];
   kickExecution?: () => void;
   checkGraph?: (spec: AgentSpec) => void;
+  enterpriseCapabilities?: Partial<
+    Record<
+      'skills' | 'plugins',
+      (actor: { tenantId: string; userId: string }) => Promise<DeviceCapabilityMetadata[] | null>
+    >
+  >;
   canViewUsage?(actor: { tenantId: string; userId: string }): Promise<boolean>;
   canUse(actor: { tenantId: string; userId: string }): Promise<boolean>;
 }
@@ -122,15 +138,43 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       }
     };
   };
-  const catalog = async (request: FastifyRequest) => {
+  const memberActor = (member: ResourceIdentityMember) => ({
+    tenantId: member.tenant_id,
+    userId: member.id
+  });
+  const sourceOf = (member: ResourceIdentityMember) => ({
+    id: member.tenant_id,
+    name: member.name,
+    kind: member.kind
+  });
+  const mayUseRelease = (member: ResourceIdentityMember, release: AgentReleaseRecord) =>
+    member.kind === 'organization' && release.audience === 'store'
+      ? mayUseAgentCardRelease(deps.pool, memberActor(member), release.agentId, release.id)
+      : Promise.resolve(release.audience !== 'personal' || release.createdBy === member.id);
+
+  const resourceContext = async (request: FastifyRequest) => {
     const auth = await authenticate(request);
+    const usable = new Set(
+      (
+        await Promise.all(
+          auth.members.map(async (member) =>
+            (await deps.canUse(memberActor(member))) ? member.tenant_id : null
+          )
+        )
+      ).filter((id) => id !== null)
+    );
+    return { auth, usable };
+  };
+  const listModels = async (
+    auth: Awaited<ReturnType<typeof authenticate>>,
+    usable: ReadonlySet<string>
+  ) => {
     const models = [];
     const visible = await deps.models.listModelsForUser(auth.actor, 'execution');
     const preferred = await deps.models.defaultPreferenceView(auth.actor);
     for (const member of auth.members) {
-      const actor = { tenantId: member.tenant_id, userId: member.id };
-      if (!(await deps.canUse(actor))) continue;
-      const source = { id: member.tenant_id, name: member.name, kind: member.kind };
+      if (!usable.has(member.tenant_id)) continue;
+      const source = sourceOf(member);
       for (const model of visible) {
         const row = await deps.catalog.getModel(member.tenant_id, model.id);
         if (!row) continue;
@@ -162,34 +206,64 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         });
       }
     }
-    const agents = [];
-    for (const member of auth.members) {
-      if (!(await deps.canUse({ tenantId: member.tenant_id, userId: member.id }))) continue;
-      const executable = await executableAgentConfigs(
-        deps.lifecycle,
-        member.tenant_id,
-        deps.checkGraph
-      );
-      for (const agent of await deps.agents.listAgents(member.tenant_id)) {
-        if (!executable.has(agent.id)) continue;
-        agents.push({
-          id: agent.id,
-          ...assetLocalization(executable.get(agent.id)?.metadata),
-          name:
-            assetLocalization(executable.get(agent.id)?.metadata).name ??
-            assetLocalization({ name: executable.get(agent.id)?.metadata.name || agent.name })
-              .name ??
-            {},
-          description:
-            assetLocalization(executable.get(agent.id)?.metadata).description ??
-            assetLocalization({ description: executable.get(agent.id)?.metadata.description })
-              .description ??
-            {},
-          source: { id: member.tenant_id, name: member.name, kind: member.kind }
-        });
-      }
+    return models;
+  };
+  const modelCatalog = async (request: FastifyRequest) => {
+    const { auth, usable } = await resourceContext(request);
+    return { auth, models: await listModels(auth, usable) };
+  };
+  const listMemberAgents = async (member: ResourceIdentityMember) => {
+    const agents: AccountResourceCatalogEntry[] = [];
+    const executable = await executableAgentConfigs(
+      deps.lifecycle,
+      member.tenant_id,
+      deps.checkGraph,
+      member.id,
+      (release) => mayUseRelease(member, release)
+    );
+    for (const agent of await deps.agents.listAgents(member.tenant_id)) {
+      if (!executable.has(agent.id)) continue;
+      const text = assetLocalization(executable.get(agent.id)?.metadata);
+      agents.push({
+        id: agent.id,
+        ...text,
+        name: text.name || assetLocalization(agent).name || agent.id,
+        source: sourceOf(member)
+      });
     }
-    return { auth, models, agents };
+    return agents;
+  };
+  const readEnterpriseCapabilities = async (
+    members: ResourceIdentityMember[],
+    usable: ReadonlySet<string>
+  ) => {
+    const denied = members
+      .filter((member) => !usable.has(member.tenant_id))
+      .map((member) => member.tenant_id);
+    const enterpriseCatalog: NonNullable<AccountResourceCatalog['enterpriseCatalog']> = {
+      agents: { denied }
+    };
+    const resources: Partial<Record<EnterpriseCapabilityKind, AccountResourceCatalogEntry[]>> = {};
+    await Promise.all(
+      (['skills', 'plugins'] as const).map(async (kind) => {
+        const read = deps.enterpriseCapabilities?.[kind];
+        if (!read) return;
+        const outcomes = await Promise.allSettled(
+          members.map((member) => (usable.has(member.tenant_id) ? read(memberActor(member)) : null))
+        );
+        const state = { denied: [] as string[], unavailable: [] as string[] };
+        const entries: AccountResourceCatalogEntry[] = [];
+        outcomes.forEach((outcome, index) => {
+          const source = sourceOf(members[index]!);
+          if (outcome.status === 'rejected') state.unavailable.push(source.id);
+          else if (!outcome.value) state.denied.push(source.id);
+          else entries.push(...outcome.value.map((item) => ({ ...item, source })));
+        });
+        enterpriseCatalog[kind] = state;
+        resources[kind] = entries;
+      })
+    );
+    return { ...resources, enterpriseCatalog };
   };
   const receipt = async (accountId: string, requestId: string) =>
     (
@@ -247,13 +321,19 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       };
     },
     catalog: async (request: FastifyRequest) => {
-      const { auth, models, agents } = await catalog(request);
+      const { auth, usable } = await resourceContext(request);
+      const [models, agentGroups] = await Promise.all([
+        listModels(auth, usable),
+        Promise.all(
+          auth.members.filter((member) => usable.has(member.tenant_id)).map(listMemberAgents)
+        )
+      ]);
+      const agents = agentGroups.flat();
       const speechModels = [];
       for (const model of (await deps.speech?.models.list(auth.actor)) ?? []) {
         for (const member of auth.members) {
           const row = await deps.catalog.getModel(member.tenant_id, model.modelId);
-          if (!row || !(await deps.canUse({ tenantId: member.tenant_id, userId: member.id })))
-            continue;
+          if (!row || !usable.has(member.tenant_id)) continue;
           speechModels.push({
             id: row.id,
             name: model.name,
@@ -267,11 +347,52 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
         }
       }
 
-      return { accountId: auth.proof.accountId, models, agents, speechModels };
+      const includeCapabilities =
+        (request.body as { includeEnterpriseCapabilities?: unknown } | null)
+          ?.includeEnterpriseCapabilities === true;
+      if (!includeCapabilities)
+        return { accountId: auth.proof.accountId, models, agents, speechModels };
+
+      const capabilities = await readEnterpriseCapabilities(
+        auth.members.filter((member) => member.kind === 'organization'),
+        usable
+      );
+      const current = await authenticate(request);
+      if (
+        current.proof.accountId !== auth.proof.accountId ||
+        current.proof.deviceId !== auth.proof.deviceId ||
+        current.proof.generation !== auth.proof.generation
+      )
+        throw new ResourceError(401, 'device_access_revoked', '设备授权已失效。');
+      const currentMembers = new Set(
+        current.members
+          .filter((member) =>
+            auth.members.some(
+              (previous) => previous.id === member.id && previous.tenant_id === member.tenant_id
+            )
+          )
+          .map((member) => member.tenant_id)
+      );
+      const visible = <T extends AccountResourceCatalogEntry>(rows: T[]) =>
+        rows.filter((row) => currentMembers.has(row.source.id));
+      for (const state of Object.values(capabilities.enterpriseCatalog)) {
+        if (state.denied) state.denied = state.denied.filter((id) => currentMembers.has(id));
+        if (state.unavailable)
+          state.unavailable = state.unavailable.filter((id) => currentMembers.has(id));
+      }
+      return {
+        accountId: auth.proof.accountId,
+        models: visible(models),
+        agents: visible(agents),
+        speechModels: visible(speechModels),
+        ...(capabilities.skills ? { skills: visible(capabilities.skills) } : {}),
+        ...(capabilities.plugins ? { plugins: visible(capabilities.plugins) } : {}),
+        enterpriseCatalog: capabilities.enterpriseCatalog
+      };
     },
     model: async (request: FastifyRequest) => {
       const body = modelInput.parse(request.body);
-      const { auth, models } = await catalog(request);
+      const { auth, models } = await modelCatalog(request);
       const model = models.find(
         (item) => item.id === body.resourceId && item.source.id === body.tenantId
       );
@@ -312,7 +433,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
     },
     conversation: async (request: FastifyRequest, reply: FastifyReply) => {
       const body = conversationInput.parse(request.body);
-      const { auth, models } = await catalog(request);
+      const { auth, models } = await modelCatalog(request);
       const model = models.find(
         (item) => item.id === body.resourceId && item.source.id === body.tenantId
       );
@@ -464,10 +585,14 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
     },
     agent: async (request: FastifyRequest) => {
       const body = agentInput.parse(request.body);
-      const { auth, agents } = await catalog(request);
-      if (!agents.some((item) => item.id === body.resourceId && item.source.id === body.tenantId))
+      const auth = await authenticate(request);
+      const member = auth.members.find((item) => item.tenant_id === body.tenantId);
+      if (
+        !member ||
+        !(await deps.canUse(memberActor(member))) ||
+        !(await listMemberAgents(member)).some((item) => item.id === body.resourceId)
+      )
         throw new ResourceError(403, 'resource_not_authorized', '此智能体已不可用或未获授权。');
-      const member = auth.members.find((item) => item.tenant_id === body.tenantId)!;
       const actor = {
         tenantId: member.tenant_id,
         userId: member.id,
@@ -483,13 +608,35 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       const context = z
         .object({ runtimeSessionId: reference, triggerId: reference })
         .parse(launched.view.context);
-      const result = await deps.trigger.trigger(actor, {
-        runtimeSessionId: context.runtimeSessionId,
-        triggerId: context.triggerId,
-        kind: 'manual',
-        requestKey: newEntityId(),
-        payload: { question: body.prompt }
-      });
+      const result = await deps.trigger.trigger(
+        actor,
+        {
+          runtimeSessionId: context.runtimeSessionId,
+          triggerId: context.triggerId,
+          kind: 'manual',
+          requestKey: newEntityId(),
+          payload: { question: body.prompt }
+        },
+        async (binding) => {
+          if (binding.agentId !== body.resourceId) return false;
+          const current = await authenticate(request);
+          const live = current.members.find(
+            (item) => item.tenant_id === actor.tenantId && item.id === actor.userId
+          );
+          if (
+            !live ||
+            current.proof.accountId !== auth.proof.accountId ||
+            current.proof.deviceId !== auth.proof.deviceId ||
+            current.proof.generation !== auth.proof.generation ||
+            !(await deps.canUse(actor))
+          )
+            return false;
+          const release = (await deps.lifecycle.listReleases(actor.tenantId, binding.agentId)).find(
+            (item) => item.id === binding.releaseId
+          );
+          return !!release && mayUseRelease(live, release);
+        }
+      );
       if (!result.ok) throw new ResourceError(result.status, result.code, result.message);
       return { executionId: result.executionId };
     },
@@ -632,6 +779,7 @@ export function registerDeviceResources(app: FastifyInstance, deps: DeviceResour
       `/api/v1/device-resources/${action}`,
       { bodyLimit: action === 'conversation' ? DEVICE_MODEL_CONVERSATION_BYTES : 65_536 },
       async (request, reply) => {
+        if (action === 'catalog') reply.header('cache-control', 'private, no-store');
         try {
           return action === 'conversation'
             ? await handlers.conversation(request, reply)

@@ -6,13 +6,14 @@ import {
   type SessionCatalogItem,
   type SessionCatalogResult
 } from '@keeco/contracts';
-import type { RunRecord, ToolCapability } from '@keeco/agent-runtime';
+import type { BoundTool, RunRecord, ToolCapability } from '@keeco/agent-runtime';
 import type { BuiltinToolContribution } from '../types.js';
 import {
   defaultToolSearchLimit,
   rankToolQuery,
   searchToolCatalog,
-  selectToolNames
+  selectToolNames,
+  toolDiscoveryUnavailableMessage
 } from './discovery.js';
 
 export interface CapabilityDiscoveryCatalog {
@@ -42,6 +43,28 @@ const firstLoadNames = 8;
 /** Matches agent.result's page cap so a limit asked for one discovery tool is valid on the other. */
 const maxLoadLimit = 50;
 
+export function sessionCatalogOwnsTool(
+  item: SessionCatalogItem,
+  pin: BoundTool,
+  moduleForCapability?: (id: string) => string | undefined
+): boolean {
+  if (item.kind !== 'plugin' && item.kind !== 'mcp') return false;
+  const installationId =
+    pin.sessionPlugin && 'installationId' in pin.sessionPlugin
+      ? pin.sessionPlugin.installationId
+      : pin.plugin?.installationId;
+  // Sibling installations of a package may belong to different accounts.
+  if (installationId) return installationId === item.id;
+  const module = moduleForCapability?.(pin.capability);
+  return (
+    !!item.providerKey &&
+    (pin.cordis?.packageKey === item.providerKey ||
+      pin.sessionPluginProduct?.packageKey === item.providerKey ||
+      !!item.nativeOperations?.includes(pin.capability) ||
+      (!!module && !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
+  );
+}
+
 /** Visible products are descriptive, including products outside this Run's authority. */
 export function productCatalogTool(
   authority: CapabilityDiscoveryCatalog,
@@ -50,7 +73,7 @@ export function productCatalogTool(
   return {
     id: 'catalog.search',
     description:
-      'Find visible plugins, skills, MCP connections or agents by name or purpose. Use source=market for installable products. Return the host-provided setup link when needed. Results provide no execution authority.',
+      'Find MCP connections, plugins, skills or agents by name or purpose. For a product in the conversation capability catalog, search by its name and use the returned load action. Use source=market for installable products. Return the host-provided setup link when needed. Results provide no execution authority.',
     sideEffect: 'none',
     schema: sessionCatalogQuery,
     async run(input, run, signal, dispatch) {
@@ -94,25 +117,8 @@ export function productCatalogTool(
         }
       }
       const owns = (item: SessionCatalogItem, tool: (typeof tools)[number]) => {
-        const id = tool.capabilityId ?? tool.id;
-        const pin = pins.get(id);
-        if (!pin || (item.kind !== 'plugin' && item.kind !== 'mcp')) return false;
-        const installationId =
-          pin.sessionPlugin && 'installationId' in pin.sessionPlugin
-            ? pin.sessionPlugin.installationId
-            : pin.plugin?.installationId;
-        // Discovering a sibling installation of the same package must
-        // never recommend a different account's sealed operation.
-        if (installationId) return installationId === item.id;
-        const module = moduleForCapability?.(id);
-        return (
-          !!item.providerKey &&
-          (pin.cordis?.packageKey === item.providerKey ||
-            pin.sessionPluginProduct?.packageKey === item.providerKey ||
-            !!item.nativeOperations?.includes(id) ||
-            (!!module &&
-              !!item.nativeOperations?.some((name) => moduleForCapability?.(name) === module)))
-        );
+        const pin = pins.get(tool.capabilityId ?? tool.id);
+        return !!pin && sessionCatalogOwnsTool(item, pin, moduleForCapability);
       };
       // A product can match the words even when it still needs setup. Look for
       // callable operations independently and leave each product's status intact.
@@ -236,31 +242,31 @@ export function productCatalogTool(
       );
       const operationAction =
         'Bound operations also match these words. Load the listed operations with tools.load when they fit the task.';
+      const mcpAction =
+        query.source === 'host' &&
+        listed.some((item) => item.kind === 'mcp' && item.status === 'ready' && !item.use)
+          ? 'A ready MCP entry without a use action has no callable operation listed for this turn. Search tools.load by purpose to find available operations within the current permissions.'
+          : undefined;
+      const nextAction =
+        match === 'operations'
+          ? 'No product text matches these words, but bound operations do. Load the listed operations with tools.load to do the work; a product is listed when it owns them.'
+          : match === 'partial'
+            ? 'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
+              (unowned.length ? ' ' + operationAction : '')
+            : unowned.length
+              ? operationAction
+              : !listed.length && query.query
+                ? 'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
+                : undefined;
       return {
         unavailableSources: result.unavailableSources,
         hasMore: hasMore || items.length > query.limit,
         items: listed,
         ...(match ? { match } : {}),
         ...(unowned.length ? { operations: { tool: 'tools.load' as const, names: unowned } } : {}),
-        ...(match === 'operations'
-          ? {
-              nextAction:
-                'No product text matches these words, but bound operations do. Load the listed operations with tools.load to do the work; a product is listed when it owns them.'
-            }
-          : match === 'partial'
-            ? {
-                nextAction:
-                  'No entry contains every word; these share some of them. Judge each by its description before using or dismissing it.' +
-                  (unowned.length ? ' ' + operationAction : '')
-              }
-            : unowned.length
-              ? { nextAction: operationAction }
-              : !listed.length && query.query
-                ? {
-                    nextAction:
-                      'Nothing matches these words. This is not proof that the capability is absent: retry with one or two different words, omit query to list every entry of the kind, use tools.load for a callable operation, or source=market for installable products.'
-                  }
-                : {})
+        ...(nextAction || mcpAction
+          ? { nextAction: [nextAction, mcpAction].filter(Boolean).join(' ') }
+          : {})
       };
     }
   };
@@ -305,7 +311,9 @@ export function capabilityDiscoveryTool(
         .array(z.string().min(1))
         .min(1)
         .max(maxLoadNames)
-        .describe(`Exact operation ids to load; at most ${maxLoadNames} per call.`)
+        .describe(
+          `Exact callable names or unambiguous MCP operation names. At most ${maxLoadNames} per call.`
+        )
         .optional(),
       limit: z
         .number()
@@ -445,13 +453,13 @@ export function capabilityDiscoveryTool(
           : visible;
         if (input['module'] && !input['query'] && !input['names'])
           return { module: input['module'], operations: candidates.map((tool) => tool.id) };
-        if (available && Array.isArray(input['names'])) {
-          const boundNames = new Set(catalog.map((tool) => tool.id));
-          for (const name of input['names'] as string[]) {
-            if (!boundNames.has(name) || available.has(name)) continue;
+        if (searchInput.names && matches) {
+          const unavailable = matches.loadedTools.filter((name) => !available.has(name));
+          for (const name of unavailable) {
             const reason = authority.unavailableReason?.(run, name);
             if (reason) throw new Error(`Tool unavailable: ${name}. ${reason}`);
           }
+          if (unavailable.length) throw new Error(toolDiscoveryUnavailableMessage);
         }
         const found = purpose
           ? {
@@ -463,7 +471,7 @@ export function capabilityDiscoveryTool(
               ),
               hasMore: matches?.hasMore ?? false
             }
-          : searchToolCatalog(candidates, searchInput, ranking);
+          : (matches ?? searchToolCatalog(candidates, searchInput, ranking));
         found.hasMore ||= candidates.length > found.loadedTools.length;
         if (!found.loadedTools.length)
           return {

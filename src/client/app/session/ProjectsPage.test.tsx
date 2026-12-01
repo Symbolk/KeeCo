@@ -1,7 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { Activity } from 'react';
+import { Link, MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectView } from '@keeco/contracts';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
+import { ApiError } from '@keeco/shared/api/errors';
 import { renderWithApplicationUI } from '../test/applicationUI';
 import ProjectsPage from './ProjectsPage';
 
@@ -60,14 +63,86 @@ function Location() {
   const location = useLocation();
   return <output aria-label="地址">{location.pathname + location.search}</output>;
 }
+function ProjectsSurface() {
+  const { key, pathname } = useLocation();
+  const active = pathname === '/projects';
+  return (
+    <div hidden={!active}>
+      <Activity mode={active ? 'visible' : 'hidden'}>
+        <PageErrorBoundary resetKey={key}>
+          <ProjectsPage />
+        </PageErrorBoundary>
+      </Activity>
+    </div>
+  );
+}
 function mount(entry = '/projects') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
-      <ProjectsPage />
+      <Link to="/">主页</Link>
+      <Link to={entry}>项目导航</Link>
+      <ProjectsSurface />
       <Location />
     </MemoryRouter>
   );
 }
+
+it('keeps project controls during the first read and keeps rows on return until access is denied', async () => {
+  let finishInitial!: () => void;
+  const firstRead = new Promise<void>((resolve) => {
+    finishInitial = resolve;
+  });
+  api.list.mockImplementationOnce(async () => {
+    await firstRead;
+    return { available: true, projects };
+  });
+  mount('/projects?status=active&q=项目+0');
+  expect(screen.getByRole('heading', { name: '项目' })).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: '搜索项目' }).value).toBe('项目 0');
+  expect(screen.getByText('正在读取项目…')).toBeTruthy();
+
+  await act(async () => finishInitial());
+  const row = screen.getByRole('link', { name: '项目 0 的会话' });
+  fireEvent.click(screen.getByRole('link', { name: '主页' }));
+  let rejectRefresh!: (error: Error) => void;
+  api.list.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      rejectRefresh = reject;
+    })
+  );
+  fireEvent.click(screen.getByRole('link', { name: '项目导航' }));
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('link', { name: '项目 0 的会话' })).toBe(row);
+  expect(screen.getByRole('button', { name: '进行中', pressed: true })).toBeTruthy();
+
+  rejectRefresh(new ApiError(403, '项目访问权限已失效'));
+  expect((await screen.findByRole('alert')).textContent).toContain('项目访问权限已失效');
+  expect(screen.queryByRole('link', { name: '项目 0 的会话' })).toBeNull();
+});
+
+it('keeps the project heading and tab bar visible while opening project memory', async () => {
+  let finishRead!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishRead = resolve;
+  });
+  api.memory.mockImplementationOnce(async () => {
+    await pending;
+    return { memory: { text: '# 项目约定' }, enabled: true, revision: 1, updatedAt: null };
+  });
+  mount('/projects?project=project-0&tab=sessions');
+  await screen.findByRole('link', { name: /项目讨论/ });
+  const tabs = screen.getByRole('tablist', { name: '项目详情' });
+  const memory = screen.getByRole('tab', { name: '记忆' });
+  fireEvent.click(memory);
+  await waitFor(() => expect(api.memory).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole('tablist', { name: '项目详情' })).toBe(tabs);
+  expect(screen.getByRole('tab', { name: '记忆', selected: true })).toBe(memory);
+  expect(screen.getByRole('heading', { name: '项目 0' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '全部项目' })).toBeTruthy();
+
+  finishRead();
+  expect(await screen.findByRole('heading', { name: '项目约定' })).toBeTruthy();
+});
 
 it('lists every project including archived projects and uses its authoritative scope for memory', async () => {
   mount();

@@ -19,6 +19,7 @@ import { storeItemOrigin } from '@keeco/plugin-platform/resources';
 import type { PluginResourceRequestPrincipal } from './plugin-resources.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
+import { isShippedLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 
 export interface InstalledCatalogOptions {
   /** Host-authenticated discovery only; skill use keeps its live installation checks. */
@@ -26,6 +27,7 @@ export interface InstalledCatalogOptions {
   standard?: StandardPluginService | null;
   workspaceId?: string;
   service: SkillService | null;
+  memoryGuide?: (actor: Actor, service: SkillService) => Promise<InstalledSkillEntry | null>;
   standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   hostBundles?: StandardPluginRoutesOptions['hostBundles'];
   skillOrigins?: (
@@ -45,7 +47,8 @@ function packageText(text: string | Record<string, string | undefined> | undefin
 async function standardEntries(
   options: InstalledCatalogOptions,
   actor: Actor,
-  principalOwner: PluginResourceRequestPrincipal | null
+  principalOwner: PluginResourceRequestPrincipal | null,
+  memoryGuide: InstalledSkillEntry | null
 ) {
   if (!options.standard || !options.service) return [];
   const service = options.service;
@@ -102,6 +105,13 @@ async function standardEntries(
       ['active', 'partially_active'].includes(installation.observedState) &&
       control.phase === 'idle';
     for (const member of members) {
+      if (
+        memoryGuide?.source.kind === 'builtin' &&
+        revision.packageKey === memoryGuide.source.packageKey &&
+        isShippedLinkeeMemDigest(revision.digest) &&
+        member.component?.id === memoryGuide.source.memberKey
+      )
+        continue;
       const text = assetLocalization({
         name: packageText(member.name),
         description: packageText(member.summary)
@@ -287,7 +297,10 @@ async function communityEntries(options: InstalledCatalogOptions, actor: Actor) 
       entry.versions.some((v) => v.selections[0]?.revisionId === revision.id)
     )
       continue;
-    const version = single(skill.id, revision.id, record.actualVersion ?? revision.id);
+    const version = {
+      ...single(skill.id, revision.id, record.actualVersion ?? revision.id),
+      acquisitionId: record.id
+    };
     if (revision.id === skill.latestRevisionId) entry.versions.unshift(version);
     else entry.versions.push(version);
   }
@@ -333,19 +346,29 @@ export async function installedSkillCatalog(
   principal: PluginResourceRequestPrincipal | null,
   canReadPlugins: boolean
 ): Promise<InstalledSkillCatalog> {
-  const sources = ['standard', 'published', 'community', 'imported'] as const;
+  const guide =
+    canReadPlugins && options.service && options.memoryGuide
+      ? options.memoryGuide(actor, options.service)
+      : Promise.resolve(null);
+  const sources = ['standard', 'published', 'community', 'imported', 'builtin'] as const;
   const results = await Promise.allSettled([
-    canReadPlugins ? standardEntries(options, actor, principal) : [],
+    canReadPlugins
+      ? guide.catch(() => null).then((entry) => standardEntries(options, actor, principal, entry))
+      : [],
     publishedEntries(options, principal),
     communityEntries(options, actor),
-    importedEntries(options, actor)
+    importedEntries(options, actor),
+    guide.then((entry) => (entry ? [entry] : []))
   ]);
   const catalog: InstalledSkillCatalog = { data: [], unavailable: [] };
   for (const [index, result] of results.entries()) {
     if (result.status === 'fulfilled') catalog.data.push(...result.value);
     else catalog.unavailable.push(sources[index]!);
   }
-  if (catalog.unavailable.length === sources.length)
+  if (
+    !catalog.data.length &&
+    sources.slice(0, -1).every((source) => catalog.unavailable.includes(source))
+  )
     throw new SkillError('skill_unavailable', 'Installed skill catalog unavailable.');
   return catalog;
 }

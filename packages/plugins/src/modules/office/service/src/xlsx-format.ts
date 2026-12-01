@@ -611,6 +611,19 @@ function text(element: XmlElement): string {
   return result;
 }
 
+function cellStringText(container: XmlElement): string {
+  let value = '';
+  for (const node of container.children) {
+    if (node.kind !== 'element' || node.ns !== SHEET) continue;
+    if (node.localName === 't') value += text(node);
+    else if (node.localName === 'r') {
+      const runText = child(node, 't');
+      if (runText) value += text(runText);
+    }
+  }
+  return value;
+}
+
 function cellPosition(value: string): { row: number; column: number } | null {
   const match = /^([A-Za-z]{1,3})([1-9][0-9]{0,6})$/.exec(value);
   if (!match) return null;
@@ -773,13 +786,7 @@ function sharedStrings(archive: OoxmlPackage): string[] {
     throw new OfficeError('packageInvalid', 'Shared strings root is invalid.');
   const items = directChildren(root, SHEET, 'si');
   assertDocumentResources(items.length * 128, 'Excel 索引读取');
-  return items.map((item) => {
-    let value = '';
-    walkElements(item, (element) => {
-      if (element.ns === SHEET && element.localName === 't') value += text(element);
-    });
-    return value;
-  });
+  return items.map(cellStringText);
 }
 
 function color(element: XmlElement | undefined): string | undefined {
@@ -1002,12 +1009,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
           throw new OfficeError('packageInvalid', 'Shared string index is invalid.');
         value = strings[index]!;
       } else if (type === 'inlineStr') {
-        value = '';
         const inline = child(cell, 'is');
-        if (inline)
-          walkElements(inline, (element) => {
-            if (element.ns === SHEET && element.localName === 't') value += text(element);
-          });
+        value = inline ? cellStringText(inline) : '';
       } else if (type === 'b')
         value = rawValue === '1' ? 'TRUE' : rawValue === '0' ? 'FALSE' : rawValue;
       else if (!['n', 'str', 'e', 'd'].includes(type))

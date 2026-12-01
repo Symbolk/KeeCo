@@ -269,12 +269,12 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       ).rows[0]
     );
   }
-  async findLiveBlob(digest: string): Promise<string | null> {
+  async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     return (
       ((
         await this.database.query(
-          "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
-          [digest]
+          "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key > ? ORDER BY blob_key LIMIT 1",
+          [digest, afterKey]
         )
       ).rows[0]?.['blob_key'] as string | undefined) ?? null
     );

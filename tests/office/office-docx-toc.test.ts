@@ -154,3 +154,72 @@ it('excludes headings inside table cells, like Word', () => {
   // Only the two body headings get bookmarks; the table-cell heading does not.
   expect(names).toEqual(['_Toc_1', '_Toc_2']);
 });
+
+it('rebuilds the entries in place after headings change', () => {
+  const inserted = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  // Add a heading after the TOC and rename nothing: update must pick it up.
+  const grown = engine.apply(inserted, [
+    { type: 'insertParagraph', text: '第二节', style: 'Heading 2' }
+  ]).document;
+  const updated = engine.apply(grown, [{ type: 'updateTableOfContents' }]).document;
+  const blocks = engine.inspect(updated).metadata.blocks as Block[];
+  const entries = blocks.filter((b) => b.runs?.some((run) => run.link?.startsWith('#')));
+  expect(entries.map((b) => b.text)).toEqual(['第一章', '第一节', '第二节']);
+  // The TOC stays where it was: the entries still sit between the body text
+  // and the appended heading, not after it.
+  const order = blocks.map((b) => b.text);
+  const entryIndexes = blocks
+    .map((block, index) => (block.runs?.some((run) => run.link?.startsWith('#')) ? index : -1))
+    .filter((index) => index >= 0);
+  expect(entryIndexes).toEqual([entryIndexes[0], entryIndexes[0]! + 1, entryIndexes[0]! + 2]);
+  const headingIndex = blocks.findIndex(
+    (block) => block.text === '第二节' && !block.runs?.some((run) => run.link)
+  );
+  expect(headingIndex).toBeGreaterThan(entryIndexes.at(-1)!);
+  // Exactly one entry paragraph per heading remains (no duplicate stack).
+  expect(order.filter((text) => text === '第一章')).toHaveLength(2);
+});
+
+it('update is idempotent and reuses heading bookmarks', () => {
+  const inserted = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  const once = engine.apply(inserted, [{ type: 'updateTableOfContents' }]).document;
+  const twice = engine.apply(once, [{ type: 'updateTableOfContents' }]).document;
+  const names = (content: Uint8Array) =>
+    [...documentXml(content).matchAll(/w:name="([^"]+)"/g)].map((m) => m[1]);
+  expect(names(twice)).toEqual(names(once));
+  const blocks = engine.inspect(twice).metadata.blocks as Block[];
+  expect(
+    blocks.filter((b) => b.runs?.some((run) => run.link?.startsWith('#'))).map((b) => b.text)
+  ).toEqual(['第一章', '第一节']);
+});
+
+it('update drops an entry whose heading was removed', () => {
+  const inserted = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  const blocks = engine.inspect(inserted).metadata.blocks as Block[];
+  const second = blocks.find((b) => b.text === '第一节')!;
+  const pruned = engine.apply(inserted, [
+    { type: 'deleteParagraph', blockId: second.blockId }
+  ]).document;
+  const updated = engine.apply(pruned, [{ type: 'updateTableOfContents' }]).document;
+  const entries = (engine.inspect(updated).metadata.blocks as Block[]).filter((b) =>
+    b.runs?.some((run) => run.link?.startsWith('#'))
+  );
+  expect(entries.map((b) => b.text)).toEqual(['第一章']);
+});
+
+it('rejects an update when no table of contents exists', () => {
+  expect(() => engine.apply(headingsDoc(), [{ type: 'updateTableOfContents' }])).toThrow(
+    /no table of contents/i
+  );
+  const plain = engine.apply(engine.create('空白', 'blank').document, [
+    { type: 'insertParagraph', text: '只有正文' }
+  ]).document;
+  expect(() => engine.apply(plain, [{ type: 'updateTableOfContents' }])).toThrow(/no headings/i);
+});
+
+it('validates the update command shape', () => {
+  const document = engine.apply(headingsDoc(), [{ type: 'insertTableOfContents' }]).document;
+  expect(() =>
+    engine.apply(document, [{ type: 'updateTableOfContents', afterBlockId: 'p1' }])
+  ).toThrow(/takes no other fields/i);
+});

@@ -16,6 +16,7 @@
 .library-experience article {
   align-content: start;
   justify-items: start;
+  max-inline-size: 72ch;
   overflow-wrap: anywhere;
 }
 .library-experience :is(h2, h3, p, dl, dd, ul),
@@ -25,12 +26,10 @@
 .library-experience article > h3 {
   margin-top: var(--keeco-space-3);
 }
-.library-experience article p,
-.library-experience-form pre {
+.library-experience article p {
   white-space: pre-wrap;
-}
-.library-experience-form pre {
-  overflow-wrap: anywhere;
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
 }
 .library-experience-actions {
   display: flex;
@@ -38,10 +37,6 @@
   gap: var(--keeco-space-2);
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-.library-experience-list span {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-label);
 }
 .library-experience-list {
   list-style: none;
@@ -52,13 +47,4 @@
 }
 .library-experience article > h2 {
   font-size: var(--keeco-font-title);
-}
-.library-experience article :is(ol, ul) {
-  padding-inline-start: var(--keeco-space-5);
-}
-.library-experience article ol {
-  list-style-type: decimal;
-}
-.library-experience article ul {
-  list-style-type: disc;
 }

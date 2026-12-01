@@ -7,7 +7,6 @@ import { MemoryManagementDialog } from './MemoryManagementDialog';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
-  BookOpen,
   Boxes,
   Check,
   ChevronRight,
@@ -54,13 +53,7 @@ const areas = [
     description: '从一个实体出发，查看相关实体与关系。',
     icon: Network
   },
-  { key: 'experiences', name: '经验', description: '回看任务中的做法和结果。', icon: Layers3 },
-  {
-    key: 'skills',
-    name: '沉淀的技能',
-    description: '查阅从经验整理出的可复用步骤。',
-    icon: BookOpen
-  }
+  { key: 'experiences', name: '经验', description: '回看任务中的做法和结果。', icon: Layers3 }
 ] satisfies { key: LibrarySection; name: string; description: string; icon: typeof Database }[];
 
 const states = {

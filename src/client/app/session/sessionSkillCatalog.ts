@@ -89,7 +89,7 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
   return {
     skills,
     unavailable:
-      catalog.unavailable.length > 1 || missing === 'imported'
+      catalog.unavailable.length > 1 || missing === 'imported' || missing === 'builtin'
         ? ('partial' as const)
         : (missing ?? null)
   };

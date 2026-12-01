@@ -140,6 +140,38 @@ it('persists acknowledged blocks, rejects corrupt/replayed-different blocks and 
     done.receipt?.artifactId
   );
 });
+it('keeps a verified incoming copy when the previous artifact generation is missing', async () => {
+  const f = await fixture();
+  const { transfers, artifacts } = f.owner;
+  const { tenantId, createdBy, name, mediaType } = f.input.descriptor;
+  const upload = () =>
+    artifacts.put({
+      tenantId,
+      createdBy,
+      name,
+      mediaType,
+      content: (async function* () {
+        yield f.bytes;
+      })()
+    });
+  const prior = await upload();
+  await rm(join(f.dir, 'objects', prior.record.blobKey!));
+
+  const transfer = await f.prepare();
+  await f.fill(transfer.id);
+  const done = await transfers.commit(transfer.ownerId, transfer.id, async () => {});
+  expect(done.state).toBe('committed');
+  await expect(readFile(join(f.dir, 'staging', transfer.id, '0'))).rejects.toMatchObject({
+    code: 'ENOENT'
+  });
+  const { record, stream } = await artifacts.open(tenantId, done.receipt!.artifactId);
+  const received: Uint8Array[] = [];
+  for await (const chunk of stream) received.push(chunk);
+  expect(Buffer.concat(received)).toEqual(f.bytes);
+  expect((await upload()).record.blobKey).toBe(record.blobKey);
+  expect((await artifacts.reconcile({ verifyDigest: true })).repointed).toBe(1);
+  expect((await artifacts.get(tenantId, prior.record.id)).blobKey).toBe(record.blobKey);
+});
 it('reserves bounded space, preserves idempotency and keeps staged bytes unavailable to artifact readers', async () => {
   const f = await fixture();
   f.space(0);

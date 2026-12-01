@@ -96,11 +96,27 @@ export function bindMcpTools(
       registrations.delete(name);
     }
     for (const [name, variant] of selected) {
-      if (variant && !registrations.has(name))
-        registrations.set(name, {
-          identity: variant.identity,
-          release: tools.register(variant.definition)
-        });
+      if (!variant || registrations.has(name)) continue;
+      const { definition } = variant;
+      const product = binding?.tools.find(
+        (tool) => tool.capability === definition.executionPin?.capability
+      )?.sessionPluginProduct;
+      registrations.set(name, {
+        identity: variant.identity,
+        release: tools.register(
+          product?.name && product.name !== product.packageKey
+            ? {
+                ...definition,
+                description: [
+                  definition.description,
+                  `MCP service: ${JSON.stringify(product.name)}`
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              }
+            : definition
+        )
+      });
     }
   };
   refresh();

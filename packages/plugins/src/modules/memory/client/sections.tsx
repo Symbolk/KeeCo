@@ -8,8 +8,7 @@ export const librarySections = [
   { value: 'graph', label: '关系图谱', search: '搜索实体' },
   { value: 'memories', label: '记忆', search: '搜索记忆正文' },
   { value: 'passages', label: '文档', search: '搜索文档片段' },
-  { value: 'experiences', label: '经验', search: '' },
-  { value: 'skills', label: '技能', search: '' }
+  { value: 'experiences', label: '经验', search: '' }
 ] as const;
 
 export const scopedMemorySections = [

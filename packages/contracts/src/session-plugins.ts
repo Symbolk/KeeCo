@@ -95,6 +95,7 @@ export const sessionPluginLifecycleSchema = z.strictObject({
   installationId: z.string().min(1),
   controlVersion: z.number().int().positive(),
   packageVersion: z.string().optional(),
+  catalogKind: z.literal('mcp').optional(),
   /** The plugin's public identity, as the run bound it: its icon and publisher. */
   product: sessionPluginProductSchema.optional(),
   /** Services the plugin declared, each whether it was available at this checkpoint. */

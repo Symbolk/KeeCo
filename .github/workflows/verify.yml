@@ -82,7 +82,7 @@ jobs:
           path: .local/ci/build/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
           compression-level: 0
       - name: Discover every test suite and check shard coverage
         env:
@@ -96,7 +96,7 @@ jobs:
           path: .local/ci/plan/plan.json
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
   local-sqlite:
     needs: [scope, prepare]
     if: needs.scope.outputs.local-sqlite == 'true'
@@ -135,7 +135,7 @@ jobs:
           path: .local/ci/reports/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
   source-checks:
     needs: [scope, prepare]
     if: needs.scope.outputs.source-checks == 'true'
@@ -323,6 +323,9 @@ jobs:
   verify:
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
     needs:
       - scope
       - prepare
@@ -362,6 +365,13 @@ jobs:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
         run: node scripts/ci/verify.mjs
+      - name: Release this run's build storage after the green gate
+        if: needs.scope.outputs.prepare == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_ARTIFACT_ID: ${{ needs.prepare.outputs.build-id }}
+          PLAN_ARTIFACT_ID: ${{ needs.prepare.outputs.plan-id }}
+        run: node scripts/ci/release-build-storage.mjs
   external-content-scanner:
     needs: [scope, prepare]
     if: needs.scope.outputs.external-content-scanner == 'true'

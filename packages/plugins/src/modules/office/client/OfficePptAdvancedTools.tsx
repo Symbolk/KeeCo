@@ -160,6 +160,16 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  zoom,
+  onZoom,
+  snap,
+  onToggleSnap,
+  ruler,
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -188,6 +198,21 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -345,6 +370,16 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                zoom={zoom}
+                onZoom={onZoom}
+                snap={snap}
+                onToggleSnap={onToggleSnap}
+                ruler={ruler}
+                onToggleRuler={onToggleRuler}
+                guides={guides}
+                onToggleGuides={onToggleGuides}
+                grid={grid}
+                onToggleGrid={onToggleGrid}
               />
             ) : null}
           </OfficeToolbarTabs>

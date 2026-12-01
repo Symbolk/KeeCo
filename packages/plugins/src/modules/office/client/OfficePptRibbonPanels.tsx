@@ -116,7 +116,9 @@ export function OfficePptRibbonPanels({
   presentDisabled,
   onPresent,
   notesOpen,
-  onNotes
+  onNotes,
+  snap,
+  onToggleSnap
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -134,6 +136,9 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -291,7 +296,15 @@ export function OfficePptRibbonPanels({
           </div>
           <div className="office-ppt-two-row">
             <PendingCheck label={interfaceCopy('网格线')} />
-            <PendingCheck label={interfaceCopy('智能吸附')} />
+            {onToggleSnap ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(snap)} onChange={onToggleSnap}>
+                  {interfaceCopy('智能吸附')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('智能吸附')} />
+            )}
           </div>
           <Button type="text" aria-pressed={notesOpen} onClick={onNotes}>
             <MessageSquareText size={18} />

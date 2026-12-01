@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  snap,
+  onToggleSnap,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -188,6 +190,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -345,6 +350,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                snap={snap}
+                onToggleSnap={onToggleSnap}
               />
             ) : null}
           </OfficeToolbarTabs>

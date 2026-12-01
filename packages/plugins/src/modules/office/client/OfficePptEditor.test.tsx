@@ -1972,6 +1972,35 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
+it('snaps a dragged object onto the slide centre line when 智能吸附 is on', async () => {
+  canvas();
+  // Default inspect page is 9144000 EMU wide (10in), centred at 4572000.
+  render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '智能吸附' }));
+
+  const item = elements[1]!;
+  const node = screen.getByRole('button', { name: '选择 说明' });
+  capture(node);
+  const pageWidthEmu = 9144000;
+  const stageWidth = 960;
+  // Aim the box centre 0.05in short of the slide centre: inside the snap band.
+  const desiredCentre = pageWidthEmu / 2 - 47625;
+  const dxEmu = desiredCentre - (item.xEmu! + item.cxEmu! / 2);
+  const startX = 200;
+  const targetX = startX + (dxEmu * stageWidth) / pageWidthEmu;
+  pointer(node, 'pointerdown', startX, 200);
+  pointer(node, 'pointermove', targetX, 200);
+  pointer(node, 'pointerup', targetX, 200);
+
+  const moved = vi
+    .mocked(session.apply)
+    .mock.calls.at(-1)![1]
+    .find((command) => command.elementId === item.elementId) as unknown as { xEmu: number };
+  expect(moved.xEmu + item.cxEmu! / 2).toBe(pageWidthEmu / 2);
+});
+
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {
   render(workspace());
   fireEvent.click(object('说明'));

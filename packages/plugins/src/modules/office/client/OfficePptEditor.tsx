@@ -160,6 +160,28 @@ const geometry = (element: OfficeElement): Bounds => ({
   cxEmu: element.cxEmu ?? 0,
   cyEmu: element.cyEmu ?? 0
 });
+/** Nudge a drag delta so the moved box's edges or centre land on the slide
+ * centre lines. Only the delta changes; the drag stays free everywhere else. */
+function snapDelta(
+  start: Bounds,
+  dx: number,
+  dy: number,
+  pageWidth: number,
+  pageHeight: number
+): { dx: number; dy: number } {
+  const snapAxis = (value: number, size: number, extent: number, delta: number) => {
+    const centre = extent / 2;
+    const candidates = [0, centre - size / 2, extent - size];
+    const moved = value + delta;
+    for (const candidate of candidates)
+      if (Math.abs(moved - candidate) <= SNAP_EMU) return candidate - value;
+    return delta;
+  };
+  return {
+    dx: snapAxis(start.xEmu, start.cxEmu, pageWidth, dx),
+    dy: snapAxis(start.yEmu, start.cyEmu, pageHeight, dy)
+  };
+}
 function composeSlideSvg(
   svg: string,
   elements: OfficeElement[],
@@ -377,6 +399,11 @@ const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
+// Snapping is a drawing aid: it nudges drags onto the slide centre lines and
+// never changes what the file records beyond the final position the user drops.
+const pptViewSchema = z.object({ snap: z.boolean().optional() });
+const emptyPptView: z.infer<typeof pptViewSchema> = {};
+const SNAP_EMU = 95_250; // 0.1 in — the same step the arrow keys use.
 
 export function OfficePptEditor({
   session,
@@ -410,6 +437,13 @@ export function OfficePptEditor({
     emptySelectedObjects,
     selectedObjectsSchema
   );
+  const [pptView, setPptView] = useOfficeViewState(
+    session.document?.documentId,
+    'ppt-view',
+    emptyPptView,
+    pptViewSchema
+  );
+  const snapEnabled = pptView.snap === true;
   const active = useContext(OfficeViewActive);
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
@@ -1995,6 +2029,8 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        snap={snapEnabled}
+        onToggleSnap={() => setPptView((current) => ({ ...current, snap: current.snap !== true }))}
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
@@ -2508,12 +2544,23 @@ export function OfficePptEditor({
                         )
                           return;
                         moving.moved = true;
-                        const dx = Math.round(
+                        const raw = {
+                          dx: Math.round(
                             ((event.clientX - moving.x) * moving.pageWidth) / moving.stageWidth
                           ),
-                          dy = Math.round(
+                          dy: Math.round(
                             ((event.clientY - moving.y) * moving.pageHeight) / moving.stageHeight
-                          );
+                          )
+                        };
+                        const { dx, dy } = snapEnabled
+                          ? snapDelta(
+                              moving.start,
+                              raw.dx,
+                              raw.dy,
+                              moving.pageWidth,
+                              moving.pageHeight
+                            )
+                          : raw;
                         moving.current = {
                           ...moving.start,
                           xEmu: moving.start.xEmu + dx,
@@ -2536,16 +2583,28 @@ export function OfficePptEditor({
                         const moving = drag.current;
                         if (moving?.id !== item.elementId || moving.pointerId !== event.pointerId)
                           return;
-                        const dx = moving.stageWidth
-                          ? Math.round(
-                              ((event.clientX - moving.x) * moving.pageWidth) / moving.stageWidth
+                        const raw = {
+                          dx: moving.stageWidth
+                            ? Math.round(
+                                ((event.clientX - moving.x) * moving.pageWidth) / moving.stageWidth
+                              )
+                            : 0,
+                          dy: moving.stageHeight
+                            ? Math.round(
+                                ((event.clientY - moving.y) * moving.pageHeight) /
+                                  moving.stageHeight
+                              )
+                            : 0
+                        };
+                        const { dx, dy } = snapEnabled
+                          ? snapDelta(
+                              moving.start,
+                              raw.dx,
+                              raw.dy,
+                              moving.pageWidth,
+                              moving.pageHeight
                             )
-                          : 0;
-                        const dy = moving.stageHeight
-                          ? Math.round(
-                              ((event.clientY - moving.y) * moving.pageHeight) / moving.stageHeight
-                            )
-                          : 0;
+                          : raw;
                         if (
                           moving.context === gestureContext &&
                           (moving.moved ||

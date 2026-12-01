@@ -82,6 +82,10 @@ export function OfficeSheetTools({
   onZoom,
   gridlines,
   onToggleGridlines,
+  dark,
+  onToggleDark,
+  invert,
+  onToggleInvert,
   cellStyleAction,
   formatPainterAction,
   findAction
@@ -102,6 +106,12 @@ export function OfficeSheetTools({
   onZoom?: (zoom: number) => void;
   gridlines?: boolean;
   onToggleGridlines?: () => void;
+  /** Whether the sheet chrome uses a dark palette; explicit cell fills stay. */
+  dark?: boolean;
+  onToggleDark?: () => void;
+  /** Whether cell fills/ink are inverted in dark mode; the file keeps its colours. */
+  invert?: boolean;
+  onToggleInvert?: () => void;
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
   findAction?: ReactNode;
@@ -807,7 +817,7 @@ export function OfficeSheetTools({
                   selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom },
-                  { gridlines, onToggleGridlines },
+                  { gridlines, onToggleGridlines, dark, onToggleDark, invert, onToggleInvert },
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),

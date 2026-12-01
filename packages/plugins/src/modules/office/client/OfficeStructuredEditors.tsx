@@ -20,6 +20,7 @@ import {
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
@@ -216,6 +217,12 @@ const sheetReadingSchema = z.object({
   zoom: z.number().min(25).max(400).optional(),
   // Gridlines are a reading preference; hiding them must not touch the file.
   gridlines: z.boolean().optional(),
+  // Dark sheet chrome is a reading preference; explicit cell fills keep their
+  // own colours, so the saved workbook is never recoloured.
+  dark: z.boolean().optional(),
+  // Smart invert flips only the *rendered* cell fill and ink so a light cell
+  // stays readable on dark chrome; the file keeps its own colours.
+  invert: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -223,6 +230,12 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Page layout is a reading preference; the saved file keeps its own sections.
+  layout: z.enum(['pages', 'continuous', 'web']).optional(),
+  // Hiding comment marks is a reading preference; the annotations stay saved.
+  comments: z.boolean().optional(),
+  // The ruler is a reading aid; showing it never changes the saved page setup.
+  ruler: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -495,6 +508,31 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const commentsVisible = reading.comments !== false;
+  const toggleComments = () =>
+    setReading((current) => ({ ...current, comments: current.comments === false }));
+  const rulerVisible = reading.ruler === true;
+  const toggleRuler = () =>
+    setReading((current) => ({ ...current, ruler: current.ruler !== true }));
+  // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
+  // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
+  const wordLayout = reading.layout ?? 'pages';
+  // The page canvas itself goes fullscreen so the editing surface, not the whole
+  // app, fills the screen. `fullscreenchange` is the authority: the user can leave
+  // with Esc without touching our menu.
+  const [wordFullscreen, setWordFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleWordFullscreen = () => {
+    const target = wordPages.current;
+    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (document.fullscreenElement === target) void document.exitFullscreen();
+    else void target.requestFullscreen().catch(() => {});
+  };
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -1707,7 +1745,7 @@ export function OfficeTextEditor({
     const text = wordDraftText(block, session.values);
     const draftBlock = wordDraftBlock(block, structuralDraft.staged);
     const style: WordFormat = draftBlock.format ?? {};
-    const noteTargets = (annotations ?? [])
+    const noteTargets = (commentsVisible ? (annotations ?? []) : [])
       .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
       .filter(
         (note, index, notes) =>
@@ -2963,7 +3001,7 @@ export function OfficeTextEditor({
         locked={locked}
         dirty={session.dirty}
         commentRequest={commentRequest}
-        annotations={annotations}
+        annotations={commentsVisible ? annotations : []}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
         selectionForTarget={selectionForTarget}
@@ -2986,6 +3024,14 @@ export function OfficeTextEditor({
         onZoom={onZoom}
         fitWidth={fitWidth}
         onFitWidth={onFitWidth}
+        fullscreen={wordFullscreen}
+        onToggleFullscreen={toggleWordFullscreen}
+        viewLayout={wordLayout}
+        onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
+        comments={commentsVisible}
+        onToggleComments={toggleComments}
+        ruler={rulerVisible}
+        onToggleRuler={toggleRuler}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3290,7 +3336,7 @@ export function OfficeTextEditor({
       >
         <div
           ref={wordPages}
-          className="office-word-pages"
+          className={`office-word-pages is-${wordLayout}`}
           onClick={(event) => {
             // A click on an internal #bookmark link jumps to the heading that
             // carries that bookmark, then focuses it for continued editing.
@@ -3322,14 +3368,25 @@ export function OfficeTextEditor({
           }}
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
+          {rulerVisible ? (
+            <OfficeWordRuler
+              widthPt={pageWidthPt}
+              marginLeftPt={session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}
+              marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
+            />
+          ) : null}
           {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
             <article
               key={pageIndex}
               className="office-word-paper"
               aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
-                width: inspectWordWidth(session),
-                minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
+                // Web layout drops the fixed page box so text reflows to the sheet.
+                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                minHeight:
+                  wordLayout === 'web'
+                    ? 0
+                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
@@ -3548,6 +3605,25 @@ function inspectWordWidth(session: OfficeSession) {
   return layout ? `${layout.widthPt}pt` : '595.3pt';
 }
 
+/** Smart invert flips a cell's rendered ink or fill only in dark mode, and only
+ * for a colour it can parse; anything else (theme names, empty) passes through. */
+function invertCellColor(color: string | undefined, enabled: boolean): string | undefined {
+  if (!enabled || !color) return color;
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex =
+    match[1]!.length === 3
+      ? match[1]!
+          .split('')
+          .map((digit) => `${digit}${digit}`)
+          .join('')
+      : match[1]!;
+  const int = Number.parseInt(hex, 16);
+  const channels = [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+  const inverted = channels.map((value) => 255 - value);
+  return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function columnName(column: number): string {
   let name = '';
   for (let value = column + 1; value > 0; value = Math.floor((value - 1) / 26))
@@ -3680,6 +3756,12 @@ export function OfficeSheetEditor({
   const gridlines = reading.gridlines !== false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
+  const darkSheet = reading.dark === true;
+  const toggleDarkSheet = () =>
+    setReading((current) => ({ ...current, dark: current.dark !== true }));
+  const smartInvert = darkSheet && reading.invert === true;
+  const toggleSmartInvert = () =>
+    setReading((current) => ({ ...current, invert: current.invert !== true }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -4519,7 +4601,7 @@ export function OfficeSheetEditor({
   );
   return (
     <div
-      className="office-grid-editor office-content-surface"
+      className={`office-grid-editor office-content-surface${darkSheet ? ' is-dark' : ''}`}
       onKeyDownCapture={(event) => {
         if (event.key === 'Escape' && sheetPainter) {
           event.preventDefault();
@@ -4544,6 +4626,10 @@ export function OfficeSheetEditor({
         onZoom={setSheetZoom}
         gridlines={gridlines}
         onToggleGridlines={toggleGridlines}
+        dark={darkSheet}
+        onToggleDark={toggleDarkSheet}
+        invert={smartInvert}
+        onToggleInvert={toggleSmartInvert}
         formatPainterAction={
           <TextButton
             type="text"
@@ -5134,14 +5220,14 @@ export function OfficeSheetEditor({
                         textDecoration: style.underline ? 'underline' : undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                        color: style.textColor,
+                        color: invertCellColor(style.textColor, smartInvert),
                         textAlign: style.align as CSSProperties['textAlign']
                       };
                       return (
                         <td
                           key={cell}
                           style={{
-                            backgroundColor: style.fillColor,
+                            backgroundColor: invertCellColor(style.fillColor, smartInvert),
                             verticalAlign:
                               style.vertical === 'center'
                                 ? 'middle'

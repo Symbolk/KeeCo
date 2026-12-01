@@ -80,9 +80,7 @@ it('offers device and connection entry points without an account or logout actio
   expect(state.logout).not.toHaveBeenCalled();
   expect(state.login).not.toHaveBeenCalled();
 });
-it.each(['Web', 'desktop'])('opens the authorized management entries on %s', async (host) => {
-  if (host === 'desktop')
-    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+it('opens authorized management entries when the local owner uses a browser', async () => {
   state.user = {
     ...state.user!,
     productSurface: 'application',
@@ -417,9 +415,14 @@ it('reports a request timeout and can retry without AbortSignal.any or timeout',
   }
 });
 
-it('omits management entries on a desktop host when management is unavailable', async () => {
+it('omits management entries on a desktop host even when the backend offers management', async () => {
   vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-  state.user = { ...state.user!, managementAvailable: false, roles: ['system_admin'] };
+  state.user = {
+    ...state.user!,
+    productSurface: 'application',
+    managementAvailable: true,
+    roles: ['system_admin']
+  };
   vi.mocked(apiRequest).mockResolvedValue({
     scopes: [
       { tenantId: 'local-scope', userId: 'internal-user', roles: ['tenant_admin'] },
@@ -432,5 +435,5 @@ it('omits management entries on a desktop host when management is unavailable', 
   expect(screen.queryByRole('menuitem', { name: '控制台' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: '平台管理' })).toBeNull();
   expect(screen.queryByText('读取管理权限')).toBeNull();
-  expect(apiRequest).not.toHaveBeenCalledWith('/api/v1/auth/management-session');
+  expect(apiRequest).not.toHaveBeenCalled();
 });

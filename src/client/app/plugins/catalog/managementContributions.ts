@@ -3,9 +3,9 @@
 export {
   memoryCatalogRefreshKeys as catalogRefreshKeys,
   memoryCatalogConnection as catalogConnectionPresentation,
+  memoryConnectionManagementHref as catalogConnectionManagementHref,
   memoryMcpPresentation as catalogMcpPresentation,
   memoryMemberIdentity as catalogMemberIdentity,
   memoryCatalogSelection as catalogPackageSelection,
-  memoryHiddenCatalogPackages as catalogHiddenPackages,
-  memoryRegistryWorkspace as catalogRegistryWorkspace
+  memoryHiddenCatalogPackages as catalogHiddenPackages
 } from '@keeco/plugins/memory/client/catalogManagement';

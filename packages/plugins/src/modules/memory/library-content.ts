@@ -5,12 +5,18 @@ const documentPath = z
   .max(4096)
   .regex(/^(?:notes|uploads)(?:\/[^./\p{Cc}][^/\p{Cc}]*|\\[^./\\\p{Cc}][^/\\\p{Cc}]*)$/u);
 const query = z.string().trim().min(1).max(512);
+const documentVersion = z.string().regex(/^(?:sha256:)?[a-f0-9]{64}$/);
 export const libraryReadSchema = z.discriminatedUnion('view', [
   z.strictObject({ view: z.literal('graph') }),
   z.strictObject({ view: z.literal('entities'), query }),
   z.strictObject({ view: z.literal('neighbors'), entity: z.string().min(1).max(4096) }),
   z.strictObject({ view: z.literal('memories'), query }),
   z.strictObject({ view: z.literal('documents') }),
+  z.strictObject({
+    view: z.literal('document'),
+    source: documentPath,
+    cursor: z.strictObject({ offset: z.int().positive(), version: documentVersion }).optional()
+  }),
   z.strictObject({
     view: z.literal('passages'),
     query,
@@ -105,6 +111,23 @@ export function projectLibraryContent(view: LibraryRead['view'], result: unknown
     }
     case 'passages':
       return projectLibraryPassages(result);
+    case 'document': {
+      const { text, offset, next_offset, sha256 } = z
+        .object({
+          text: z.string().max(40_000),
+          offset: z.int().nonnegative(),
+          next_offset: z.int().positive().nullable(),
+          sha256: documentVersion
+        })
+        .parse(result);
+      return {
+        view,
+        text,
+        offset,
+        version: sha256,
+        next: next_offset === null ? null : { offset: next_offset, version: sha256 }
+      };
+    }
   }
 }
 export type LibraryContent = ReturnType<typeof projectLibraryContent>;

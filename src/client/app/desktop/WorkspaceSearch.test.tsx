@@ -58,17 +58,21 @@ afterEach(() => {
   api.user.roles = [];
   api.user.productSurface = 'application';
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
-it.each(['application', 'web'] as const)(
-  'only lists management search entries on Web (%s)',
-  (productSurface) => {
+it.each([
+  { productSurface: 'application', desktop: false, visible: false },
+  { productSurface: 'web', desktop: false, visible: true },
+  { productSurface: 'web', desktop: true, visible: false }
+] as const)(
+  'lists management search entries for $productSurface with desktop=$desktop only when allowed',
+  ({ productSurface, desktop, visible }) => {
+    if (desktop) vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
     api.user.roles = ['system_admin'];
     api.user.productSurface = productSurface;
     show();
     fireEvent.change(input(), { target: { value: '模型与供应商' } });
-    expect(Boolean(results().queryByRole('option', { name: /模型与供应商/ }))).toBe(
-      productSurface === 'web'
-    );
+    expect(Boolean(results().queryByRole('option', { name: /模型与供应商/ }))).toBe(visible);
   }
 );
 it('shows recent conversations with project context and opens the keyboard selection', async () => {

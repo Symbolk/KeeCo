@@ -100,6 +100,30 @@ describe('AgentMessageContent', () => {
     expect(screen.queryByText('左右滑动查看完整表格')).toBeNull();
   });
 
+  it('preserves syntax highlighting on later lines of multiline comments and strings', () => {
+    const source = [
+      '/* first comment line',
+      '   second comment line */',
+      'const message = `hello ${name}',
+      'world`;',
+      'const tag = "<div>&amp;</div>";'
+    ].join('\n');
+    render(<AgentMessageContent content={`\`\`\`ts\n${source}\n\`\`\``} />);
+
+    const code = screen.getByRole('region', { name: 'TypeScript 代码片段' });
+    const codeLines = code.querySelectorAll('.agent-message-code-line');
+    expect(codeLines).toHaveLength(5);
+    expect(codeLines[0].querySelector('.token.comment')?.textContent).toBe('/* first comment line');
+    expect(codeLines[1].querySelector('.token.comment')?.textContent).toBe(
+      '   second comment line */'
+    );
+    expect(codeLines[3].querySelector('.token.template-string .token.string')?.textContent).toBe(
+      'world'
+    );
+    expect(codeLines[4].textContent).toBe('const tag = "<div>&amp;</div>";');
+    expect(code.querySelector('code div')).toBeNull();
+  });
+
   it('presents fenced code with language and local copy', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {

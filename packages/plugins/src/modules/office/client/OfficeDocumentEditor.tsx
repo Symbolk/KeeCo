@@ -1703,6 +1703,8 @@ function EditableOfficeDocument({
                 }}
                 session={session}
                 zoom={zoom / 100}
+                zoomPercent={zoom}
+                onZoom={setZoom}
                 slide={stageSlide}
                 svg={stageSvg}
                 label={stageLabel}
@@ -1791,6 +1793,12 @@ function EditableOfficeDocument({
                 session={session}
                 onSelection={setSelection}
                 fitWidth={fitWordWidth}
+                zoom={zoom}
+                onZoom={(value) => {
+                  setZoom(value);
+                  setManualWordZoomDocumentId(document.documentId);
+                }}
+                onFitWidth={() => setManualWordZoomDocumentId(undefined)}
                 inlineProposal={inlineProposal}
                 {...collaboration}
               />
@@ -1883,10 +1891,10 @@ function EditableOfficeDocument({
                 void session.run('transact', {
                   commands: [
                     {
-                      type: 'duplicateSlide',
+                      type: 'insertSlide',
                       clientRef: createClientCorrelationToken(),
-                      sourceSlideId: slides[position]?.slideId,
-                      afterSlideId: slides[position]?.slideId
+                      afterSlideId: slides[position]?.slideId,
+                      title: ''
                     }
                   ]
                 });

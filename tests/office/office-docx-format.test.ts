@@ -1548,6 +1548,34 @@ test('resolves multilevel list placeholders per referenced level, lvlOverride de
   ]);
 });
 
+test.each([
+  { label: 'continuous', restart: '<w:lvlRestart w:val="0"/>', next: 'c.' },
+  { label: 'default restart', restart: '', next: 'a.' }
+])('displays $label Word list numbering across parent items', ({ restart, next }) => {
+  const numberingRel =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering';
+  const paragraphs = [0, 1, 1, 0, 1].map(
+    (level, index) =>
+      `<w:p><w:pPr><w:numPr><w:ilvl w:val="${level}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Item ${index + 1}</w:t></w:r></w:p>`
+  );
+  const source = zipFromParts({
+    '[Content_Types].xml': contentTypes(),
+    'word/_rels/document.xml.rels': bytes(
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${numberingRel}" Target="numbering.xml"/></Relationships>`
+    ),
+    'word/numbering.xml': bytes(
+      `<w:numbering xmlns:w="${WORD}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/>${restart}<w:lvlText w:val="%2."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`
+    ),
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body>${paragraphs.join('')}</w:body></w:document>`
+    )
+  });
+  const blocks = new DocxFormatEngine().inspect(source).metadata['blocks'] as Array<{
+    list?: { label: string };
+  }>;
+  expect(blocks.map((block) => block.list?.label)).toEqual(['1.', 'a.', 'b.', '2.', next]);
+});
+
 test('treats w:isLgl="off" as legal numbering disabled, keeping the parent level format', () => {
   const engine = new DocxFormatEngine();
   const numberingRel =

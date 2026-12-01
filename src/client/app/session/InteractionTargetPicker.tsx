@@ -33,7 +33,7 @@ export interface InteractionTargetPickerProps {
    * 标注手势（§12.3）：把所选目标标记给智能体——所有主动作，不需要
    * 接管令牌；父组件负责调用 annotateTargets 并处理新鲜度拒绝。
    */
-  onAnnotate?: (mark: { targetRef: string; targetName: string; note: string }) => void;
+  onAnnotate?: (mark: { targetRef: string; targetName: string; note: string }) => Promise<boolean>;
   /** 标注请求在途（父组件的 annotateTargets 调用期间禁用按钮）。 */
   annotating?: boolean;
   /** 提交后服务端域答案（receipt/refused）的展示行；由父组件回填。 */
@@ -46,7 +46,7 @@ export interface InteractionTargetPickerProps {
   /** 已点选待确认的像素位置（父组件在帧点击时写入）。 */
   pendingImagePoint?: PendingImagePoint | null;
   /** 确认像素位置标注（第二拍）；父组件校验变换纪元后记录。 */
-  onAnnotateImage?: (point: PendingImagePoint, note: string) => void;
+  onAnnotateImage?: (point: PendingImagePoint, note: string) => Promise<boolean>;
 }
 
 export function InteractionTargetPicker({
@@ -167,20 +167,21 @@ export function InteractionTargetPicker({
             variant="text"
             size="small"
             disabled={annotateDisabled}
-            onClick={() => {
+            onClick={async () => {
+              let recorded: boolean;
               if (imageMode) {
                 if (!pendingImagePoint || !onAnnotateImage) return;
-                onAnnotateImage(pendingImagePoint, annotationNote.trim());
-                setAnnotationNote('');
-                return;
+                recorded = await onAnnotateImage(pendingImagePoint, annotationNote.trim());
+              } else {
+                if (!onAnnotate || !target || !selected) return;
+                recorded = await onAnnotate({
+                  targetRef: target.targetRef,
+                  targetName: selected.name || selected.role,
+                  note: annotationNote.trim()
+                });
               }
-              if (!onAnnotate || !target || !selected) return;
-              onAnnotate({
-                targetRef: target.targetRef,
-                targetName: selected.name || selected.role,
-                note: annotationNote.trim()
-              });
-              setAnnotationNote('');
+              if (recorded)
+                setAnnotationNote((current) => (current === annotationNote ? '' : current));
             }}
           >
             {interfaceCopy('标记给智能体')}

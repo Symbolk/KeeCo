@@ -38,7 +38,7 @@ import {
   useAuth
 } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { appSiteConfig, createAppChromeStyle, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
@@ -291,7 +291,7 @@ export default function AppLayout() {
   const userName = user?.name ?? interfaceCopy('成员');
   const headerNavItems = headerNavCatalog;
   const activeNavKey = computeHeaderNavKey(location.pathname);
-  const managementEnabled = hasManagementSurface(user);
+  const managementEnabled = hasManagementEntry(user);
   const consoleAccess = useMemo(
     () =>
       managementEnabled

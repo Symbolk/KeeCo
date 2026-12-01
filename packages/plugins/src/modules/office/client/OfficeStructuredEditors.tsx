@@ -20,6 +20,7 @@ import {
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
@@ -56,6 +57,7 @@ import {
   FileText,
   Italic,
   List,
+  ListTree,
   Bookmark,
   MessageSquarePlus,
   Link2,
@@ -149,6 +151,7 @@ import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
+import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -227,6 +230,12 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Page layout is a reading preference; the saved file keeps its own sections.
+  layout: z.enum(['pages', 'continuous', 'web']).optional(),
+  // Hiding comment marks is a reading preference; the annotations stay saved.
+  comments: z.boolean().optional(),
+  // The ruler is a reading aid; showing it never changes the saved page setup.
+  ruler: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -319,8 +328,17 @@ export function OfficeTextEditor({
   onReferenceSelections,
   focusRequest,
   statusActionsContainer,
-  fitWidth = false
-}: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  fitWidth = false,
+  zoom,
+  onZoom,
+  onFitWidth
+}: Props & {
+  fitWidth?: boolean;
+  statusActionsContainer?: HTMLElement | null;
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  onFitWidth?: () => void;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -338,7 +356,9 @@ export function OfficeTextEditor({
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -488,6 +508,31 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const commentsVisible = reading.comments !== false;
+  const toggleComments = () =>
+    setReading((current) => ({ ...current, comments: current.comments === false }));
+  const rulerVisible = reading.ruler === true;
+  const toggleRuler = () =>
+    setReading((current) => ({ ...current, ruler: current.ruler !== true }));
+  // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
+  // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
+  const wordLayout = reading.layout ?? 'pages';
+  // The page canvas itself goes fullscreen so the editing surface, not the whole
+  // app, fills the screen. `fullscreenchange` is the authority: the user can leave
+  // with Esc without touching our menu.
+  const [wordFullscreen, setWordFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleWordFullscreen = () => {
+    const target = wordPages.current;
+    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (document.fullscreenElement === target) void document.exitFullscreen();
+    else void target.requestFullscreen().catch(() => {});
+  };
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -1081,7 +1126,48 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  // An existing TOC is a run of at least two consecutive paragraphs that are
+  // only internal hyperlinks — the same shape the engine writes and detects.
+  const hasTableOfContents = (() => {
+    let run = 0;
+    for (const block of blocks) {
+      const entry =
+        block.type === 'paragraph' &&
+        !block.table &&
+        block.outlineLevel === undefined &&
+        !/^Heading[1-6]$/i.test(block.style ?? '') &&
+        Boolean(block.runs?.length) &&
+        block.runs!.every((part) => part.link?.startsWith('#'));
+      run = entry ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  const updateTocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasTableOfContents;
+  const updateToc = () => {
+    if (updateTocUnavailable) return;
+    cancelPainter();
+    void session.run('transact', { commands: [{ type: 'updateTableOfContents' }] });
+  };
+  const updateTocTool = (
+    <TextButton
+      type="text"
+      disabled={updateTocUnavailable}
+      title={
+        updateTocUnavailable
+          ? interfaceCopy('文档中没有可更新的目录')
+          : interfaceCopy('按当前标题重建目录条目，并保持目录位置')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={updateToc}
+    >
+      <ListTree size={15} aria-hidden />
+      {interfaceCopy('更新目录')}
+    </TextButton>
+  );
+  const tocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
     if (tocUnavailable) return;
     cancelPainter();
@@ -1659,7 +1745,7 @@ export function OfficeTextEditor({
     const text = wordDraftText(block, session.values);
     const draftBlock = wordDraftBlock(block, structuralDraft.staged);
     const style: WordFormat = draftBlock.format ?? {};
-    const noteTargets = (annotations ?? [])
+    const noteTargets = (commentsVisible ? (annotations ?? []) : [])
       .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
       .filter(
         (note, index, notes) =>
@@ -2565,7 +2651,9 @@ export function OfficeTextEditor({
       disabled={tocUnavailable}
       title={
         tocUnavailable
-          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          ? hasTableOfContents
+            ? interfaceCopy('文档已有目录，请使用「更新目录」')
+            : interfaceCopy('将段落设为标题样式后即可插入目录')
           : interfaceCopy('为标题生成可点击跳转的文档目录')
       }
       onMouseDown={(event) => event.preventDefault()}
@@ -2611,6 +2699,29 @@ export function OfficeTextEditor({
       {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
     </TextButton>
   );
+  const storyTool = (target: 'header' | 'footer') => (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可编辑{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+          : interfaceCopy('追加一行文字到默认{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (!pageNumberUnavailable) setStoryDialog(target);
+      }}
+    >
+      {target === 'header' ? interfaceCopy('插入页眉') : interfaceCopy('插入页脚')}
+    </TextButton>
+  );
+  const headerTool = storyTool('header');
+  const footerTool = storyTool('footer');
   const columnBreakTool = (
     <TextButton
       type="text"
@@ -2729,7 +2840,9 @@ export function OfficeTextEditor({
         dividerTool,
         tocTool,
         pageNumberTool,
-        pageNumberHeaderTool
+        pageNumberHeaderTool,
+        headerTool,
+        footerTool
       })}
     />
   );
@@ -2888,7 +3001,7 @@ export function OfficeTextEditor({
         locked={locked}
         dirty={session.dirty}
         commentRequest={commentRequest}
-        annotations={annotations}
+        annotations={commentsVisible ? annotations : []}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
         selectionForTarget={selectionForTarget}
@@ -2902,8 +3015,23 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        updateTocTool={updateTocTool}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        headerTool={headerTool}
+        footerTool={footerTool}
+        zoom={zoom}
+        onZoom={onZoom}
+        fitWidth={fitWidth}
+        onFitWidth={onFitWidth}
+        fullscreen={wordFullscreen}
+        onToggleFullscreen={toggleWordFullscreen}
+        viewLayout={wordLayout}
+        onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
+        comments={commentsVisible}
+        onToggleComments={toggleComments}
+        ruler={rulerVisible}
+        onToggleRuler={toggleRuler}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3208,7 +3336,7 @@ export function OfficeTextEditor({
       >
         <div
           ref={wordPages}
-          className="office-word-pages"
+          className={`office-word-pages is-${wordLayout}`}
           onClick={(event) => {
             // A click on an internal #bookmark link jumps to the heading that
             // carries that bookmark, then focuses it for continued editing.
@@ -3240,14 +3368,25 @@ export function OfficeTextEditor({
           }}
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
+          {rulerVisible ? (
+            <OfficeWordRuler
+              widthPt={pageWidthPt}
+              marginLeftPt={session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}
+              marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
+            />
+          ) : null}
           {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
             <article
               key={pageIndex}
               className="office-word-paper"
               aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
-                width: inspectWordWidth(session),
-                minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
+                // Web layout drops the fixed page box so text reflows to the sheet.
+                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                minHeight:
+                  wordLayout === 'web'
+                    ? 0
+                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
@@ -3303,6 +3442,14 @@ export function OfficeTextEditor({
             setSettingsDialog(undefined);
             returnToText();
           }}
+        />
+      ) : null}
+      {storyDialog && active ? (
+        <OfficeWordHeaderFooterDialog
+          session={session}
+          target={storyDialog}
+          locked={Boolean(pageNumberUnavailable)}
+          onClose={() => setStoryDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

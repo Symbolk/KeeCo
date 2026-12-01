@@ -41,13 +41,9 @@ export type LiveActivity =
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'decision'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
-  /** A tool call whose arguments (often a whole file) are still being written. */
-  | { kind: 'draft'; itemId: string }
-  | { kind: 'call'; item: SessionItemView }
-  | { kind: 'reply'; itemId: string }
-  | { kind: 'continuing' }
+  | { kind: 'tool'; itemId: string }
   | { kind: 'starting' }
-  | { kind: 'thinking' };
+  | { kind: 'running' };
 /**
  * Everything the agent did in answer to one input: one author, one process,
  * one answer. Files and interactive surfaces follow the answer; settlement
@@ -673,6 +669,11 @@ export function presentationEntries(
     }
     if (turn.running) {
       const live = liveNodes.at(-1);
+      const activeTool =
+        live &&
+        (live.transient
+          ? state.previews[live.key]?.tool
+          : live.item?.kind === 'call' && live.process.kind !== 'model');
       const waitingConnection = connectionRequests.some(
         (request) =>
           request.runId === currentRunId &&
@@ -684,7 +685,7 @@ export function presentationEntries(
         : waitingConnection
           ? { kind: 'connection' }
           : resuming
-            ? { kind: 'continuing' }
+            ? { kind: 'running' }
             : waiting?.item
               ? {
                   kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
@@ -692,15 +693,9 @@ export function presentationEntries(
                 }
               : retry
                 ? { kind: 'model-retry', progress: retry }
-                : live?.transient
-                  ? state.previews[live.key]?.tool
-                    ? { kind: 'draft', itemId: live.key }
-                    : live.process.summary
-                      ? { kind: 'reply', itemId: live.key }
-                      : { kind: 'thinking' }
-                  : live?.item?.kind === 'call' && live.process.kind !== 'model'
-                    ? { kind: 'call', item: live.item }
-                    : { kind: 'thinking' };
+                : activeTool
+                  ? { kind: 'tool', itemId: live.key }
+                  : { kind: 'running' };
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)

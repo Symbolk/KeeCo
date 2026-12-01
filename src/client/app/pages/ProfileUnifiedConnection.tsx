@@ -1,6 +1,7 @@
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
+  ConnectAccountRow,
   PluginAccountRow,
   PluginConnectionIdentity,
   PluginConnectionSection,
@@ -326,26 +327,22 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
             </PluginAccountRow>
           )}
           {current.map(renderConnection)}
-          <div className="account-connection-actions">
-            {cloud ? (
-              <>
-                {window.location.protocol === 'https:' && (
-                  <Button variant="outlined" href={desktopConnectionLink(window.location.origin)}>
-                    {interfaceCopy('连接本机桌面应用')}
-                  </Button>
-                )}
-                <AccountConnectionCode />
-              </>
-            ) : (
-              <Button
-                color={current.length ? 'default' : 'primary'}
-                variant={current.length ? 'outlined' : 'solid'}
-                onClick={beginConnection}
-              >
-                {interfaceCopy('连接企业')}
-              </Button>
-            )}
-          </div>
+          {cloud ? (
+            <div className="account-connection-actions">
+              {window.location.protocol === 'https:' && (
+                <Button variant="outlined" href={desktopConnectionLink(window.location.origin)}>
+                  {interfaceCopy('连接本机桌面应用')}
+                </Button>
+              )}
+              <AccountConnectionCode />
+            </div>
+          ) : (
+            <ConnectAccountRow
+              prompt={!current.length}
+              label={interfaceCopy('连接企业')}
+              onConnect={beginConnection}
+            />
+          )}
         </PluginConnectionSection>
       )}
       {summary && current.length === 0 && (

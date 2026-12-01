@@ -1,11 +1,49 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, symlink, rm, lstat, copyFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  writeFile,
+  symlink,
+  rm,
+  lstat,
+  copyFile
+} from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 
 // @ts-expect-error plain-JS release tooling
 import { materializeWorkspaceLinks } from '../scripts/release/desktop-build.mjs';
+
+it('applies the Windows installer patch without modifying electron-builder templates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-nsis-'));
+  const require = createRequire(import.meta.url);
+  const builderRequire = createRequire(require.resolve('electron-builder/package.json'));
+  const upstream = join(
+    dirname(builderRequire.resolve('app-builder-lib/package.json')),
+    'templates/nsis/include/extractAppPackage.nsh'
+  );
+  try {
+    const original = await readFile(upstream, 'utf8');
+    const build = spawnSync(
+      process.execPath,
+      ['scripts/release/windows-nsis.cjs', root, '--version'],
+      { encoding: 'utf8' }
+    );
+    expect(build.status, build.stderr).toBe(0);
+    const extraction = await readFile(
+      join(root, 'nsis-templates/include/extractAppPackage.nsh'),
+      'utf8'
+    );
+    expect(extraction).toContain('$(keecoCopyFailed)');
+    expect(extraction).not.toContain('$(appCannotBeClosed)');
+    expect(await readFile(upstream, 'utf8')).toBe(original);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it('packages workspaces without links while preserving module identity and manifest assets', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-package-'));

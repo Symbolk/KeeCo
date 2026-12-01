@@ -9,22 +9,22 @@ const actor = { tenantId: owner.tenantId, subjectKind: 'user' as const, subjectI
 
 /** A host whose engine and listener start at once; each piece can be replaced for one case. */
 function memoryHost(overrides: Partial<MemoryServerHost> = {}) {
-  const state = { enabled: false, listening: false, revision: 1 };
-  const view = async (key: string) => ({
-    key,
-    revision: state.revision,
-    enabled: state.enabled,
-    active: state.enabled,
-    available: true,
-    phase: 'idle' as const,
-    commandKey: null,
-    status: state.enabled ? ('enabled' as const) : ('disabled' as const)
-  });
-  const change: MemoryServerHost['controls']['change'] = vi.fn(async (key, _expected, next) => {
-    state.enabled = next;
-    state.revision += 1;
-    return view(key);
-  });
+  const state: { coreActive: boolean; listening: boolean; serving?: boolean } = {
+    coreActive: false,
+    listening: false
+  };
+  const serverControl: MemoryServerHost['target']['serverControl'] = {
+    read: async () =>
+      state.serving === undefined ? undefined : { enabled: state.serving, revision: 0 },
+    initialize: vi.fn(async (_owner, enabled) => {
+      state.serving ??= enabled;
+    }),
+    set: vi.fn(async (_owner, enabled) => {
+      state.serving = enabled;
+    }),
+    sharingGuard: vi.fn()
+  };
+  const legacyCoreActive = vi.fn(async () => state.coreActive);
   const restoreFailed = vi.fn();
   const host = createMemoryServerHost({
     currentOwner: async () => owner,
@@ -35,10 +35,8 @@ function memoryHost(overrides: Partial<MemoryServerHost> = {}) {
       resolve: vi.fn(),
       clientStatus: vi.fn(),
       selected: () => undefined,
-      clientOnly: () => false,
-      setServing: vi.fn()
+      serverControl
     },
-    controls: { view, change },
     listener: {
       status: () => ({ listening: state.listening, failed: false }),
       start: async () => {
@@ -59,13 +57,14 @@ function memoryHost(overrides: Partial<MemoryServerHost> = {}) {
     existingClient: vi.fn(),
     availableComponents: vi.fn(),
     connect: vi.fn(),
-    engineAvailable: () => state.enabled,
+    available: () => true,
+    legacyCoreActive,
     restoreFailed,
     ...overrides
   });
-  return { host, state, change, restoreFailed };
+  return { host, state, serverControl, legacyCoreActive, restoreFailed };
 }
-type Hosted = NonNullable<MemoryServerHost['hosted']>;
+type Hosted = MemoryServerHost['hosted'];
 const hostedThat = (start: Hosted['start']): Hosted => ({
   start,
   origin: () => undefined,
@@ -74,95 +73,45 @@ const hostedThat = (start: Hosted['start']): Hosted => ({
 });
 
 it.each([false, true])(
-  'preserves the prior memory state when the hosted process fails (already enabled: %s)',
-  async (alreadyEnabled) => {
-    let revision = 1;
-    let enabled = alreadyEnabled;
-    let listening = alreadyEnabled;
-    const target = {
-      installation: 'client',
-      tenant: owner.tenantId,
-      subject: owner.userId,
-      url: 'http://127.0.0.1:8123/mcp',
-      requires_auth: 1,
-      client_installation: 'peer',
-      serve_local: Number(alreadyEnabled)
-    };
-    const view = async (key: string) => ({
-      key,
-      revision,
-      enabled,
-      active: enabled,
-      available: true,
-      phase: 'idle' as const,
-      commandKey: null,
-      status: enabled ? ('enabled' as const) : ('disabled' as const)
+  'preserves the prior server state when a start fails (serving=%s)',
+  async (serving) => {
+    const { host, state, serverControl, legacyCoreActive, restoreFailed } = memoryHost({
+      hosted: hostedThat(async () => {
+        throw new Error('hosted_engine_start_failed');
+      })
     });
-    const change: MemoryServerHost['controls']['change'] = vi.fn(
-      async (key, expected, next, _command, _owner, authorize) => {
-        expect(expected).toBe(revision);
-        expect(await authorize?.()).toBe(true);
-        enabled = next;
-        revision += 1;
-        return view(key);
-      }
-    );
-    const restoreFailed = vi.fn();
-    const host = createMemoryServerHost({
-      currentOwner: async () => owner,
-      coordinate: (_key, run) => run(),
-      target: {
-        restore: vi.fn(),
-        select: vi.fn(),
-        resolve: vi.fn(),
-        clientStatus: vi.fn(),
-        selected: () => target,
-        clientOnly: () => !target.serve_local,
-        setServing: async (_actor, serving) => {
-          target.serve_local = Number(serving);
-        }
-      },
-      controls: { view, change },
-      listener: {
-        status: () => ({ listening, failed: false }),
-        start: async () => {
-          listening = true;
-        },
-        releaseMemoryListener: async () => {
-          listening = false;
-        },
-        restoreMemoryGrants: vi.fn()
-      },
-      hosted: {
-        start: async () => {
-          throw new Error('hosted_engine_start_failed');
-        },
-        origin: () => undefined,
-        status: async () => undefined,
-        stop: vi.fn()
-      },
-      scan: vi.fn(),
-      existingClient: vi.fn(),
-      availableComponents: vi.fn(),
-      connect: vi.fn(),
-      engineAvailable: () => enabled,
-      restoreFailed
-    });
+    Object.assign(state, { serving, listening: serving });
 
     await expect(host.start(actor, 'client', undefined, 'server')).rejects.toThrow(
       'hosted_engine_start_failed'
     );
-    expect(enabled).toBe(alreadyEnabled);
-    expect(listening).toBe(alreadyEnabled);
-    expect(target.serve_local).toBe(Number(alreadyEnabled));
-    expect(change).toHaveBeenCalledTimes(alreadyEnabled ? 0 : 2);
+    expect(state).toMatchObject({ serving, listening: serving });
+    expect(serverControl.set).not.toHaveBeenCalled();
+    expect(legacyCoreActive).not.toHaveBeenCalled();
     expect(restoreFailed).not.toHaveBeenCalled();
   }
 );
 
+it('starts and stops the server without consulting plugin activation', async () => {
+  const { host, state, legacyCoreActive } = memoryHost({
+    hosted: {
+      ...hostedThat(vi.fn()),
+      status: async () => ({ libraryId: 'hosted', engineOrigin: 'http://127.0.0.1:51873' })
+    }
+  });
+  await host.start(actor, 'core', undefined, 'server');
+  expect(await host.status(actor)).toMatchObject({ state: 'running' });
+  expect(state).toMatchObject({ serving: true, coreActive: false });
+  state.coreActive = true;
+  await host.stop(actor);
+  expect(await host.status(actor)).toEqual({ state: 'stopped' });
+  expect(state).toMatchObject({ serving: false, coreActive: true });
+  expect(legacyCoreActive).not.toHaveBeenCalled();
+});
+
 it('reports where a start is while it runs and keeps the cause where it stopped', async () => {
   let stop!: (error: unknown) => void;
-  const { host, state, change, restoreFailed } = memoryHost({
+  const { host, state, serverControl, restoreFailed } = memoryHost({
     hosted: hostedThat(async (_actor, _owner, onStage) => {
       onStage('environment');
       await new Promise<void>((_resolve, reject) => {
@@ -172,7 +121,7 @@ it('reports where a start is while it runs and keeps the cause where it stopped'
   });
   const start = host.start(actor, 'core', undefined, 'server');
   await vi.waitFor(() => expect(stop).toBeTypeOf('function'));
-  expect(state).toMatchObject({ enabled: true, listening: true });
+  expect(state).toMatchObject({ listening: true });
   expect(await host.status(actor)).toMatchObject({
     state: 'starting',
     activity: { stage: 'environment' }
@@ -186,10 +135,9 @@ it('reports where a start is while it runs and keeps the cause where it stopped'
   );
   await expect(start).rejects.toThrow('process_failed');
   // The prior state is back, and the status says why the start stopped.
-  expect(state).toMatchObject({ enabled: false, listening: false });
+  expect(state).toMatchObject({ listening: false });
   expect(await host.status(actor)).toMatchObject({
     state: 'stopped',
-    reason: 'engine',
     activity: {
       stage: 'launch',
       failure: {
@@ -199,7 +147,7 @@ it('reports where a start is while it runs and keeps the cause where it stopped'
       }
     }
   });
-  expect(change).toHaveBeenCalledTimes(2);
+  expect(serverControl.set).not.toHaveBeenCalled();
   expect(restoreFailed).not.toHaveBeenCalled();
 });
 
@@ -244,14 +192,14 @@ it('reports a rollback that did not converge with its cause and the step', async
   expect(restoreFailed).toHaveBeenCalledExactlyOnceWith(stuck, 'rollback');
 });
 
-it('keeps the cause of a resume the host attempted on its own', async () => {
-  const { host, state, restoreFailed } = memoryHost({
+it.each([true, false])('keeps the cause of a resume (legacy server state=%s)', async (legacy) => {
+  const { host, state, legacyCoreActive, restoreFailed } = memoryHost({
     hosted: hostedThat(async () => {
       throw new MemoryStartError('host_unavailable', 'environment');
     })
   });
-  // The previous run left the engine enabled, so the host resumes the service at boot.
-  state.enabled = true;
+  state.coreActive = legacy;
+  if (!legacy) state.serving = true;
   await host.restore({
     listInstallations: async () => [
       {
@@ -265,6 +213,7 @@ it('keeps the cause of a resume the host attempted on its own', async () => {
     ]
   } as unknown as StandardPluginService);
   expect(await host.status(actor)).toMatchObject({ state: 'starting' });
+  expect(legacyCoreActive).toHaveBeenCalledTimes(legacy ? 1 : 0);
   await host.resumeHosted();
   expect(await host.status(actor)).toMatchObject({
     state: 'failed',
@@ -292,7 +241,7 @@ it('reports the address clients are given, and the origin of the engine behind i
       stop: vi.fn()
     }
   });
-  state.enabled = true;
+  state.serving = true;
   // The engine has an origin of its own. It is the server of the hosted library and must not
   // take the place of the listener's address, which is the one clients are given.
   expect(await host.status(actor)).toEqual({

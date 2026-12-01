@@ -5,7 +5,7 @@ import {
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import { Ellipsis, History, MonitorSmartphone, Plus, Settings2, Share2, Wifi } from 'lucide-react';
+import { Ellipsis, History, MonitorSmartphone, Settings2, Share2, Wifi } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -592,36 +592,19 @@ export function LocalPeerConnections({
               </small>
             )}
           </div>
-          {data.available && (
-            <Button
-              type="primary"
-              ref={connectButton}
-              icon={<Plus size={16} />}
-              onClick={() => setConnecting(true)}
-            >
-              {interfaceCopy('连接设备')}
-            </Button>
-          )}
         </header>
       )}
       <PluginConnectionSection title={interfaceCopy('其他设备')}>
         {currentPairs.map(renderPair)}
-        {data.available && !showCurrentDevice && (
+        {data.available ? (
           <ConnectAccountRow
-            centered={!currentPairs.length}
+            prompt={!currentPairs.length}
             hint={!currentPairs.length ? interfaceCopy('还没有连接其他设备') : undefined}
             label={interfaceCopy('连接设备')}
             onConnect={() => setConnecting(true)}
             buttonRef={connectButton}
           />
-        )}
-        {data.available && showCurrentDevice && !currentPairs.length && (
-          <p className="profile-peer-empty">
-            <MonitorSmartphone size={19} aria-hidden />
-            {interfaceCopy('还没有连接其他设备')}
-          </p>
-        )}
-        {!data.available && (
+        ) : (
           <PluginConnectionMessage>{interfaceCopy('本机密钥库不可用')}</PluginConnectionMessage>
         )}
       </PluginConnectionSection>

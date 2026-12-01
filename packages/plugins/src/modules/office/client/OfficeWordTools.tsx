@@ -119,6 +119,8 @@ export function OfficeWordTools({
   onViewLayout,
   comments,
   onToggleComments,
+  ruler,
+  onToggleRuler,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -163,6 +165,9 @@ export function OfficeWordTools({
   /** Whether saved comment marks are painted on the page; toggling is view-only. */
   comments?: boolean;
   onToggleComments?: () => void;
+  /** Whether the horizontal page ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -316,7 +321,12 @@ export function OfficeWordTools({
             icon: Bookmark,
             disabled: !bookmarkTool
           },
-          { key: 'ruler', label: interfaceCopy('标尺'), icon: Ruler, disabled: true },
+          {
+            key: 'ruler',
+            label: (ruler ? '✓ ' : '') + interfaceCopy('标尺'),
+            icon: Ruler,
+            disabled: !onToggleRuler
+          },
           {
             key: 'columns',
             label: interfaceCopy('分栏'),
@@ -497,6 +507,11 @@ export function OfficeWordTools({
       }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
+      // The ruler is a view aid, so the toggle works while the document is locked.
+      if (key === 'ruler') {
+        onToggleRuler?.();
+        return;
+      }
       // Comment marks are a view layer, so the toggle works while locked.
       if (key === 'comments') {
         onToggleComments?.();
@@ -548,7 +563,12 @@ export function OfficeWordTools({
           label: panel === 'outline' ? interfaceCopy('隐藏大纲') : interfaceCopy('显示大纲'),
           icon: ListTree
         },
-        { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
+        {
+          key: 'ruler',
+          label: (ruler ? '✓ ' : '') + interfaceCopy('显示标尺'),
+          icon: Ruler,
+          disabled: !onToggleRuler
+        },
         {
           key: 'comments',
           label: (onToggleComments && comments !== false ? '✓ ' : '') + interfaceCopy('显示批注'),

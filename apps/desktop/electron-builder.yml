@@ -84,6 +84,7 @@ win:
   forceCodeSigning: false
 
 nsis:
+  include: windows-installer.nsh
   differentialPackage: true
   oneClick: false
   perMachine: false

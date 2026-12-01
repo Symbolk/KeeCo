@@ -240,6 +240,25 @@ it('retains real bottom thumbnails and exports the current version instead of do
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
+it('inserts a blank slide after the right-clicked thumbnail', async () => {
+  render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={() => {}} />);
+  const strip = await screen.findByRole('navigation', { name: '幻灯片缩略图' });
+  fireEvent.contextMenu(within(strip).getByRole('button', { name: '第 2 页：交接流程' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '在此页后插入新页' }));
+
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'insertSlide', afterSlideId: 'slide-2', clientRef: expect.any(String), title: '' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('restores the current PPT page and object for its task after remount, keeping another task independent', async () => {
   const mount = (scope: string) =>
     render(

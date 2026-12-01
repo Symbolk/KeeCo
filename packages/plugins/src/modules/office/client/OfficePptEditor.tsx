@@ -64,6 +64,7 @@ import {
   type OfficeThemeInfo
 } from '@keeco/shared/api/types/office';
 import { OfficePptScene } from './OfficePptScene';
+import { OfficePptRuler } from './OfficePptRuler';
 import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import {
@@ -399,10 +400,16 @@ const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
+// Reading aids overlaid on the canvas; toggling them never edits the file.
+const pptViewSchema = z.object({
+  grid: z.boolean().optional(),
+  guides: z.boolean().optional(),
+  ruler: z.boolean().optional(),
+  snap: z.boolean().optional()
+});
+const emptyPptView: z.infer<typeof pptViewSchema> = {};
 // Snapping is a drawing aid: it nudges drags onto the slide centre lines and
 // never changes what the file records beyond the final position the user drops.
-const pptViewSchema = z.object({ snap: z.boolean().optional() });
-const emptyPptView: z.infer<typeof pptViewSchema> = {};
 const SNAP_EMU = 95_250; // 0.1 in — the same step the arrow keys use.
 
 export function OfficePptEditor({
@@ -444,6 +451,9 @@ export function OfficePptEditor({
     pptViewSchema
   );
   const snapEnabled = pptView.snap === true;
+  const rulerVisible = pptView.ruler === true;
+  const guidesVisible = pptView.guides === true;
+  const gridVisible = pptView.grid === true;
   const active = useContext(OfficeViewActive);
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
@@ -2031,6 +2041,16 @@ export function OfficePptEditor({
         onPresent={onPresent}
         snap={snapEnabled}
         onToggleSnap={() => setPptView((current) => ({ ...current, snap: current.snap !== true }))}
+        ruler={rulerVisible}
+        onToggleRuler={() =>
+          setPptView((current) => ({ ...current, ruler: current.ruler !== true }))
+        }
+        guides={guidesVisible}
+        onToggleGuides={() =>
+          setPptView((current) => ({ ...current, guides: current.guides !== true }))
+        }
+        grid={gridVisible}
+        onToggleGrid={() => setPptView((current) => ({ ...current, grid: current.grid !== true }))}
         leadingActions={
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
@@ -2299,7 +2319,7 @@ export function OfficePptEditor({
           ) : null}
         </div>
         <div
-          className="office-ppt-board"
+          className={`office-ppt-board${gridVisible ? ' is-grid' : ''}${guidesVisible ? ' is-guides' : ''}`}
           data-office-slide={slide.slideId}
           style={{
             width: width || '100%',
@@ -2307,6 +2327,7 @@ export function OfficePptEditor({
             aspectRatio: `${pageWidth}/${pageHeight}`
           }}
         >
+          {rulerVisible ? <OfficePptRuler widthEmu={pageWidth} /> : null}
           <OfficePptScene
             svg={draftSvg}
             label={label}

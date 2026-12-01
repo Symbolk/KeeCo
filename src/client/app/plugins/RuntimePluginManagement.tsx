@@ -5,7 +5,11 @@ import { refreshUIPlugins } from './uiPluginRefresh';
 import { Button, Modal } from '@keeco/components/basic';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { runtimePluginsApi, type RuntimePluginView } from '@keeco/shared/api/runtimePlugins';
+import {
+  runtimePluginControlsKey,
+  runtimePluginsApi,
+  type RuntimePluginView
+} from '@keeco/shared/api/runtimePlugins';
 import { ApiError } from '@keeco/shared/api/errors';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
@@ -16,8 +20,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import './RuntimePluginManagement.css';
-
-const runtimePluginControlsKey = ['runtime-plugin-management'] as const;
 
 export const runtimePluginStatusLabels = {
   enabled: '已启用',

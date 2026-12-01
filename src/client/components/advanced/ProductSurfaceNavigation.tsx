@@ -1,4 +1,5 @@
 import { useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './ProductSurfaceNavigation.css';
 
 export type ProductSurfaceNavigationKey =
@@ -98,9 +99,11 @@ export function ProductSurfaceNavigation({
 }: ProductSurfaceNavigationProps) {
   const interfaceLanguage = useInterfaceLanguage();
   const copy = resolveNavigationCopy(locale ?? interfaceLanguage);
+  const desktop = Boolean(readHostBridge());
   const surfaces = productSurfaceDefinitions.filter(
     (surface) =>
-      (surface.key !== 'admin' || showAdmin) && (surface.key !== 'platform' || showPlatform)
+      (surface.key !== 'admin' || (showAdmin && !desktop)) &&
+      (surface.key !== 'platform' || (showPlatform && !desktop))
   );
 
   return (

@@ -1,0 +1,26 @@
+.office-ppt-ruler {
+  /* Absolute above the board so the slide's own box and centering stay intact. */
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  height: 16px;
+  border-bottom: 1px solid var(--keeco-color-split);
+  color: var(--keeco-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1;
+  user-select: none;
+  pointer-events: none;
+}
+.office-ppt-ruler-tick {
+  position: absolute;
+  top: 8px;
+  height: 4px;
+  border-left: 1px solid currentColor;
+  padding-left: 2px;
+  transform: translateX(-0.5px);
+}
+.office-ppt-ruler-tick.is-major {
+  top: 1px;
+  height: 11px;
+}

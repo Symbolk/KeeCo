@@ -162,6 +162,12 @@ export function OfficePptAdvancedTools({
   onPresent,
   snap,
   onToggleSnap,
+  ruler,
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -193,6 +199,15 @@ export function OfficePptAdvancedTools({
   /** Whether drags snap to the slide centre lines; a drawing aid only. */
   snap?: boolean;
   onToggleSnap?: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -352,6 +367,12 @@ export function OfficePptAdvancedTools({
                 onNotes={() => setNotesOpen(!notesOpen)}
                 snap={snap}
                 onToggleSnap={onToggleSnap}
+                ruler={ruler}
+                onToggleRuler={onToggleRuler}
+                guides={guides}
+                onToggleGuides={onToggleGuides}
+                grid={grid}
+                onToggleGrid={onToggleGrid}
               />
             ) : null}
           </OfficeToolbarTabs>

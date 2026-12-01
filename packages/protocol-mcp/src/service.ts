@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { defaultMcpProfile, mcpConnectionProfiles } from '@keeco/contracts';
 import {
   Client,
+  InsufficientScopeError,
+  SdkHttpError,
   StreamableHTTPClientTransport,
+  UnauthorizedError,
   UnsupportedProtocolVersionError,
   isInputRequiredResult,
   withInputRequired,
@@ -25,6 +28,7 @@ import {
   type InvocationContext,
   type Json,
   type McpAuthority,
+  type McpConnectionInfo,
   type McpCredentials,
   type McpInputDecisionPort,
   type McpLimits,
@@ -35,7 +39,27 @@ import {
   type McpResourceTemplate,
   type McpTool
 } from './types.js';
-import type { McpConnectionInfo } from './types.js';
+
+function connectionError(cause: unknown): McpBoundaryError | undefined {
+  const visited = new Set<Error>();
+  while (cause instanceof Error && !visited.has(cause)) {
+    if (cause instanceof McpBoundaryError) return cause;
+    if (cause instanceof UnsupportedProtocolVersionError)
+      return new McpBoundaryError('version_mismatch');
+    if (cause instanceof UnauthorizedError)
+      return new McpBoundaryError('mcp_authentication_failed');
+    if (cause instanceof InsufficientScopeError) return new McpBoundaryError('mcp_access_denied');
+    if (cause instanceof SdkHttpError) {
+      if (cause.status === 401) return new McpBoundaryError('mcp_authentication_failed');
+      if (cause.status === 403) return new McpBoundaryError('mcp_access_denied');
+      if (cause.status === 404 || cause.status === 405)
+        return new McpBoundaryError('mcp_endpoint_invalid');
+      if (cause.status >= 500) return new McpBoundaryError('mcp_service_unavailable');
+    }
+    visited.add(cause);
+    cause = cause.cause;
+  }
+}
 
 export interface McpRuntimeDeps {
   readonly authority: McpAuthority;
@@ -591,17 +615,7 @@ export class McpClientRuntime {
       return session;
     } catch (error) {
       await session.close();
-      // Error fidelity: a boundary refusal raised inside the handshake — the
-      // version_mismatch check above, or a lease/authorization refusal that
-      // surfaced through the SDK's pinned fetch — is the real cause and must
-      // not be flattened into connect_failed. The ④-3 real @playwright/mcp
-      // gate hit exactly this: the SDK itself throws on a pin/era mismatch
-      // (its UnsupportedProtocolVersionError), and reporting that as an
-      // undiagnosable connect_failed hid the profile misconfiguration.
-      if (error instanceof McpBoundaryError) throw error;
-      if (error instanceof UnsupportedProtocolVersionError)
-        throw new McpBoundaryError('version_mismatch');
-      throw refreshFailure ?? new McpBoundaryError('connect_failed');
+      throw connectionError(error) ?? refreshFailure ?? new McpBoundaryError('connect_failed');
     }
   }
   private async tools(
@@ -616,10 +630,11 @@ export class McpClientRuntime {
     let cursor = '';
     for (let page = 0; page < this.limits.maxPages; page++) {
       await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
-      const result = await session.client.listTools(
-        { cursor },
-        { signal, timeout: this.limits.timeoutMs, cacheMode: 'refresh' }
-      );
+      const result = await session.client
+        .listTools({ cursor }, { signal, timeout: this.limits.timeoutMs, cacheMode: 'refresh' })
+        .catch((error: unknown) => {
+          throw connectionError(error) ?? error;
+        });
       const catalog = checkedJson(result, this.limits.maxResultBytes);
       if (digest(catalog) !== digest(redact(catalog, [...session.secrets])))
         throw new McpBoundaryError('credential_in_catalog');

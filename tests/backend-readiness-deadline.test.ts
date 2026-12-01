@@ -57,3 +57,57 @@ it.each([true, false])(
     }
   }
 );
+
+it.each(['darwin', 'win32'] as const)(
+  'relays valid startup stages from the managed backend on %s',
+  async (platform) => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-startup-ipc-'));
+    let ready = false;
+    const onStage = vi.fn();
+    const server = createServer((_request, response) => {
+      response.writeHead(ready ? 200 : 503);
+      response.end(JSON.stringify({ ready }));
+    });
+    let supervisor: BackendSupervisor | undefined;
+    try {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('missing_test_port');
+      const entry = join(root, 'backend.mjs');
+      await writeFile(
+        entry,
+        `process.send({ type: 'local-startup', stage: 'invalid' });
+         process.send({ type: 'local-bootstrap', stage: 'builtin-apps' });
+         process.send({ type: 'local-startup', stage: 'local-data' });
+         process.send({ type: 'local-startup', stage: 'builtin-apps' });
+         const keepAlive = setInterval(() => {}, 1000);
+         process.once('disconnect', () => clearInterval(keepAlive));
+         process.once('SIGTERM', () => process.exit(0));`
+      );
+      supervisor = new BackendSupervisor({
+        platform,
+        nodeBinary: process.execPath,
+        entry,
+        args: [],
+        cwd: root,
+        env: {},
+        port: address.port,
+        logFile: join(root, 'backend.log'),
+        startupTimeoutMs: 5_000,
+        drainTimeoutMs: 1_000,
+        maxRestarts: 0,
+        onStartupStage(stage) {
+          onStage(stage);
+          if (stage === 'builtin-apps') ready = true;
+        }
+      });
+      await supervisor.start();
+      expect(onStage.mock.calls).toEqual([['local-data'], ['builtin-apps']]);
+    } finally {
+      await supervisor?.drain();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);

@@ -3162,7 +3162,6 @@
     "src/modules/workflows/keeco.yaml"
   ],
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1",
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-platform": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
@@ -3237,5 +3236,8 @@
     "@keeco/client-ui": "0.1.0",
     "@keeco/repository-hosting": "0.1.0",
     "@keeco/plugin-permissions": "0.1.0"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1"
   }
 }

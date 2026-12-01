@@ -2743,6 +2743,46 @@ it('lets a Word paragraph keep collaboration notes and only send them when asked
   ).toEqual(['这段再压缩一些']);
 });
 
+it('toggles Word comment marks from the compact Page menu without touching the document', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这段要保留批注' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const toggle = (await screen.findByRole('menuitem', { name: /显示批注/ })) as HTMLElement;
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '批注 第 1 段 · 正文 1 条' })).toBeNull()
+  );
+
+  // The menu stays open after a view toggle, so the second click re-shows marks.
+  const pageMenus = await screen.findAllByRole('menuitem', { name: /^页面/ });
+  fireEvent.mouseEnter(pageMenus.at(-1)!);
+  const commentToggles = await screen.findAllByRole('menuitem', { name: /显示批注/ });
+  fireEvent.click(commentToggles.at(-1)!);
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+  // Hiding marks is a reading preference: the toggle never writes the document.
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('shows Word collaboration only for a text selection and keeps an annotation draft tied to it', async () => {
   const request = vi.fn();
   render(<AnnotationHarness name="原件.docx" onRequest={request} />);
@@ -5058,6 +5098,74 @@ it.each(['header', 'footer'] as const)(
     expect(await screen.findByRole('button', { name: label })).toBeDefined();
   }
 );
+
+it('applies the reading layout picked from the View menu to the page canvas', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="视图.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const pages = document.querySelector('.office-word-pages')!;
+  expect(pages.classList.contains('is-pages')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '连页视图' }));
+  await waitFor(() => expect(pages.classList.contains('is-continuous')).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Web版式' }));
+  await waitFor(() => expect(pages.classList.contains('is-web')).toBe(true));
+  // Switching layout is a reading preference: no document write happens.
+  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+    true
+  );
+});
+
+it('puts the page canvas in fullscreen from the View menu and leaves it on toggle', async () => {
+  let fullscreenElement: Element | null = null;
+  const request = vi.fn(async function (this: HTMLElement) {
+    fullscreenElement = this as Element;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const exit = vi.fn(async () => {
+    fullscreenElement = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const requestDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'requestFullscreen'
+  );
+  const exitDescriptor = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+  const elementDescriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true,
+    value: request
+  });
+  Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => fullscreenElement
+  });
+  const restore = (target: object, key: string, descriptor?: PropertyDescriptor) => {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else delete (target as Record<string, unknown>)[key];
+  };
+  try {
+    render(<OfficeDocumentEditor documentId="word" name="全屏.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '全屏模式' }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    // The page canvas itself is the fullscreen target, not the whole app shell.
+    expect(request.mock.contexts[0]).toBe(document.querySelector('.office-word-pages'));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '退出全屏' }));
+    await waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+  } finally {
+    restore(HTMLElement.prototype, 'requestFullscreen', requestDescriptor);
+    restore(document, 'exitFullscreen', exitDescriptor);
+    restore(document, 'fullscreenElement', elementDescriptor);
+  }
+});
 
 it.each(['header', 'footer'] as const)(
   'appends free text to the %s story through the compact Insert menu',

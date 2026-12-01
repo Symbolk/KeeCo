@@ -113,6 +113,10 @@ export function OfficeWordTools({
   onZoom,
   fitWidth,
   onFitWidth,
+  fullscreen,
+  onToggleFullscreen,
+  viewLayout,
+  onViewLayout,
   comments,
   onToggleComments,
   toolbarNotice,
@@ -150,6 +154,12 @@ export function OfficeWordTools({
   onZoom?: (zoom: number) => void;
   fitWidth?: boolean;
   onFitWidth?: () => void;
+  /** True while the document canvas owns the browser fullscreen element. */
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
+  /** Reading layout of the page canvas; the saved document is unaffected. */
+  viewLayout?: 'pages' | 'continuous' | 'web';
+  onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
   /** Whether saved comment marks are painted on the page; toggling is view-only. */
   comments?: boolean;
   onToggleComments?: () => void;
@@ -404,10 +414,30 @@ export function OfficeWordTools({
         key: 'view',
         label: interfaceCopy('视图'),
         children: [
-          { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
-          { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
-          { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
-          { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
+          {
+            key: 'fullscreen',
+            label: fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏模式'),
+            icon: Maximize,
+            disabled: !onToggleFullscreen
+          },
+          {
+            key: 'layout:web',
+            label: (viewLayout === 'web' ? '✓ ' : '') + interfaceCopy('Web版式'),
+            icon: Globe,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:continuous',
+            label: (viewLayout === 'continuous' ? '✓ ' : '') + interfaceCopy('连页视图'),
+            icon: Files,
+            disabled: !onViewLayout
+          },
+          {
+            key: 'layout:pages',
+            label: (viewLayout === 'pages' ? '✓ ' : '') + interfaceCopy('分页视图'),
+            icon: File,
+            disabled: !onViewLayout
+          },
           {
             key: 'outline',
             label: expanded
@@ -457,6 +487,14 @@ export function OfficeWordTools({
         return;
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key.startsWith('layout:')) {
+        onViewLayout?.(key.slice('layout:'.length) as 'pages' | 'continuous' | 'web');
+        return;
+      }
+      if (key === 'fullscreen') {
+        onToggleFullscreen?.();
+        return;
+      }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
       // Comment marks are a view layer, so the toggle works while locked.
@@ -517,7 +555,12 @@ export function OfficeWordTools({
           icon: MessageSquarePlus,
           disabled: !onToggleComments
         },
-        { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+        {
+          key: 'fullscreen',
+          label: fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏模式'),
+          icon: Maximize,
+          disabled: !onToggleFullscreen
+        },
         {
           key: 'bookmarks',
           label: interfaceCopy('查看全部书签'),

@@ -223,6 +223,8 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Page layout is a reading preference; the saved file keeps its own sections.
+  layout: z.enum(['pages', 'continuous', 'web']).optional(),
   // Hiding comment marks is a reading preference; the annotations stay saved.
   comments: z.boolean().optional(),
   range: z
@@ -500,6 +502,25 @@ export function OfficeTextEditor({
   const commentsVisible = reading.comments !== false;
   const toggleComments = () =>
     setReading((current) => ({ ...current, comments: current.comments === false }));
+  // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
+  // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
+  const wordLayout = reading.layout ?? 'pages';
+  // The page canvas itself goes fullscreen so the editing surface, not the whole
+  // app, fills the screen. `fullscreenchange` is the authority: the user can leave
+  // with Esc without touching our menu.
+  const [wordFullscreen, setWordFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleWordFullscreen = () => {
+    const target = wordPages.current;
+    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (document.fullscreenElement === target) void document.exitFullscreen();
+    else void target.requestFullscreen().catch(() => {});
+  };
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -2991,6 +3012,10 @@ export function OfficeTextEditor({
         onZoom={onZoom}
         fitWidth={fitWidth}
         onFitWidth={onFitWidth}
+        fullscreen={wordFullscreen}
+        onToggleFullscreen={toggleWordFullscreen}
+        viewLayout={wordLayout}
+        onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
         comments={commentsVisible}
         onToggleComments={toggleComments}
         pageBreakTool={
@@ -3297,7 +3322,7 @@ export function OfficeTextEditor({
       >
         <div
           ref={wordPages}
-          className="office-word-pages"
+          className={`office-word-pages is-${wordLayout}`}
           onClick={(event) => {
             // A click on an internal #bookmark link jumps to the heading that
             // carries that bookmark, then focuses it for continued editing.
@@ -3335,8 +3360,12 @@ export function OfficeTextEditor({
               className="office-word-paper"
               aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
-                width: inspectWordWidth(session),
-                minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
+                // Web layout drops the fixed page box so text reflows to the sheet.
+                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                minHeight:
+                  wordLayout === 'web'
+                    ? 0
+                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,

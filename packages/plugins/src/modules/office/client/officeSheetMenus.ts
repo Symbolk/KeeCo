@@ -355,7 +355,12 @@ export function officeSheetViewItems(
   resize?: (kind: SheetResizeKind) => void,
   resizeDisabled: SheetResizeDisabled = false,
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
-  grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
+  grid?: {
+    gridlines?: boolean;
+    onToggleGridlines?: () => void;
+    dark?: boolean;
+    onToggleDark?: () => void;
+  },
   hideColumns?: {
     hidden: boolean;
     onToggle: () => void;
@@ -444,12 +449,27 @@ export function officeSheetViewItems(
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
-      children: pendingItems('view-theme', [
-        interfaceCopy('浅色模式'),
-        interfaceCopy('深色模式'),
-        interfaceCopy('跟随系统'),
-        interfaceCopy('表格智能反色')
-      ])
+      children: grid?.onToggleDark
+        ? [
+            {
+              key: 'view-theme:light',
+              label: (grid.dark ? '' : '✓ ') + interfaceCopy('浅色模式'),
+              onClick: () => grid.dark && grid.onToggleDark!()
+            },
+            {
+              key: 'view-theme:dark',
+              label: (grid.dark ? '✓ ' : '') + interfaceCopy('深色模式'),
+              onClick: () => !grid.dark && grid.onToggleDark!()
+            },
+            pending('view-theme:system', interfaceCopy('跟随系统')),
+            pending('view-theme:invert', interfaceCopy('表格智能反色'))
+          ]
+        : pendingItems('view-theme', [
+            interfaceCopy('浅色模式'),
+            interfaceCopy('深色模式'),
+            interfaceCopy('跟随系统'),
+            interfaceCopy('表格智能反色')
+          ])
     },
     {
       key: 'view-grid',

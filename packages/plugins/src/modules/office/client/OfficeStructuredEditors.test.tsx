@@ -1027,6 +1027,54 @@ it('renders the updated column width after applying the column-width command', a
   await waitFor(() => expect(column().style.width).toBe('355px'));
 });
 
+it('toggles the dark sheet palette from the view menu without writing the workbook', async () => {
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-dark',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        partial: true,
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 20,
+            columnCount: 10,
+            cells: [],
+            window: { rowStart: 1, columnStart: 1, rowCount: 20, columnCount: 10 }
+          }
+        ]
+      }
+    }
+  };
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="暗色.xlsx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  const editor = container.querySelector('.office-grid-editor')!;
+  expect(editor.classList.contains('is-dark')).toBe(false);
+
+  // The view submenu opens on click; the theme submenu nests inside it, so the
+  // child is resolved from the innermost open menu rather than the page.
+  const pickTheme = async (label: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
+    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
+    const innermost = screen.getAllByRole('menu').at(-1)!;
+    fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
+  };
+  await pickTheme('深色模式');
+  await waitFor(() => expect(editor.classList.contains('is-dark')).toBe(true));
+
+  await pickTheme('浅色模式');
+  await waitFor(() => expect(editor.classList.contains('is-dark')).toBe(false));
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
 it('opens a proposed Excel value from the changed cell', async () => {
   view = {
     ...view,

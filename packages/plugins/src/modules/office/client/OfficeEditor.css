@@ -1400,6 +1400,32 @@
   border-right-color: transparent;
   border-bottom-color: transparent;
 }
+/* Dark chrome only recolours the sheet surface, headers and rules. Explicit cell
+   fills and text colours are document values and keep their own colours. */
+.office-grid-editor.is-dark {
+  background: #1f2329; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  color: #e6e8eb; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+}
+.office-grid-editor.is-dark .office-formula-bar,
+.office-grid-editor.is-dark .office-sheet-tabs,
+.office-grid-editor.is-dark .office-grid-status {
+  background: #262b33; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  border-color: #343a44; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  color: #b7bec8; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+}
+.office-grid-editor.is-dark .office-grid-table th {
+  background: #2b313a; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  color: #b7bec8; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  border-color: #3a414c; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+}
+.office-grid-editor.is-dark .office-grid-table th,
+.office-grid-editor.is-dark .office-grid-table td {
+  border-right-color: #3a414c; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+  border-bottom-color: #3a414c; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+}
+.office-grid-editor.is-dark .office-grid-table td.is-active {
+  background: #23303a; /* token-exempt: the dark sheet reading mode uses a fixed neutral palette independent of the app theme. */
+}
 .office-grid-table td.is-active {
   box-shadow: inset 0 0 0 1.5px #368476;
   background: #f6fbf8;

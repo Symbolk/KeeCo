@@ -3908,6 +3908,54 @@ describe('SessionTimeline rounds and branching', () => {
     }
   });
 
+  it('starts the clock when a queued input is claimed and keeps it as work appears', () => {
+    vi.useFakeTimers();
+    try {
+      const queuedAt = '2026-10-04T00:00:00Z';
+      const claimedAt = '2026-10-04T00:05:00Z';
+      vi.setSystemTime(new Date('2026-10-04T00:05:12Z'));
+      const message = item('input:queued', 'user_message', {
+        text: '再核对一次数据。',
+        inputId: 'queued',
+        inputSeq: 1,
+        kind: 'queue',
+        timelineAt: queuedAt
+      });
+      const model = item('model', 'call', {
+        runId: 'r1',
+        inputSeq: 1,
+        tool: 'model.generate',
+        status: 'running'
+      });
+      const live: Partial<SessionDetail> = {
+        liveRun: { runId: 'r1' },
+        inputs: [
+          {
+            id: 'queued',
+            inputSeq: 1,
+            kind: 'queue',
+            status: 'runtime_received',
+            targetRunId: null,
+            claim: { claimedByRun: 'r1', requestRef: 'session-input:queued', claimedAt },
+            blockedReason: null,
+            createdAt: queuedAt
+          }
+        ]
+      };
+      const props = { draft: false, onSurfaceApplied: vi.fn(), tail: renderStatusRow };
+      const view = render(<SessionTimeline {...props} state={stateWith([message], live)} />);
+      const clock = () => view.container.querySelector('.sess-status-run .sess-live-elapsed');
+      expect(clock()?.textContent).toBe('12 秒');
+
+      view.rerender(<SessionTimeline {...props} state={stateWith([message, model], live)} />);
+      expect(clock()?.textContent).toBe('12 秒');
+      act(() => vi.advanceTimersByTime(2000));
+      expect(clock()?.textContent).toBe('14 秒');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports a refused clipboard instead of claiming a copy', async () => {
     vi.stubGlobal('navigator', {
       clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }

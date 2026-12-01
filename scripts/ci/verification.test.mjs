@@ -769,7 +769,8 @@ test('packing rejects symbolic links that could expose files outside generated o
   assert.throws(() => packBuild(directory, destination, ['dist'], context), /symbolic link/);
 });
 
-test('build storage release deletes this run artifacts and tolerates API failures', async () => {
+test('build storage release deletes this run artifacts and tolerates API failures', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push([url, options.method, options.headers.authorization]);
@@ -794,9 +795,18 @@ test('build storage release deletes this run artifacts and tolerates API failure
       'Bearer token'
     ]
   ]);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /403/);
   calls.length = 0;
   assert.equal(await releaseBuildStorage({ ...env, PLAN_ARTIFACT_ID: '' }, fetchImpl), 1);
   assert.equal(calls.length, 1);
+  warn.mock.resetCalls();
+  const rejected = async () => {
+    throw new Error('network down');
+  };
+  assert.equal(await releaseBuildStorage(env, rejected), 2);
+  assert.equal(warn.mock.callCount(), 2);
+  assert.match(warn.mock.calls[0].arguments[0], /network down/);
 });
 
 test('workflow matrices and final needs cover the registered suites', () => {

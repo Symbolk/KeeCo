@@ -117,6 +117,8 @@ export function OfficePptRibbonPanels({
   onPresent,
   notesOpen,
   onNotes,
+  guides,
+  onToggleGuides,
   grid,
   onToggleGrid
 }: {
@@ -136,6 +138,9 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
   /** Whether the drawing grid overlays the slide; toggling is view-only. */
   grid?: boolean;
   onToggleGrid?: () => void;
@@ -292,7 +297,15 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('幻灯片母版')} icon={LayoutTemplate} />
           <div className="office-ppt-two-row">
             <PendingCheck label={interfaceCopy('标尺')} />
-            <PendingCheck label={interfaceCopy('参考线')} />
+            {onToggleGuides ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(guides)} onChange={onToggleGuides}>
+                  {interfaceCopy('参考线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('参考线')} />
+            )}
           </div>
           <div className="office-ppt-two-row">
             {onToggleGrid ? (

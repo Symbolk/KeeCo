@@ -2017,6 +2017,21 @@ it('overlays a drawing grid from the View ribbon without editing the slide', asy
   expect(session.apply).not.toHaveBeenCalled();
 });
 
+it('overlays centre guides from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-guides')).toBe(false);
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(false));
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {
   render(workspace());
   fireEvent.click(object('说明'));

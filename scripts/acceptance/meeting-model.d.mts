@@ -10,7 +10,7 @@ export interface MeetingModelReply {
   }>;
 }
 
-export function meetingToolResultJson(content: string | readonly { text?: string }[]): string;
+export { nativeToolResultJson as meetingToolResultJson } from './native-tool-result.mjs';
 
 export function meetingModelReply(
   body: {

@@ -95,6 +95,30 @@ describe('session answer formatting', () => {
     );
   });
 
+  it('opens citation details when the source list has blank lines between entries', async () => {
+    const source = 'https://example.org/source';
+    const other = 'https://example.org/other';
+    render(
+      <SessionMessageText
+        sourceListCards
+        text={[
+          `开放时间见 [S1](${source})，更多信息见 [S2](${other})。`,
+          `- S1 · 2026-11-21 · 馆刊 · [开放时间](${source})`,
+          `- S2 · 2026-11-22 · 馆刊 · [活动日程](${other})`
+        ].join('\n\n')}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'S1' }));
+    expect((await screen.findByRole('link', { name: '打开原文' })).getAttribute('href')).toBe(
+      source
+    );
+    expect(screen.getByRole('button', { name: 'S2' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /活动日程.*2026-11-22/ }).getAttribute('href')).toBe(
+      other
+    );
+  });
+
   it('links the files delivered in this run to KeeCo when the answer invents a download host', () => {
     const id = '019f0000-0000-7000-8000-000000000004';
     const path = '/api/v1/agent-attachments/download?attachmentId=' + id;

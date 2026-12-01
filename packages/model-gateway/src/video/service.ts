@@ -23,6 +23,7 @@ import { readModelContentPolicy, checkModelContent } from '../model-content-poli
 import { createModelProviderFetch } from '../provider-transport.js';
 import type { NativeModelCallDeps } from '../operations.js';
 import type { ModelPrincipal } from '../resolver.js';
+import { versionedVideoPath } from './provider-path.js';
 import { VideoJobError, videoJobView, type VideoJob, type VideoJobStore } from './types.js';
 
 type Lifecycle = Awaited<ReturnType<NonNullable<NativeModelCallDeps['onStart']>>>;
@@ -317,10 +318,7 @@ export class VideoGateway {
     const base = new URL(provider.baseUrl);
     if (base.search || base.hash || base.username || base.password)
       fail('video_provider_invalid', 400);
-    base.pathname =
-      base.pathname.replace(/\/$/, '') +
-      (/\/v\d+(?:beta\d*)?$/.test(base.pathname.replace(/\/$/, '')) ? '' : '/v1') +
-      path;
+    base.pathname = versionedVideoPath(base.pathname, path);
     return this.fetchProvider(base, {
       ...init,
       redirect: 'manual',

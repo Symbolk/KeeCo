@@ -74,10 +74,39 @@ it('requests the saved revision again when the read-only preview is retried', as
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(await screen.findByText('old')).toBeTruthy();
   expect(vi.mocked(readProjectFileContent).mock.calls).toEqual([
-    ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }],
-    ['p', 'a.ts', undefined, { ...revision, signal: expect.any(AbortSignal) }]
+    ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }],
+    ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }]
   ]);
 });
+
+it.each([true, false])(
+  'cancels a file read when the user switches to another file (readOnly=%s)',
+  async (readOnly) => {
+    presentation.readOnly = readOnly;
+    vi.mocked(readProjectFileContent).mockImplementationOnce(() => new Promise(() => {}));
+    const registerGuard = vi.fn();
+    const contents = (path: string) => (
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path={path}
+          tabKey={path}
+          actionsContainer={null}
+          registerGuard={registerGuard}
+        />
+      </App>
+    );
+    const view = render(contents('large.ts'));
+    await screen.findByText('正在读取文件…');
+    const signal = vi.mocked(readProjectFileContent).mock.calls[0]?.[3]?.signal;
+
+    view.rerender(contents('a.ts'));
+
+    if (readOnly) await screen.findByText('old');
+    else await screen.findByLabelText('项目原文');
+    expect(signal?.aborted).toBe(true);
+  }
+);
 
 it.each([true, false])(
   'uses the file content area for first-read feedback (readOnly=%s)',

@@ -48,7 +48,7 @@ export function ManagedPluginServicePanel({
       <PluginConnectionSection title={localText(panel.heading, language)}>
         {!installed ? (
           <ConnectAccountRow
-            centered
+            prompt
             hint={localText(panel.installHint, language)}
             label={copy('安装并启动服务')}
             disabled={busy}

@@ -2,6 +2,32 @@ import { officeCallFailure } from '@keeco/plugins/documents/client/callFailure';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 type FailurePayload = { failure?: { message?: string; code?: string } | null };
 
+export function sessionCapabilityRefusalText(reason: unknown): string | undefined {
+  if (typeof reason !== 'string') return undefined;
+  switch (reason.replace(/^delivery_attempt_\d+:/, '')) {
+    case 'plugin_operation_revoked':
+      return interfaceCopy(
+        '所选插件或操作已不可用。请在输入框的 / 菜单打开「插件」，检查会话组合后重新发送。'
+      );
+    case 'skill_selection_ambiguous':
+      return interfaceCopy('有多个同名技能。请在输入框输入 $，选择要使用的技能后发送。');
+    case 'skill_selection_unavailable':
+    case 'skill_selection_unauthorized':
+    case 'skill_revoked':
+    case 'skill_bytes_missing':
+      return interfaceCopy('所选技能当前不可用。请从技能目录重新选择后发送。');
+    case 'skill_plugin_unavailable':
+    case '所需插件未启用，无法使用该技能。':
+      return interfaceCopy('该技能需要的插件未启用。请在插件目录启用后重新发送。');
+    case 'unknown_capability':
+      return interfaceCopy('所选工具或操作当前不可用，请检查是否已启用');
+    case 'missing_service':
+      return interfaceCopy('服务暂时不可用，请稍后重试');
+    default:
+      return undefined;
+  }
+}
+
 /** Only known diagnostic codes become product copy; arbitrary provider errors may contain secrets. */
 export function toolFailureText(error: unknown, failureCode?: string): string | undefined {
   const raw =

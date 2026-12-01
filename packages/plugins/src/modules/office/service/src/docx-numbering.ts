@@ -251,10 +251,12 @@ function resolveNumberingLevel(num: XmlElement, abstract: XmlElement, ilvl: numb
     value(baseLevel && child(baseLevel, 'start'));
   const parsedStart = startRaw === '' ? 1 : Number(startRaw);
   const legalNode = child(level, 'isLgl');
+  const restart = child(level, 'lvlRestart') ?? (baseLevel && child(baseLevel, 'lvlRestart'));
   return {
     kind: value(child(level, 'numFmt')) || value(baseLevel && child(baseLevel, 'numFmt')),
     pattern: value(child(level, 'lvlText')) || value(baseLevel && child(baseLevel, 'lvlText')),
     start: Number.isInteger(parsedStart) ? parsedStart : 1,
+    neverRestart: value(restart) === '0',
     // `w:isLgl` is an OOXML OnOff: a bare element turns legal numbering on, while
     // `off`/`0`/`false` turn it explicitly off. Missing `off` here would force a
     // document that disabled it back to decimal parent numbers.
@@ -273,7 +275,7 @@ export function applyDocxListLabels(archive: OoxmlPackage, blocks: Array<Record<
   const nums = new Map(
     directChildren(root, WORD, 'num').map((node) => [value(node, 'numId'), node])
   );
-  const counters = new Map<string, number[]>();
+  const counters = new Map<string, Array<number | undefined>>();
   for (const block of blocks) {
     const format = block['format'] as Record<string, unknown> | undefined;
     const id = String(format?.['numberingId'] ?? '');
@@ -287,7 +289,13 @@ export function applyDocxListLabels(archive: OoxmlPackage, blocks: Array<Record<
     const { kind, pattern, start, isLegal } = current;
     const values = counters.get(id) ?? [];
     values[depth] = values[depth] === undefined ? start : values[depth]! + 1;
-    values.length = depth + 1;
+    for (let deeper = depth + 1; deeper < values.length; deeper++) {
+      if (
+        values[deeper] !== undefined &&
+        !resolveNumberingLevel(num, abstract, deeper)?.neverRestart
+      )
+        values[deeper] = undefined;
+    }
     counters.set(id, values);
     const label =
       kind === 'bullet'
@@ -299,7 +307,8 @@ export function applyDocxListLabels(archive: OoxmlPackage, blocks: Array<Record<
             const resolved =
               targetLevel === depth ? current : resolveNumberingLevel(num, abstract, targetLevel);
             const targetKind = isLegal ? 'decimal' : resolved?.kind || kind;
-            return numberLabel(values[targetLevel] ?? resolved?.start ?? 1, targetKind);
+            const count = targetLevel <= depth ? values[targetLevel] : undefined;
+            return numberLabel(count ?? resolved?.start ?? 1, targetKind);
           });
     block['list'] = { label, level: depth, format: kind };
   }

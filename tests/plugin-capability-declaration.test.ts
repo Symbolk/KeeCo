@@ -863,6 +863,7 @@ it('reads permission targets and owning inserts from the same release before loa
 });
 
 it('enforces subject, resource and revocation on the registered handler for the exact installation', async () => {
+  let now = new Date();
   const ctx = new Context(),
     entries = [{ id: 'kit', name: key }],
     pack = supply(resourceDeclaration, boundEntry);
@@ -878,6 +879,7 @@ it('enforces subject, resource and revocation on the registered handler for the 
     })()
   });
   const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    now: () => now,
     authority: { authorize: async () => true },
     artifacts,
     owners: {
@@ -996,6 +998,20 @@ it('enforces subject, resource and revocation on the registered handler for the 
       allowed: false,
       choices: []
     });
+    expect(await invoke(record.id)).toMatchObject({ isError: true });
+    const expiresAt = new Date(now.getTime() + 60_000).toISOString();
+    await service.capabilityAccess(scope, active.id, operation.id, revision.digest, {
+      ...change,
+      expiresAt
+    });
+    now = new Date(expiresAt);
+    expect(await service.capabilityAccess(scope, active.id, operation.id, revision.digest)).toEqual(
+      {
+        allowed: false,
+        choices: [],
+        expiresAt
+      }
+    );
     expect(await invoke(record.id)).toMatchObject({ isError: true });
     expect(handler).toHaveBeenCalledTimes(1);
   } finally {

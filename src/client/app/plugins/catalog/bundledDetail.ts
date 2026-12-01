@@ -36,6 +36,7 @@ const providers = [
   feishuCatalogDetail,
   knowledgeSubscriptionCatalogDetail,
   communityCatalogDetail,
+  // The hosted memory server and its authorized connections are managed from this detail view.
   memoryCatalogDetail,
   officeCatalogDetail
 ];

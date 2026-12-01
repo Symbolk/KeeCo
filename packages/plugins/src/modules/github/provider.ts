@@ -82,13 +82,18 @@ export function githubProviderDefinition(
           throw new Error('GitHub token refresh unavailable');
         const expiresIn = body['expires_in'];
         const refreshExpiresIn = body['refresh_token_expires_in'];
+        const now = Date.now();
+        const expiresAt = now + Number(expiresIn) * 1000;
+        const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
           expiresIn <= 0 ||
           typeof refreshExpiresIn !== 'number' ||
           !Number.isFinite(refreshExpiresIn) ||
-          refreshExpiresIn <= 0
+          refreshExpiresIn <= 0 ||
+          !Number.isFinite(expiresAt) ||
+          !Number.isFinite(refreshExpiresAt)
         )
           throw new Error('GitHub token refresh unavailable');
         return {
@@ -97,13 +102,13 @@ export function githubProviderDefinition(
             ...old,
             token: body['access_token'],
             refreshToken: body['refresh_token'],
-            refreshExpiresAt: Date.now() + refreshExpiresIn * 1000
+            refreshExpiresAt
           },
           grantedScopes:
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString()
+          expiresAt: new Date(expiresAt).toISOString()
         };
       },
       async accountInfo(fetch) {

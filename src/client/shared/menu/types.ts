@@ -83,7 +83,11 @@ export interface DesktopMenuGroup {
 export interface MenuAccessContext {
   localOwner?: boolean;
   /** Server-verified grants used by launchers before entering a management scope. */
-  managementScopes?: { tenantId: string; roles: string[] }[];
+  managementScopes?: {
+    tenantId: string;
+    roles: string[];
+    kind?: 'personal' | 'team' | 'organization';
+  }[];
   /** Explicit presentation capability from the product boundary, never from roles. */
   managementEnabled?: boolean;
   signedIn: boolean;

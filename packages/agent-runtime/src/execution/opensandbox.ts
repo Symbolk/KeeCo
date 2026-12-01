@@ -4,6 +4,7 @@ import {
   type RunCommandOpts
 } from '@alibaba-group/opensandbox';
 import { z } from 'zod';
+import { utf8BytePrefix } from './process-lifecycle.js';
 import { SANDBOX_RESOURCE_PROBE } from './sandbox-resource-profile.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import type { ExecutionRuntimeContext, ExecutionTarget, ToolCapability } from './target.js';
@@ -324,7 +325,7 @@ export class OpenSandboxExecutionTarget implements ExecutionTarget {
           let truncated = false;
           const append = (text: string, channel: 'stdout' | 'stderr') => {
             const bytes = Buffer.from(text);
-            const kept = bytes.subarray(0, Math.max(0, remaining)).toString();
+            const kept = remaining === Infinity ? text : utf8BytePrefix(text, remaining).text;
             truncated ||= bytes.length > remaining;
             remaining = Math.max(0, remaining - bytes.length);
             if (channel === 'stdout') stdout += kept;

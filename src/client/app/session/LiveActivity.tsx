@@ -1,49 +1,44 @@
 import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-/** What a running turn is doing right now: the call the model is still
- * writing, and one status line at the bottom of the turn. */
 import { useEffect, useState, type JSX } from 'react';
-import { decodeCallValue, officeDocumentName, presentCall, record } from './callPresentation';
+import { decodeCallValue, officeCallReceipt, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { modelFailureText } from './executionFailure';
-import { describeToolDraft, type ToolDraftView } from './toolDraft';
+import { describeToolDraft } from './toolDraft';
 import type { SessionItemView } from './types';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { toolIcon } from './tool-presentation/toolIcon';
 
-function draftView(
-  state: SessionViewState,
-  itemId: string,
-  items: readonly SessionItemView[]
-): ToolDraftView {
-  const sessionId = state.session?.id ?? '';
-  const raw = previewText(state, itemId, 'tool');
-  return describeToolDraft(state.previews[itemId]?.tool?.name, raw, (id) =>
-    officeDocumentName(id, sessionId, items)
-  );
+export interface TurnRuntimeSummary {
+  readonly modelName?: string | undefined;
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
 }
 
 /** A tool call the model is still writing, e.g. a page being authored. */
 export function ToolDraftCard({
   state,
   itemId,
-  items
+  nameOf
 }: {
   state: SessionViewState;
   itemId: string;
-  items: readonly SessionItemView[];
+  nameOf: (documentId: string) => string | undefined;
 }): JSX.Element {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const view = draftView(state, itemId, items);
+  const tool = state.previews[itemId]?.tool?.name;
+  const view = describeToolDraft(tool, previewText(state, itemId, 'tool'), nameOf);
+  const title =
+    view.target && officeCallReceipt({ tool }) ? `${view.headline} ${view.target}` : view.headline;
   const Icon = toolIcon(view.category);
   return (
-    <section className="sess-draft sess-dsh" aria-label={view.headline}>
+    <section className="sess-draft sess-dsh" aria-label={title}>
       <DisclosureRow
         icon={<Icon size={16} aria-hidden />}
-        title={view.headline}
+        title={title}
         running
         open={false}
         expandable={false}
@@ -182,16 +177,18 @@ export function TurnLiveStatus({
   live,
   startedAt,
   runIds,
+  runtime,
   state,
-  items
+  items = []
 }: {
   compact?: boolean;
   showProgress?: boolean;
   live: LiveActivity;
   startedAt?: number;
   runIds?: readonly string[];
+  runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
-  items: readonly SessionItemView[];
+  items?: readonly SessionItemView[];
 }): JSX.Element | null {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -221,10 +218,22 @@ export function TurnLiveStatus({
     );
   }
   const status = liveTaskStatus(live);
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
-    items,
-    runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
-  );
+  const label =
+    live.kind === 'starting'
+      ? interfaceCopy('准备开始任务')
+      : live.kind === 'connection'
+        ? interfaceCopy('等待你连接服务')
+        : live.kind === 'approval'
+          ? interfaceCopy('等待你确认操作')
+          : live.kind === 'question'
+            ? interfaceCopy('等待你回答')
+            : live.kind === 'decision' && status === 'waiting'
+              ? interfaceCopy('等待你决定下一步')
+              : undefined;
+  if (compact && !showProgress && !label) return null;
+  const { modelName, inputTokens, outputTokens } =
+    runtime ??
+    turnRuntimeInfo(items, runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : []));
   return (
     <div
       className="sess-live"
@@ -233,33 +242,11 @@ export function TurnLiveStatus({
       aria-busy={status !== 'waiting' || undefined}
     >
       {(showProgress || status === 'waiting') && <span className="sess-live-dot" aria-hidden />}
-      {/* The breathing dot is the only motion cue; the label itself stays
-          steady so one status reads as one fact. */}
-      <span className="sess-live-label" role="status">
-        {interfaceCopy(
-          live.kind === 'connection'
-            ? '等待你连接服务'
-            : live.kind === 'continuing'
-              ? '正在继续执行'
-              : live.kind === 'starting'
-                ? '准备开始任务'
-                : live.kind === 'thinking'
-                  ? '正在思考'
-                  : live.kind === 'reply'
-                    ? '正在回复'
-                    : live.kind === 'draft'
-                      ? '正在准备操作'
-                      : live.kind === 'approval'
-                        ? '等待你确认操作'
-                        : live.kind === 'question'
-                          ? '等待你回答'
-                          : live.kind === 'decision'
-                            ? status === 'waiting'
-                              ? '等待你决定下一步'
-                              : '正在继续执行'
-                            : presentCall(live.item.payload).label
-        )}
-      </span>
+      {(label || showProgress) && (
+        <span className={label ? 'sess-live-label' : 'sess-sr-only'} role="status">
+          {label ?? interfaceCopy('运行中')}
+        </span>
+      )}
       {showProgress && status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}
       {!compact && <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />}

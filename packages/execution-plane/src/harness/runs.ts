@@ -68,6 +68,7 @@ import {
   discoverContinuedTools,
   NativeToolVisibility
 } from './tool-visibility.js';
+import { boundProductSummaries, capabilityContexts } from './capability-context.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
@@ -968,11 +969,11 @@ export class AgentRunBridge {
             controlledPlugins.push(def.name);
             return !onDemand || visibility?.includes(def.name) ? [def.name] : [];
           });
-          // Ordinary messages discover skills and plugins through catalog.search /
-          // tools.load. Reading every installed skill here delays even a greeting.
-          const catalog = binding.onDemandPluginContext
-            ? []
-            : await currentRuntimeCatalog(discovery, ownership.runId, binding);
+          const { catalog, products, query } = await currentRuntimeCatalog(
+            discovery,
+            ownership.runId,
+            binding
+          );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
           const controlled = new Set([
             ...controlledPlugins,
@@ -990,7 +991,8 @@ export class AgentRunBridge {
             ...(binding.onDemandPluginContext ? (visibility?.loadedTools() ?? []) : []),
             ...(continuedNames ?? [])
           ];
-          if (catalog.some((c) => !c.file)) requested.push('catalog.consult');
+          if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
+            requested.push('catalog.consult');
           if (catalog.some((c) => c.file)) requested.push('project.files.read');
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
             requested.push('skill.read');
@@ -1000,9 +1002,15 @@ export class AgentRunBridge {
             ownership.runId,
             (name) => agentCtx.tools.get(name, agent),
             assembly.signal,
-            binding.onDemandPluginContext ? undefined : catalog
+            catalog
           );
-          return { controlled, visible, catalog };
+          return {
+            controlled,
+            visible,
+            catalog,
+            productSummaries: products ? boundProductSummaries(products, binding, registered) : [],
+            query
+          };
         };
         const surfaces = new WeakMap<Assembly, ReturnType<typeof readSurface>>();
         const surfaceFor = (assembly: Assembly) => {
@@ -1173,7 +1181,22 @@ export class AgentRunBridge {
             ) {
               const surface = await surfaceFor(context);
               result.tools = projectTools(result.tools, surface);
-              if (surface) {
+              if (surface && input.executionBinding?.onDemandPluginContext) {
+                const tools = new Set(result.tools.map((tool) => tool.name));
+                const skills = tools.has('skill.read')
+                  ? surface.catalog.flatMap((entry) =>
+                      entry.kind === 'skill' ? [{ ...entry, kind: entry.kind }] : []
+                    )
+                  : [];
+                result.contexts.push(
+                  ...capabilityContexts(
+                    tools.has('catalog.search') && tools.has('tools.load')
+                      ? [...skills, ...surface.productSummaries]
+                      : skills,
+                    surface.query
+                  )
+                );
+              } else if (surface) {
                 for (const [kind, tag] of [
                   ['skill', 'available_skills'],
                   ['agent', 'available_agents']

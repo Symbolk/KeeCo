@@ -128,14 +128,27 @@ function startApi() {
   // ELECTRON_DISABLE_SANDBOX together with ELECTRON_GET_USE_PROXY makes the
   // Electron binary crash with an access violation at startup on Windows, and
   // the sandbox override contradicts the host either way — never pass them on.
+  // ELECTRON_RUN_AS_NODE from Electron-based terminals (VS Code, ZCode) turns
+  // the host into a plain Node process, so it never reaches the host either;
+  // the backend supervisor already strips it for its own child.
   const hostEnv = { ...process.env };
   delete hostEnv.ELECTRON_DISABLE_SANDBOX;
   delete hostEnv.ELECTRON_GET_USE_PROXY;
+  delete hostEnv.ELECTRON_RUN_AS_NODE;
+  // Chromium maps Linux desktop names it does not recognize (Nde, Deepin, …)
+  // to the basic_text safeStorage backend, which the vault rejects as no
+  // keychain and the backend then exits with secret_key_unsupported. Select
+  // the Secret Service explicitly unless the session names a KDE family
+  // desktop, which picks kwallet on its own; without a reachable Secret
+  // Service the request falls back and the vault still fails closed.
+  const linuxKeychainSwitch =
+    process.platform === 'linux' && !/KDE/i.test(hostEnv.XDG_CURRENT_DESKTOP ?? '');
   api = desktopLocal
     ? spawn(
         electronBinary!,
         [
           resolve('apps/desktop'),
+          ...(linuxKeychainSwitch ? ['--password-store=gnome-libsecret'] : []),
           ...(localBrowser ? [browserOpened ? '--dev-browser=resume' : '--dev-browser=open'] : []),
           ...(mode === 'both' ? ['--with-desktop-window'] : []),
           `--user-data-dir=${join(config.personal!.dataRoot!, 'desktop-profile')}`,

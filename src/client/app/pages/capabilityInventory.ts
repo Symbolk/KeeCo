@@ -12,6 +12,7 @@ import {
 } from './pluginLibraryPresentation';
 
 export type CatalogInstall = {
+  localFilesRemovable?: boolean;
   standaloneMcp?: boolean;
   memoryEndpoint?: string;
   installation: { id: string; observedState: string; controlVersion?: number };

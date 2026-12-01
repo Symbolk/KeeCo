@@ -11,9 +11,20 @@ export type CatalogInstallation = {
 
 export function catalogStatus(
   rows: CatalogInstallation[],
-  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement' | 'platformState'>
+  pkg: Pick<
+    PluginPackage,
+    'digest' | 'builtin' | 'hostRequirement' | 'platformState' | 'runtimeControl'
+  >
 ) {
   if (pkg.platformState) return pkg.platformState;
+  if (pkg.runtimeControl)
+    return {
+      enabled: 'active',
+      disabled: 'installed_disabled',
+      changing: 'activating',
+      failed: 'failed',
+      unavailable: 'unavailable'
+    }[pkg.runtimeControl.status];
   if (pkg.hostRequirement) return pkg.hostRequirement;
   if (!rows.length) return 'not-installed';
   const states = new Set(

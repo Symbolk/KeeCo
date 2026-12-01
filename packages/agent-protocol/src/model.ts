@@ -15,6 +15,8 @@ export interface ModelToolSpec {
   readonly id: string;
   /** Host-only capability binding when the callable name is an operation alias. */
   readonly capabilityId?: string;
+  /** Declared MCP operation in the host's discovery catalog. */
+  readonly operation?: string;
   readonly description?: string;
   readonly inputSchema?: Record<string, unknown>;
 }

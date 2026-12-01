@@ -105,6 +105,7 @@ export function OfficeWordTools({
   dividerTool,
   tocTool,
   updateTocTool,
+  hasTableOfContents = false,
   pageNumberTool,
   pageNumberHeaderTool,
   headerTool,
@@ -139,6 +140,7 @@ export function OfficeWordTools({
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   updateTocTool?: ReactNode;
+  hasTableOfContents?: boolean;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
   headerTool?: ReactNode;
@@ -213,6 +215,18 @@ export function OfficeWordTools({
         ? interfaceCopy('已保存替换 {{v0}} 处', { v0: matchCount })
         : interfaceCopy('替换未保存，请核对文档状态后重试。')
     );
+  };
+  const tocItem: WordMenuItem = {
+    key: 'toc',
+    label: tocTool ?? interfaceCopy('目录'),
+    icon: List,
+    disabled: !tocTool
+  };
+  const updateTocItem: WordMenuItem = {
+    key: 'update-toc',
+    label: updateTocTool ?? interfaceCopy('更新目录'),
+    icon: ListTree,
+    disabled: !updateTocTool
   };
   const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
     items: [
@@ -329,18 +343,8 @@ export function OfficeWordTools({
         key: 'reference',
         label: interfaceCopy('引用'),
         children: [
-          {
-            key: 'toc',
-            label: tocTool ?? interfaceCopy('目录'),
-            icon: List,
-            disabled: !tocTool
-          },
-          {
-            key: 'update-toc',
-            label: updateTocTool ?? interfaceCopy('更新目录'),
-            icon: ListTree,
-            disabled: !updateTocTool
-          },
+          tocItem,
+          updateTocItem,
           {
             key: 'toc-settings',
             label: interfaceCopy('设置目录'),
@@ -555,12 +559,7 @@ export function OfficeWordTools({
       key: 'reference',
       label: interfaceCopy('引用'),
       children: [
-        {
-          key: 'toc',
-          label: tocTool ?? interfaceCopy('目录'),
-          icon: List,
-          disabled: !tocTool
-        },
+        hasTableOfContents ? updateTocItem : tocItem,
         { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
         { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
         { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },

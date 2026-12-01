@@ -2978,6 +2978,7 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         updateTocTool={updateTocTool}
+        hasTableOfContents={hasTableOfContents}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
         headerTool={headerTool}

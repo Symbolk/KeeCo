@@ -252,7 +252,11 @@ it('keeps the source a refused CDN belongs to when it is admitted through chat',
     await host.applyHostSettings({
       ffmpeg,
       ffprobe,
-      networkHosts: ['images.ctfassets.net', 'manual.example.org', { host: 'cdn.other.net', sourceName: '其他' }]
+      networkHosts: [
+        'images.ctfassets.net',
+        'manual.example.org',
+        { host: 'cdn.other.net', sourceName: '其他' }
+      ]
     });
     // The view lists hosts in name order.
     expect(host.hostSettingsView().cdnHosts).toEqual([

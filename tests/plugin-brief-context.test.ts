@@ -124,26 +124,23 @@ it.each([
     'rejects',
     'app_host_brief_images_missing'
   ]
-] as const)(
-  '%s',
-  async (_name, evidence, outcome, expected) => {
-    const context = createPluginBriefContext({
-      installationId,
-      events: async () => [delivery()],
-      legacyKnowledgeBrief: async () => false,
-      read: async (id: string) => ({
-        mediaType: id === briefId ? 'text/markdown' : 'application/json',
-        content: Buffer.from(id === evidenceId ? JSON.stringify(evidence) : 'bytes')
-      })
-    });
-    const answer = context.context();
-    if (outcome === 'rejects') {
-      await expect(answer).rejects.toThrow(expected as string);
-      return;
-    }
-    expect(await answer).toMatchObject(expected as object);
+] as const)('%s', async (_name, evidence, outcome, expected) => {
+  const context = createPluginBriefContext({
+    installationId,
+    events: async () => [delivery()],
+    legacyKnowledgeBrief: async () => false,
+    read: async (id: string) => ({
+      mediaType: id === briefId ? 'text/markdown' : 'application/json',
+      content: Buffer.from(id === evidenceId ? JSON.stringify(evidence) : 'bytes')
+    })
+  });
+  const answer = context.context();
+  if (outcome === 'rejects') {
+    await expect(answer).rejects.toThrow(expected as string);
+    return;
   }
-);
+  expect(await answer).toMatchObject(expected as object);
+});
 it.each([false, true])(
   'replays progress as a timeline notice with its original source, legacy=%s',
   (legacy) => {

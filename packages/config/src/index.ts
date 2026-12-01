@@ -1628,9 +1628,7 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     }
   }
   const result = configSchema.safeParse(
-    stripRetiredKnowledgeSettings(
-      upgradeRetiredHostAdapters(omitRetiredKeeConfig(data))
-    )
+    stripRetiredKnowledgeSettings(upgradeRetiredHostAdapters(omitRetiredKeeConfig(data)))
   );
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');

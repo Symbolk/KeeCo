@@ -170,10 +170,7 @@ it('asks to admit a refused image CDN with a popup question and two options', ()
   expect(question).toBe(
     '本次简报中，来源「谷歌博客」的配图因域名「storage.googleapis.com」未放行而未显示，请问是否要放行该域名以在后续简报中显示配图？'
   );
-  const notice = refusedImageHostsNotice(
-    { 'storage.googleapis.com': ['谷歌博客'] },
-    '视频'
-  );
+  const notice = refusedImageHostsNotice({ 'storage.googleapis.com': ['谷歌博客'] }, '视频');
   expect(notice).toContain('session.question');
   expect(notice).toContain('options：["放行", "暂不放行"]');
   expect(notice).toContain('第一步：写总结');
@@ -200,7 +197,9 @@ it('asks to admit a refused image CDN with a popup question and two options', ()
     'cdn-uploads.huggingface.co': ['huggingface']
   });
   expect(twoHosts).toContain('把下面列出的 2 个域名全部问完');
-  expect(twoHosts).toContain('最后一个域名得到回答之前，禁止调用 knowledge.config.get 和 knowledge.config.save');
+  expect(twoHosts).toContain(
+    '最后一个域名得到回答之前，禁止调用 knowledge.config.get 和 knowledge.config.save'
+  );
   expect(twoHosts).toContain('禁止问一个域名就保存一次');
   expect(twoHosts).toContain('再调用 knowledge.config.save 整体保存一次');
   const ask = twoHosts.indexOf('第二步：');
@@ -239,7 +238,7 @@ it('names a pictureless brief as the reason instead of blaming FFmpeg or the voi
   expect(calls).not.toContain('video.render');
 });
 
-it('classifies the renderer\'s own codes so each one gets its real next step', () => {
+it("classifies the renderer's own codes so each one gets its real next step", () => {
   // `errorCode` used to accept only `knowledge_` and `app_host_` codes, so a
   // renderer refusal fell through to the generic fallback.
   const noImages = videoFailureGuidance('host_video_image_count_invalid');
@@ -257,7 +256,8 @@ it('classifies the renderer\'s own codes so each one gets its real next step', (
     expect(videoFailureGuidance(code)).not.toContain('请检查本机 FFmpeg 与配音配置');
 });
 
-it('does not tell the user to change the voice when the provider was never reached', async () => {  const result = await failingVideo(speechError('app_host_speech_upstream_unreachable'));
+it('does not tell the user to change the voice when the provider was never reached', async () => {
+  const result = await failingVideo(speechError('app_host_speech_upstream_unreachable'));
   expect(result.isError).toBe(true);
   expect(message(result)).toBe(videoFailureGuidance('app_host_speech_upstream_unreachable'));
   expect(message(result)).not.toContain('拒绝了这次配音');
@@ -365,10 +365,7 @@ it('runs the video when the host confirms it is available', async () => {
 // outside 240–520 is rewritten once; a draft past the host speech ceiling is
 // trimmed, anything still merely long is spoken as-is.
 const longSentence = '很长的句子'.repeat(17);
-const narrationAnswers = (first: string, retry: string) => [
-  { content: first },
-  { content: retry }
-];
+const narrationAnswers = (first: string, retry: string) => [{ content: first }, { content: retry }];
 const spokenTo = (calls: string[], operation: string) =>
   calls.filter((call) => call === operation).length;
 
@@ -395,7 +392,8 @@ it('rewrites an over-long narration once with the concrete overage, then uses th
           : answer;
       }
       if (operation === 'video.availability') return { available: true };
-      if (operation === 'speech.synthesize') throw speechError('app_host_speech_upstream_unreachable');
+      if (operation === 'speech.synthesize')
+        throw speechError('app_host_speech_upstream_unreachable');
       if (operation === 'progress.report') {
         const message = (value as { message?: string } | undefined)?.message ?? '';
         if (message.length > 240)
@@ -563,7 +561,11 @@ const renderedVideo = {
 };
 const completeVideo = async (
   options: {
-    brief?: ReturnType<typeof report> & { pendingImages?: string[]; pendingImageSources?: Record<string, string>; refusedImageHosts?: Record<string, string[]> };
+    brief?: ReturnType<typeof report> & {
+      pendingImages?: string[];
+      pendingImageSources?: Record<string, string>;
+      refusedImageHosts?: Record<string, string[]>;
+    };
     network?: Record<
       string,
       (() => { contentType: string; body: string }) | { contentType: string; body: string } | Error
@@ -593,9 +595,9 @@ const completeVideo = async (
           if (operation === 'speech.synthesize')
             return {
               audio: Buffer.from('audio').toString('base64'),
-              subtitles: Buffer.from(
-                '1\n00:00:00,000 --> 00:00:01,000\n第一句口播\n'
-              ).toString('base64'),
+              subtitles: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\n第一句口播\n').toString(
+                'base64'
+              ),
               provider: 'gateway-tts',
               voice: 'Cherry'
             };

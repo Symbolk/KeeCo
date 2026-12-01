@@ -18,6 +18,12 @@ export const subscriptionPlanSchema = subscriptionPlanFields.extend({
 export const subscriptionPlanChoice = z.strictObject({ planId: id.optional() });
 export const knowledgeSessionConfig = z.strictObject({ plan: subscriptionPlanSchema.optional() });
 export const knowledgeSourceImageHosts = z.array(z.string().max(253)).max(30);
+/** Extra image CDN hosts one operator may admit from the plugin page. */
+export const hostNetworkHostLimit = 64;
+/** A public DNS host name: the only thing a person may admit as an image CDN. */
+export function isPublicHost(value: string) {
+  return /^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/i.test(value) && value.length <= 253;
+}
 export const knowledgeSourcePreview = z.object({
   listing: z.url(),
   articles: z

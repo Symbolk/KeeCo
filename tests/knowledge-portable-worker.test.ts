@@ -297,9 +297,7 @@ it('runs the shipped crawler over the host protocol without a system Python or o
   expect(result.isError).toBe(false);
   // The brief body is in the published Markdown, which the conversation lays out.
   // The text checkpoint written mid-run is also Markdown; the final copy is last.
-  expect(written.filter((a) => a.mime === 'text/markdown').at(-1)?.text).toContain(
-    '协议验证简报'
-  );
+  expect(written.filter((a) => a.mime === 'text/markdown').at(-1)?.text).toContain('协议验证简报');
   // The assistant gets a summary, not the body: handed the article and the image
   // links it repeats them above the card the delivery already rendered.
   const told = JSON.stringify(result.structuredContent);
@@ -336,7 +334,8 @@ it('reports each refused image CDN against the custom source whose article used 
   const origin = 'https://openai.com';
   const url = origin + '/index/story';
   const image = 'https://images.ctfassets.net/assets/cover.jpg';
-  const other = 'https://cdn.other.example.net/pic.png';  const article =
+  const other = 'https://cdn.other.example.net/pic.png';
+  const article =
     '<meta property="article:published_time" content="' +
     new Date(Date.now() - 60_000).toISOString() +
     '"><meta property="og:image" content="' +

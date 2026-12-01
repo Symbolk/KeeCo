@@ -124,7 +124,8 @@ export function videoFailureGuidance(code) {
     return '本次视频未完成：简报里有一张配图无法读取。请重新生成一份简报后再制作视频。本机 FFmpeg 与配音配置都是正常的。';
   if (code === 'host_video_duration_invalid' || code === 'knowledge_video_output_invalid')
     return '本次视频未完成：渲染出的视频时长或格式不正常。请重新生成一份简报后再试；如果持续出现，请检查本机 FFmpeg 是否为完整版本。配音配置不需要改动。';
-  if (code === 'app_host_video_budget_exhausted') return '本次视频未完成：渲染次数超出上限。本轮不自动重试，请稍后再试。';
+  if (code === 'app_host_video_budget_exhausted')
+    return '本次视频未完成：渲染次数超出上限。本轮不自动重试，请稍后再试。';
   if (code === 'host_video_render_failed')
     return '本次视频未完成：FFmpeg 渲染画面时出错。请确认 FFmpeg 为 release full 或 essentials 完整版本，并稍后重试。配音配置不需要改动。';
   if (code === 'host_video_cancelled') return '本次视频已被取消，没有生成成片。';
@@ -498,8 +499,7 @@ export async function createPluginEngine({ configuration }) {
           // Progress text is capped at 240 characters. The full guidance stays
           // on structuredContent, which is what the assistant actually reads;
           // a rejected progress note must not replace that guidance.
-          const progressText =
-            guidance.length <= 240 ? guidance : guidance.slice(0, 239) + '…';
+          const progressText = guidance.length <= 240 ? guidance : guidance.slice(0, 239) + '…';
           await host
             .call('progress.report', { stage: 'failed', message: progressText })
             .catch(() => {});
@@ -567,7 +567,9 @@ export async function createPluginEngine({ configuration }) {
         const itemCount = Array.isArray(result.report?.items) ? result.report.items.length : 0;
         const sources = [
           ...new Set(
-            (Array.isArray(result.articles) ? result.articles : []).map((a) => a?.source).filter(Boolean)
+            (Array.isArray(result.articles) ? result.articles : [])
+              .map((a) => a?.source)
+              .filter(Boolean)
           )
         ];
         return {

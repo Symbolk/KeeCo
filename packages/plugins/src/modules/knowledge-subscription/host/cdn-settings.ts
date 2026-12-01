@@ -1,5 +1,5 @@
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
-import { isPublicHost } from '../network-hosts.js';
+import { isPublicHost } from '@keeco/contracts';
 
 export const cdnSettingsLock = 'knowledge-subscription-cdn-hosts';
 export const cdnTable = 'knowledge_subscription_cdn_hosts';

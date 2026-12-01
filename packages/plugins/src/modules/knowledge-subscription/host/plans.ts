@@ -13,6 +13,7 @@ import {
   knowledgeSourceImageHosts,
   subscriptionPlanFields,
   subscriptionPlanSchema,
+  hostNetworkHostLimit,
   type SubscriptionPlan
 } from '@keeco/contracts';
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
@@ -22,7 +23,6 @@ import type {
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
 import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
-import { hostNetworkHostLimit } from '../network-hosts.js';
 
 type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
@@ -356,15 +356,17 @@ export class KnowledgeSubscriptionPlans {
       // under the CDN lock that every other writer of that table holds.
       await this.db.coordinate(cdnSettingsLock, async () => {
         await this.db.transaction([
-          { sql: `UPDATE ${cdnTable} SET source_name=? WHERE source_name=?`, params: [name, current.name] }
+          {
+            sql: `UPDATE ${cdnTable} SET source_name=? WHERE source_name=?`,
+            params: [name, current.name]
+          }
         ]);
         await this.refreshCdnHosts();
       });
       const renamed = (await this.customSources(actor.ownerId)).find(
         (source) => source.id === sourceId
       );
-      if (!renamed)
-        throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
+      if (!renamed) throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
       return renamed;
     });
   }

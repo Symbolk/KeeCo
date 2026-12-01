@@ -11595,4 +11595,5 @@
   "放行的域名供所有订阅方案使用。手动添加时只填主机名。": "Allowed domains are available to all subscription plans. Enter only the hostname when adding one manually.",
   "添加来源后，勾选的域名会立即加入配图 CDN 列表，供所有订阅方案使用。": "Selected domains are added to the image CDN list immediately and can be used by all subscription plans.",
   "来自来源：{{v0}}": "From source: {{v0}}",
-  "手动添加": "Added manually"}
+  "手动添加": "Added manually"
+}

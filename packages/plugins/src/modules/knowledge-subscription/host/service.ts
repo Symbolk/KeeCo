@@ -8,14 +8,15 @@ import { stat } from 'node:fs/promises';
 import {
   isKnowledgeSubscription,
   knowledgeSourcePreview,
-  knowledgeSessionConfig
+  knowledgeSessionConfig,
+  hostNetworkHostLimit,
+  isPublicHost
 } from '@keeco/contracts';
 import type { BoundSessionPlugin, RunRecord } from '@keeco/agent-runtime';
 import { z } from 'zod';
 import type { HostBundle } from '@keeco/plugins/composition';
 import { materialize, realDirectory, type SkillSnapshot } from '../../skills/host/snapshots.js';
 import type { ProducerToolContext } from '../../../composition/producer-contracts.js';
-import { hostNetworkHostLimit, isPublicHost } from '../network-hosts.js';
 import {
   cdnSettingsLock,
   cdnTable,
@@ -354,9 +355,7 @@ export class KnowledgeSubscriptionHost {
               ({ host, sourceName }) =>
                 // An entry already recorded with its source keeps it; a new or
                 // unattributed host takes the source named with this save.
-                sourceName
-                  ? upsertCdnWithSource(host, sourceName)
-                  : insertCdn(host, null)
+                sourceName ? upsertCdnWithSource(host, sourceName) : insertCdn(host, null)
             )
           ]
         : [])

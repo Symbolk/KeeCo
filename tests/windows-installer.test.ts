@@ -77,10 +77,14 @@ it.skipIf(process.platform !== 'win32')(
         win: { signExecutable: false },
         extraResources: [{ from: node, to: 'node' }]
       };
-      const build = async () => {
+      const appHooks = resolve('apps/desktop/build/windows-installer.nsh');
+      const build = async (nsisWork?: string) => {
         await writeFile(join(root, 'builder.json'), JSON.stringify(config));
+        const cli = nsisWork
+          ? [resolve('scripts/release/windows-nsis.cjs'), nsisWork]
+          : [resolve('node_modules/electron-builder/out/cli/cli.js')];
         run(process.execPath, [
-          resolve('node_modules/electron-builder/out/cli/cli.js'),
+          ...cli,
           '--projectDir',
           root,
           '--config',
@@ -103,8 +107,9 @@ it.skipIf(process.platform !== 'win32')(
       await mkdir(dirname(join(app, deep)), { recursive: true });
       await writeFile(join(app, deep), 'replacement long file');
       await writeFile(join(app, 'resources', 'version'), 'new');
-      await configureWindowsInstaller(config, join(root, 'fixed'));
-      await build();
+      const fixed = join(root, 'fixed');
+      await configureWindowsInstaller(config, fixed, { appHooks });
+      await build(fixed);
       run(join(root, 'out', 'installer.exe'), ['/S', '/currentuser', `/D=${install}`]);
       expect(await readFile(join(install, deep), 'utf8')).toBe('replacement long file');
       await expect(readFile(join(install, `${deep}.obsolete`))).rejects.toMatchObject({
@@ -117,10 +122,12 @@ it.skipIf(process.platform !== 'win32')(
       run(copiedUninstaller, ['/S', '/currentuser', `_?=${install}`]);
       await expect(readFile(join(install, deep))).rejects.toMatchObject({ code: 'ENOENT' });
       expect(await readFile(userData, 'utf8')).toBe('keep my data');
-      await configureWindowsInstaller(config, join(root, 'failed-extraction'), {
+      const failedExtraction = join(root, 'failed-extraction');
+      await configureWindowsInstaller(config, failedExtraction, {
+        appHooks,
         sevenZip: process.execPath
       });
-      await build();
+      await build(failedExtraction);
       run(join(root, 'out', 'installer.exe'), ['/S', '/currentuser', `/D=${install}`], 2);
       await expect(readFile(join(install, 'resources', 'version'))).rejects.toMatchObject({
         code: 'ENOENT'

@@ -246,6 +246,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 const open = () =>
   render(
@@ -256,6 +257,39 @@ const open = () =>
       </Routes>
     </MemoryRouter>
   );
+
+it('pauses a snapshot source jump when history fails and resumes after a successful retry', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('CSS', { escape: (value: string) => value });
+  const loadOlder = vi.fn().mockResolvedValue(undefined);
+  mocks.view = { ...mocks.view, hasOlder: true, loadingOlder: false, loadOlder };
+  const page = () => (
+    <MemoryRouter initialEntries={['/session/session-one?highlightItem=older-message']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(page());
+  act(() => vi.advanceTimersByTime(100));
+  expect(loadOlder).toHaveBeenCalledTimes(1);
+
+  mocks.view = { ...mocks.view, loadingOlder: true };
+  view.rerender(page());
+  mocks.view = { ...mocks.view, loadingOlder: false, olderHistoryFailed: true };
+  view.rerender(page());
+  act(() => vi.advanceTimersByTime(500));
+  expect(loadOlder).toHaveBeenCalledTimes(1);
+
+  mocks.view = { ...mocks.view, loadingOlder: true, olderHistoryFailed: false };
+  view.rerender(page());
+  act(() => vi.advanceTimersByTime(100));
+  expect(loadOlder).toHaveBeenCalledTimes(1);
+  mocks.view = { ...mocks.view, loadingOlder: false };
+  view.rerender(page());
+  act(() => vi.advanceTimersByTime(100));
+  expect(loadOlder).toHaveBeenCalledTimes(2);
+});
 
 it.each([
   { tool: 'project.files.edit', entries: [' M src/index.ts'], tab: '项目变更', staged: false },

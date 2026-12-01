@@ -187,10 +187,15 @@ async function prepareBackend(destination, platform, arch) {
     destination
   );
   await materializeWorkspaceLinks(destination, lock);
+  const dependencies = `${join(destination, 'node_modules')}${sep}`;
   // electron-builder deliberately ignores these empty/OS metadata files.
   // Remove them before hashing so the package must match the plan exactly.
   for (const path of await files(destination)) {
-    if (['.gitkeep', '.DS_Store'].includes(path.split(sep).at(-1))) await rm(path);
+    const dependencySourceMap =
+      platform === 'win32' &&
+      path.startsWith(dependencies) &&
+      /\.(?:[cm]?[jt]s|css)\.map$/i.test(path);
+    if (dependencySourceMap || ['.gitkeep', '.DS_Store'].includes(basename(path))) await rm(path);
   }
   // esbuild's JS launcher normally creates this during postinstall. Select the
   // pinned target binary directly; never execute a foreign-platform installer.
@@ -495,7 +500,9 @@ async function main() {
   run(
     process.execPath,
     [
-      join(repo, 'node_modules/electron-builder/out/cli/cli.js'),
+      ...(platform === 'win32'
+        ? [join(repo, 'scripts/release/windows-nsis.cjs'), work]
+        : [join(repo, 'node_modules/electron-builder/out/cli/cli.js')]),
       '--projectDir',
       join(repo, 'apps/desktop'),
       '--config',

@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  snap,
+  onToggleSnap,
   ruler,
   onToggleRuler,
   guides,
@@ -194,6 +196,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
   /** Whether the slide ruler is shown; toggling is view-only. */
   ruler?: boolean;
   onToggleRuler?: () => void;
@@ -360,6 +365,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                snap={snap}
+                onToggleSnap={onToggleSnap}
                 ruler={ruler}
                 onToggleRuler={onToggleRuler}
                 guides={guides}

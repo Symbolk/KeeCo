@@ -117,6 +117,8 @@ export function OfficePptRibbonPanels({
   onPresent,
   notesOpen,
   onNotes,
+  snap,
+  onToggleSnap,
   ruler,
   onToggleRuler,
   guides,
@@ -140,6 +142,9 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
   /** Whether the slide ruler is shown; toggling is view-only. */
   ruler?: boolean;
   onToggleRuler?: () => void;
@@ -330,7 +335,15 @@ export function OfficePptRibbonPanels({
             ) : (
               <PendingCheck label={interfaceCopy('网格线')} />
             )}
-            <PendingCheck label={interfaceCopy('智能吸附')} />
+            {onToggleSnap ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(snap)} onChange={onToggleSnap}>
+                  {interfaceCopy('智能吸附')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('智能吸附')} />
+            )}
           </div>
           <Button type="text" aria-pressed={notesOpen} onClick={onNotes}>
             <MessageSquareText size={18} />

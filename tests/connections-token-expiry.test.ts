@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { authResultOf } from '../packages/connections/src/auth/common.js';
 import type { AttemptHandle } from '../packages/connections/src/registry.js';
 
-const attempt = { requestedScopes: ['read'] } as AttemptHandle;
+const attempt = { requestedScopes: ['read'] } as unknown as AttemptHandle;
 const now = new Date('2026-11-30T00:00:00.000Z');
 
 it('records a positive integer token lifetime', () => {

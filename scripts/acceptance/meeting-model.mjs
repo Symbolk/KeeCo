@@ -1,3 +1,9 @@
+export function meetingToolResultJson(content) {
+  const text =
+    typeof content === 'string' ? content : content.map((item) => item.text ?? '').join('');
+  return text.replace(/Receipt callId: "(?:[^"\\]|\\.)*"$/, '');
+}
+
 /** Deterministic provider fixture: drives the actual ordinary task tool loop. */
 export function meetingModelReply(body, labels = {}) {
   const messages = body.messages ?? [];
@@ -12,11 +18,7 @@ export function meetingModelReply(body, labels = {}) {
     .filter((message) => message.role === 'tool')
     .map((message) => {
       try {
-        const value = JSON.parse(
-          typeof message.content === 'string'
-            ? message.content
-            : message.content.map((item) => item.text ?? '').join('')
-        );
+        const value = JSON.parse(meetingToolResultJson(message.content));
         return value.value ?? value;
       } catch {
         return {};

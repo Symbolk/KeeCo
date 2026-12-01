@@ -10,6 +10,8 @@ export interface MeetingModelReply {
   }>;
 }
 
+export function meetingToolResultJson(content: string | readonly { text?: string }[]): string;
+
 export function meetingModelReply(
   body: {
     stream?: boolean;

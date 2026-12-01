@@ -183,6 +183,23 @@ it('loads searchable choices without creating a model and clears them when the s
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
 });
 
+it('requires a new key when only the endpoint path changes on the same origin', async () => {
+  mount('custom');
+  fillConnection();
+  load();
+  await screen.findByText('Friendly · model-a');
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://example.test/v2' }
+  });
+  expect(await screen.findByLabelText('API Key')).toBeTruthy();
+  await screen.findByText('服务地址已跨站，更换连接需要输入新密钥。');
+  load();
+  await waitFor(() =>
+    expect(screen.getByLabelText('API Key').getAttribute('aria-invalid')).toBe('true')
+  );
+  expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();
+});
+
 it('preserves manual input and the saved provider after discovery fails, then retries', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockRejectedValueOnce(new Error('unsupported'));
   mount('custom');

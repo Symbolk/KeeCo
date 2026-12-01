@@ -5038,6 +5038,55 @@ it.each(['header', 'footer'] as const)(
   }
 );
 
+it('puts the page canvas in fullscreen from the View menu and leaves it on toggle', async () => {
+  let fullscreenElement: Element | null = null;
+  const request = vi.fn(async function (this: HTMLElement) {
+    fullscreenElement = this as Element;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const exit = vi.fn(async () => {
+    fullscreenElement = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const requestDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'requestFullscreen'
+  );
+  const exitDescriptor = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+  const elementDescriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true,
+    value: request
+  });
+  Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => fullscreenElement
+  });
+  const restore = (target: object, key: string, descriptor?: PropertyDescriptor) => {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else delete (target as Record<string, unknown>)[key];
+  };
+  try {
+    render(<OfficeDocumentEditor documentId="word" name="全屏.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '全屏模式' }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    // The page canvas itself is the fullscreen target, not the whole app shell.
+    expect(request.mock.contexts[0]).toBe(document.querySelector('.office-word-pages'));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '退出全屏' }));
+    await waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+  } finally {
+    restore(HTMLElement.prototype, 'requestFullscreen', requestDescriptor);
+    restore(document, 'exitFullscreen', exitDescriptor);
+    restore(document, 'fullscreenElement', elementDescriptor);
+  }
+});
+
 it.each(['header', 'footer'] as const)(
   'appends free text to the %s story through the compact Insert menu',
   async (target) => {

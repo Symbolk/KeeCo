@@ -113,6 +113,8 @@ export function OfficeWordTools({
   onZoom,
   fitWidth,
   onFitWidth,
+  fullscreen,
+  onToggleFullscreen,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -148,6 +150,9 @@ export function OfficeWordTools({
   onZoom?: (zoom: number) => void;
   fitWidth?: boolean;
   onFitWidth?: () => void;
+  /** True while the document canvas owns the browser fullscreen element. */
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -399,7 +404,12 @@ export function OfficeWordTools({
         key: 'view',
         label: interfaceCopy('视图'),
         children: [
-          { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+          {
+            key: 'fullscreen',
+            label: fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏模式'),
+            icon: Maximize,
+            disabled: !onToggleFullscreen
+          },
           { key: 'web-layout', label: interfaceCopy('Web版式'), icon: Globe, disabled: true },
           { key: 'continuous', label: interfaceCopy('连页视图'), icon: Files, disabled: true },
           { key: 'paged', label: interfaceCopy('分页视图'), icon: File, disabled: true },
@@ -452,6 +462,10 @@ export function OfficeWordTools({
         return;
       }
       if (key === 'outline') setPanel(panel === 'outline' ? undefined : 'outline');
+      if (key === 'fullscreen') {
+        onToggleFullscreen?.();
+        return;
+      }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
       // Zoom is a view action, so it stays available while the document is locked.
@@ -507,7 +521,12 @@ export function OfficeWordTools({
           icon: MessageSquarePlus,
           disabled: true
         },
-        { key: 'fullscreen', label: interfaceCopy('全屏模式'), icon: Maximize, disabled: true },
+        {
+          key: 'fullscreen',
+          label: fullscreen ? interfaceCopy('退出全屏') : interfaceCopy('全屏模式'),
+          icon: Maximize,
+          disabled: !onToggleFullscreen
+        },
         {
           key: 'bookmarks',
           label: interfaceCopy('查看全部书签'),

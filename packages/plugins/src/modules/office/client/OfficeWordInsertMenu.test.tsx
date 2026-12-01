@@ -393,6 +393,40 @@ it('enables the footer page number entry only when a page number tool is supplie
   expect(insert).toHaveBeenCalledTimes(2);
 });
 
+it('toggles document fullscreen from the View menu and reflects the current state', async () => {
+  const toggle = vi.fn();
+  const { rerender } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} onToggleFullscreen={toggle} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  const entry = (await screen.findByRole('menuitem', { name: '全屏模式' })) as HTMLElement;
+  expect(entry.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(entry);
+  expect(toggle).toHaveBeenCalledTimes(1);
+
+  rerender(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      fullscreen
+      onToggleFullscreen={toggle}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(await screen.findByRole('menuitem', { name: '退出全屏' })).toBeDefined();
+});
+
+it('keeps the fullscreen entry disabled when no toggle is bound', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  expect(
+    (await screen.findByRole('menuitem', { name: '全屏模式' })).getAttribute('aria-disabled')
+  ).toBe('true');
+});
+
 it('enables the header and footer entries only when their tools are supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

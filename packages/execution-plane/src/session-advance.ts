@@ -575,6 +575,7 @@ export async function recordSessionPluginAdoption(
           ...(product ? { pluginProduct: product } : {}),
           detail: JSON.stringify({
             pluginId: plugin.packageKey,
+            ...(plugin.catalogKind ? { catalogKind: plugin.catalogKind } : {}),
             installationId: plugin.installationId,
             controlVersion,
             operations: [...plugin.operations],

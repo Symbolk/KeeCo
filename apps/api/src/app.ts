@@ -865,6 +865,7 @@ import {
   memoryLibraryUIBindings,
   registerMemoryLibraryContent
 } from './memory-library-content.js';
+import { installedMemoryGuide } from './memory-guide.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { SessionNativeExecutionProjection } from './native-execution-session.js';
@@ -1008,6 +1009,10 @@ import {
 import { registerConnectionTransportRoutes } from './connection-transport.js';
 import { registerDelegationTransportRoutes } from './delegation-transport.js';
 import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
+import {
+  listEnterpriseDevicePlugins,
+  listEnterpriseDeviceSkills
+} from './device-enterprise-capabilities.js';
 import { createIdentityClaimView } from './identity-claim-view.js';
 import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
@@ -3127,6 +3132,8 @@ async function buildAppCore(
 
   const installedCatalogOptions: InstalledCatalogOptions = {
     service: skills,
+    memoryGuide: (actor, service) =>
+      installedMemoryGuide(standardMcpSession, actor, 'http-session', service),
     hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
     acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
     resourceManagement: () => runtime.context.get('pluginResources')?.management,
@@ -9438,6 +9445,21 @@ async function buildAppCore(
               ledger: runStore,
               runs: service,
               kickExecution,
+              enterpriseCapabilities: {
+                ...(skills
+                  ? { skills: (actor) => listEnterpriseDeviceSkills(pool, actor.tenantId) }
+                  : {}),
+                ...(standardPlugins
+                  ? {
+                      plugins: (actor) =>
+                        listEnterpriseDevicePlugins(
+                          standardPlugins,
+                          installedCatalogOptions.hostBundles ?? [],
+                          actor
+                        )
+                    }
+                  : {})
+              },
               ...(apiToolApprovals ? { bridgedApprovals: apiToolApprovals } : {}),
               ...(apiRunOrchestrator
                 ? {

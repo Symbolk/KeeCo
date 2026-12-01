@@ -885,6 +885,50 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       return sendError(error, reply);
     }
   });
+  app.get('/api/v1/skill/installed/document', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      const query = z
+        .object({ skillId: z.uuid(), revisionId: z.uuid(), acquisitionId: z.uuid().optional() })
+        .safeParse(request.query);
+      if (!query.success) return fail(reply, 'invalid_revision', 'Invalid skill version.', 400);
+
+      const { skillId, revisionId, acquisitionId } = query.data;
+      const skills = requireService();
+      const [skill, revision, receipt] = await Promise.all([
+        skills.getSkill(actor.tenantId, { id: skillId }),
+        skills.getRevision(actor.tenantId, revisionId),
+        acquisitionId
+          ? options.acquisitionsFor?.(actor.tenantId)?.status(actor.tenantId, acquisitionId)
+          : undefined
+      ]);
+      const installed = acquisitionId
+        ? receipt?.status === 'installed' &&
+          receipt.localSkillId === skillId &&
+          receipt.localRevisionId === revisionId &&
+          !!receipt.publicationDigest
+        : skill.createdBy === actor.userId &&
+          skill.key.startsWith('github.') &&
+          !!revision.importedSource;
+      if (
+        !installed ||
+        skill.status !== 'active' ||
+        revision.skillId !== skill.id ||
+        revision.status !== 'ready' ||
+        revision.revoked ||
+        revision.externalSource
+      )
+        return fail(reply, 'skill_not_found', 'Installed skill version not found.', 404);
+
+      const document = await skills.readInstruction(actor.tenantId, revisionId);
+      if (!(await authorize(actor, READ)))
+        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      return reply.header('cache-control', 'private, no-store').send({ content: document.text });
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  });
   app.get('/api/v1/skill/standard-packages', onStandardPackageCatalog);
   app.get('/api/v1/skill/detail', onDetail);
   app.post('/api/v1/skill', onCreate);

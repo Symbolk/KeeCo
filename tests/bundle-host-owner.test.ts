@@ -15,7 +15,7 @@ import { runtimeHostFamily } from '@keeco/plugins/composition';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
 
-it('activates two independently imported exports at the same npm version', async () => {
+it('activates separate exports and replaces one without changing its npm version', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-exports-'));
   const host = new HarnessBootstrap({ role: 'api', ownerId: 'export-test' });
   const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
@@ -62,8 +62,36 @@ it('activates two independently imported exports at the same npm version', async
         idempotencyKey: slug
       });
       await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
-      await service.enable(actor, installed.id, installed.controlVersion);
+      const active = await service.enable(actor, installed.id, installed.controlVersion);
       installations.push(installed.id);
+      if (slug === 'a') {
+        const changedFiles = files.map((file) =>
+          file.path === 'index.js'
+            ? { ...file, content: Buffer.from('export function apply() { return () => {}; }') }
+            : file
+        );
+        const replacement = await service.importPackage(
+          actor,
+          toBundlePackageSupply(changedFiles),
+          'replacing-a',
+          revision.digest
+        );
+        expect(replacement.originalVersion).toBe(revision.originalVersion);
+        const updated = await service.upgrade(
+          actor,
+          installed.id,
+          active.controlVersion,
+          replacement.packageId
+        );
+        const reenabled = await service.enable(
+          actor,
+          updated.id,
+          updated.controlVersion,
+          replacement.digest
+        );
+        expect(reenabled.packageId).toBe(replacement.packageId);
+        expect(reenabled.observedState).toBe('active');
+      }
     }
     expect(installations.every((id) => owner.isReady(id))).toBe(true);
   } finally {

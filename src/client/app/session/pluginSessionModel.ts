@@ -30,6 +30,7 @@ export interface SessionPluginRow {
   phase?: 'mount' | 'release';
   error?: string;
   product?: SessionPluginProduct;
+  catalogKind?: 'mcp';
   /** Mounted on a tools.load request during the run, not with the run itself. */
   onDemand: boolean;
   /** Tool calls of this run that ran for this plugin. */
@@ -63,13 +64,6 @@ const STATE_LABEL: Record<PluginState, string> = {
   failed: '失败'
 };
 
-/** The plugin installation a call ran for, when its receipt names one. */
-function callInstallation(item: SessionItemView): string | undefined {
-  const plugin = record(record(presentCall(item.payload).technical)?.plugin);
-  const installation = plugin?.installationId;
-  return typeof installation === 'string' ? installation : undefined;
-}
-
 function pluginRow(item: SessionItemView): boolean {
   if (item.kind !== 'call') return false;
   const payload = record(item.payload);
@@ -84,6 +78,7 @@ interface PluginCalls {
   calls: number;
   running: number;
   waiting: number;
+  mcp: boolean;
 }
 
 function matchesPackage(product: SessionPluginProduct, packageName: string): boolean {
@@ -105,8 +100,23 @@ export function sessionPluginRows(items: readonly SessionItemView[]): SessionPlu
     const history = sessionPluginHistorySchema.safeParse(payload.plugins);
     if (history.success) pluginsByInput.set(payload.inputSeq, history.data);
   }
-  const rows: SessionPluginRow[] = [];
   const callsOf = new Map<string, PluginCalls>();
+  for (const item of items) {
+    if (item.kind !== 'call' || pluginRow(item)) continue;
+    const view = presentCall(item.payload);
+    const plugin = record(record(view.technical)?.plugin);
+    if (typeof plugin?.installationId !== 'string') continue;
+    const runId = String(record(item.payload)?.runId ?? '');
+    const key = JSON.stringify([runId, plugin.installationId]);
+    const calls = callsOf.get(key) ?? { calls: 0, running: 0, waiting: 0, mcp: false };
+    calls.calls += 1;
+    calls.mcp ||= record(plugin.provider)?.protocol === 'mcp';
+    if (hasPendingApproval(item.payload)) calls.waiting += 1;
+    else if (view.status === 'running') calls.running += 1;
+    callsOf.set(key, calls);
+  }
+
+  const rows: SessionPluginRow[] = [];
   for (const item of items) {
     if (!pluginRow(item)) continue;
     const payload = record(item.payload);
@@ -135,12 +145,9 @@ export function sessionPluginRows(items: readonly SessionItemView[]): SessionPlu
         : undefined;
     const product = recordedProduct ?? (matches?.length === 1 ? matches[0]?.product : undefined);
     const title = typeof payload?.title === 'string' ? payload.title : '';
-    if (fact)
-      callsOf.set(JSON.stringify([runId, fact.installationId]), {
-        calls: 0,
-        running: 0,
-        waiting: 0
-      });
+    const installationId = fact?.installationId ?? adoption?.installationId;
+    const calls = callsOf.get(JSON.stringify([runId, installationId]));
+    const mcp = fact?.catalogKind === 'mcp' || adoption?.catalogKind === 'mcp' || calls?.mcp;
     rows.push({
       itemId: item.itemId,
       runId,
@@ -153,46 +160,27 @@ export function sessionPluginRows(items: readonly SessionItemView[]): SessionPlu
       ...(fact
         ? {
             lifecycle: fact,
+            standing: standingOf(fact, calls),
             phase: fact.phase,
             error: fact.error
           }
         : {}),
       ...(product ? { product } : {}),
+      ...(mcp ? { catalogKind: 'mcp' } : {}),
       onDemand: adoption?.adoption === 'tool_load',
-      calls: 0
+      calls: fact ? (calls?.calls ?? 0) : 0
     });
   }
-  for (const item of items) {
-    if (item.kind !== 'call' || pluginRow(item)) continue;
-    const installation = callInstallation(item);
-    const runId = String(record(item.payload)?.runId ?? '');
-    const calls = installation ? callsOf.get(JSON.stringify([runId, installation])) : undefined;
-    if (!calls) continue;
-    calls.calls += 1;
-    // A settled plugin has no work in flight; a late receipt does not reopen it.
-    if (hasPendingApproval(item.payload)) calls.waiting += 1;
-    else if (presentCall(item.payload).status === 'running') calls.running += 1;
-  }
-  return rows.map((row) => {
-    const calls = row.lifecycle
-      ? callsOf.get(JSON.stringify([row.runId, row.lifecycle.installationId]))
-      : undefined;
-    if (!calls) return row;
-    return {
-      ...row,
-      calls: calls.calls,
-      standing: standingOf(row.lifecycle, calls)
-    };
-  });
+  return rows;
 }
 
 function standingOf(
-  lifecycle: SessionPluginLifecycle | undefined,
-  calls: PluginCalls
-): PluginStanding | undefined {
-  if (lifecycle?.state !== 'mounted') return lifecycle?.state;
-  if (calls.waiting) return 'waiting';
-  if (calls.running) return 'running';
+  lifecycle: SessionPluginLifecycle,
+  calls: PluginCalls | undefined
+): PluginStanding {
+  if (lifecycle.state !== 'mounted') return lifecycle.state;
+  if (calls?.waiting) return 'waiting';
+  if (calls?.running) return 'running';
   return lifecycle.state;
 }
 

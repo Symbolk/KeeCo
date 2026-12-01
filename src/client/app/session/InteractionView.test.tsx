@@ -642,11 +642,15 @@ describe('InteractionView', () => {
     expect(screen.getByText('已记录标注：提交')).toBeTruthy();
   });
 
-  it('标注遇 409 observation_stale：重新观察并提示重选，不上抛宿主', async () => {
+  it('preserves the annotation note when a stale observation requires another selection', async () => {
     installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    const note = '这一步是最终提交，不要重复操作。';
+    let rejected = false;
     fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.pathname.endsWith('/annotations') && init?.method === 'POST')
+      if (url.pathname.endsWith('/annotations') && init?.method === 'POST') {
+        if (rejected) return jsonResponse({});
+        rejected = true;
         return jsonResponse(
           {
             error: {
@@ -657,6 +661,7 @@ describe('InteractionView', () => {
           },
           409
         );
+      }
       if (url.pathname.endsWith('/state'))
         return jsonResponse({
           resourceId: 'r1',
@@ -670,13 +675,18 @@ describe('InteractionView', () => {
         });
       if (url.pathname.endsWith('/observe'))
         return jsonResponse({
-          observationId: 'obs-1',
+          observationId: rejected ? 'obs-2' : 'obs-1',
           resourceId: 'r1',
           activationId: 'a1',
           generation: 1,
           capturedAt: '2026-10-14T00:00:00Z',
           revision: 7,
-          parts: [{ mode: 'dom', nodes: [{ ref: 'dom:btn', role: 'button', name: '提交' }] }]
+          parts: [
+            {
+              mode: 'dom',
+              nodes: [{ ref: rejected ? 'dom:btn-new' : 'dom:btn', role: 'button', name: '提交' }]
+            }
+          ]
         });
       if (url.pathname.endsWith('/view'))
         return jsonResponse({
@@ -692,6 +702,7 @@ describe('InteractionView', () => {
     await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
 
     fireEvent.click(screen.getByLabelText(/提交/));
+    fireEvent.change(screen.getByLabelText('标注说明'), { target: { value: note } });
     fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
 
     await waitFor(() =>
@@ -700,6 +711,16 @@ describe('InteractionView', () => {
     expect(onAnnotate).not.toHaveBeenCalled();
     const observes = fetchMock.mock.calls.filter(([input]) => String(input).includes('/observe'));
     expect(observes.length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByLabelText(/提交/));
+    expect(screen.getByLabelText('标注说明')).toHaveProperty('value', note);
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+    await waitFor(() =>
+      expect(onAnnotate).toHaveBeenCalledWith(
+        expect.objectContaining({ targetRef: 'dom:btn-new', observationId: 'obs-2', note })
+      )
+    );
+    expect(screen.getByLabelText('标注说明')).toHaveProperty('value', '');
   });
 
   it('交付文件列表：读取属主索引并呈现文件名与大小', async () => {

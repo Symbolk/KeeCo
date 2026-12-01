@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import type { SessionItemView } from './types';
 import {
   pluginStandingLabel,
@@ -127,6 +128,38 @@ describe('the plugin rows of a session', () => {
     const { container } = render(<PluginProcessRow row={row!} />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe(logo.icon);
     expect(screen.queryByText('官方')).toBeNull();
+  });
+
+  it('uses the MCP mark in the timeline and details before the first call', () => {
+    const [row] = sessionPluginRows([
+      pluginItem('mounted', { catalogKind: 'mcp', product: { ...product, name: '外部账单' } })
+    ]);
+    render(<PluginProcessRow row={row!} />);
+    const trigger = screen.getByRole('button', { name: '外部账单 · 已装配' });
+    expect(trigger.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.mcp);
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: '外部账单 · 已装配' });
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.mcp);
+  });
+
+  it('reads MCP identity from historical receipts for the same run and installation', () => {
+    const recall = (runId: string, id: string) =>
+      call('receipt', 'succeeded', {
+        runId,
+        receipt: undefined,
+        detail: JSON.stringify({ plugin: { installationId: id, provider: { protocol: 'mcp' } } })
+      });
+    const [unrelated] = sessionPluginRows([
+      pluginItem('released'),
+      recall('r1', 'different-installation'),
+      recall('other-run', installationId)
+    ]);
+    const [historical] = sessionPluginRows([pluginItem('released'), recall('r1', installationId)]);
+    const { rerender } = render(<PluginProcessRow row={unrelated!} />);
+    const trigger = () => screen.getByRole('button', { name: '知识订阅 · 已释放' });
+    expect(trigger().querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.plugin);
+    rerender(<PluginProcessRow row={historical!} />);
+    expect(trigger().querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.mcp);
   });
 
   it('recovers an older adoption logo from the originating input and package', () => {

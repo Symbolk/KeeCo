@@ -13,12 +13,7 @@ import {
   type ModelCatalogStore,
   type ModelPrincipal
 } from '@keeco/model-gateway';
-
-/** Same normalization the runtime audio adapter uses for provider bases. */
-function versionedBase(baseUrl: string, fallback = '/v1'): string {
-  const trimmed = baseUrl.replace(/\/+$/, '');
-  return /\/v\d+[a-z]*$/i.test(trimmed) ? trimmed : `${trimmed}${fallback}`;
-}
+import { versionedSpeechBase } from './gateway-tts-base.js';
 
 export interface GatewayTtsOptions {
   store: ModelCatalogStore;
@@ -72,7 +67,7 @@ export function gatewayTtsSynthesize(
     if (!route || route.protocol !== 'openai.audio.speech')
       throw new Error('app_host_speech_route_changed');
     const apiKey = options.credentials.resolve(provider);
-    const url = new URL(`${versionedBase(provider.baseUrl)}/audio/speech`);
+    const url = new URL(`${versionedSpeechBase(provider.baseUrl)}/audio/speech`);
     if (url.protocol !== 'https:') throw new Error('app_host_speech_endpoint_invalid');
     const response = await fetch(url, {
       method: 'POST',

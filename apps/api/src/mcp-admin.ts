@@ -1,10 +1,9 @@
-import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { mcpConnectionProfiles } from '@keeco/contracts';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import {
+  inspectMcpHttpEndpoint,
   McpBoundaryError,
   type InstalledMcpApprovalView,
   type InstalledMcpOwner,
@@ -237,40 +236,17 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
     if (!parsed.success)
       return fail(reply, request, 400, 'mcp_invalid_request', 'Invalid endpoint');
     try {
-      const endpoint = new URL(parsed.data.url);
-      if (
-        !['http:', 'https:'].includes(endpoint.protocol) ||
-        endpoint.username ||
-        endpoint.password ||
-        endpoint.hash
-      )
-        return fail(reply, request, 400, 'mcp_invalid_request', 'Invalid endpoint');
-      const hostname = endpoint.hostname.replace(/^\[|\]$/g, '');
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let addresses: string[];
-      try {
-        addresses = isIP(hostname)
-          ? [hostname]
-          : (
-              await Promise.race([
-                lookup(hostname, { all: true, verbatim: true }),
-                new Promise<never>((_, reject) => {
-                  timer = setTimeout(() => reject(new Error('DNS timeout')), 5000);
-                  timer.unref();
-                })
-              ])
-            ).map((row) => row.address);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-      return { data: { addresses: [...new Set(addresses)].slice(0, 16) } };
+      const { addresses, privateNetwork } = await inspectMcpHttpEndpoint(parsed.data.url);
+      if (addresses.length > 16)
+        return fail(reply, request, 422, 'mcp_endpoint_unresolved', 'Too many endpoint addresses');
+      return { data: { addresses, privateNetwork } };
     } catch {
       return fail(
         reply,
         request,
         422,
         'mcp_endpoint_unresolved',
-        '无法解析地址，请检查地址或填写经过确认的 IP。'
+        '无法解析服务域名，请检查 JSON 中的地址和网络连接。'
       );
     }
   });

@@ -55,6 +55,7 @@ export default function FilesPage() {
             slot="market.section"
             id="templates"
             unavailableTitle={interfaceCopy('模板')}
+            loadingScope="module"
           />
         </section>
       ) : section === 'tenant' ? (

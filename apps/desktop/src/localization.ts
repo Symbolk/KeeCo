@@ -133,6 +133,12 @@ const english: Readonly<Record<string, string>> = {
   '新的数据目录将在 KeeCo 重启后生效；当前会话的数据不会被移动或删除。':
     'The new data folder takes effect after KeeCo restarts. Current conversation data will not be moved or deleted.',
   '选择要交给 KeeCo 的文件': 'Choose Files for KeeCo',
+  '正在启动 KeeCo': 'Opening KeeCo',
+  启动步骤: 'Startup steps',
+  准备运行环境: 'Preparing the runtime',
+  初始化本地数据: 'Initializing local data',
+  初始化内置应用: 'Preparing built-in apps',
+  加载界面: 'Loading the interface',
   'KeeCo 启动失败': 'KeeCo Startup Failed',
   'KeeCo 本地服务未能启动': 'KeeCo could not start the local service',
   '错误代码：': 'Error code:',

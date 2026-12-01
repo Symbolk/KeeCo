@@ -61,9 +61,9 @@ it('refuses personal plugin imports into an enterprise or a different personal c
     const connectorRoute = '/api/v1/standard-plugins/mcp-registrations?scope=own';
     const connector = {
       idempotencyKey: 'restore-mcp',
-      name: 'Recovered MCP',
-      transport: 'streamable-http',
-      url: 'https://mcp.example.test/api'
+      mcpServers: {
+        'Recovered MCP': { type: 'streamable-http', url: 'https://mcp.example.test/api' }
+      }
     };
     const payload = {
       format: 'agent-plugins',

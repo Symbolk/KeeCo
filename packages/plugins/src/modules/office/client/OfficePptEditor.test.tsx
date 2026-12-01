@@ -1374,6 +1374,34 @@ it('inserts a native chart through the composer from the chart menu', async () =
   ]);
 });
 
+it('requires an explicit value for each PowerPoint chart data point', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '图表' }));
+  const composer = within(await screen.findByRole('region', { name: '插入图表' }));
+  const values = composer.getByLabelText('系列 1 数值');
+  const submit = composer.getByRole('button', { name: '插入图表' });
+
+  for (const incomplete of ['10， ，30，40', '10，20，30，']) {
+    fireEvent.change(values, { target: { value: incomplete } });
+    fireEvent.click(submit);
+    expect(session.apply).not.toHaveBeenCalled();
+    expect(composer.getByText('每个系列都要有名称，并填写 4 个数字。')).toBeTruthy();
+  }
+
+  fireEvent.change(values, { target: { value: '10，0，30，40' } });
+  fireEvent.click(submit);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertChart',
+      series: [
+        expect.objectContaining({ values: [10, 0, 30, 40] }),
+        expect.objectContaining({ values: [20, 28, 34, 43] })
+      ]
+    })
+  ]);
+});
+
 it('shows new comments in the object toolbar only after selection and hides them while editing text', async () => {
   render(workspace());
   expect(screen.queryByRole('button', { name: '给 标题 添加批注' })).toBeNull();

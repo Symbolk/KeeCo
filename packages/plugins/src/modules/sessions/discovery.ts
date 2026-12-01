@@ -2,6 +2,8 @@ import type { ModelToolSpec } from '@keeco/agent-runtime';
 
 export const defaultToolSearchLimit = 5;
 export const defaultToolSearchBytes = 10_000;
+export const toolDiscoveryUnavailableMessage =
+  'Only tools currently available for this run can be discovered. Use query for a purpose or an ambiguous short name.';
 
 /** Bound the next load by the model-facing declarations. Always admit the best
  * match even when it alone exceeds the budget, so a large operation stays usable. */
@@ -64,6 +66,7 @@ const NAME_TOKENS: Record<string, readonly string[]> = {
   检查: ['inspect', 'validate'],
   列出: ['list'],
   搜索: ['search'],
+  检索: ['search', 'recall', 'retrieve'],
   查找: ['search', 'find'],
   查询: ['search', 'query'],
   运行: ['run'],
@@ -150,7 +153,7 @@ interface Indexed {
   schema: string;
 }
 function indexTool(tool: ModelToolSpec): Indexed {
-  const name = tool.id.toLowerCase();
+  const name = [tool.id, tool.operation].filter(Boolean).join(' ').toLowerCase();
   return {
     name,
     nameTokens: new Set(name.split(/[^\p{L}\p{N}]+/u)),
@@ -265,13 +268,12 @@ export function searchToolCatalog(
     const allowed = new Set(tools.map((tool) => tool.id));
     const names = input.names.map((name) => {
       if (allowed.has(name)) return name;
-      if (!name.includes('.')) {
-        const matches = tools.filter((tool) => tool.id.endsWith(`.${name}`));
-        if (matches.length === 1) return matches[0]!.id;
-      }
-      throw new Error(
-        'Only tools currently available for this run can be discovered. Use query for a purpose or an ambiguous short name.'
+      const suffix = name.includes('.') ? undefined : `.${name}`;
+      const matches = tools.filter(
+        (tool) => tool.operation === name || (suffix && tool.id.endsWith(suffix))
       );
+      if (matches.length === 1) return matches[0]!.id;
+      throw new Error(toolDiscoveryUnavailableMessage);
     });
     return { toolDiscovery: 'catalog-v2', loadedTools: [...new Set(names)], hasMore: false };
   }

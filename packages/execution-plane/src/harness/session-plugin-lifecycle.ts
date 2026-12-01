@@ -192,6 +192,7 @@ class InstallationLifecycle {
         installationId: this.adoption.installationId,
         controlVersion: this.adoption.installationControlVersion,
         packageVersion: this.adoption.packageVersion,
+        ...(this.adoption.catalogKind ? { catalogKind: this.adoption.catalogKind } : {}),
         ...(this.adoption.product ? { product: this.adoption.product } : {}),
         dependencies: this.dependencies.map((name) => ({
           name,

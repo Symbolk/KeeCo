@@ -54,6 +54,12 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
         blocks: [
           { blockId: 'p1', type: 'paragraph', text: '正文内容' },
           {
+            blockId: 'p-list',
+            type: 'paragraph',
+            text: 'Numbered paragraph',
+            list: { label: '2.1', level: 1, format: 'decimal' }
+          },
+          {
             blockId: 't1',
             type: 'table',
             cells: [
@@ -66,14 +72,22 @@ it('reads Word paragraphs and tables without opening a mutable session', async (
               }
             ]
           },
-          { blockId: 'p2', type: 'paragraph', text: '表格内容' }
+          {
+            blockId: 'p2',
+            type: 'paragraph',
+            text: '表格内容',
+            list: { label: 'B.', level: 0, format: 'upperLetter' }
+          }
         ]
       }
     }
   });
   render(<OfficeReadOnlyPreview name="notes.docx" documentId={base.documentId} />);
   await screen.findByText('正文内容');
-  expect(screen.getByRole('cell').textContent).toBe('表格内容');
+  expect(screen.getByText('Numbered paragraph').closest('p')?.textContent).toBe(
+    '2.1 Numbered paragraph'
+  );
+  expect(screen.getByRole('cell').textContent).toBe('B. 表格内容');
   expect(screen.getAllByText('表格内容')).toHaveLength(1);
   expect(invokeOffice).toHaveBeenCalledTimes(1);
 });

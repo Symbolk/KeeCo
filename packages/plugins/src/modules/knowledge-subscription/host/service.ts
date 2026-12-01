@@ -21,6 +21,7 @@ import {
   cdnTable,
   initializeCdnSettings,
   insertCdn,
+  upsertCdnWithSource,
   type CdnStore
 } from './cdn-settings.js';
 
@@ -268,15 +269,28 @@ export class KnowledgeSubscriptionHost {
       .strictObject({
         ffmpeg: z.string().trim().max(4096),
         ffprobe: z.string().trim().max(4096),
+        // Each entry is a hostname, or a hostname with the custom source it
+        // belongs to so the page can keep showing "来自来源：…" after a chat save.
         networkHosts: z
-          .array(z.string().trim().toLowerCase().max(253))
+          .array(
+            z.union([
+              z.string().trim().toLowerCase().max(253),
+              z.strictObject({
+                host: z.string().trim().toLowerCase().max(253),
+                sourceName: z.string().trim().min(1).max(100).optional()
+              })
+            ])
+          )
           .max(hostNetworkHostLimit)
           .optional()
       })
       .safeParse(body);
     if (!fields.success)
       throw new KnowledgeSubscriptionError('请检查 FFmpeg 路径和域名列表。', 400);
-    const { ffmpeg, ffprobe, networkHosts } = fields.data;
+    const { ffmpeg, ffprobe } = fields.data;
+    const networkHosts = (fields.data.networkHosts ?? []).map((entry) =>
+      typeof entry === 'string' ? { host: entry, sourceName: undefined } : entry
+    );
     for (const [label, value] of [
       ['ffmpeg', ffmpeg],
       ['ffprobe', ffprobe]
@@ -284,7 +298,7 @@ export class KnowledgeSubscriptionHost {
       if (value && !hostPathPattern.test(value))
         throw new KnowledgeSubscriptionError(`请提供 ${label} 的绝对路径，或留空表示不启用。`, 400);
     }
-    for (const host of networkHosts ?? [])
+    for (const { host } of networkHosts)
       if (!isPublicHost(host))
         throw new KnowledgeSubscriptionError(
           '域名列表里包含无效项，请只填写公网主机名（不带 https:// 和路径）。',
@@ -330,13 +344,20 @@ export class KnowledgeSubscriptionHost {
             }
           ]
         : []),
-      ...(networkHosts
+      ...(fields.data.networkHosts
         ? [
             {
               sql: `DELETE FROM ${cdnTable} WHERE host NOT IN (SELECT value FROM json_each(?))`,
-              params: [JSON.stringify(networkHosts)]
+              params: [JSON.stringify(networkHosts.map(({ host }) => host))]
             },
-            ...[...new Set(networkHosts)].map((host) => insertCdn(host, null))
+            ...[...new Map(networkHosts.map((entry) => [entry.host, entry])).values()].map(
+              ({ host, sourceName }) =>
+                // An entry already recorded with its source keeps it; a new or
+                // unattributed host takes the source named with this save.
+                sourceName
+                  ? upsertCdnWithSource(host, sourceName)
+                  : insertCdn(host, null)
+            )
           ]
         : [])
     ];

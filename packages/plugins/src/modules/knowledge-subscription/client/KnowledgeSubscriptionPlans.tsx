@@ -1,7 +1,7 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
-import { Check, Clock3, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, Clock3, MessageSquare, Pencil, Plus, Rss, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
 import { knowledgePlanSelection } from '@keeco/contracts';
@@ -335,7 +335,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   );
 }
 
-/** Operator-editable FFmpeg paths and extra image hosts. */
+/** Operator-editable FFmpeg paths. The CDN allowlist is its own card below. */
 function HostSettings() {
   const { user } = useAuth();
   const client = useQueryClient();
@@ -348,49 +348,14 @@ function HostSettings() {
   const fieldId = useId();
   const [ffmpegDraft, setFfmpeg] = useState<string>();
   const [ffprobeDraft, setFfprobe] = useState<string>();
-  const [hostInput, setHostInput] = useState('');
-  const [hostError, setHostError] = useState('');
-  const [hostBusy, setHostBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const data = settings.data;
   const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
   const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
-  const hosts =
-    data?.cdnHosts ?? data?.networkHosts.map((host) => ({ host, sourceName: null })) ?? [];
   const dirty = !!data && (ffmpeg.trim() !== data.ffmpeg || ffprobe.trim() !== data.ffprobe);
-  const controlsDisabled = saving || hostBusy || !data;
-  const changeHost = async (action: 'add' | 'remove', host: string) => {
-    if (controlsDisabled) return;
-    setHostBusy(true);
-    setHostError('');
-    try {
-      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath + '/cdn', {
-        action,
-        host
-      });
-      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
-      if (action === 'add') setHostInput('');
-    } catch (cause) {
-      setHostError(cause instanceof Error ? cause.message : copy('操作失败，请重试。'));
-    } finally {
-      setHostBusy(false);
-    }
-  };
-  const addHost = () => {
-    const host = hostInput.trim().toLowerCase();
-    if (controlsDisabled || !host || hosts.length >= hostNetworkHostLimit) return;
-    if (!isPublicHost(host)) {
-      setHostError(copy('请输入公网主机名，例如 images.example.com。'));
-      return;
-    }
-    if (hosts.some((entry) => entry.host === host)) {
-      setHostError(copy('该域名已在列表中。'));
-      return;
-    }
-    void changeHost('add', host);
-  };
+  const controlsDisabled = saving || !data;
   const save = async () => {
     if (controlsDisabled || !dirty) return;
     setSaving(true);
@@ -458,87 +423,152 @@ function HostSettings() {
             </div>
           </div>
           {error && <Alert type="error" title={error} />}
-          <div className="knowledge-settings-actions">
-            <SaveButton
-              variant="solid"
-              loading={saving}
-              disabled={!dirty || controlsDisabled}
-              onClick={() => void save()}
-            >
-              {copy('保存配置')}
-            </SaveButton>
-            {saved && !dirty && !error && (
-              <StatusNotice as="small" tone="success">
-                {copy('配置已保存。')}
-              </StatusNotice>
-            )}
-            {dirty && !saving && (
-              <StatusNotice as="small" tone="neutral">
-                {copy('有未保存的配置。')}
-              </StatusNotice>
-            )}
-          </div>
-          <fieldset className="knowledge-network-settings">
-            <legend>{copy('配图 CDN 域名')}</legend>
-            <small id={fieldId + '-hosts-help'}>
-              {copy('放行的域名供所有订阅方案使用。手动添加时只填主机名。')}
-            </small>
-            {hosts.length ? (
-              <ul className="knowledge-network-hosts">
-                {hosts.map(({ host, sourceName }) => (
-                  <li key={host}>
-                    <div className="knowledge-network-host-entry">
-                      <span>{host}</span>
-                      <small>
-                        {sourceName
-                          ? copy('来自来源：{{v0}}', { v0: sourceName })
-                          : copy('手动添加')}
-                      </small>
-                    </div>
-                    <Button
-                      type="text"
-                      danger
-                      icon={<Trash2 size={15} />}
-                      aria-label={copy('移除域名 {{v0}}', { v0: host })}
-                      disabled={controlsDisabled}
-                      onClick={() => void changeHost('remove', host)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <small>{copy('尚未添加额外域名。')}</small>
-            )}
-            <div className="knowledge-network-add">
-              <Input
-                aria-label={copy('新增域名')}
-                aria-describedby={fieldId + '-hosts-help'}
-                value={hostInput}
-                maxLength={253}
-                disabled={controlsDisabled || hosts.length >= hostNetworkHostLimit}
-                placeholder="images.example.com"
-                onChange={(e) => {
-                  setHostInput(e.target.value);
-                  setHostError('');
-                }}
-                onPressEnter={addHost}
-              />
-              <Button
-                variant="outlined"
-                icon={<Plus size={16} />}
-                disabled={
-                  controlsDisabled || !hostInput.trim() || hosts.length >= hostNetworkHostLimit
-                }
-                onClick={addHost}
+            <div className="knowledge-settings-actions">
+              <SaveButton
+                variant="solid"
+                loading={saving}
+                disabled={!dirty || controlsDisabled}
+                onClick={() => void save()}
               >
-                {copy('添加域名')}
-              </Button>
+                {copy('保存配置')}
+              </SaveButton>
+              {saved && !dirty && !error && (
+                <StatusNotice as="small" tone="success">
+                  {copy('配置已保存。')}
+                </StatusNotice>
+              )}
+              {dirty && !saving && (
+                <StatusNotice as="small" tone="neutral">
+                  {copy('有未保存的配置。')}
+                </StatusNotice>
+              )}
             </div>
-            {hostError && <Alert type="error" title={hostError} />}
-            {hosts.length >= hostNetworkHostLimit && (
-              <small>{copy('额外放行的域名最多可添加 64 个。')}</small>
-            )}
-          </fieldset>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The CDN allowlist: its own card beside the FFmpeg paths, not inside them. */
+function KnowledgeNetworkSettings() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
+  const [hostInput, setHostInput] = useState('');
+  const [hostError, setHostError] = useState('');
+  const [hostBusy, setHostBusy] = useState(false);
+  const data = settings.data;
+  const hosts = data?.cdnHosts ?? [];
+  const disabled = hostBusy || !data;
+  const changeHost = async (action: 'add' | 'remove', host: string) => {
+    if (disabled) return;
+    setHostBusy(true);
+    setHostError('');
+    try {
+      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath + '/cdn', {
+        action,
+        host
+      });
+      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
+      if (action === 'add') setHostInput('');
+    } catch (cause) {
+      setHostError(cause instanceof Error ? cause.message : copy('操作失败，请重试。'));
+    } finally {
+      setHostBusy(false);
+    }
+  };
+  const addHost = () => {
+    const value = hostInput.trim().toLowerCase();
+    if (disabled || !value) return;
+    if (!isPublicHost(value)) {
+      setHostError(copy('请输入公网主机名，不带 https:// 和路径。'));
+      return;
+    }
+    if (hosts.some(({ host }) => host === value)) {
+      setHostError(copy('该域名已在列表中。'));
+      return;
+    }
+    void changeHost('add', value);
+  };
+  const fieldId = useId();
+  return (
+    <section className="knowledge-settings" aria-label={copy('放行的配图CDN')}>
+      <h2>{copy('放行的配图CDN')}</h2>
+      <small className="knowledge-network-intro" id={fieldId + '-hosts-help'}>
+        {copy('放行的域名供所有订阅方案使用。手动添加时只填主机名。')}
+      </small>
+      {settings.isLoading && (
+        <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />
+      )}
+      {settings.isError && (
+        <Alert
+          type="error"
+          title={copy('放行的配图CDN读取失败')}
+          action={
+            <Button type="text" onClick={() => void settings.refetch()}>
+              {copy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {data && (
+        <>
+          {hosts.length ? (
+            <ul className="knowledge-network-hosts">
+              {hosts.map(({ host, sourceName }) => (
+                <li key={host}>
+                  <div className="knowledge-network-host-entry">
+                    <span>{host}</span>
+                    <small>
+                      {sourceName ? copy('来自来源：{{v0}}', { v0: sourceName }) : copy('手动添加')}
+                    </small>
+                  </div>
+                  <Button
+                    type="text"
+                    danger
+                    icon={<Trash2 size={15} />}
+                    aria-label={copy('移除域名 {{v0}}', { v0: host })}
+                    disabled={disabled}
+                    onClick={() => void changeHost('remove', host)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small>{copy('尚未添加额外域名。')}</small>
+          )}
+          <div className="knowledge-network-add">
+            <Input
+              aria-label={copy('新增域名')}
+              aria-describedby={fieldId + '-hosts-help'}
+              value={hostInput}
+              maxLength={253}
+              disabled={disabled || hosts.length >= hostNetworkHostLimit}
+              placeholder="images.example.com"
+              onChange={(e) => {
+                setHostInput(e.target.value);
+                setHostError('');
+              }}
+              onPressEnter={addHost}
+            />
+            <Button
+              variant="outlined"
+              icon={<Plus size={16} />}
+              disabled={disabled || !hostInput.trim() || hosts.length >= hostNetworkHostLimit}
+              onClick={addHost}
+            >
+              {copy('添加域名')}
+            </Button>
+          </div>
+          {hostError && <Alert type="error" title={hostError} />}
+          {hosts.length >= hostNetworkHostLimit && (
+            <small>{copy('额外放行的域名最多可添加 64 个。')}</small>
+          )}
         </>
       )}
     </section>
@@ -551,11 +581,21 @@ export function KnowledgePlanManager() {
   const client = useQueryClient();
   const go = useNavigate();
   const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
+  const hostSettings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
   const [addingSource, setAddingSource] = useState(false);
   const [managingSources, setManagingSources] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   const [removingSource, setRemovingSource] = useState<{ id: string; name: string }>();
   const [removingPlan, setRemovingPlan] = useState<SubscriptionPlan>();
+  // Hosts the "本机运行配置" panel attributes to the source being removed.
+  const sourceCdnCount =
+    hostSettings.data?.cdnHosts?.filter((host) => host.sourceName === removingSource?.name)
+      .length ?? 0;
   const [sourceError, setSourceError] = useState('');
   const [sourceBusy, setSourceBusy] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlan>();
@@ -567,6 +607,9 @@ export function KnowledgePlanManager() {
   const refreshDirectory = () => {
     void client.invalidateQueries({ queryKey: planKey });
     void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+    // Renaming or removing a source also renames or removes the CDN hosts
+    // attributed to it, which the "本机运行配置" panel lists.
+    void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
   };
   const renameSource = async () => {
     if (!renaming || !renaming.name.trim() || sourceBusy) return;
@@ -655,6 +698,7 @@ export function KnowledgePlanManager() {
   };
   const available = plans.data?.sources ?? [];
   return (
+    <>
     <section className="knowledge-plans" aria-label={copy('订阅方案')}>
       <div className="knowledge-plans-heading">
         <h2>{copy('订阅方案')}</h2>
@@ -691,7 +735,12 @@ export function KnowledgePlanManager() {
           >
             {copy('在会话中配置')}
           </Button>
-          <Button disabled={!plans.data} onClick={() => setManagingSources(true)}>
+          <Button
+            variant="outlined"
+            icon={<Rss size={16} />}
+            disabled={!plans.data}
+            onClick={() => setManagingSources(true)}
+          >
             {copy('配置来源')}
           </Button>
           <Button
@@ -797,8 +846,6 @@ export function KnowledgePlanManager() {
               </div>
             </article>
           ))}
-          <HostSettings />
-          <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
         </>
       )}
       {addingSource && (
@@ -975,6 +1022,14 @@ export function KnowledgePlanManager() {
               { v0: removingSource.name }
             )}
           </p>
+          {sourceCdnCount > 0 && (
+            <p>
+              {copy(
+                '来自该来源的 {{v0}} 个配图域名也会一并删除，之后这个来源的文章不再有配图。',
+                { v0: sourceCdnCount }
+              )}
+            </p>
+          )}
           {sourceError && <Alert type="error" title={sourceError} />}
         </Modal>
       )}
@@ -1093,5 +1148,10 @@ export function KnowledgePlanManager() {
         </Modal>
       )}
     </section>
+      {/* The settings cards are siblings of the plans card, not inside it. */}
+      <HostSettings />
+      <KnowledgeNetworkSettings />
+      {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+  </>
   );
 }

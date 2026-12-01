@@ -10,7 +10,7 @@ import json
 import re
 from collections import defaultdict
 from tempfile import TemporaryDirectory
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import zip_longest
 from pathlib import Path
@@ -26,6 +26,19 @@ from tech_news.web import Source, Web, ZONE, public_url
 
 class CapabilityUnavailable(RuntimeError):
     pass
+
+
+class HostScopeDenied(OSError):
+    """The host refused a request because its host is not on the allowlist.
+
+    Upstream retry logic recognises this case from the code in the message, so
+    the text keeps it; ``code`` is for callers that need an exact match.
+    """
+
+    code = "app_host_network_scope_denied"
+
+    def __init__(self):
+        super().__init__("宿主未放行该域名：" + self.code)
 
 
 @dataclass(frozen=True)
@@ -155,6 +168,47 @@ def relevant_articles(articles: list[dict], request: str) -> list[dict]:
     return matches or articles
 
 
+def save_images_tracked(web, articles, folder, **options):
+    """Run the upstream image download and record hosts the allowlist refused.
+
+    Upstream ``save_images`` only keeps the exception type name, so a CDN the
+    person has not admitted is indistinguishable from any other failure. This
+    wraps ``web.request`` for the duration of the download: a scope refusal is
+    still raised (upstream then skips the image exactly as before) but the host
+    is first recorded against the article's source, so the brief can tell the
+    person which CDN belongs to which of their sources.
+    """
+    refused = defaultdict(set)
+    request = web.request
+    # One pass up front: the downloader only hands ``request`` a URL, so the
+    # owning source is looked up here rather than re-scanned per failure.
+    owner = {
+        image["url"]: article["source"]
+        for article in articles
+        for image in article["images"]
+        if image.get("url")
+    }
+
+    def tracking_request(url, limit, hosts=None):
+        try:
+            return request(url, limit, hosts)
+        except HostScopeDenied:
+            hostname = urlsplit(url).hostname
+            if hostname:
+                refused[hostname].add(owner.get(url, ""))
+            raise
+
+    web.request = tracking_request
+    try:
+        save_images(web, articles, folder, **options)
+    finally:
+        web.request = request
+    return {
+        host: sorted(name for name in names if name)
+        for host, names in sorted(refused.items())
+    }
+
+
 def retain_downloaded_images(articles: list[dict]) -> None:
     """Keep published images for the brief and record the rest as pending URLs.
 
@@ -183,6 +237,10 @@ class Brief:
     evidence: Artifact
     warnings: tuple[str, ...]
     content: str = ""
+    # CDN hostname -> names of the custom sources whose images live there. The
+    # host refused these during download; admitting them lets the next run show
+    # the pictures.
+    refused_image_hosts: dict[str, list[str]] = field(default_factory=dict)
 
 
 def progress(host, stage, message):
@@ -278,7 +336,7 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
         # Brief pass: one image per article. The remaining candidates stay in
         # the evidence as pending URLs; the video pass downloads them again
         # through the host network port under the same CDN allowlist.
-        save_images(web, articles, Path(folder), per_article=1)
+        refused_image_hosts = save_images_tracked(web, articles, Path(folder), per_article=1)
         retain_downloaded_images(articles)
         report, used_fallback = summarize_articles(
             host, articles, request, mode=mode, slot=slot, now=now, days=days
@@ -306,6 +364,7 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     evidence = {
         "collected_at": now.isoformat(), "report": report,
         "articles": articles, "warnings": web.warnings,
+        "refusedImageHosts": refused_image_hosts,
     }
     host.require("artifacts.write")
     evidence_ref = host.put_artifact(
@@ -316,7 +375,8 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     brief_ref = host.put_artifact(
         "brief.md", "text/markdown", content.encode(),
     )
-    return Brief(report, articles, brief_ref, evidence_ref, tuple(web.warnings), content)
+    return Brief(report, articles, brief_ref, evidence_ref, tuple(web.warnings), content,
+                 refused_image_hosts)
 
 
 @dataclass(frozen=True)

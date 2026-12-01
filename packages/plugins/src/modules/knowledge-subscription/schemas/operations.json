@@ -70,7 +70,7 @@
         "focus": {
           "type": "string",
           "maxLength": 1200,
-          "description": "用户关心的主题；未指定时填空字符串"
+          "description": "选填：用户关心的主题；用户没有提时传空字符串"
         },
         "planId": {
           "type": "string",
@@ -108,6 +108,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "imageHosts": {
+          "type": "array",
+          "maxItems": 30,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "description": "可选：用户同意放行的配图 CDN 域名，只能取自同一网址预览结果的 imageHosts"
         }
       },
       "required": ["listing", "name"]
@@ -173,8 +183,18 @@
           "maxItems": 64,
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "maxLength": 253
+            "anyOf": [
+              { "type": "string", "maxLength": 253 },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "host": { "type": "string", "maxLength": 253 },
+                  "sourceName": { "type": "string", "minLength": 1, "maxLength": 100 }
+                },
+                "required": ["host"]
+              }
+            ]
           }
         }
       },

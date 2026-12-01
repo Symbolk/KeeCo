@@ -47,6 +47,8 @@ export function useKnowledgeSessionOptions(
               (id) =>
                 id === 'knowledge.brief' ||
                 id === 'knowledge.video' ||
+                id === 'knowledge.config.get' ||
+                id === 'knowledge.config.save' ||
                 id === 'knowledge.speech.get' ||
                 id === 'knowledge.speech.save'
             ),

@@ -1133,35 +1133,39 @@ it.each(['form', 'chat', 'custom source'])(
       })
     );
     if (entry === 'custom source') {
-      const settings = within(screen.getByRole('region', { name: '本机运行配置' }));
-      expect(await settings.findByText('images.example.org')).toBeTruthy();
-      expect(settings.getByText('来自来源：期刊')).toBeTruthy();
-      expect(settings.getByText('手动添加')).toBeTruthy();
-      expect(settings.queryByText('other-cdn.example.org')).toBeNull();
+      // The CDN allowlist is its own card beside the FFmpeg card.
+      const cdn = within(screen.getByRole('region', { name: '放行的配图CDN' }));
+      expect(await cdn.findByText('images.example.org')).toBeTruthy();
+      expect(cdn.getByText('来自来源：期刊')).toBeTruthy();
+      expect(cdn.getByText('手动添加')).toBeTruthy();
+      expect(cdn.queryByText('other-cdn.example.org')).toBeNull();
       expect(
         vi.mocked(pluginApiCommand).mock.calls.some(([path]) => path === hostSettingsPath)
       ).toBe(false);
-      const input = settings.getByRole('textbox', { name: '新增域名' });
-      const add = settings.getByRole('button', { name: '添加域名' });
-      const save = settings.getByRole('button', { name: '保存配置' });
+      const input = cdn.getByRole('textbox', { name: '新增域名' });
+      const add = cdn.getByRole('button', { name: '添加域名' });
+      const save = within(screen.getByRole('region', { name: '本机运行配置' })).getByRole(
+        'button',
+        { name: '保存配置' }
+      );
       fireEvent.change(input, { target: { value: 'https://cdn.example.org/image' } });
       fireEvent.click(add);
-      expect(settings.getByText(/请输入公网主机名/)).toBeTruthy();
+      expect(cdn.getByText(/请输入公网主机名/)).toBeTruthy();
       expect((save as HTMLButtonElement).disabled).toBe(true);
       fireEvent.change(input, { target: { value: 'OLD.EXAMPLE.ORG' } });
       fireEvent.click(add);
-      expect(settings.getByText('该域名已在列表中。')).toBeTruthy();
+      expect(cdn.getByText('该域名已在列表中。')).toBeTruthy();
       fireEvent.change(input, { target: { value: 'CDN.Example.org' } });
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
-      expect(await settings.findByText('cdn.example.org')).toBeTruthy();
-      fireEvent.click(settings.getByRole('button', { name: '移除域名 images.example.org' }));
+      expect(await cdn.findByText('cdn.example.org')).toBeTruthy();
+      fireEvent.click(cdn.getByRole('button', { name: '移除域名 images.example.org' }));
       await waitFor(() =>
         expect(pluginApiCommand).toHaveBeenCalledWith(hostSettingsPath + '/cdn', {
           action: 'remove',
           host: 'images.example.org'
         })
       );
-      await waitFor(() => expect(settings.queryByText('images.example.org')).toBeNull());
+      await waitFor(() => expect(cdn.queryByText('images.example.org')).toBeNull());
       expect((save as HTMLButtonElement).disabled).toBe(true);
     }
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));
@@ -1173,6 +1177,8 @@ it.each(['form', 'chat', 'custom source'])(
           operations: [
             'knowledge.brief',
             'knowledge.video',
+            'knowledge.config.get',
+            'knowledge.config.save',
             'knowledge.speech.get',
             'knowledge.speech.save'
           ]

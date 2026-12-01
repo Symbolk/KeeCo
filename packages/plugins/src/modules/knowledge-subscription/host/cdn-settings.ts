@@ -12,6 +12,18 @@ export function insertCdn(host: string, sourceName: string | null): SqliteStatem
   };
 }
 
+/** Record a host with the custom source it belongs to, without displacing an
+ *  attribution an earlier save already made. A host shared by two sources keeps
+ *  its first attribution rather than flip-flopping between them. */
+export function upsertCdnWithSource(host: string, sourceName: string): SqliteStatement {
+  return {
+    sql: `INSERT INTO ${cdnTable}(host,source_name) VALUES(?,?)
+      ON CONFLICT(host) DO UPDATE SET source_name=excluded.source_name
+      WHERE ${cdnTable}.source_name IS NULL`,
+    params: [host, sourceName]
+  };
+}
+
 export async function initializeCdnSettings(db: CdnStore) {
   await db.migrate(cdnSettingsLock, 1, [
     { sql: `CREATE TABLE ${cdnTable} (host TEXT PRIMARY KEY, source_name TEXT)` }

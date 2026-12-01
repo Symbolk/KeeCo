@@ -352,6 +352,14 @@ export class KnowledgeSubscriptionPlans {
         if (failed)
           throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
       });
+      // The attribution is named data, not a plan reference, so it is updated
+      // under the CDN lock that every other writer of that table holds.
+      await this.db.coordinate(cdnSettingsLock, async () => {
+        await this.db.transaction([
+          { sql: `UPDATE ${cdnTable} SET source_name=? WHERE source_name=?`, params: [name, current.name] }
+        ]);
+        await this.refreshCdnHosts();
+      });
       return (await this.customSources(actor.ownerId)).find((source) => source.id === sourceId);
     });
   }
@@ -366,47 +374,56 @@ export class KnowledgeSubscriptionPlans {
         (source) => source.id === sourceId
       );
       if (!current) return { removed: true };
-      return await this.db.coordinate(
-        'knowledge-subscription-sources:' + actor.ownerId,
-        async () => {
-          const plans = (
-            await this.db.query(
-              `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND sources LIKE ?`,
-              [actor.ownerId, `%"${current.name}"%`]
-            )
-          ).rows.map(readPlan);
-          const statements: SqliteStatement[] = [
-            {
-              sql: 'DELETE FROM knowledge_subscription_sources WHERE owner_id=? AND id=?',
-              params: [actor.ownerId, sourceId]
-            }
-          ];
-          const affected: SubscriptionPlan[] = [];
-          for (const plan of plans) {
-            if (!plan.sources.includes(current.name)) continue;
-            const sources = plan.sources.filter((source) => source !== current.name);
-            // A plan without sources cannot run; removing the source removes the plan.
-            if (!sources.length) {
-              statements.push({
-                sql: 'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? AND version=?',
-                params: [actor.ownerId, plan.id, plan.version]
-              });
-              affected.push(plan);
-            } else
-              statements.push({
-                sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
-                params: [JSON.stringify(sources), actor.ownerId, plan.id, plan.version]
-              });
+      const affected: SubscriptionPlan[] = [];
+      await this.db.coordinate('knowledge-subscription-sources:' + actor.ownerId, async () => {
+        const plans = (
+          await this.db.query(
+            `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND sources LIKE ?`,
+            [actor.ownerId, `%"${current.name}"%`]
+          )
+        ).rows.map(readPlan);
+        const statements: SqliteStatement[] = [
+          {
+            sql: 'DELETE FROM knowledge_subscription_sources WHERE owner_id=? AND id=?',
+            params: [actor.ownerId, sourceId]
           }
-          const failed = await this.db.transaction(statements).then(
-            () => false,
-            () => true
-          );
-          if (failed)
-            throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
-          return { removed: true, removedPlanIds: affected.map((plan) => plan.id) };
+        ];
+        for (const plan of plans) {
+          if (!plan.sources.includes(current.name)) continue;
+          const sources = plan.sources.filter((source) => source !== current.name);
+          // A plan without sources cannot run; removing the source removes the plan.
+          if (!sources.length) {
+            statements.push({
+              sql: 'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? AND version=?',
+              params: [actor.ownerId, plan.id, plan.version]
+            });
+            affected.push(plan);
+          } else
+            statements.push({
+              sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
+              params: [JSON.stringify(sources), actor.ownerId, plan.id, plan.version]
+            });
         }
-      );
+        const failed = await this.db.transaction(statements).then(
+          () => false,
+          () => true
+        );
+        if (failed)
+          throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
+      });
+      // The source's own CDN hosts go with it: its pictures can no longer be
+      // fetched once it is gone, so an allowlist entry for it is dead weight.
+      // This writes the CDN table and so takes that table's lock (the one
+      // addSource and the page hold), after the source lock is released rather
+      // than nested inside it. Hosts attributed to another source, or added by
+      // hand, are left alone.
+      await this.db.coordinate(cdnSettingsLock, async () => {
+        await this.db.transaction([
+          { sql: `DELETE FROM ${cdnTable} WHERE source_name=?`, params: [current.name] }
+        ]);
+        await this.refreshCdnHosts();
+      });
+      return { removed: true, removedPlanIds: affected.map((plan) => plan.id) };
     });
   }
 

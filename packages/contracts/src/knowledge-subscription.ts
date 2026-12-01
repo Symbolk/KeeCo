@@ -45,6 +45,10 @@ export function knowledgePlanSelection(
     operations: [
       'knowledge.brief',
       'knowledge.video',
+      // A brief can refuse an image CDN. Agreeing to admit it has to read and
+      // save networkHosts in this same session; speech tools are not a substitute.
+      'knowledge.config.get',
+      'knowledge.config.save',
       ...(videoAvailable ? ['knowledge.speech.get', 'knowledge.speech.save'] : [])
     ]
   };

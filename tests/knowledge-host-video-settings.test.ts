@@ -231,6 +231,58 @@ it('shares the user-facing guidance with the adapter', async () => {
   expect(videoFailureGuidance('knowledge_video_host_unavailable')).toContain(unavailableGuidance);
 });
 
+// When the assistant admits a CDN on the person's behalf, it names the custom
+// source the CDN belongs to, so the page keeps showing "来自来源：…" instead of
+// "手动添加". An attribution made earlier is never displaced by a later save.
+it('keeps the source a refused CDN belongs to when it is admitted through chat', async () => {
+  const database = await SqliteDatabase.open(join(directory, 'cdn.db'));
+  try {
+    const host = hostWith(database);
+    await host['loadOperatorEditableSettings']();
+    await host.applyHostSettings({
+      ffmpeg,
+      ffprobe,
+      networkHosts: [{ host: 'images.ctfassets.net', sourceName: 'OpenAI' }, 'manual.example.org']
+    });
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'images.ctfassets.net', sourceName: 'OpenAI' },
+      { host: 'manual.example.org', sourceName: null }
+    ]);
+    // A plain string for an already attributed host keeps the attribution.
+    await host.applyHostSettings({
+      ffmpeg,
+      ffprobe,
+      networkHosts: ['images.ctfassets.net', 'manual.example.org', { host: 'cdn.other.net', sourceName: '其他' }]
+    });
+    // The view lists hosts in name order.
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'cdn.other.net', sourceName: '其他' },
+      { host: 'images.ctfassets.net', sourceName: 'OpenAI' },
+      { host: 'manual.example.org', sourceName: null }
+    ]);
+    // A host shared by two sources keeps its first attribution.
+    await host.applyHostSettings({
+      ffmpeg,
+      ffprobe,
+      networkHosts: [{ host: 'images.ctfassets.net', sourceName: '另一个来源' }]
+    });
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'images.ctfassets.net', sourceName: 'OpenAI' }
+    ]);
+    // A host that had none takes the one named now.
+    await host.applyHostSettings({
+      ffmpeg,
+      ffprobe,
+      networkHosts: [{ host: 'manual.example.org', sourceName: '期刊' }]
+    });
+    expect(host.hostSettingsView().cdnHosts).toEqual([
+      { host: 'manual.example.org', sourceName: '期刊' }
+    ]);
+  } finally {
+    await database.close();
+  }
+});
+
 // The model timeout is fixed in code. It used to be a config.yaml setting with a
 // 60000 default, so a removed file entry must leave the built-in 120000 in place
 // and neither the file nor a stale saved row may change it.

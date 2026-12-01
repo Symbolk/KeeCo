@@ -24,6 +24,29 @@
   display: grid;
   min-width: 0;
   gap: var(--keeco-space-4);
+  /* Each major block on the page sits in its own card; the page no longer
+     draws one split line between blocks. */
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  padding: var(--keeco-space-4);
+}
+/* The settings cards follow the plans card as siblings: separate frames
+   need breathing room between them. */
+.knowledge-plans + .knowledge-settings,
+.knowledge-settings + .knowledge-settings {
+  margin-block-start: var(--keeco-space-6);
+}
+/* A split line above the host-rendered "功能概览" section: our cards are
+   framed, and the reading column that follows needs a visible separation
+   instead of just whitespace. Whichever of our cards is last, the reading
+   column directly after it gets the rule. */
+.knowledge-settings + .plugin-detail-reading,
+.knowledge-plans + .plugin-detail-reading {
+  border-block-start: 1px solid var(--keeco-color-split);
+  padding-block-start: var(--keeco-space-6);
+  /* Keep a little air between the line and the card above it. */
+  margin-block-start: var(--keeco-space-4);
 }
 .knowledge-plans-heading,
 .knowledge-plan-heading,
@@ -51,6 +74,10 @@
 }
 .knowledge-plan-card {
   min-width: 0;
+}
+/* A split between plan cards, but not above the first one, which would
+   double the card frame's own edge. */
+.knowledge-plan-card + .knowledge-plan-card {
   border-block-start: 1px solid var(--keeco-color-split);
 }
 .knowledge-plan-content {
@@ -110,8 +137,12 @@
   display: grid;
   gap: var(--keeco-space-4);
   min-width: 0;
-  padding-block-start: var(--keeco-space-4);
-  border-block-start: 1px solid var(--keeco-color-split);
+  /* Same card treatment as the plans block above; blocks are separated by
+     margins now, not by a split line. */
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  padding: var(--keeco-space-4);
 }
 .knowledge-settings h2 {
   margin: 0;
@@ -121,7 +152,7 @@
 }
 .knowledge-settings-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-3);
   min-width: 0;
 }
@@ -156,6 +187,11 @@
   padding: 0;
   margin: 0;
   overflow-wrap: anywhere;
+}
+/* Intro line under the standalone CDN card's heading. */
+.knowledge-network-intro {
+  color: var(--keeco-color-text-secondary);
+  margin: 0;
 }
 .knowledge-network-settings legend,
 .knowledge-image-host-suggestions legend {

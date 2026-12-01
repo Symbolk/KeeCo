@@ -12,6 +12,10 @@
       "types": "./dist/provider-endpoint.d.ts",
       "import": "./dist/provider-endpoint.js"
     },
+    "./provider-catalog-model": {
+      "types": "./dist/provider-catalog-model.d.ts",
+      "import": "./dist/provider-catalog-model.js"
+    },
     "./language-protocol": {
       "types": "./dist/language-protocol.d.ts",
       "import": "./dist/language-protocol.js"
@@ -137,7 +141,6 @@
     "dist"
   ],
   "dependencies": {
-    "@keeco/permission-control-policy": "0.1.0",
     "@noble/hashes": "2.4.0",
     "zod": "4.6.6",
     "zod-a2ui": "file:../../vendor/zod-3.25.76-keeco.1"

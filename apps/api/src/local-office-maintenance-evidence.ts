@@ -1,3 +1,4 @@
+import { isRecordedOfficeUseTool } from '@keeco/office/task-policy';
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { RunStore } from '@keeco/agent-runtime';
@@ -53,7 +54,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
               request,
               entry,
               { runs: options.runs, reader: options.reader },
-              (tool) => tool === 'session.office',
+              isRecordedOfficeUseTool,
               signal,
               sourceScope,
               ancestry
@@ -71,7 +72,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
             });
           continue;
         }
-        if (entry.tool !== 'session.office') {
+        if (!isRecordedOfficeUseTool(entry.tool)) {
           decisions.push('unsupported');
           continue;
         }
@@ -105,7 +106,7 @@ export function createLocalOfficeMaintenanceAuthorizer(options: {
             principal.localOwnerAuthentication,
             originalPrincipal.localOwnerAuthentication
           ) ||
-          !origin.binding?.tools.some((tool) => tool.capability === 'session.office')
+          !origin.binding?.tools.some((tool) => isRecordedOfficeUseTool(tool.capability))
         )
           throw new Error('office_maintenance_origin_denied');
         const expectedOrigin = structuredClone(origin);

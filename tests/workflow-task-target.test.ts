@@ -352,7 +352,7 @@ describe('workflow.task target: T4 unit chain', () => {
         output: { answer: 'etl done' }
       });
       expect(f.wakes()).toBeGreaterThan(0);
-      // The sealed tool reached the model as a callable named task (§6.3).
+      // The sealed tool reached the model as a callable named task.
       const tooled = f.modelRequests.find((request) => request.tools.length > 0);
       expect(tooled?.tools[0]?.id).toBe(WORKFLOW_TASK);
     } finally {

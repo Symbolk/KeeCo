@@ -1,3 +1,4 @@
+import { ProviderModelDialog } from '@keeco/components/advanced/ProviderModelDialog';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ProviderDirectory,
@@ -6,10 +7,21 @@ import {
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
-import { useQuery } from '@tanstack/react-query';
+import {
+  ManagementScopeContext,
+  ManagementToolbarContext
+} from '@keeco/shared/auth/ManagementScopeContext';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCan } from '@keeco/shared/auth';
+import {
+  isChatModelCandidate,
+  LANGUAGE_PROTOCOLS,
+  type LanguageProtocol
+} from '@keeco/contracts/language-protocol';
+import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import {
   ApiError,
+  type CatalogView,
   DiscoveredProviderModel,
   ModelProtocol,
   ProviderProtocolCheckEvidence,
@@ -26,6 +38,10 @@ import {
   type ProviderProtocolVerificationState
 } from '@keeco/shared/domain';
 import {
+  queryKeys,
+  useTeams,
+  useCreateCatalog,
+  useUpdateCatalog,
   useCatalog,
   useCheckProviderProtocol,
   useCreateProvider,
@@ -38,6 +54,8 @@ import {
   Alert,
   App,
   Button,
+  Checkbox,
+  Disclosure,
   Drawer,
   Dropdown,
   Form,
@@ -64,7 +82,11 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
 import { openModelDetailInNewTab } from './modelDetailNavigation';
-import { filterDiscoveredModels, sortDiscoveredModels } from './modelDiscoverySelection';
+import {
+  filterDiscoveredModels,
+  sortDiscoveredModels,
+  toggleAllVisibleModels
+} from './modelDiscoverySelection';
 
 export { buildProviderMutation, isHttpOrHttpsUrl };
 export type { ProviderFormValues };
@@ -205,6 +227,7 @@ export function providerFormFromSaved(provider: ProviderView): ProviderFormValue
     apiKey: '',
     rpmLimit: provider.rpmLimit ?? 0,
     tpmLimit: provider.tpmLimit ?? 0,
+    spendLimitMicros: provider.spendLimitMicros ?? 0,
     status: provider.status
   };
 }
@@ -216,6 +239,7 @@ export function providerFormAfterFailedSave(values: ProviderFormValues): Provide
     baseUrl: values.baseUrl,
     rpmLimit: values.rpmLimit,
     tpmLimit: values.tpmLimit,
+    spendLimitMicros: values.spendLimitMicros,
     status: values.status,
     apiKey: ''
   };
@@ -367,18 +391,6 @@ export default function ProvidersPage() {
     }
     return counts;
   }, [catalog]);
-  const drawerConfiguredModelIDs = useMemo(
-    () =>
-      new Set(
-        catalog
-          .filter(
-            (model) =>
-              editor.open && editor.mode === 'edit' && model.providerId === editor.providerId
-          )
-          .map((model) => model.upstreamModelId)
-      ),
-    [catalog, editor]
-  );
   const filteredProviderRows = useMemo(() => {
     let rows = providerRows;
     if (providerStatusFilter) {
@@ -444,7 +456,8 @@ export default function ProvidersPage() {
       baseUrl: '',
       apiKey: '',
       rpmLimit: 0,
-      tpmLimit: 0
+      tpmLimit: 0,
+      spendLimitMicros: 0
     });
     setDrawerTab('config');
     setEditor({ open: true, mode: 'create' });
@@ -460,6 +473,7 @@ export default function ProvidersPage() {
       apiKey: '',
       rpmLimit: provider.rpmLimit ?? 0,
       tpmLimit: provider.tpmLimit ?? 0,
+      spendLimitMicros: provider.spendLimitMicros ?? 0,
       status: provider.status
     });
     setDrawerTab(tab);
@@ -491,7 +505,8 @@ export default function ProvidersPage() {
           baseUrl: payload.baseUrl,
           apiKey: payload.apiKey,
           rpmLimit: payload.rpmLimit,
-          tpmLimit: payload.tpmLimit
+          tpmLimit: payload.tpmLimit,
+          spendLimitMicros: payload.spendLimitMicros
         });
         applySavedProvider(saved);
       } else if (editor.open && editor.mode === 'edit') {
@@ -500,6 +515,7 @@ export default function ProvidersPage() {
           baseUrl: payload.baseUrl,
           rpmLimit: payload.rpmLimit,
           tpmLimit: payload.tpmLimit,
+          spendLimitMicros: payload.spendLimitMicros,
           status: payload.status
         };
         if (payload.apiKey) body.apiKey = payload.apiKey;
@@ -700,14 +716,17 @@ export default function ProvidersPage() {
               label: '模型',
               children: (
                 <ProviderModelsTab
+                  key={editingProvider.id}
                   provider={editingProvider}
                   active={drawerTab === 'models'}
-                  configuredModelIDs={drawerConfiguredModelIDs}
-                  configuredCount={modelCountsByProvider.get(editingProvider.id) ?? 0}
+                  configuredModels={catalog.filter(
+                    (model) => model.providerId === editingProvider.id
+                  )}
                   catalogReady={Boolean(catalogQuery.data) && !catalogQuery.error}
                   onManage={() => manageModels(editingProvider)}
                   onAddModel={(model) => addDiscoveredModel(editingProvider, model)}
                   onViewModel={(model) => viewConfiguredModel(editingProvider, model)}
+                  onOpenCatalogModel={(id) => openModelDetailInNewTab(tenantId, id)}
                 />
               )
             }
@@ -810,13 +829,20 @@ export default function ProvidersPage() {
               <table className="provider-directory" aria-label="供应商">
                 <thead>
                   <tr>
-                    {['供应商', '连接地址', '状态', '凭据', '协议检测', '已配置模型', '操作'].map(
-                      (label) => (
-                        <th scope="col" key={label}>
-                          {label}
-                        </th>
-                      )
-                    )}
+                    {[
+                      '供应商',
+                      '连接地址',
+                      '状态',
+                      '每日消费上限（微单位）',
+                      '凭据',
+                      '协议检测',
+                      '已配置模型',
+                      '操作'
+                    ].map((label) => (
+                      <th scope="col" key={label}>
+                        {label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -843,6 +869,11 @@ export default function ProvidersPage() {
                           </span>
                         </td>
                         <td data-label="状态">{provider.status === 'active' ? '启用' : '停用'}</td>
+                        <td data-label="每日消费上限（微单位）">
+                          {provider.spendLimitMicros
+                            ? provider.spendLimitMicros.toLocaleString(interfaceLocale())
+                            : '不限'}
+                        </td>
                         <td data-label="凭据">
                           <span
                             className={
@@ -1114,38 +1145,129 @@ function credentialStatusLabel(status?: ProviderView['credentialStatus']) {
   return '未知';
 }
 
-function ProviderModelsTab({
+export function ProviderModelsTab({
   provider,
   active,
-  configuredModelIDs,
-  configuredCount,
+  configuredModels,
   catalogReady,
   onManage,
   onAddModel,
-  onViewModel
+  onViewModel,
+  onOpenCatalogModel
 }: {
   provider: ProviderView;
   active: boolean;
-  configuredModelIDs: ReadonlySet<string>;
-  configuredCount: number;
+  configuredModels: CatalogView[];
   catalogReady: boolean;
   onManage: () => void;
+  onOpenCatalogModel: (catalogId: string) => void;
   onAddModel: (model: DiscoveredProviderModel) => void;
   onViewModel: (model: DiscoveredProviderModel) => void;
 }) {
+  const configuredModelIDs = new Set(configuredModels.map((model) => model.upstreamModelId));
+  const disabledModelIDs = new Set(
+    configuredModels
+      .filter((model) => model.status === 'disabled')
+      .map((model) => model.upstreamModelId)
+  );
+  const [addingModel, setAddingModel] = useState(false);
+  const create = useCreateCatalog();
+  const update = useUpdateCatalog();
   const [search, setSearch] = useState('');
+  const managedTenant = useContext(ManagementScopeContext)?.tenantId;
+  const canManage = useCan('model.manage');
+  const canGrant = useCan('model.grant');
+  const showBatch = Boolean(
+    managedTenant && canManage && !provider.modelOrigin?.endsWith('personal')
+  );
+  const teams = useTeams({ enabled: showBatch && canGrant && active, retry: false });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [teamId, setTeamId] = useState<string>();
+  const [protocol, setProtocol] = useState<LanguageProtocol>(
+    () =>
+      matchSetupProvider(provider.baseUrl)?.protocol ??
+      (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat')
+  );
   const result = useQuery({
-    queryKey: ['provider-model-discovery', provider.id, provider.updatedAt],
-    queryFn: () => providersApi.checkModels(provider.id),
+    queryKey: ['provider-model-discovery', provider.id, provider.updatedAt, protocol],
+    queryFn: () => providersApi.discoverModels({ providerId: provider.id, protocol }),
     enabled: provider.status === 'active' && active,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false
   });
-  const models = result.data?.data ?? result.data?.models ?? [];
+  const byId = new Map(
+    (result.data?.data ?? result.data?.models ?? []).map((model) => [model.id, model])
+  );
+  const models = [...byId.values()];
+  const query = search.trim().toLocaleLowerCase();
+  const savedOutsideList = configuredModels.filter(
+    (model) =>
+      !byId.has(model.upstreamModelId) &&
+      [model.displayName, model.modelId, model.upstreamModelId].some((value) =>
+        value?.toLocaleLowerCase().includes(query)
+      )
+  );
   const filtered = filterDiscoveredModels(sortDiscoveredModels(models), search);
+  const eligible = (id: string) =>
+    id.length > 0 && id.length <= 256 && (configuredModelIDs.has(id) || isChatModelCandidate(id));
+  const visibleIds = filtered.map((m) => m.id).filter(eligible);
+  const selectedIds = selected.filter((id) => byId.has(id) && eligible(id));
+  const selectedSet = new Set(selectedIds);
+  const selectedVisible = visibleIds.filter((id) => selectedSet.has(id)).length;
+  const activeTeams = (teams.data ?? []).filter((team) => team.status === 'active');
+  const team = activeTeams.find((item) => item.id === teamId);
+  const cache = useQueryClient();
+  const batch = useMutation({
+    mutationFn: ({
+      enterpriseId,
+      teamId,
+      upstreamModelIds
+    }: {
+      enterpriseId: string;
+      teamId?: string;
+      upstreamModelIds: string[];
+    }) =>
+      providersApi.enableModels(enterpriseId, {
+        providerId: provider.id,
+        protocol,
+        ...(teamId ? { teamId } : {}),
+        upstreamModelIds
+      }),
+    onSuccess: ({ results }) =>
+      setSelected(results.filter((row) => 'error' in row).map((row) => row.upstreamModelId)),
+    onSettled: () => {
+      for (const queryKey of [queryKeys.catalog, queryKeys.grants, queryKeys.selfModels])
+        void cache.invalidateQueries({ queryKey });
+    }
+  });
+  const selectionDisabled =
+    !catalogReady ||
+    batch.isPending ||
+    provider.status !== 'active' ||
+    provider.credentialStatus !== 'ok' ||
+    (Boolean(teamId) && teams.isError) ||
+    result.isError ||
+    result.isFetching;
+  const failed = batch.data?.results.filter((row) => 'error' in row) ?? [];
+  const unpriced =
+    batch.data?.results.filter((row) => 'needsPricing' in row && row.needsPricing) ?? [];
+  function select(ids: string[], checked: boolean) {
+    setSelected((current) => toggleAllVisibleModels(current, ids, checked));
+  }
   return (
     <section className="provider-models">
+      {addingModel && showBatch && (
+        <ProviderModelDialog
+          scope="enterprise"
+          initialProtocol={protocol}
+          provider={provider}
+          models={configuredModels}
+          create={create}
+          update={update}
+          onClose={() => setAddingModel(false)}
+        />
+      )}
       <div className="provider-model-tools">
         <UnifiedSearchInput
           className="provider-model-search"
@@ -1153,9 +1275,15 @@ function ProviderModelsTab({
           onChange={setSearch}
           placeholder="搜索上游模型"
         />
+        {showBatch && (
+          <Button disabled={!catalogReady || batch.isPending} onClick={() => setAddingModel(true)}>
+            手动新增模型
+          </Button>
+        )}
         <Button
           variant="outlined"
           loading={result.isFetching}
+          disabled={batch.isPending || provider.status !== 'active'}
           onClick={() => void result.refetch()}
         >
           {result.data || result.isError ? '重新读取' : '读取模型'}
@@ -1167,7 +1295,134 @@ function ProviderModelsTab({
           {formatProviderReadAt(new Date(result.dataUpdatedAt).toISOString())}
         </Text>
       )}
-      <p className="provider-note">读取结果来自供应商，添加到 KeeCo 后仍需完成模型配置。</p>
+      {showBatch && (
+        <div className="provider-model-batch">
+          <label>
+            新模型的对话协议
+            <Select
+              aria-label="新模型的对话协议"
+              value={protocol}
+              disabled={batch.isPending}
+              options={LANGUAGE_PROTOCOLS.map((value) => ({
+                value,
+                label: PROTOCOL_DETAILS[value].label
+              }))}
+              onChange={(value) => {
+                setProtocol(value);
+                setSelected([]);
+                batch.reset();
+              }}
+            />
+          </label>
+          {canGrant && teams.error?.status !== 404 && (
+            <label>
+              授权团队
+              <Select
+                aria-label="授权团队"
+                placeholder="暂不授权"
+                allowClear
+                value={team?.id}
+                showSearch={{ optionFilterProp: 'label' }}
+                loading={teams.isLoading}
+                disabled={batch.isPending}
+                notFoundContent="没有可选的启用团队"
+                options={activeTeams.map((item) => ({ value: item.id, label: item.name }))}
+                onChange={(id) => {
+                  setTeamId(id);
+                  batch.reset();
+                }}
+              />
+            </label>
+          )}
+          <div className="provider-model-batch-actions">
+            <Checkbox
+              disabled={selectionDisabled || !visibleIds.length}
+              checked={visibleIds.length > 0 && selectedVisible === visibleIds.length}
+              indeterminate={selectedVisible > 0 && selectedVisible < visibleIds.length}
+              onChange={(event) => select(visibleIds, event.target.checked)}
+            >
+              {search.trim() ? '全选搜索结果' : '全选模型'}
+            </Checkbox>
+            <Button
+              type="primary"
+              loading={batch.isPending}
+              disabled={selectionDisabled || (Boolean(teamId) && !team) || !selectedIds.length}
+              onClick={() => {
+                if (managedTenant)
+                  batch.mutate({
+                    enterpriseId: managedTenant,
+                    ...(team ? { teamId: team.id } : {}),
+                    upstreamModelIds: selectedIds
+                  });
+              }}
+            >
+              {team ? '启用并授权' : '启用模型'}
+              {selectedIds.length ? `（${selectedIds.length}）` : ''}
+            </Button>
+          </div>
+          {team && selectedIds.length > 0 && (
+            <Text type="secondary" className="provider-batch-note">
+              首次直接授权后，该团队将使用自己的模型池。成员单独获得的模型授权仍然有效。
+            </Text>
+          )}
+          {selectedIds.some((id) => disabledModelIDs.has(id)) && (
+            <Text type="secondary" className="provider-batch-note">
+              所选模型包含已停用项，启用后原有授权也会恢复生效。
+            </Text>
+          )}
+          {teams.isError && teams.error.status !== 404 && (
+            <Alert
+              className="provider-batch-note"
+              showIcon
+              type="error"
+              title="团队列表读取失败"
+              action={<Button onClick={() => void teams.refetch()}>重试</Button>}
+            />
+          )}
+          {batch.isError && (
+            <Alert
+              className="provider-batch-note"
+              showIcon
+              type="error"
+              title="批量启用未完成"
+              description={errorMessage(batch.error, '请重试已选模型。')}
+            />
+          )}
+          {batch.data && (
+            <Alert
+              className="provider-batch-note"
+              showIcon
+              type={failed.length ? 'warning' : 'success'}
+              title={`${team ? '已为' + team.name + '启用' : '已启用'} ${batch.data.results.length - failed.length} 个模型${failed.length ? `，${failed.length} 个未完成` : ''}`}
+              description={
+                <>
+                  {failed.length > 0 && (
+                    <ul>
+                      {failed.map((row) => (
+                        <li key={row.upstreamModelId}>
+                          {row.upstreamModelId} · {row.error}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {unpriced.length > 0 && (
+                    <Disclosure>
+                      <Disclosure.Summary>{unpriced.length} 个模型待配置价格</Disclosure.Summary>
+                      使用金额预算时，请在模型配置中补充价格。
+                      <ul>
+                        {unpriced.map((row) => (
+                          <li key={row.upstreamModelId}>{row.upstreamModelId}</li>
+                        ))}
+                      </ul>
+                    </Disclosure>
+                  )}
+                </>
+              }
+            />
+          )}
+        </div>
+      )}
+
       {result.isError ? (
         <Alert showIcon type="error" title={errorMessage(result.error, '读取模型失败')} />
       ) : result.isLoading ? (
@@ -1177,6 +1432,11 @@ function ProviderModelsTab({
       ) : (
         <ProviderModelRows
           models={filtered}
+          selection={
+            showBatch
+              ? { selected: selectedSet, disabled: selectionDisabled, eligible, select }
+              : undefined
+          }
           configuredModelIDs={configuredModelIDs}
           catalogReady={catalogReady}
           search={search}
@@ -1184,9 +1444,32 @@ function ProviderModelsTab({
           onViewModel={onViewModel}
         />
       )}
+      {catalogReady && !result.isLoading && savedOutsideList.length > 0 && (
+        <section>
+          <h3>{result.isSuccess ? '供应商列表外的已配置模型' : '已配置模型'}</h3>
+          <ul className="provider-model-list">
+            {savedOutsideList.map((model) => (
+              <li key={model.id}>
+                <div>
+                  <strong>{model.displayName || model.upstreamModelId}</strong>
+                  {model.displayName && model.displayName !== model.upstreamModelId && (
+                    <span>{model.upstreamModelId}</span>
+                  )}
+                </div>
+                <Text type="secondary">{model.status === 'disabled' ? '已停用' : '已启用'}</Text>
+                <Button type="link" onClick={() => onOpenCatalogModel(model.id)}>
+                  查看配置
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="provider-model-footer">
         <Text type="secondary">
-          {catalogReady ? `当前供应商已配置 ${configuredCount} 个模型` : '尚未确认已配置模型'}
+          {catalogReady
+            ? `当前供应商已配置 ${configuredModels.length} 个模型`
+            : '尚未确认已配置模型'}
         </Text>
         <Button type="link" onClick={onManage}>
           管理全部模型
@@ -1198,6 +1481,7 @@ function ProviderModelsTab({
 
 export function ProviderModelRows({
   models,
+  selection,
   configuredModelIDs,
   catalogReady,
   search,
@@ -1205,6 +1489,14 @@ export function ProviderModelRows({
   onViewModel
 }: {
   models: DiscoveredProviderModel[];
+  selection?:
+    | {
+        selected: ReadonlySet<string>;
+        disabled: boolean;
+        eligible: (id: string) => boolean;
+        select: (ids: string[], checked: boolean) => void;
+      }
+    | undefined;
   configuredModelIDs: ReadonlySet<string>;
   catalogReady: boolean;
   search: string;
@@ -1220,12 +1512,26 @@ export function ProviderModelRows({
         const title = model.displayName?.trim() || model.id;
         return (
           <li key={model.id}>
+            {selection && (
+              <Checkbox
+                aria-label={`选择 ${title}`}
+                checked={selection.selected.has(model.id)}
+                disabled={selection.disabled || !selection.eligible(model.id)}
+                onChange={(event) => selection.select([model.id], event.target.checked)}
+              />
+            )}
             <div>
               <strong>{title}</strong>
               {title !== model.id && <span>{model.id}</span>}
             </div>
             <Text type="secondary">
-              {catalogReady ? (configured ? '已配置' : '未配置') : '配置状态未知'}
+              {catalogReady
+                ? configured
+                  ? '已配置'
+                  : selection && !selection.eligible(model.id)
+                    ? '需单独配置'
+                    : '未配置'
+                : '配置状态未知'}
             </Text>
             <Button
               type="link"

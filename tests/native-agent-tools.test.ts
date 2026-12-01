@@ -245,7 +245,7 @@ describe('native Agent tools through the execution ledger', () => {
     }
   });
 
-  it('returns the authority-pinned Office read after a binary resource read, without importing a copy', async () => {
+  it('returns the authority-pinned document reference after a binary resource read', async () => {
     const ledger = new InMemoryRunStore();
     vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
     const read = vi.fn().mockResolvedValue({
@@ -312,10 +312,8 @@ describe('native Agent tools through the execution ledger', () => {
       resourceId: 'document:existing-doc',
       versionRef: 'v1',
       format: 'binary',
-      next: {
-        tool: 'session.office',
-        input: { operation: 'inspect', arguments: { documentId: 'existing-doc', targetVersion: 1 } }
-      }
+      requiresDocumentTool: true,
+      documentReference: { documentId: 'existing-doc', documentVersion: 1 }
     });
     expect(read).toHaveBeenCalledWith(
       expect.anything(),

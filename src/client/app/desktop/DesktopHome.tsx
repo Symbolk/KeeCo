@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoHomeSection } from './TodoHomeSection';
 import { IconButton } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -31,6 +30,7 @@ import { useSessionView } from '../session/useSessionView';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { loadSessionDraftAgent, saveSessionDraftAgent } from '../session/sessionDraft';
 import type { AgentInputComposerAgent } from '@keeco/components/advanced';
+import { InsetComposerContext } from '@keeco/components/advanced/AgentInputComposer';
 import { ApplicationIcon } from '../workspace/applications';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { HomeOverview } from './HomeOverview';
@@ -42,8 +42,8 @@ import { MobileHomeDevices } from './MobileHomeDevices';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 import { MobileHomeActions } from './MobileHomeActions';
 import '../session/session.css';
+import '../session/conversation.css';
 import '../session/projects.css';
-import '../session/personalCompanion.css';
 
 const apps = (
   ['files', 'knowledge', 'memory', 'highlights', 'agents', 'automation', 'market'] as const
@@ -55,6 +55,7 @@ const apps = (
 
 interface DesktopHomeProps {
   unified?: boolean;
+  openingText?: string | undefined;
   background?: boolean;
   docked?: boolean;
   composerHidden?: boolean;
@@ -139,16 +140,11 @@ function HomeSession(props: DesktopHomeProps) {
         contributions={contributions.composer}
         key={generation}
         scope="new"
+        locked={Boolean(props.openingText)}
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
         workspaceCommands={whiteboard.commands}
+        workspaceCommandError={drawingError}
         prefill={drawingPrefill}
-        attachedTop={
-          drawingError ? (
-            <StatusNotice as="p" tone="error" role="alert">
-              {drawingError}
-            </StatusNotice>
-          ) : undefined
-        }
         session={session}
         agentId={agent?.id}
         agentInstallationId={agent?.installationId}
@@ -172,7 +168,7 @@ function HomeSession(props: DesktopHomeProps) {
           <DesktopHomeShell
             {...props}
             surface={surface}
-            pendingText={session.pendingFirstMessage}
+            pendingText={session.pendingFirstMessage ?? props.openingText}
           />
         )}
       />
@@ -202,6 +198,7 @@ function DesktopHomeShell({
   minimizedApplicationIds = [],
   windowCards,
   surface,
+  openingText,
   pendingText
 }: DesktopHomeProps & { surface: SessionComposerSurface; pendingText?: string | undefined }) {
   useInterfaceLanguage();
@@ -370,11 +367,14 @@ function DesktopHomeShell({
   // The phone overview stays mounted behind a selected device; its home panels wait until it is in view.
   const welcome = (active = true, composer?: ReactNode) =>
     pendingText ? (
-      <PendingFirstMessage text={pendingText} />
+      <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
     ) : (
       <HomeWelcome
         active={active}
         composer={composer}
+        reportStartupPending={
+          unified && active ? sessionLayout?.reportHomeStartupPending : undefined
+        }
         pluginMentions={active ? surface.pluginMentions : undefined}
       />
     );
@@ -384,7 +384,9 @@ function DesktopHomeShell({
     </section>
   );
   const welcomeComposer = (
-    <div className="workspace-home-composer home-welcome-composer">{sessionComposeCard}</div>
+    <div className="workspace-home-composer home-welcome-composer">
+      <InsetComposerContext value={true}>{sessionComposeCard}</InsetComposerContext>
+    </div>
   );
 
   const searchPanel = !unified && (
@@ -432,15 +434,19 @@ function DesktopHomeShell({
 
   if (unified && mobile)
     return (
-      <div className="mobile-session-home">
-        {!todoPage && homeMobileHeader}
-        {!todoPage && <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />}
+      <div className="mobile-session-home" data-opening-session={Boolean(pendingText) || undefined}>
+        {(!todoPage || pendingText) && homeMobileHeader}
+        {!todoPage && !pendingText && (
+          <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />
+        )}
         <div className="mobile-home-list">
           {selectedDevice && (
             <MobileDeviceSessions key={selectedDevice} deviceId={selectedDevice} />
           )}
           <div className="mobile-home-overview" hidden={Boolean(selectedDevice)}>
-            {todoPage ? (
+            {pendingText ? (
+              welcome()
+            ) : todoPage ? (
               overviewAvailable ? (
                 <HomeOverview compact active={!selectedDevice} />
               ) : (
@@ -451,7 +457,10 @@ function DesktopHomeShell({
             )}
           </div>
         </div>
-        <div className="mobile-home-composer" hidden={Boolean(selectedDevice) || todoPage}>
+        <div
+          className="mobile-home-composer"
+          hidden={Boolean(selectedDevice) || (todoPage && !pendingText)}
+        >
           {sessionComposeCard}
         </div>
       </div>
@@ -467,23 +476,28 @@ function DesktopHomeShell({
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div
               className="workspace-home-content"
-              data-session-home={!todoPage || undefined}
+              data-session-home={!todoPage || Boolean(pendingText) || undefined}
               data-home-welcome={(!todoPage && !pendingText) || undefined}
+              data-opening-session={Boolean(pendingText) || undefined}
             >
-              {todoPage ? (
+              {pendingText ? (
+                <>
+                  <div className="sess-conversation-header" data-placeholder aria-hidden="true" />
+                  <PendingFirstMessage text={pendingText} accepted={Boolean(openingText)} />
+                  <div className="workspace-home-composer">{sessionComposeCard}</div>
+                </>
+              ) : todoPage ? (
                 <>
                   <TodoHomeSection active={!background} />
                   <div className="workspace-home-composer" hidden>
                     {sessionComposeCard}
                   </div>
                 </>
-              ) : pendingText ? (
-                <>
-                  <PendingFirstMessage text={pendingText} />
-                  <div className="workspace-home-composer">{sessionComposeCard}</div>
-                </>
               ) : (
-                welcome(!background, welcomeComposer)
+                <>
+                  {welcome(!background)}
+                  {welcomeComposer}
+                </>
               )}
             </div>
           </section>

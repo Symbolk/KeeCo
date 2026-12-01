@@ -18,6 +18,7 @@ export type SessionPluginLifecycleSink = (update: SessionPluginLifecycleUpdate) 
 export interface SessionPluginLifecycleContext {
   runId: string;
   sessionId: string | undefined;
+  sourceInputSeq: number | undefined;
   tenantId: string;
 }
 /** Asks the host where to publish a run's plugin lifecycle, before its plugins mount. */
@@ -191,6 +192,7 @@ class InstallationLifecycle {
         installationId: this.adoption.installationId,
         controlVersion: this.adoption.installationControlVersion,
         packageVersion: this.adoption.packageVersion,
+        ...(this.adoption.catalogKind ? { catalogKind: this.adoption.catalogKind } : {}),
         ...(this.adoption.product ? { product: this.adoption.product } : {}),
         dependencies: this.dependencies.map((name) => ({
           name,

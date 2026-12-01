@@ -1,4 +1,8 @@
 import { ComposerCommandCatalog } from './ComposerCommandCatalog';
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+
+setPermissionSlotViews(registerPermissionViews);
 import { App } from '@keeco/components/basic';
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -218,9 +222,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   );
   const open = () => fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
   open();
-  expect(
-    (screen.getByRole('option', { name: /插件.*当前设备暂不支持/ }) as HTMLButtonElement).disabled
-  ).toBe(true);
+  expect(screen.queryByRole('option', { name: /插件/ })).toBeNull();
   fireEvent.click(screen.getByRole('option', { name: '方案模式' }));
   expect(mode).toHaveBeenCalledWith('execute');
   open();
@@ -231,8 +233,7 @@ it('uses task controls without a command catalog and exposes unavailable capabil
       <AgentInputComposer {...props} pluginControl={{ count: 0, onOpen: plugins }} />
     </App>
   );
-  open();
-  fireEvent.click(screen.getByRole('option', { name: '插件' }));
+  fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
   expect(plugins).toHaveBeenCalledOnce();
   expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
     '原草稿'

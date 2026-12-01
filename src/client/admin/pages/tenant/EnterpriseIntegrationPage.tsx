@@ -191,6 +191,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
             </StatusNotice>
           ) : (
             <QueryState
+              retainDataOnError={false}
               isLoading={domains.isLoading}
               data={domains.data}
               error={domains.error}

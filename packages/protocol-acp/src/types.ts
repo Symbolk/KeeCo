@@ -1,5 +1,5 @@
 /**
- * Protocol-level fact types for the ACP v1 adapter (P25c).
+ * Protocol-level fact types for the ACP v1 adapter.
  *
  * These are the persisted facts the adapter owns: connections, sessions,
  * turns and permission decisions. The RUN ledger (attempts, generations,

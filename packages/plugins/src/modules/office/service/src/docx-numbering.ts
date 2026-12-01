@@ -149,14 +149,119 @@ export function ensureDocxListStyles(
   return archive.replaceParts(replacements);
 }
 
+const SUPPORTED_FORMATS = new Set([
+  'bullet',
+  'decimal',
+  'decimalZero',
+  'lowerLetter',
+  'upperLetter',
+  'lowerRoman',
+  'upperRoman',
+  'chineseCounting',
+  'chineseCountingThousand'
+]);
+const ROMAN_NUMERALS: readonly [number, string][] = [
+  [1000, 'm'],
+  [900, 'cm'],
+  [500, 'd'],
+  [400, 'cd'],
+  [100, 'c'],
+  [90, 'xc'],
+  [50, 'l'],
+  [40, 'xl'],
+  [10, 'x'],
+  [9, 'ix'],
+  [5, 'v'],
+  [4, 'iv'],
+  [1, 'i']
+];
+const CHINESE_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'] as const;
+const CHINESE_UNITS = ['', '十', '百', '千'] as const;
+
+function romanLabel(number: number, upper: boolean): string {
+  if (!Number.isInteger(number) || number < 1 || number > 3999) return String(number);
+  let remaining = number;
+  let label = '';
+  for (const [amount, symbol] of ROMAN_NUMERALS) {
+    while (remaining >= amount) {
+      label += symbol;
+      remaining -= amount;
+    }
+  }
+  return upper ? label.toUpperCase() : label;
+}
+
+function chineseCountingLabel(number: number): string {
+  if (!Number.isInteger(number) || number < 0 || number > 9999) return String(number);
+  if (number === 0) return CHINESE_DIGITS[0];
+  if (number < 20) {
+    if (number < 10) return CHINESE_DIGITS[number]!;
+    return number === 10 ? '十' : `十${CHINESE_DIGITS[number - 10]!}`;
+  }
+  const digits = String(number);
+  let label = '';
+  let pendingZero = false;
+  for (let index = 0; index < digits.length; index++) {
+    const digit = Number(digits[index]);
+    const unitIndex = digits.length - 1 - index;
+    if (digit === 0) {
+      pendingZero = true;
+      continue;
+    }
+    if (pendingZero && label) label += CHINESE_DIGITS[0];
+    pendingZero = false;
+    label += CHINESE_DIGITS[digit]! + CHINESE_UNITS[unitIndex]!;
+  }
+  return label;
+}
+
 function numberLabel(number: number, format: string) {
+  if (format === 'decimalZero') {
+    return number >= 0 && number < 10 ? `0${number}` : String(number);
+  }
   if (format === 'lowerLetter' || format === 'upperLetter') {
+    if (!Number.isInteger(number) || number < 1) return String(number);
     let label = '';
-    for (let n = number; n > 0; n = Math.floor((n - 1) / 26))
-      label = String.fromCharCode(97 + ((n - 1) % 26)) + label;
+    for (let remaining = number; remaining > 0; remaining = Math.floor((remaining - 1) / 26))
+      label = String.fromCharCode(97 + ((remaining - 1) % 26)) + label;
     return format === 'upperLetter' ? label.toUpperCase() : label;
   }
+  if (format === 'lowerRoman' || format === 'upperRoman') {
+    return romanLabel(number, format === 'upperRoman');
+  }
+  if (format === 'chineseCounting' || format === 'chineseCountingThousand') {
+    return chineseCountingLabel(number);
+  }
   return String(number);
+}
+
+function resolveNumberingLevel(num: XmlElement, abstract: XmlElement, ilvl: number) {
+  const override = directChildren(num, WORD, 'lvlOverride').find(
+    (node) => Number(value(node, 'ilvl')) === ilvl
+  );
+  const overrideLevel = override && child(override, 'lvl');
+  const baseLevel = directChildren(abstract, WORD, 'lvl').find(
+    (node) => Number(value(node, 'ilvl')) === ilvl
+  );
+  const level = overrideLevel ?? baseLevel;
+  if (!level) return undefined;
+  const startRaw =
+    value(override && child(override, 'startOverride')) ||
+    value(child(level, 'start')) ||
+    value(baseLevel && child(baseLevel, 'start'));
+  const parsedStart = startRaw === '' ? 1 : Number(startRaw);
+  const legalNode = child(level, 'isLgl');
+  const restart = child(level, 'lvlRestart') ?? (baseLevel && child(baseLevel, 'lvlRestart'));
+  return {
+    kind: value(child(level, 'numFmt')) || value(baseLevel && child(baseLevel, 'numFmt')),
+    pattern: value(child(level, 'lvlText')) || value(baseLevel && child(baseLevel, 'lvlText')),
+    start: Number.isInteger(parsedStart) ? parsedStart : 1,
+    neverRestart: value(restart) === '0',
+    // `w:isLgl` is an OOXML OnOff: a bare element turns legal numbering on, while
+    // `off`/`0`/`false` turn it explicitly off. Missing `off` here would force a
+    // document that disabled it back to decimal parent numbers.
+    isLegal: Boolean(legalNode && !['0', 'false', 'off'].includes(value(legalNode)))
+  };
 }
 
 /** Resolve native list markers without inserting them into editable paragraph text. */
@@ -170,39 +275,41 @@ export function applyDocxListLabels(archive: OoxmlPackage, blocks: Array<Record<
   const nums = new Map(
     directChildren(root, WORD, 'num').map((node) => [value(node, 'numId'), node])
   );
-  const counters = new Map<string, number[]>();
+  const counters = new Map<string, Array<number | undefined>>();
   for (const block of blocks) {
     const format = block['format'] as Record<string, unknown> | undefined;
     const id = String(format?.['numberingId'] ?? '');
     const depth = Number(format?.['listLevel'] ?? 0);
     const num = nums.get(id);
     const abstract = num && abstracts.get(value(child(num, 'abstractNumId')));
-    const level =
-      abstract &&
-      directChildren(abstract, WORD, 'lvl').find((node) => Number(value(node, 'ilvl')) === depth);
-    if (!num || !level || !Number.isInteger(depth) || depth < 0 || depth > 8 || id === '0')
+    if (!num || !abstract || !Number.isInteger(depth) || depth < 0 || depth > 8 || id === '0')
       continue;
-    const kind = value(child(level, 'numFmt'));
-    const pattern = value(child(level, 'lvlText'));
-    if (!['bullet', 'decimal', 'lowerLetter', 'upperLetter'].includes(kind)) continue;
-    const override = directChildren(num, WORD, 'lvlOverride').find(
-      (node) => Number(value(node, 'ilvl')) === depth
-    );
-    const start = Number(
-      value(override && child(override, 'startOverride')) || value(child(level, 'start')) || 1
-    );
+    const current = resolveNumberingLevel(num, abstract, depth);
+    if (!current || !SUPPORTED_FORMATS.has(current.kind)) continue;
+    const { kind, pattern, start, isLegal } = current;
     const values = counters.get(id) ?? [];
     values[depth] = values[depth] === undefined ? start : values[depth]! + 1;
-    values.length = depth + 1;
+    for (let deeper = depth + 1; deeper < values.length; deeper++) {
+      if (
+        values[deeper] !== undefined &&
+        !resolveNumberingLevel(num, abstract, deeper)?.neverRestart
+      )
+        values[deeper] = undefined;
+    }
     counters.set(id, values);
     const label =
       kind === 'bullet'
         ? /^[\uE000-\uF8FF]$/.test(pattern)
           ? '•'
           : pattern || '•'
-        : pattern.replace(/%([1-9])/g, (_match, index) =>
-            numberLabel(values[Number(index) - 1] ?? 1, kind)
-          );
+        : pattern.replace(/%([1-9])/g, (_match, index) => {
+            const targetLevel = Number(index) - 1;
+            const resolved =
+              targetLevel === depth ? current : resolveNumberingLevel(num, abstract, targetLevel);
+            const targetKind = isLegal ? 'decimal' : resolved?.kind || kind;
+            const count = targetLevel <= depth ? values[targetLevel] : undefined;
+            return numberLabel(count ?? resolved?.start ?? 1, targetKind);
+          });
     block['list'] = { label, level: depth, format: kind };
   }
 }

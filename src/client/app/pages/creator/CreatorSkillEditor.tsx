@@ -116,7 +116,7 @@ export function CreatorSkillEditor({
       keyboard={!saving}
       footer={
         <>
-          <Button onClick={onClose} disabled={saving}>
+          <Button type="text" onClick={onClose} disabled={saving}>
             {copy('取消')}
           </Button>
           <Button
@@ -172,7 +172,7 @@ export function CreatorSkillEditor({
           <Form.Item label={copy('指令')} required htmlFor={form + '-instruction'}>
             <MultilineInput
               id={form + '-instruction'}
-              className="creator-skill-instruction"
+              monospace
               value={instruction}
               rows={14}
               maxLength={60000}

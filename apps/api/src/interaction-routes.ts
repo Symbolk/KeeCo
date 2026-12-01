@@ -1,5 +1,5 @@
 /**
- * Interaction routes (WP06, design §3.2/§12) — the HTTP surface of the
+ * Interaction routes — the HTTP surface of the
  * ClientPort. Each route validates, maps errors to honest status codes, and
  * drives a per-request ClientPortService bound to the authenticated
  * principal. The realtime frame/control lanes (WSS) are a separate slice:
@@ -43,7 +43,7 @@ const resumeBodySchema = z.strictObject({
 });
 
 /**
- * Target annotation submission (§12.3): the picker's element marks bound to
+ * Target annotation submission: the picker's element marks bound to
  * the observation they were made in. Freshness (revision against the live
  * surface) is proven server-side — a stale mark is a 409 with the current
  * revision, so the client re-observes and prompts re-selection, never a
@@ -104,7 +104,7 @@ class AccountResolutionRequiredError extends Error {
   }
 }
 
-/** Status for each typed refusal — precise, never a blanket 500 (A28). */
+/** Status for each typed refusal — precise, never a blanket 500. */
 const CLIENT_PORT_STATUS: Record<ClientPortError['code'], number> = {
   resource_not_found: 404,
   already_human_controlled: 409,
@@ -301,6 +301,15 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       return { apps: await options.apps() };
     });
 
+    routes.post('/api/v1/interactions/:resourceId/native-view', async (request) => {
+      const body = z
+        .strictObject({ controllerToken: z.string().min(1).max(128).optional() })
+        .parse(request.body);
+      return {
+        grant: await port(request).nativePresentation(resourceIdOf(request), body.controllerToken)
+      };
+    });
+
     routes.post('/api/v1/interactions/:resourceId/viewport', async (request) => {
       const { resourceId } = paramsSchema.parse(request.params);
       const body = z
@@ -344,6 +353,10 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       };
     });
 
+    routes.get('/api/v1/interactions/browser-activity', async (request) => ({
+      resources: await port(request).browserActivity()
+    }));
+
     routes.get('/api/v1/interactions/:resourceId/state', async (request) =>
       port(request).stateFacts(resourceIdOf(request))
     );
@@ -376,8 +389,8 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       };
     });
 
-    // Live observation for the owner's target surface (§12.3); read-only, so
-    // it stays available during human control (A07).
+    // Live observation for the owner's target surface; read-only, so
+    // it stays available during human control.
     routes.get('/api/v1/interactions/:resourceId/observe', async (request) => {
       const query = observeQuerySchema.parse(request.query ?? {});
       const modes = (query.modes === undefined ? 'dom' : query.modes)
@@ -469,7 +482,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       });
     });
 
-    // Target annotations (§12.3 / WP09 §10.3 step 4): owner marks recorded
+    // Target annotations: owner marks recorded
     // against a proven-fresh observation revision. Recorded marks are the
     // audit trail; reaching the model stays with the Session steer pipeline.
     routes.post('/api/v1/interactions/:resourceId/annotations', async (request) => {

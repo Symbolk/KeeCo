@@ -3,7 +3,12 @@ import { hasIntrinsicConstructor } from './values.js';
 import { declaredTool } from './plugin-capabilities.js';
 import { Validator, type Schema as InputJsonSchema } from '@cfworker/json-schema';
 import { migrateToolDisplay } from '@keeco/contracts';
-import type { AssetLocalization, PluginCapabilityPermission } from '@keeco/contracts';
+import {
+  sessionActivityActionSchema,
+  type AssetLocalization,
+  type PluginCapabilityPermission,
+  type SessionActivityAction
+} from '@keeco/contracts';
 /**
  * Tool registry and execution pipeline (C07 native capability surface).
  *
@@ -1420,6 +1425,9 @@ export interface ToolDefinition extends ToolSchema {
   };
   /** Trusted dispatch binding, never part of the model-facing schema. */
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
+  /** Presentation category. Never enters the model's schema or grants execution. */
+  readonly activity?: SessionActivityAction;
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Declared resource requirements. The host and resource owner still authorize each call. */
@@ -2089,7 +2097,7 @@ export class ToolRuntime extends Service {
   private readonly contentProjectors = new WeakMap<ToolRunContext, Projector | undefined>();
   /**
    * The definition each in-flight execution froze at entry, keyed by
-   * correlation token (US05-5/C07.8): every later resolution stage — body
+   * correlation token: every later resolution stage — body
    * dispatch, post-execute value replacement, around-dispatch normalization —
    * reads this snapshot instead of re-resolving by name, so a same-name
    * re-registration during the call (a hot update, a generation switch, or a
@@ -2100,6 +2108,7 @@ export class ToolRuntime extends Service {
    */
   private readonly pinnedDefinitions = new WeakMap<ToolExecutionToken, ToolDefinition>();
   private readonly governedTools = new WeakSet<ToolDefinition>();
+  private readonly activityByRegistration = new WeakMap<ToolDefinition, SessionActivityAction>();
   private readonly publicOwners = new Map<string, Fiber>();
   private readonly inputValidators = new WeakMap<
     ToolDefinition,
@@ -2190,7 +2199,11 @@ export class ToolRuntime extends Service {
   }
 
   /** Bind a handler to the calling Bundle's sealed contract through the normal tool registry. */
-  bind(id: string, handler: (args: unknown, exec: ToolRunContext) => unknown): () => void {
+  bind(
+    id: string,
+    handler: (args: unknown, exec: ToolRunContext) => unknown,
+    presentation?: Pick<ToolOutputDefinition, 'presentationMeta'>
+  ): () => void {
     const tool = declaredTool(this.ctx.fiber, id);
     if (typeof handler !== 'function') throw new TypeError('A tool binding requires a handler');
     assertSupportedJsonSchema(tool.output);
@@ -2199,9 +2212,13 @@ export class ToolRuntime extends Service {
       description: tool.description,
       parameters: tool.input,
       sideEffect: tool.effect,
+      ...(tool.activity ? { activity: tool.activity } : {}),
       permissions: tool.permissions,
       output: {
         schema: tool.output,
+        ...(presentation?.presentationMeta
+          ? { presentationMeta: presentation.presentationMeta }
+          : {}),
         render: (_args, value) => [
           { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }
         ]
@@ -2254,12 +2271,16 @@ export class ToolRuntime extends Service {
       throw new TypeError(`tool "${name}" timeoutMs must be a positive finite number`);
     const owner = this.ctx.fiber;
     const origin = pluginContractOf(owner);
+    let activity = definition.activity;
     if (origin?.specVersion === '1.1') {
       const capability = origin.capabilities.find((c) => c.id === name && c.kind === 'tool');
       if (!capability || (capability.entry && capability.entry !== owner.entry?.options.id))
         throw new PluginCapabilityMismatch('Undeclared Bundle tool: ' + name);
       if (capability.permissions.length) this.governedTools.add(definition);
+      activity = capability.activity ?? 'tool';
     }
+    if (activity !== undefined)
+      this.activityByRegistration.set(definition, sessionActivityActionSchema.parse(activity));
     return this.layers.effect(
       this.ctx,
       (layer) => {
@@ -2275,6 +2296,11 @@ export class ToolRuntime extends Service {
         label: 'tools.register()'
       }
     );
+  }
+
+  /** Read the category pinned to a specific registration, including Bundle declarations. */
+  activityOf(definition: ToolDefinition): SessionActivityAction | undefined {
+    return this.activityByRegistration.get(definition);
   }
 
   /** Read wire contracts from the public dispatch registry, restricted to the owning Loader roots. */
@@ -2450,7 +2476,7 @@ export class ToolRuntime extends Service {
    * minted without one (only possible on legacy paths that never dispatch).
    * A frozen execution whose name no longer matches the snapshot refuses
    * (undefined → `UNKNOWN_TOOL`) rather than falling back to a live
-   * definition the call never accepted (US05-5).
+   * definition the call never accepted.
    */
   private resolveFor(
     exec: Readonly<Pick<ToolRunContext, 'token' | 'name' | 'agent' | 'parent'>>
@@ -2467,6 +2493,8 @@ export class ToolRuntime extends Service {
     readonly parameters: ToolSchema['parameters'];
     readonly executionPin?: ToolDefinition['executionPin'];
     readonly display?: ToolDefinition['display'];
+    readonly activity?: SessionActivityAction;
+    readonly sessionRole?: ToolDefinition['sessionRole'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
@@ -2474,10 +2502,13 @@ export class ToolRuntime extends Service {
     const input = this.inputValidators.get(definition);
     if (!input) return null;
     const confirmStreamingRead = this.streamingExecutions.get(exec.token);
+    const activity = this.activityOf(definition);
     return {
       ...(confirmStreamingRead ? { confirmStreamingRead } : {}),
       name: definition.name,
       ...(definition.display ? { display: migrateToolDisplay(definition.display) } : {}),
+      ...(activity ? { activity } : {}),
+      ...(definition.sessionRole ? { sessionRole: definition.sessionRole } : {}),
       parameters: input.schema,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown'
@@ -2645,7 +2676,7 @@ export class ToolRuntime extends Service {
     const parent = exec.parent;
     const signal = exec.signal;
     // A pinned call never consults live visibility: the lease captured this
-    // definition, and later stages re-read it by token (US05-5).
+    // definition, and later stages re-read it by token.
     const visible = pinned ?? this.get(name, agent);
     const concludingExecutions = this.concludingExecutions;
     const base = {
@@ -3441,7 +3472,7 @@ export interface ApprovalService {
       'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
     readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     /**
-     * The call's losslessly-serializable parsed arguments (P11/V94): an
+     * The call's losslessly-serializable parsed arguments: an
      * approval surface must show the human WHAT is being approved. Optional
      * so non-KeeCo composers of the seam keep the historical shape.
      */

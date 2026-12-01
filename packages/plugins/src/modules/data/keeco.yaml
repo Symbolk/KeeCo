@@ -4,17 +4,20 @@ metadata:
   name: data
   version: 1.0.0
   icon: icon.svg
-  title: DataMind
-  references:
-    - label: DataMind · GitHub
-      url: https://github.com/OpenDCAI/DataMind
-  description: 在会话中查询已授权的数据源。
+  documentation:
+    - path: docs/overview.md
+      title: 灵玑织数使用说明
+      i18n:
+        en:
+          title: Using DataMind
+  title: 灵玑织数
+  description: 灵玑织数把你提供的文档、表格和关系数据接入会话，供智能体在回答时查询。它可以引用原文回答问题，对表格做只读 SQL 查询和精确计算，沿实体关系查找关联记录，并提供关键词和语义两种检索。资料按版本管理，发布、回滚和清理历史都有记录，原文件不会被修改。
   purpose: content
   section: linkee
   i18n:
     en:
       title: DataMind
-      description: Query authorized data sources from a session.
+      description: DataMind connects the documents, tables and relationship data you provide to a conversation so an agent can query them while answering. It answers with citations to the source text, runs read-only SQL and exact calculations on tables, traverses entity relationships, and offers both keyword and semantic search. Sources are versioned, with a recorded history of publishing, rollback and cleanup; the original files are never modified.
   tags:
     zh-CN:
       - 灵玑
@@ -24,6 +27,9 @@ metadata:
       - LinkeeOS
       - Data analysis
       - Queries
+  references:
+    - label: DataMind · GitHub
+      url: https://github.com/OpenDCAI/DataMind
 spec:
   patches:
     insert:
@@ -565,6 +571,7 @@ spec:
           action: data.graph.forget
     data.sql:
       kind: session
+      activity: resourceRead
       entry: keeco-data-chat
       version: 1.0.0
       title: 查询表格
@@ -943,6 +950,7 @@ spec:
           action: data.collection.list
     data.status:
       kind: session
+      activity: resourceRead
       entry: keeco-data-chat
       version: 1.0.0
       title: 查看已接入资料
@@ -985,6 +993,7 @@ spec:
           action: data.ingest
     data.query:
       kind: session
+      activity: resourceRead
       entry: keeco-data-chat
       version: 1.0.0
       title: 分析资料
@@ -997,3 +1006,519 @@ spec:
         data:
           resourceType: data
           action: data.query
+  operationGroups:
+    ingest:
+      order: 1
+      title: 接入资料
+      description: 把附件、文本、结构化记录和项目文件接入会话，并保持资料清单最新。
+      metadata:
+        i18n:
+          en:
+            title: Connect sources
+            description: Bring attachments, text, records and project files into the conversation and keep the list of sources current.
+      operations:
+        - data.ingest
+        - data.addText
+        - data.import.records
+        - data.directory.sync
+        - data.status
+        - data.remove
+    read:
+      order: 2
+      title: 查找与阅读
+      description: 找到已接入的资料，按关键词或语义检索，并读取原文。
+      metadata:
+        i18n:
+          en:
+            title: Find and read
+            description: Locate connected sources, search them by keyword or by meaning and read their exact text.
+      operations:
+        - data.sources
+        - data.read
+        - data.search
+        - data.search.semantic
+        - data.index
+        - data.index.status
+        - data.index.remove
+    table:
+      order: 3
+      title: 表格与关系
+      description: 查看表格结构，做只读查询和精确计算，沿实体关系查找关联记录。
+      metadata:
+        i18n:
+          en:
+            title: Tables and relations
+            description: Inspect tables, run read-only queries with exact calculations and follow extracted entity relations.
+      operations:
+        - data.query
+        - data.table.describe
+        - data.table.rows
+        - data.sql
+        - data.graph.schema
+        - data.graph.entities
+        - data.graph.traverse
+        - data.graph.replace
+        - data.graph.forget
+    versions:
+      order: 4
+      title: 数据版本
+      description: 准备、验证、发布和回滚数据版本，管理版本历史和导出。
+      metadata:
+        i18n:
+          en:
+            title: Data versions
+            description: Prepare, verify, publish and roll back versions, and manage their history and exports.
+      operations:
+        - data.workspace.prepare
+        - data.build.status
+        - data.build.verify
+        - data.build.freeze
+        - data.build.abort
+        - data.workspace.publish
+        - data.workspace.history
+        - data.workspace.rollback
+        - data.workspace.protect
+        - data.workspace.retention
+        - data.workspace.collect
+        - data.read.begin
+        - data.read.close
+        - data.workspace.export
+        - data.workspace.export.release
+        - data.workspace.restore
+    collections:
+      order: 5
+      title: 数据集合与方法
+      description: 把资料归入数据集合，查找和读取已保存的方法。
+      metadata:
+        i18n:
+          en:
+            title: Collections and methods
+            description: Group sources into collections and look up the methods you have saved.
+      operations:
+        - data.collection.create
+        - data.collection.list
+        - data.methods.search
+        - data.methods.read
+  publicActions:
+    data.ingest:
+      order: 1
+      metadata:
+        i18n:
+          zh-CN:
+            title: 接入资料
+            description: 接入指定的会话附件、文档或项目文件用于分析；读取仍受原资料权限约束。
+          en:
+            title: Connect a source
+            description: Connect an attachment, document or project file for analysis; reading still follows the source’s permissions.
+    data.addText:
+      order: 2
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存资料文本
+            description: 将指定文本保存为本机资料，并接入灵玑织数。
+
+          en:
+            title: Save text
+            description: Save a piece of text as a local document and connect it to DataMind.
+    data.import.records:
+      order: 3
+      metadata:
+        i18n:
+          zh-CN:
+            title: 导入结构化记录
+            description: 将指定的结构化记录保存为本机资料，并接入灵玑织数。
+
+          en:
+            title: Import records
+            description: Save structured records as a local table and connect it to DataMind.
+    data.directory.sync:
+      order: 4
+      metadata:
+        i18n:
+          zh-CN:
+            title: 同步项目资料
+            description: 检查并接入指定项目目录的资料变化，撤回已删除文件的接入记录；不修改原文件，数据版本需另行发布。
+          en:
+            title: Sync project files
+            description: Check a project folder for added, changed and deleted files and connect the changes; the originals are not modified.
+    data.status:
+      order: 5
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看已接入资料
+            description: 查看当前已接入的资料及其来源信息。
+          en:
+            title: View connected sources
+            description: See which sources are currently connected and where they come from.
+    data.remove:
+      order: 6
+      metadata:
+        i18n:
+          zh-CN:
+            title: 移除已接入资料
+            description: 撤回指定资料的当前接入记录和派生关系；不删除原文件或已发布版本。
+          en:
+            title: Remove a source
+            description: Withdraw a source’s connected data; the original file and published versions are kept.
+    data.sources:
+      order: 7
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查找资料
+            description: 查看并查找有权访问的已接入资料及其版本信息。
+          en:
+            title: Find sources
+            description: List the connected sources you can currently access, with their versions.
+    data.read:
+      order: 8
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取原文
+            description: 读取有权访问的已接入资料原文及对应位置。
+          en:
+            title: Read the source text
+            description: Read the exact text of a source page by page.
+    data.search:
+      order: 9
+      metadata:
+        i18n:
+          zh-CN:
+            title: 检索资料
+            description: 按关键词检索有权访问的已接入资料。
+          en:
+            title: Search sources
+            description: Run a keyword search over connected sources and get matching passages with their positions.
+    data.search.semantic:
+      order: 10
+      metadata:
+        i18n:
+          zh-CN:
+            title: 语义检索
+            description: 使用已配置且获准的模型检索资料内容，可能产生模型费用；结果受索引覆盖范围限制。
+          en:
+            title: Semantic search
+            description: Search the indexed chunks of a document by meaning; results depend on how much of it is indexed.
+    data.index:
+      order: 11
+      metadata:
+        i18n:
+          zh-CN:
+            title: 建立文档索引
+            description: 使用已配置且获准的模型建立资料检索索引，可能产生模型费用。
+          en:
+            title: Build a document index
+            description: Index a document in batches with the embedding model chosen in DataMind settings; indexing may incur model costs.
+    data.index.status:
+      order: 12
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看文档索引
+            description: 查看指定资料的索引进度、覆盖范围和模型配置。
+          en:
+            title: Check a document index
+            description: See how far a document is indexed, its coverage and the model configuration.
+    data.index.remove:
+      order: 13
+      metadata:
+        i18n:
+          zh-CN:
+            title: 删除文档索引
+            description: 删除指定资料和模型配置的检索索引；不删除原文，可重新建立。
+          en:
+            title: Delete a document index
+            description: Delete the search index of a document for one model configuration; the original text stays and the index can be rebuilt.
+    data.query:
+      order: 14
+      metadata:
+        i18n:
+          zh-CN:
+            title: 分析资料
+            description: 分析有权读取的已接入资料并生成引用和计算结果；使用获准模型时可能产生费用。
+          en:
+            title: Analyze sources
+            description: Answer a question from connected documents, tables and relations with citations and exact calculations; using a granted model may incur costs.
+    data.table.describe:
+      order: 15
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看表格结构
+            description: 查看有权访问的表格字段和结构。
+          en:
+            title: Inspect a table
+            description: Show a table’s columns, row count and a small sample.
+    data.table.rows:
+      order: 16
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取表格记录
+            description: 读取有权访问的表格记录。
+          en:
+            title: Read table rows
+            description: Read a table’s raw records page by page.
+    data.sql:
+      order: 17
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查询表格
+            description: 对有权读取的已接入表格执行只读查询和统计。
+          en:
+            title: Query a table
+            description: Run a read-only SQL query with exact calculations on a connected table.
+    data.graph.schema:
+      order: 18
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看关系类型
+            description: 查看有权访问的实体和关系类型。
+          en:
+            title: Inspect relation types
+            description: Show the relation names, entity types and edge counts of a relation set.
+    data.graph.entities:
+      order: 19
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查找实体
+            description: 查找有权访问的实体及其来源依据。
+          en:
+            title: Find entities
+            description: Search entities by their original names in a relation set.
+    data.graph.traverse:
+      order: 20
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查询关系
+            description: 沿已接入的关系查找关联实体和来源依据。
+          en:
+            title: Traverse relations
+            description: Follow relations from an entity for a bounded number of hops, keeping the supporting sources.
+    data.graph.replace:
+      order: 21
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存来源关系
+            description: 保存或替换指定资料提取的实体关系；不修改原资料。
+          en:
+            title: Save extracted relations
+            description: Save or replace the entity relations extracted from a source; the source itself is not modified.
+    data.graph.forget:
+      order: 22
+      metadata:
+        i18n:
+          zh-CN:
+            title: 撤回来源关系
+            description: 撤回指定资料提供的关系记录；保留其他来源支持的关系和原资料。
+          en:
+            title: Withdraw source relations
+            description: Withdraw the relations a source contributes; other sources and the original are kept.
+    data.workspace.prepare:
+      order: 23
+      metadata:
+        i18n:
+          zh-CN:
+            title: 准备数据版本
+            description: 准备包含所选资料的数据版本；未选中的旧资料会从新版本移除，原文件保留。
+          en:
+            title: Prepare a version
+            description: Prepare a release from the selected sources; sources left out are removed from the new version only.
+    data.build.status:
+      order: 24
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看构建状态
+            description: 查看数据构建的状态和发布结果。
+          en:
+            title: Check a build
+            description: Read the state, frozen digest and publication result of a data build.
+    data.build.verify:
+      order: 25
+      metadata:
+        i18n:
+          zh-CN:
+            title: 验证数据构建
+            description: 核对构建中的资料内容、版本和当前读取权限。
+          en:
+            title: Verify a build
+            description: Check each source’s content digest and your current access to it.
+    data.build.freeze:
+      order: 26
+      metadata:
+        i18n:
+          zh-CN:
+            title: 冻结数据构建
+            description: 固定已核验构建的内容；原资料后续更新不改变此构建，发布时仍检查权限。
+          en:
+            title: Freeze a build
+            description: Freeze a verified build so later changes to the originals do not affect it.
+    data.build.abort:
+      order: 27
+      metadata:
+        i18n:
+          zh-CN:
+            title: 废弃数据构建
+            description: 废弃未发布的数据构建并释放保留引用；不删除已发布版本。
+          en:
+            title: Discard a build
+            description: Discard an unpublished build and release what it holds; published versions are kept.
+    data.workspace.publish:
+      order: 28
+      metadata:
+        i18n:
+          zh-CN:
+            title: 发布数据版本
+            description: 将已准备的数据构建发布为当前集合版本；发布前仍核对来源和权限。
+          en:
+            title: Publish a version
+            description: Publish a prepared set of documents, tables and relations as the current version.
+    data.workspace.history:
+      order: 29
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看数据历史
+            description: 查看当前数据集合的发布和清理历史；历史版本不延续已撤销的读取权限。
+          en:
+            title: View version history
+            description: Page through the publication and cleanup history of a data collection.
+    data.workspace.rollback:
+      order: 30
+      metadata:
+        i18n:
+          zh-CN:
+            title: 回滚数据版本
+            description: 将数据集合切回仍保留的历史版本；不改变已开始读取的版本。
+          en:
+            title: Roll back a version
+            description: Return the collection to a retained earlier version.
+    data.workspace.protect:
+      order: 31
+      metadata:
+        i18n:
+          zh-CN:
+            title: 设置版本保护
+            description: 设置或取消数据版本保护；受保护版本不会被历史清理删除。
+          en:
+            title: Protect a version
+            description: Protect or unprotect a published version; protected versions survive history cleanup.
+    data.workspace.retention:
+      order: 32
+      metadata:
+        i18n:
+          zh-CN:
+            title: 设置历史保留
+            description: 调整数据历史的保留策略；不会立即删除历史。
+          en:
+            title: Set retention
+            description: 'Choose how much history a collection keeps: latest, recent or all.'
+    data.workspace.collect:
+      order: 33
+      metadata:
+        i18n:
+          zh-CN:
+            title: 清理数据历史
+            description: 预览或执行历史清理，删除不再保留的版本及无引用数据；保留当前、受保护和正在读取的版本，不删除原文件。
+          en:
+            title: Clean up history
+            description: Preview or apply the cleanup of release history; originals, memory and skills are not touched.
+    data.read.begin:
+      order: 34
+      metadata:
+        i18n:
+          zh-CN:
+            title: 固定读取版本
+            description: 在本次读取中固定一个已发布版本，并在读取期间保留该版本。
+          en:
+            title: Pin a version for reading
+            description: Fix the version used by this task’s reads until the lease expires.
+    data.read.close:
+      order: 35
+      metadata:
+        i18n:
+          zh-CN:
+            title: 结束版本读取
+            description: 结束固定版本的读取并释放保留引用；不直接删除数据。
+          en:
+            title: End pinned reading
+            description: Close the pinned read and release the version it kept.
+    data.workspace.export:
+      order: 36
+      metadata:
+        i18n:
+          zh-CN:
+            title: 导出数据版本
+            description: 将有权读取的数据版本导出为本机文件，包含文档、表格和关系；不包含记忆、技能或模型缓存。
+          en:
+            title: Export a version
+            description: Export a retained version with its documents, tables and relations.
+    data.workspace.export.release:
+      order: 37
+      metadata:
+        i18n:
+          zh-CN:
+            title: 释放导出保留
+            description: 释放导出对原版本和导出文件的保留引用；不会直接删除文件。
+          en:
+            title: Release an export
+            description: Release the references an export holds; no file is deleted.
+    data.workspace.restore:
+      order: 38
+      metadata:
+        i18n:
+          zh-CN:
+            title: 恢复数据版本
+            description: 从自己的导出文件恢复数据构建；需另行发布，不直接替换当前版本。
+          en:
+            title: Restore a version
+            description: Restore one of your exports as a new frozen build; publishing it is a separate step.
+    data.collection.create:
+      order: 39
+      metadata:
+        i18n:
+          zh-CN:
+            title: 创建数据集合
+            description: 创建自己的数据集合；不会因此取得集合中原资料的读取权限。
+          en:
+            title: Create a collection
+            description: Create a data collection under your account.
+    data.collection.list:
+      order: 40
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看数据集合
+            description: 查看自己创建的数据集合。
+          en:
+            title: List collections
+            description: List the data collections you have created.
+    data.methods.search:
+      order: 41
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查找已保存方法
+            description: 查找自己已保存的方法名称和说明。
+          en:
+            title: Find saved methods
+            description: Search the names and descriptions of methods you have saved.
+    data.methods.read:
+      order: 42
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取已保存方法
+            description: 读取自己已保存方法的内容；不会因此启用技能或增加工具权限。
+          en:
+            title: Read a saved method
+            description: Read the current version of a method you saved; reading does not enable a skill or widen tool permissions.

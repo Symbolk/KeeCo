@@ -583,7 +583,7 @@ function SettingsTab({
                 {interfaceCopy('」及其中的文档将被永久删除，相关工作流将无法再使用它。')}
               </StatusNotice>
             </div>
-            <Button type="text" danger icon={<Trash2 size={14} />} onClick={onDelete}>
+            <Button variant="outlined" danger icon={<Trash2 size={14} />} onClick={onDelete}>
               {interfaceCopy('删除知识库')}
             </Button>
           </header>

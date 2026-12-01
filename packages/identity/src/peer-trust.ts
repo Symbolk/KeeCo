@@ -49,6 +49,7 @@ export interface PeerPair {
   state: PeerPairState;
   expiresAt: string;
   acknowledged: boolean;
+  useOwnerSessions?: true;
   revocationPending: boolean;
   updatedAt?: string;
   relayRoutes?: PeerRelayRoute[];
@@ -124,18 +125,9 @@ export interface PeerGrant {
     | 'resource.handoff'
     | 'session.access';
   session?: {
-    keeIdentity?: string | undefined;
     sessionIds: string[];
     actions: (
-      | 'read'
-      | 'input.submit'
-      | 'control.stop'
-      | 'approval.respond'
-      | 'attachment.submit'
-      | 'kee.read'
-      | 'kee.contribute'
-      | 'kee.guide'
-      | 'kee.sync'
+      'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'
     )[];
   };
   handoff?: { resourceKind: 'document' | 'artifact' | 'memory' | 'session'; resourceIds: string[] };

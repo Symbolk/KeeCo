@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileAudioPlayer } from '@keeco/components/advanced/resourceDocument/FilePlayback';
@@ -356,11 +357,11 @@ export function MeetingControls({ meeting: m }: { meeting: UnifiedMeeting }) {
                 className="sess-meeting-research-label"
                 htmlFor={`meeting-research-${m.record.id}`}
               >
-                考拉跟进
+                会后跟进
               </label>
               <Switch
                 id={`meeting-research-${m.record.id}`}
-                aria-label="考拉跟进"
+                aria-label="会后跟进"
                 checked={m.record.research?.enabled ?? false}
                 disabled={m.researchBusy}
                 onChange={(enabled) => void m.setResearch(enabled)}
@@ -838,11 +839,7 @@ function MeetingRecordContent({
                 label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
               }))}
             />
-            {historyLoading ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                正在读取整理记录…
-              </StatusNotice>
-            ) : null}
+            {historyLoading ? <ContentState busy title={'正在读取整理记录…'} /> : null}
             {historyError ? (
               <StatusNotice as="p" tone="error" role="alert">
                 {historyError}

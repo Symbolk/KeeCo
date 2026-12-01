@@ -35,8 +35,11 @@ export type SessionAliasSourceKind =
   | 'workflow'
   | 'personal-companion';
 
-/** Old product aliases can only be resolved; current writers cannot mint them. */
-export type CurrentSessionAliasSourceKind = Exclude<SessionAliasSourceKind, 'assistant'>;
+/** Old product aliases, including a retired personal companion, can only be resolved; current writers cannot mint them. */
+export type CurrentSessionAliasSourceKind = Exclude<
+  SessionAliasSourceKind,
+  'assistant' | 'personal-companion'
+>;
 
 export interface SessionRecord {
   agentDraftTarget?: { agentId: string; version: number };
@@ -247,7 +250,7 @@ export function bindingCompetesForLiveRoot(input: RunBindingInput): boolean {
   return (input.runRole === 'root' || input.runRole === 'continuation') && !input.parentRunId;
 }
 
-// ---- Stop epoch (T3) ----------------------------------------------------------------------
+// ---- Stop epoch ----------------------------------------------------------------------
 
 /**
  * A stop command targets the current epoch: `expectedStopEpoch` must equal
@@ -302,7 +305,7 @@ export function inputIsClaimable(status: SessionInputStatus): boolean {
   return status === 'queued' || status === 'blocked';
 }
 
-/** The evidence chain a client can render per input (T2). */
+/** The evidence chain a client can render per input. */
 export const INPUT_EVIDENCE_STATUSES: readonly SessionInputStatus[] = [
   'accepted',
   'queued',

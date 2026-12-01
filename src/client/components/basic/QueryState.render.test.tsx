@@ -5,7 +5,7 @@ import { QueryState } from './QueryState';
 
 afterEach(cleanup);
 
-it('keeps a failed query readable and retries without rendering stale content', () => {
+it('retains loaded content and offers retry after a transient read failure', () => {
   const retry = vi.fn();
   render(
     <QueryState
@@ -19,7 +19,7 @@ it('keeps a failed query readable and retries without rendering stale content', 
     </QueryState>
   );
   expect(screen.getByRole('alert').textContent).toContain('依赖服务暂不可用');
-  expect(screen.queryByText('stale')).toBeNull();
+  expect(screen.getByText('stale')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(retry).toHaveBeenCalledOnce();
 });
@@ -58,4 +58,49 @@ it('keeps existing controls mounted while data refreshes', () => {
   );
   expect(screen.getByRole('textbox')).toBe(input);
   expect((input as HTMLInputElement).value).toBe('继续编辑');
+});
+
+it.each([401, 403, 404, 409])(
+  'removes cached content after a domain or access error %s',
+  (status) => {
+    render(
+      <QueryState
+        isLoading={false}
+        error={new ApiError(status, '资源无法访问')}
+        data={['private']}
+        isEmpty={() => false}
+      >
+        {(rows) => <p>{rows.join(',')}</p>}
+      </QueryState>
+    );
+    expect(screen.queryByText('private')).toBeNull();
+    expect(screen.getByRole('alert')).toBeTruthy();
+  }
+);
+
+it('preserves the same draft and result region through refresh failure and recovery', () => {
+  const props = { isLoading: false, data: ['record'], isEmpty: () => false };
+  const content = () => <input aria-label="草稿" defaultValue="未保存" />;
+  const view = render(
+    <QueryState {...props} error={null}>
+      {content}
+    </QueryState>
+  );
+  const input = screen.getByRole('textbox');
+  fireEvent.change(input, { target: { value: '编辑中的内容' } });
+  const region = input.closest('.query-state');
+  view.rerender(
+    <QueryState {...props} error={new ApiError(503, 'unavailable')}>
+      {content}
+    </QueryState>
+  );
+  expect(screen.getByRole('textbox')).toBe(input);
+  expect(input.closest('.query-state')).toBe(region);
+  view.rerender(
+    <QueryState {...props} error={null}>
+      {content}
+    </QueryState>
+  );
+  expect(screen.getByRole('textbox')).toBe(input);
+  expect((input as HTMLInputElement).value).toBe('编辑中的内容');
 });

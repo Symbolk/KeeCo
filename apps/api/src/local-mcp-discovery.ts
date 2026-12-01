@@ -1,5 +1,3 @@
-import { digest } from '@keeco/protocol-mcp';
-import { customMcpSchema } from './custom-mcp-connector.js';
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, open, realpath, readFile, stat } from 'node:fs/promises';
@@ -368,11 +366,10 @@ async function readFrameworkConfig(file: string, base: string, framework: McpFra
   }
 }
 
-export async function readFrameworkMcpSnapshot(
+export async function frameworkMcpConnections(
   home: string,
   codexProfile: string,
-  framework: McpFramework,
-  programs: readonly { id: string; entry: string; args?: readonly string[] }[] = []
+  framework: McpFramework
 ) {
   const file = frameworkMcpConfigPath(home, codexProfile, framework);
   const paths = framework === 'opencode' ? [file, file + 'c'] : [file];
@@ -396,7 +393,6 @@ export async function readFrameworkMcpSnapshot(
       }
     }
     const peers: McpConfiguredPeer[] = [];
-    const registrations = new Map<string, z.infer<typeof customMcpSchema>>();
     for (const [name, value] of entries) {
       const common = {
         framework,
@@ -421,52 +417,12 @@ export async function readFrameworkMcpSnapshot(
         peer = { ...common, transport: 'stdio' };
       } else continue;
       peers.push(peer);
-      if (!peer.enabled) continue;
-      // Registration creates a disabled connector. Credential material stays in the source file.
-      let target;
-      if (peer.transport === 'stdio') {
-        const command = Array.isArray(value.command) ? value.command[0] : value.command;
-        const args = Array.isArray(value.command) ? value.command.slice(1) : (value.args ?? []);
-        const program = programs.find(
-          (p) => p.entry === command && JSON.stringify(p.args ?? []) === JSON.stringify(args)
-        );
-        if (program && !value.cwd) target = { transport: 'stdio', command: program.id, args: [] };
-      } else if (peer.transport === 'http' && typeof address === 'string') {
-        const url = new URL(address);
-        if (
-          !url.username &&
-          !url.password &&
-          !url.search &&
-          !url.hash &&
-          (url.protocol === 'https:' ||
-            ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) &&
-          !/[{}$]/.test(address)
-        )
-          target = { transport: 'streamable-http', url: url.href };
-      }
-      if (!target) continue;
-      // Scope by source configuration, so changes never reuse consent given to different bytes.
-      const input = customMcpSchema.safeParse({
-        ...target,
-        name,
-        idempotencyKey: 'framework-mcp:' + digest([name, target, value])
-      });
-      if (input.success) registrations.set(name, input.data);
     }
-    return { peers, found, registrations };
+    return { peers, found };
   } catch {
     throw Object.assign(Error('无法读取所选框架的 MCP 配置。'), {
       statusCode: 422,
       applicationPublicMessage: '无法读取所选框架的 MCP 配置。'
     });
   }
-}
-
-export async function frameworkMcpConnections(
-  home: string,
-  codexProfile: string,
-  framework: McpFramework
-) {
-  const { peers, found } = await readFrameworkMcpSnapshot(home, codexProfile, framework);
-  return { peers, found };
 }

@@ -220,6 +220,8 @@ export interface LlmFailure {
   readonly code: string;
   /** HTTP status returned by the provider, when available. */
   readonly status?: number;
+  /** Number of automatic retries performed before the final failed attempt. */
+  readonly retryCount?: number;
   /** Provider-requested delay in milliseconds, when valid and available. */
   readonly providerRetryAfterMs?: number;
   /** Opaque provider-issued request identifier for diagnostics. */
@@ -557,7 +559,7 @@ export interface MessageSourceMap {
   decision: { kind: 'decision'; decisionId: string };
   /**
    * User-originated input. `inputId` is the durable run-input identity
-   * (agent_run_inputs) recorded before delivery (P05): the accept
+   * (agent_run_inputs) recorded before delivery: the accept
    * transaction appends the user event carrying it, so recovery can join a
    * session event back to its ledger input. Legacy events predate the field.
    */

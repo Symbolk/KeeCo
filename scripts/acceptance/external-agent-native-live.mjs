@@ -30,14 +30,9 @@ try {
       assert.equal(setup.authMode, 'local');
       assert.equal(setup.authentication, 'signed-in');
       const capability = `external.${provider}.run`;
-      const item = (await request('/api/v1/account/capability-authorizations')).capabilities.find(
-        (c) => c.id === capability
-      );
-      await request('/api/v1/account/capability-settings', {
-        capability,
-        enabled: true,
-        revision: item.settingsRevision
-      });
+      const access = `/api/v1/external-agents/${provider}/enabled`;
+      const { revision } = await request(access);
+      await request(access, { enabled: true, revision });
       const draft = await request('/api/v1/session-drafts', {});
       const accepted = await request('/api/v1/session-inputs', {
         submissionToken: draft.submissionToken,

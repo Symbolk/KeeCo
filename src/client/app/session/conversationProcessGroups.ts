@@ -1,5 +1,5 @@
 import { DshProcessState, DshGroupStore, type DshProcessData } from '@keeco/session/conversation';
-import { hasPendingApproval, presentCall, record } from './callPresentation';
+import { callClause, hasPendingApproval, presentCall, record } from './callPresentation';
 import type { TimelineEntry } from './timelinePresentation';
 
 export interface ConversationProcessGroup {
@@ -7,7 +7,6 @@ export interface ConversationProcessGroup {
   key: string;
   entries: TimelineEntry[];
   closed: boolean;
-  hasFailure: boolean;
   turnClosed: boolean;
   summary: DshProcessData['summary'];
 }
@@ -27,9 +26,16 @@ const categoryTools: Record<string, string> = {
 };
 function dshToolName(call: ReturnType<typeof presentCall>): string {
   if (call.identity === 'read_image' || call.identity === 'view_image') return 'read_image';
-  if (call.identity === 'web.search' || call.activity?.action === 'search') return 'web_search';
+  if (call.activityAction === 'search' || (!call.activityAction && call.identity === 'web.search'))
+    return 'web_search';
   if (call.identity === 'agent.plan') return 'todo_write';
-  return categoryTools[call.category] ?? call.identity;
+  const clause = callClause(call);
+  return (
+    categoryTools[call.category] ??
+    (clause?.generic
+      ? { explore: 'read', change: 'edit', run: 'exec_command' }[clause.clause]
+      : call.identity)
+  );
 }
 
 /** Host input adapter only. DSH owns segmentation, stable group identity,
@@ -69,13 +75,11 @@ export class ConversationProcessGroups {
         status: settled || runStates.get(run) === true ? 'closed' : 'open'
       });
     }
-    const failedCalls = new Set<string>();
     const nodes = new Map(
       entries.map((entry, index) => {
         const key = conversationEntryKey(entry);
         const item = entry.kind === 'item' ? entry.item : undefined;
         const call = item?.kind === 'call' ? presentCall(item.payload) : undefined;
-        if (call?.status === 'failed') failedCalls.add(key);
         const message = item?.kind === 'agent_message' ? record(item.payload) : undefined;
         const discoveryNote =
           message?.accompaniesToolDiscovery === true &&
@@ -84,17 +88,16 @@ export class ConversationProcessGroups {
         const standalone =
           actionable(entry) ||
           (!discoveryNote &&
-            ((!foldReplies && !!call?.dedicatedToolRow) ||
-              (entry.kind === 'preview'
-                ? !toolPreviews.has(key)
-                : (entry.item.kind === 'agent_message'
-                    ? !foldReplies
-                    : ['user_message', 'question'].includes(entry.item.kind) ||
-                      (entry.item.kind === 'plan' && !foldReplies)) ||
-                  (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
-                  (item?.process?.kind === 'decision' && item.process.role === 'control') ||
-                  ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
-                  (item?.process?.role === 'result' && item.process.kind !== 'decision'))));
+            (entry.kind === 'preview'
+              ? !toolPreviews.has(key)
+              : (entry.item.kind === 'agent_message'
+                  ? !foldReplies
+                  : ['user_message', 'question'].includes(entry.item.kind) ||
+                    (entry.item.kind === 'plan' && !foldReplies)) ||
+                (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
+                (item?.process?.kind === 'decision' && item.process.role === 'control') ||
+                ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
+                (item?.process?.role === 'result' && item.process.kind !== 'decision')));
         const args = record(call?.input) ?? {};
         const invocation = call
           ? {
@@ -164,7 +167,6 @@ export class ConversationProcessGroups {
         entries: group.members.map((member) => byId.get(member.key)!),
         closed: group.data.closed,
         turnClosed: timelineTurns.get(group.data.turn)?.status !== 'open',
-        hasFailure: group.members.some((member) => failedCalls.has(member.key)),
         summary: group.data.summary
       };
     });

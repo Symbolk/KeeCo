@@ -140,14 +140,18 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       sideEffect: 'idempotent'
     }));
     catalogue.push({
-      id: 'session.office',
+      id: 'office.use',
       title: 'Office',
       domain: '办公文档',
-      capability: 'session.office',
+      capability: 'office.use',
       schema: { type: 'object' },
       registered: true,
       sideEffect: 'idempotent'
     });
+    root.binding = {
+      principal: root.input.principal,
+      tools: catalogue.map((tool) => ({ capability: tool.capability, operations: [] }))
+    } as unknown as RunRecord['binding'];
     accountAllowed = false;
     const storage = {
       officeTasks: evidence,
@@ -188,6 +192,18 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
               ? { contextIds: [user], definitionDigest: permissionDigest({ type: 'object' }) }
               : null
           })),
+      approvedCall: async (_runId: string, callId: string) =>
+        callId === 'create-call'
+          ? {
+              tool: format === 'pdf' ? 'office.open' : 'office.create',
+              args: {
+                arguments: format === 'pdf' ? { attachmentId } : { format, title: 'Scope test' }
+              },
+              decidedBy: user
+            }
+          : callId === 'existing-write'
+            ? { tool: 'office.transact', args: { arguments: { documentId } }, decidedBy: user }
+            : null,
       taskGrant: async () => null
     } as unknown as CapabilityPermissionStorage;
     permissions = new CapabilityPermissions(storage, () => catalogue);
@@ -257,7 +273,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     delete scope.officeTask.attachment;
     scope.officeTask.actions = Object.fromEntries(
       Object.entries(scope.officeTask.actions).filter(
-        ([id]) => id === 'session.office' || PPT_TASK_OPERATIONS.some((op) => id === 'office.' + op)
+        ([id]) => id === 'office.use' || PPT_TASK_OPERATIONS.some((op) => id === 'office.' + op)
       )
     );
     db.prepare('UPDATE capability_task_delegations SET scope=?').run(JSON.stringify(scope));
@@ -273,8 +289,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
     delete scope.officeTask.attachment;
     scope.officeTask.actions = Object.fromEntries(
       Object.entries(scope.officeTask.actions).filter(
-        ([id]) =>
-          id === 'session.office' || WORD_TASK_OPERATIONS.some((op) => id === 'office.' + op)
+        ([id]) => id === 'office.use' || WORD_TASK_OPERATIONS.some((op) => id === 'office.' + op)
       )
     );
     db.prepare('UPDATE capability_task_delegations SET scope=?').run(JSON.stringify(scope));
@@ -384,11 +399,11 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       expect(await allows(root, newEntityId(), operation)).toBe(false);
     }
   });
-  it('does not require PPT generation permissions for a Word task', async () => {
+  it('ignores legacy generation settings for every document scope', async () => {
     settings.set('office.generatepage', { revision: 1, mode: 'deny' });
     const offer = await permissions.offer(root, 'office.create', { arguments: { format } });
-    expect(!!offer?.taskScope).toBe(format !== 'pptx' && format !== 'pdf');
-    expect(await allows()).toBe(format !== 'pptx');
+    expect(!!offer?.taskScope).toBe(format !== 'pdf');
+    expect(await allows()).toBe(true);
   });
   it('offers explicit task consent for an owned document, never grants it silently', async () => {
     db.exec('DELETE FROM capability_task_delegations');
@@ -456,19 +471,19 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
   });
   it('uses the same scope for native and registered operation envelopes', async () => {
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: writeOperation,
         arguments: { documentId }
       })
     ).toBe(true);
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: 'confirm',
         arguments: { documentId }
       })
     ).toBe(false);
     expect(
-      await permissions.officeTaskAllows(root, 'session.office', {
+      await permissions.officeTaskAllows(root, 'office.use', {
         operation: writeOperation,
         arguments: { documentId: newEntityId() }
       })
@@ -479,7 +494,7 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       'tool',
       'completed',
       JSON.stringify({
-        executionPin: { capability: 'session.office' },
+        executionPin: { capability: 'office.use' },
         arguments: { operation: writeOperation, arguments: { documentId } }
       }),
       JSON.stringify({
@@ -584,19 +599,19 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       )?.taskScope
     ).toBeUndefined();
   });
-  it('revocation blocks the original creation even with independent account capability access', async () => {
+  it('revocation blocks the original creation even with an archived account allow', async () => {
     accountAllowed = true;
-    const args = { arguments: format === 'pdf' ? { attachmentId } : { format } };
+    const args = {
+      arguments: format === 'pdf' ? { attachmentId } : { format, title: 'Scope test' }
+    };
     const entry = format === 'pdf' ? 'office.open' : 'office.create';
-    const offer = (await permissions.offer(root, entry, args))!;
-    expect(offer.accountAuthorized).toBe(true);
     await expect(permissions.assertCall(root, entry, args, 'create-call')).resolves.toBeDefined();
     await evidence.revoke(grantId, [
       { id: root.input.principal!.subject.id, tenantId: root.tenantId }
     ]);
-    await expect(
-      permissions.assertCall(root, 'office.create', args, 'create-call')
-    ).rejects.toThrow('capability_permission_denied');
+    await expect(permissions.assertCall(root, entry, args, 'create-call')).rejects.toThrow(
+      'capability_permission_denied'
+    );
   });
   it.each([
     'revoked',
@@ -645,7 +660,8 @@ describe.each(Object.keys(FORMATS) as OfficeFormat[])('%s task scope boundaries'
       root.binding = {
         agent: { agentId: newEntityId(), installationId: newEntityId() }
       } as unknown as RunRecord['binding'];
-    expect(await allows()).toBe(false);
+    // The mode and resource policy are rechecked. A revision bump alone does not revoke the task grant.
+    expect(await allows()).toBe(boundary === 'policy' || boundary === 'setting');
   });
   it('requires the original successful creation receipt, not a latest edit/read or copied result', async () => {
     db.exec("UPDATE agent_call_correlations SET receipt=json_set(receipt,'$.outcome','failed')");

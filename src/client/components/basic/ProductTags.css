@@ -18,8 +18,8 @@
 }
 
 .product-tag[data-kind='linkee'] {
-  background: var(--keeco-color-primary-soft);
-  color: var(--keeco-color-primary-on-soft);
+  background: var(--keeco-color-tag-soft);
+  color: var(--keeco-color-tag-on-soft);
 }
 
 .product-tag[data-kind='experimental'] {

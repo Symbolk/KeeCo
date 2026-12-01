@@ -5,7 +5,7 @@ import { openTestLocalOwner } from './helpers/local-owner.js';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import { SessionCommandPlugins } from '../apps/api/src/session-command-plugins.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +14,13 @@ import { newEntityId } from '@keeco/ids';
 import { SessionContextService, SqliteSessionAdmission, SqliteSessionStore } from '@keeco/session';
 import { unavailableSessionRunPorts } from '@keeco/plugins';
 import type { LocalRuntimeStatus } from '@keeco/contracts';
-import { createLocalHttpApp, mountLocalSessionRoutes } from '../apps/api/src/app-core.js';
+import { readLocalReport } from '../apps/api/src/local-file-artifacts.js';
+import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
+import {
+  createLocalHttpApp,
+  mountLocalArtifactRoutes,
+  mountLocalSessionRoutes
+} from '../apps/api/src/app-core.js';
 import type { FastifyInstance } from 'fastify';
 
 /**
@@ -39,6 +45,9 @@ describe('personal-local HTTP base', () => {
   let database: SqliteDatabase;
   let app: FastifyInstance;
   let store: SqliteSessionStore;
+  const reportMeta = new InMemoryArtifactMetaStore();
+  const reportArtifacts = new ArtifactService(reportMeta, new InMemoryBlobStore());
+  let allowFileRead = true;
   const automaticRequests: Array<{ modelId: string; userId: string; sessionId: string }> = [];
 
   const bootstrapProofs = new LocalBootstrapProofs();
@@ -68,7 +77,11 @@ describe('personal-local HTTP base', () => {
       ]
     });
 
+    const documentationDirectory = join(directory, 'documentation');
+    await mkdir(join(documentationDirectory, 'app'), { recursive: true });
+    await writeFile(join(documentationDirectory, 'app/changelog.html'), '<h1>Changelog</h1>');
     app = createLocalHttpApp({
+      documentationDirectory,
       bootstrapProofs,
       loggingLevel: 'silent',
       host: HOST,
@@ -77,6 +90,31 @@ describe('personal-local HTTP base', () => {
       status,
       owners,
       resolveActor: () => owners.current()
+    });
+    mountLocalArtifactRoutes(app, {
+      service: reportArtifacts,
+      withReportRead: (_request, actor, id, read) =>
+        readLocalReport(
+          reportMeta,
+          async (_invocation, _actor, capability, args, action) => {
+            if (!allowFileRead || capability !== 'files.read' || args['id'] !== id)
+              throw Object.assign(new Error('read denied'), { statusCode: 403 });
+            return action();
+          },
+          {
+            kind: 'human',
+            principal: {
+              kind: 'local-owner',
+              ownerId: OWNER,
+              deviceId: boot.owner.deviceId,
+              scope: actor,
+              proof: { kind: 'loopback', channel: 'loopback', verifiedAt: new Date().toISOString() }
+            }
+          },
+          actor,
+          id,
+          read
+        )
     });
     const context = new SessionContextService({
       store,
@@ -118,6 +156,56 @@ describe('personal-local HTTP base', () => {
     await app?.close().catch(() => undefined);
     await database?.close().catch(() => undefined);
     if (directory) await rm(directory, { recursive: true, force: true });
+  });
+
+  it('opens the documentation page with a live owner session', async () => {
+    const url = '/docs/app/changelog';
+    expect((await app.inject({ url, headers: { host: HOST } })).statusCode).toBe(401);
+    const headers = { host: HOST, cookie: `${COOKIE}=${TOKEN}` };
+    const page = await app.inject({ url, headers });
+    expect(page.statusCode).toBe(200);
+    expect(page.headers['cache-control']).toContain('no-store');
+    expect(page.body).toBe('<h1>Changelog</h1>');
+    expect((await app.inject({ url: '/docs/missing', headers })).statusCode).toBe(404);
+  });
+
+  it('admits previews and downloads of the owner’s published reports through file authorization', async () => {
+    const headers = { host: HOST, cookie: `${COOKIE}=${TOKEN}` };
+    const publish = async (idempotencyKey: string) =>
+      (
+        await reportArtifacts.put({
+          tenantId: TENANT,
+          createdBy: USER,
+          name: 'report.html',
+          mediaType: REPORT_MEDIA_TYPE,
+          idempotencyKey,
+          content: (async function* () {
+            yield Buffer.from('<h1>Report</h1>');
+          })()
+        })
+      ).record.id;
+    const id = await publish(`research-report:${USER}:example`);
+    const internalId = await publish('another-producer');
+    for (const mode of ['preview', 'download']) {
+      const url = `/api/v1/reports/${id}/${mode}`;
+      expect((await app.inject({ url, headers: { host: HOST } })).statusCode).toBe(401);
+      const report = await app.inject({ url, headers });
+      expect(report.statusCode).toBe(200);
+      expect(report.body).toBe('<h1>Report</h1>');
+      expect(report.headers['content-disposition']).toContain(
+        mode === 'preview' ? 'inline' : 'attachment'
+      );
+      expect(report.headers['content-security-policy']).toContain('sandbox');
+      expect(
+        (await app.inject({ url: `/api/v1/reports/${internalId}/${mode}`, headers })).statusCode
+      ).toBe(404);
+      allowFileRead = false;
+      try {
+        expect((await app.inject({ url, headers })).statusCode).toBe(403);
+      } finally {
+        allowFileRead = true;
+      }
+    }
   });
 
   it('serves the sandboxed HTML preview to the signed-in desktop session', async () => {

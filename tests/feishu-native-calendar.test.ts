@@ -169,8 +169,10 @@ describe('native Feishu calendar', () => {
       'feishu-base',
       'feishu-calendar',
       'feishu-drive',
+      'feishu-minutes',
       'feishu-sheets',
       'feishu-task',
+      'feishu-whiteboard',
       'feishu-workspace'
     ]);
     expect(tools.map((tool) => tool.capability)).toContain(
@@ -194,6 +196,18 @@ describe('native Feishu calendar', () => {
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.get-my-tasks');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.search');
     expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-task.list-tasklists');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-minutes.read-transcript'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.search');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.detail');
+    expect(tools.map((tool) => tool.capability)).toContain('connector.feishu-minutes.artifacts');
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-whiteboard.read-nodes'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-whiteboard.export-source'
+    );
     for (const tool of tools) {
       const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
       expect(target.describeCapability(tool.capability)).toMatchObject({
@@ -267,8 +281,28 @@ describe('native Feishu calendar', () => {
         code: 0,
         data: { calendar_list: [calendar], has_more: true, page_token: 'same' }
       });
-    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toThrow();
+    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
     expect(f.sent).toHaveLength(2);
+  });
+
+  it('reports calendar list page overflow instead of a partial success', async () => {
+    const f = await fixture();
+    let page = 0;
+    f.state.respond = async () =>
+      Response.json({
+        code: 0,
+        data: {
+          calendar_list: [{ ...calendar }],
+          has_more: true,
+          page_token: String(++page)
+        }
+      });
+    await expect(f.connector.invoke('list-calendars', {}, f.exec)).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
+    expect(f.sent).toHaveLength(100);
   });
 
   it('normalizes event data and bounds the requested time window', async () => {
@@ -313,6 +347,51 @@ describe('native Feishu calendar', () => {
     expect(url.searchParams.get('end_time')).toBe('1793491200');
   });
 
+  it.each([{}, { items: null }])('accepts an empty Feishu instance response %j', async (data) => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 0, data });
+    expect(await f.connector.invoke('read-events', window, f.exec)).toEqual({ events: [] });
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it('keeps times and the location of a timed event', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({
+        code: 0,
+        data: {
+          items: [
+            {
+              ...event,
+              start_time: { timestamp: '1793412000' },
+              end_time: { timestamp: '1793415600' },
+              location: { name: '会议室 A' }
+            }
+          ]
+        }
+      });
+    expect(await f.connector.invoke('read-events', window, f.exec)).toMatchObject({
+      events: [
+        {
+          startsAt: '2026-10-31T02:00:00.000Z',
+          endsAt: '2026-10-31T03:00:00.000Z',
+          allDay: false,
+          text: '会议室 A'
+        }
+      ]
+    });
+  });
+
+  it('reports a malformed provider response separately from invalid input', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({ code: 0, data: { items: [{ event_id: 'bad' }] } });
+    await expect(f.connector.invoke('read-events', window, f.exec)).rejects.toMatchObject({
+      code: 'feishu_response_invalid'
+    });
+    expect(f.sent).toHaveLength(1);
+  });
+
   it('reports an invalid time as an input error instead of an authorization failure', async () => {
     const f = await fixture();
     await expect(
@@ -339,6 +418,109 @@ describe('native Feishu calendar', () => {
     await expect(f.connector.invoke('read-events', window, f.exec)).rejects.toMatchObject({
       code: 'feishu_calendar_not_found'
     });
+  });
+
+  it('maps the instance-cap business code to an actionable error', async () => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 193104, msg: 'too many instances' });
+    await expect(
+      f.connector.invoke(
+        'read-events',
+        { ...window, from: '2026-10-31T00:00:00Z', to: '2026-10-31T02:00:00Z' },
+        f.exec
+      )
+    ).rejects.toMatchObject({
+      code: 'feishu_calendar_too_many_instances',
+      message: expect.stringContaining('缩小时间范围')
+    });
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it('bisects a window over the instance cap and merges deduplicated halves', async () => {
+    const f = await fixture();
+    const from = 1793404800;
+    const mid = 1793448000;
+    const to = 1793491200;
+    const requested: [string, string][] = [];
+    // The event crossing the midpoint is returned by both halves.
+    const crossing = {
+      event_id: 'crossing',
+      summary: 'Crossing',
+      status: 'confirmed',
+      start_time: { timestamp: String(mid - 3600) },
+      end_time: { timestamp: String(mid + 3600) }
+    };
+    const local = (start: number) => ({
+      event_id: `local-${start}`,
+      summary: 'Local',
+      status: 'confirmed',
+      start_time: { timestamp: String(start) },
+      end_time: { timestamp: String(start + 1800) }
+    });
+    f.state.respond = async (request) => {
+      const url = new URL(request.url);
+      const start = url.searchParams.get('start_time')!;
+      const end = url.searchParams.get('end_time')!;
+      requested.push([start, end]);
+      if (requested.length === 1) return Response.json({ code: 193104, msg: 'too many instances' });
+      return Response.json({
+        code: 0,
+        data: { items: [crossing, local(Number(start) === from ? from + 60 : mid + 60)] }
+      });
+    };
+    const output = (await f.connector.invoke('read-events', window, f.exec)) as {
+      events: { externalId: string }[];
+    };
+    expect(requested).toEqual([
+      [String(from), String(to)],
+      [String(from), String(mid)],
+      [String(mid), String(to)]
+    ]);
+    expect(output.events.map((item) => item.externalId)).toEqual([
+      `local-${from + 60}`,
+      'crossing',
+      `local-${mid + 60}`
+    ]);
+  });
+
+  it('reports an actionable error when a two-hour window still exceeds the cap', async () => {
+    const f = await fixture();
+    f.state.respond = async () => Response.json({ code: 193104, msg: 'too many instances' });
+    await expect(
+      f.connector.invoke(
+        'read-events',
+        { ...window, from: '2026-10-31T00:00:00Z', to: '2026-10-31T04:00:00Z' },
+        f.exec
+      )
+    ).rejects.toMatchObject({
+      code: 'feishu_calendar_too_many_instances',
+      message: expect.stringContaining('缩小时间范围')
+    });
+    // The window splits once; the left half fails first and the right half is
+    // never requested (fail fast, matching lark-cli).
+    expect(f.sent).toHaveLength(2);
+  });
+
+  it('accepts a full window of 1000 instances', async () => {
+    const f = await fixture();
+    f.state.respond = async () =>
+      Response.json({
+        code: 0,
+        data: {
+          items: Array.from({ length: 1000 }, (_, index) => ({
+            event_id: `event-${index}`,
+            summary: 'Busy',
+            status: 'confirmed',
+            start_time: { timestamp: String(1793404800 + index * 60) },
+            end_time: { timestamp: String(1793404800 + index * 60 + 30) }
+          }))
+        }
+      });
+    const output = (await f.connector.invoke('read-events', window, f.exec)) as {
+      events: unknown[];
+    };
+    expect(output.events).toHaveLength(1000);
+    expect(f.sent).toHaveLength(1);
   });
 
   it.each([

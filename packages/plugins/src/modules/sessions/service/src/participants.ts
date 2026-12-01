@@ -15,7 +15,7 @@ import type { SessionStore, SessionTenantScope } from './ports.js';
  *   not shared until the inviter explicitly widens the grant (B02 — 私密信息
  *   不靠模型自律保护, and definitely not by default).
  * - human memberships and Agent memberships are rows; a DELEGATION is not a
- *   membership (B09): SessionDelegation child runs never appear here, and
+ *   membership: SessionDelegation child runs never appear here, and
  *   service principals are not invitable at all — they are runtime identities.
  * - every membership change appends a durable fact, so the policy story is
  *   reconstructable from the log even though the rows are authoritative.

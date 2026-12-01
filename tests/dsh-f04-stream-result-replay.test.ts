@@ -25,6 +25,9 @@ import { createUserMessage, createAssistantMessage } from '@keeco/harness/runtim
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap, dispatchCallId } from '@keeco/execution-plane';
+import type { SessionPreviewFrame } from '@keeco/contracts';
+import { newEntityId } from '@keeco/ids';
+import { SessionPreviewHub } from '@keeco/session';
 import type {
   ModelClient,
   ModelGenerateRequest,
@@ -81,16 +84,18 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   const ledger = new MemoryRunLedger({ table });
   const client = new ScriptedStreamClient(ledger.events);
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'f04-owner' });
-  const previews: Parameters<import('@keeco/execution-plane').SessionPreviewPort['publish']>[0][] =
-    [];
-  let projection: ((runId: string, callId: string) => Promise<void>) | undefined;
+  const previews: SessionPreviewFrame[] = [];
+  const previewHub = new SessionPreviewHub();
+  const previewSessionId = newEntityId();
+  const unsubscribePreviews = previewHub.subscribe(previewSessionId, (frame) =>
+    previews.push(frame)
+  );
+  let projection: ((runId: string, callId: string) => Promise<boolean | void>) | undefined;
   const orchestrator = new AgentRunOrchestrator({
     bootstrap,
     ledger,
-    preview: { publish: (frame) => previews.push(frame) },
-    committedModel: async (runId, callId) => {
-      await projection?.(runId, callId);
-    }
+    preview: { publish: (frame) => previewHub.publish({ ...frame, sessionId: previewSessionId }) },
+    committedModel: async (runId, callId) => projection?.(runId, callId)
   });
   const backends: MemorySessionPersistence[] = [];
   let generation!: HarnessGeneration;
@@ -257,16 +262,17 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     ]);
   });
 
-  it('publishes reasoning summaries before settlement when lookup text is deferred', async () => {
+  it('delivers a large Unicode reasoning summary before settlement when lookup text is deferred', async () => {
     const suffix = 'lookup-reasoning-preview';
     await bridgeRun(suffix);
     previews.length = 0;
+    const summary = '查'.repeat(2047) + '📄' + '正在核对可用能力。'.repeat(700);
     client.script = {
       kind: 'stream',
-      deltas: [{ reasoningSummary: '正在核对可用能力。' }],
+      deltas: [{ reasoningSummary: summary }],
       response: {
         content: '已核对。',
-        reasoningSummary: '正在核对可用能力。',
+        reasoningSummary: summary,
         toolCalls: []
       }
     };
@@ -286,17 +292,46 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     try {
       await until(() => previews.some((frame) => frame.contentKind === 'reasoning_summary'));
       expect(rowOf(suffix, dispatchCallId(options))?.receipt).toBeFalsy();
-      expect(
-        previews
-          .filter((frame) => frame.contentKind === 'reasoning_summary')
-          .map((frame) => frame.delta)
-          .join('')
-      ).toBe('正在核对可用能力。');
+      const received = previews.filter((frame) => frame.contentKind === 'reasoning_summary');
+      expect(received.map((frame) => frame.chunkIndex)).toEqual(received.map((_, index) => index));
+      expect(received.every((frame) => frame.delta.isWellFormed())).toBe(true);
+      expect(received.map((frame) => frame.delta).join('')).toBe(summary);
     } finally {
       gate.resolve();
       client.waitBeforeResponse = undefined;
     }
     expect((await pending).error).toBeUndefined();
+  });
+
+  it('retracts a model preview when the receipt projector omits the conversation message', async () => {
+    const suffix = 'omitted-message';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    const summary = '正在查找所需工具。';
+    client.script = {
+      kind: 'stream',
+      deltas: [{ reasoningSummary: summary }],
+      response: {
+        content: null,
+        reasoningSummary: summary,
+        toolCalls: [{ id: 'load', name: 'tools.load', arguments: '{}' }]
+      }
+    };
+    projection = async (runId, callId) => {
+      expect(runId).toBe(`run-f04${suffix}`);
+      expect(rowOf(suffix, callId)?.receipt?.outcome).toBe('succeeded');
+      return false;
+    };
+
+    expect((await collect(streamOptions(suffix))).error).toBeUndefined();
+    const first = previews.find((frame) => frame.contentKind === 'reasoning_summary');
+    expect(first?.delta).toBe(summary);
+    expect(previews.filter((frame) => frame.itemId === first?.itemId).at(-1)).toMatchObject({
+      streamEpoch: `${first?.streamEpoch}:retracted`,
+      chunkIndex: 0,
+      contentKind: 'text',
+      delta: ''
+    });
   });
 
   it('streams only the final answer summary onto the eventual tool-message identity', async () => {
@@ -447,6 +482,7 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   });
 
   afterAll(async () => {
+    unsubscribePreviews();
     await orchestrator.dispose().then(
       () => undefined,
       () => undefined
@@ -653,7 +689,12 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       reasoning: 'think complete',
       toolCalls: [{ id: 'call-9', name: 'lookup', arguments: '{"q":1}' }],
       usage: { promptTokens: 11, completionTokens: 7, totalTokens: 18 },
-      finish: { kind: 'tool-calls' }
+      finish: { kind: 'tool-calls' },
+      contextStatistics: expect.objectContaining({
+        method: 'utf8-json-bytes',
+        precision: 'estimate',
+        version: 1
+      })
     });
     expect(row?.receipt?.usage?.totalTokens).toBe(18);
     expect(textBlocksOf(first.chunks)).toBe('parDIFFERENT');

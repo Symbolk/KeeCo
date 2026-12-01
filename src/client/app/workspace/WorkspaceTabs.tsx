@@ -59,7 +59,6 @@ import { workspaceResourceContribution } from './WorkspaceResourceContributions'
 import { workspaceResourcePolicy } from './workspaceResourceRegistry';
 
 const toolIcons = {
-  kee: AppWindow,
   changes: FileDiff,
   goals: Target,
   participants: Users,
@@ -90,7 +89,6 @@ export function WorkspaceTabs({
   onToggleFull,
   renderTab,
   documentPane,
-  navigationPane,
   documentTabKey,
   hideLabel
 }: {
@@ -113,7 +111,6 @@ export function WorkspaceTabs({
   onNewResource?: (kind: 'browser' | 'computer') => void;
   onToggleFull?: () => void;
   renderTab: (tab: SessionTab, actionsContainer: HTMLElement | null) => ReactNode;
-  navigationPane?: ReactNode;
   documentPane: ReactNode | ((actionsContainer: HTMLElement | null) => ReactNode);
   documentTabKey?: string;
   hideLabel?: string;
@@ -526,7 +523,6 @@ export function WorkspaceTabs({
       ) : null}
       {!compact && renderHeader()}
       <div className="sess-tab-workspace">
-        {navigationPane}
         <div className="sess-tab-workspace-content">
           <EditorActionBar
             ref={setDocumentActions}

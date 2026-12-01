@@ -1,20 +1,41 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useInRouterContext, useLocation } from 'react-router-dom';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
-import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
+import { sessionPluginLifecycleSchema } from '@keeco/contracts';
 import { discussionAuthor } from './discussionAuthor';
-import { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
+import {
+  memberActivityRows,
+  MemberJoinCard,
+  type MemberActivityRow
+} from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
-import { providerFailure, failureText, knownFailureText } from './executionFailure';
-import { callFamily, record, savedPageMessages } from './callPresentation';
+import { useSessionDisclosure } from '@keeco/components/advanced/conversation/useSessionDisclosure';
+import {
+  providerFailure,
+  isToolRecoveryExhausted,
+  knownFailureText,
+  modelFailureText,
+  sessionCapabilityRefusalText,
+  toolFailureText
+} from './executionFailure';
+import {
+  callFamily,
+  decodeCallValue,
+  officeCallReceipt,
+  officeFileName,
+  record,
+  savedPageMessages
+} from './callPresentation';
+import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { sessionModelRouteSchema } from '@keeco/contracts';
+import { ModelRoutingDecisionRow } from '@keeco/plugins/model-routing/client';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -50,6 +71,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -58,11 +80,12 @@ import {
 import {
   ConversationAssembler,
   ConversationRegistry,
-  type ConversationDefinition
+  type ConversationDefinition,
+  type ConversationNode
 } from '@keeco/session/conversation';
 import { ProcessNodeContent } from './ProcessNodeContent';
 import { PluginProcessRow } from './PluginProcessRow';
-import { sessionPluginRows } from './pluginSessionModel';
+import { sessionPluginRows, type SessionPluginRow } from './pluginSessionModel';
 import {
   ArrowDown,
   CircleAlert,
@@ -76,25 +99,31 @@ import {
 } from 'lucide-react';
 import RunTree from './RunTree';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
-import { parallelDelegations, presentCall, directCallChildren } from './callPresentation';
+import {
+  parallelDelegations,
+  presentCall,
+  directCallChildren,
+  hasPendingApproval
+} from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
 import ConversationProcessFlow from './ConversationProcessFlow';
 import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
 import {
   LiveElapsed,
+  liveTaskStatus,
   ToolDraftCard,
   TurnLiveStatus,
   TurnTokenUsage,
-  turnRuntimeInfo
+  type TurnRuntimeSummary
 } from './LiveActivity';
 import {
   presentationEntries,
   assembleSessionConversation,
   turnAgentProfile,
   liveRootRunId,
+  runInputStartTimes,
   timeOf,
   type PresentationEntry,
-  type ReplyFailureKind,
   type TimelineEntry,
   type TurnEntry
 } from './timelinePresentation';
@@ -113,12 +142,16 @@ import { taskHandoffLabel, taskHandoffOf } from './taskHandoff';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachmentGroup } from './SessionAttachment';
 import {
-  SessionMessagePluginText,
+  SessionMessagePlugins,
   SessionMessageApplications
 } from './applications/SessionMessageApplications';
 import { ArtifactCard } from './ArtifactCard';
+import { TurnProjectFiles, useTurnProjectFiles, type ProjectFileAction } from './TurnProjectFiles';
+import type { OpenSessionArtifact } from './useOpenSessionArtifact';
 import { SessionResourceName } from './SessionResourceName';
 import { useStreamReveal } from './useStreamReveal';
+import { firstTimelineEdgeAfter } from './sessionScrollGeometry';
+import type { UseSessionViewResult } from './useSessionView';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
 import type {
   SessionForkOriginView,
@@ -148,14 +181,19 @@ interface SessionTimelineProps {
   connectionRequests?: readonly ConnectionInteractionView[];
   supplementalEntries?: readonly SessionTimelineEntry[];
   processDefinitions?: readonly ConversationDefinition[];
+  approvalsByItemId?: ReadonlyMap<string, readonly ApprovalRequest[]>;
+  renderApprovalInteraction?: (approvals: readonly ApprovalRequest[]) => ReactNode;
   renderInteraction?: (itemId: string) => ReactNode;
   /** Whether plugins may show their own view below a call row. */
   callExtensions?: boolean;
   openBrowserResource?: (resourceId: string) => Promise<void>;
   agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
-  /** Floats over the end of the transcript, just above the composer: the status capsules. */
-  tail?: ReactNode;
+  /** Renders the scroll hint and active run timer above the composer. */
+  tail?: (
+    scrollHint: ReactNode,
+    runningTurn?: Pick<TurnEntry, 'key' | 'startedAt' | 'runStartedAt' | 'runIds'>
+  ) => ReactNode;
   state: SessionViewState;
   draft: boolean;
   sessionKey?: string;
@@ -164,7 +202,8 @@ interface SessionTimelineProps {
   showForkOrigin?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
-  onLoadOlder?: () => Promise<void>;
+  olderHistoryFailed?: boolean;
+  onLoadOlder?: UseSessionViewResult['loadOlder'];
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string, mode?: 'snapshot') => void;
@@ -227,7 +266,7 @@ interface ItemPayload {
   digest?: string;
   status?: string;
   skillUpgradeId?: string;
-  failure?: { code?: string; message?: string } | null;
+  failure?: { code?: string; message?: string; retryCount?: number } | null;
   lastEventType?: string;
   modelMessageProjection?: boolean;
   interrupted?: boolean;
@@ -269,81 +308,57 @@ function savedReadCallId(payload: ItemPayload, items: readonly SessionItemView[]
   return savedRead ? payloadOf(savedRead).callId : undefined;
 }
 
-function compactFailureKind(
-  item: SessionItemView,
-  items: readonly SessionItemView[]
-): ReplyFailureKind | undefined {
+function retainsFailedWork(item: SessionItemView, items: readonly SessionItemView[]): boolean {
   const payload = payloadOf(item);
   if (
     payload.status !== 'failed' ||
     (payload.lastEventType !== 'run.settled' && !payload.modelMessageProjection)
   )
-    return undefined;
-  const provider = providerFailure(payload);
-  // Keep the specific guidance for failures with a distinct outcome.
-  if (provider) {
-    if (
-      provider.code.startsWith('model_dlp_') ||
-      provider.code === 'provider_truncated' ||
-      provider.code === 'device_access_revoked' ||
-      provider.code === 'connected_model_not_authorized'
-    )
-      return undefined;
-    return 'model';
-  }
-  const code = payload.failure?.code;
-  if (code === 'model_unavailable') return 'model';
-  const taskBlocked =
-    code === 'task_blocked' ||
-    (code === 'bridge_settled_failed' &&
-      items.some((candidate) => {
-        if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId) return false;
-        const call = presentCall(candidate.payload);
-        const result = call.output as { status?: string; summary?: string } | null;
-        return (
-          call.identity === 'agent.finish' &&
-          call.status === 'succeeded' &&
-          result?.status === 'blocked' &&
-          typeof result.summary === 'string'
-        );
-      }));
-  if (taskBlocked) return 'blocked';
-  if (knownFailureText(payload) || savedReadCallId(payload, items)) return undefined;
-  return 'incomplete';
-}
-
-const failureTitles: Record<ReplyFailureKind, string> = {
-  model: '模型没能完成这次回复',
-  blocked: '任务未完成',
-  incomplete: '这次回复未完成'
-};
-
-function replyFailureDescription(kind: ReplyFailureKind, turn?: TurnEntry) {
-  if (turn?.files.some((entry) => entry.kind === 'item' && entry.item.kind === 'artifact_version'))
-    return interfaceCopy('文件已经生成，可以先打开看看。需要调整的话，告诉我想改哪里就好。');
-  if (kind === 'blocked') return interfaceCopy('你可以补充相关信息，或告诉 KeeCo 换一种做法。');
-  if (
-    turn?.incomplete?.steps.length ||
-    turn?.surfaces.some(
-      (entry) =>
-        entry.kind === 'item' &&
-        (entry.item.kind === 'surface' ||
-          entry.item.process?.status === 'succeeded' ||
-          payloadOf(entry.item).status === 'partial')
-    )
-  )
-    return interfaceCopy('你可以直接说「继续」，也可以补充新的要求。');
-  return interfaceCopy('你可以稍后在这段对话里说「再试一次」，不用重新输入刚才的请求。');
-}
-
-function ReplyFailureCard({ kind, turn }: { kind: ReplyFailureKind; turn?: TurnEntry }) {
+    return false;
   return (
-    <div className="sess-reply-failure-card" role="status">
-      <CircleAlert size={16} strokeWidth={1.7} aria-hidden />
-      <div>
-        <strong>{interfaceCopy(failureTitles[kind])}</strong>
-        <p>{replyFailureDescription(kind, turn)}</p>
-      </div>
+    !!modelFailureText(payload) || (!knownFailureText(payload) && !savedReadCallId(payload, items))
+  );
+}
+
+function isTaskBlockSettlement(item: SessionItemView, items: readonly SessionItemView[]) {
+  const { status, lastEventType, failure, runId } = payloadOf(item);
+  if (status !== 'failed' || lastEventType !== 'run.settled' || !runId) return false;
+  if (failure?.code === 'task_blocked') return true;
+  if (failure?.code !== 'bridge_settled_failed') return false;
+  // Older bridge records used a generic code for both a reported block and an
+  // execution fault. Match the block against the recorded summary.
+  return items.some((candidate) => {
+    if (candidate.kind !== 'call' || payloadOf(candidate).runId !== runId) return false;
+    const call = presentCall(candidate.payload);
+    const result = record(call.output);
+    return (
+      call.identity === 'agent.finish' &&
+      call.status === 'succeeded' &&
+      result?.status === 'blocked' &&
+      typeof result.summary === 'string' &&
+      (!failure.message || failure.message.trim() === result.summary.trim())
+    );
+  });
+}
+
+function ModelFailureNotice({ item }: { item: SessionItemView }) {
+  const payload = payloadOf(item);
+  const description = modelFailureText(payload) ?? interfaceCopy('这次回复未完成');
+  const code = providerFailure(payload)?.code;
+  const retryCount = payload.failure?.retryCount;
+  const exhausted = retryCount && code !== 'provider_quota_exceeded';
+  return (
+    <div
+      className={exhausted ? 'sess-model-error sess-model-status' : 'sess-model-error'}
+      role="status"
+    >
+      <CircleAlert size={14} strokeWidth={1.7} aria-hidden />
+      <span>
+        {description}
+        {retryCount && code === 'connected_model_unavailable'
+          ? ` ${interfaceCopy('已自动重试 {{v0}} 次。', { v0: retryCount })}`
+          : null}
+      </span>
     </div>
   );
 }
@@ -356,17 +371,39 @@ function FailureMessage({
   item: SessionItemView;
   onContinueRead?: ((callId: string) => Promise<void>) | undefined;
   items: readonly SessionItemView[];
-}): JSX.Element {
+}): JSX.Element | null {
   useInterfaceLanguage();
   const [copyFailed, setCopyFailed] = useState(false);
   const payload = payloadOf(item);
-  const text = failureText(payload);
-  const code = providerFailure(payload)?.code ?? payload.failure?.code;
+  const toolRecovery = isToolRecoveryExhausted(payload);
+  const failedItem =
+    toolRecovery && payload.runId
+      ? items.findLast((candidate) => {
+          if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId)
+            return false;
+          const call = presentCall(candidate.payload);
+          return call.category !== 'model' && call.status === 'failed';
+        })
+      : undefined;
+  const failedCall = failedItem ? presentCall(failedItem.payload) : undefined;
+  const toolReason =
+    failedCall &&
+    (failedCall.publicFailure ?? toolFailureText(failedCall.error, failedCall.failureCode));
   const [continuing, setContinuing] = useState(false);
   const [continueError, setContinueError] = useState('');
   const savedCallId = savedReadCallId(payload, items);
-  const title = savedCallId ? interfaceCopy('回复生成中断') : interfaceCopy('这次回复未完成');
-  const description = savedCallId ? interfaceCopy('已读取的网页内容已保留。') : text;
+  const reason = toolReason ?? knownFailureText(payload);
+  const description = savedCallId
+    ? interfaceCopy('已读取的网页内容已保留。')
+    : failedCall && reason
+      ? interfaceCopy('{{v0}} · {{v1}}', { v0: failedCall.label, v1: reason })
+      : (reason ?? interfaceCopy('这次回复未完成'));
+  const title = savedCallId
+    ? interfaceCopy('回复生成中断')
+    : toolRecovery
+      ? interfaceCopy('操作重试已停止')
+      : undefined;
+  const code = failedCall?.failureCode ?? providerFailure(payload)?.code ?? payload.failure?.code;
   const diagnostic = [
     interfaceCopy('错误标识：{{v0}}', {
       v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')
@@ -376,7 +413,7 @@ function FailureMessage({
   const copyButton = (
     <CopyTextButton
       className="sess-failure-copy"
-      value={`${text}\n${diagnostic}`}
+      value={`${description}\n${diagnostic}`}
       onCopied={() => setCopyFailed(false)}
       onCopyError={() => setCopyFailed(true)}
     >
@@ -388,9 +425,9 @@ function FailureMessage({
       <div role="status" className="sess-failure-content">
         <div className="sess-failure-heading">
           <CircleAlert size={16} strokeWidth={1.7} aria-hidden />
-          <span>{title}</span>
+          <span>{title ?? description}</span>
         </div>
-        <p className="sess-failure-description">{description}</p>
+        {title && <p className="sess-failure-description">{description}</p>}
       </div>
       {savedCallId && onContinueRead ? (
         <ActionButton
@@ -469,6 +506,14 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   );
 }
 
+function messageSourceHref(search: string, itemId: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('highlightResource');
+  params.delete('highlightVersion');
+  params.set('highlightItem', itemId);
+  return '?' + params.toString();
+}
+
 function UserMessageItem({
   item,
   text,
@@ -481,7 +526,6 @@ function UserMessageItem({
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
-  const remote = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
   if (payload.origin === 'goal-continuation')
@@ -510,13 +554,7 @@ function UserMessageItem({
               {' '}
               ·{' '}
               <a
-                href={
-                  '?' +
-                  new URLSearchParams({
-                    ...Object.fromEntries(new URLSearchParams(window.location.search)),
-                    highlightItem: 'input:' + author.relation.inputId
-                  }).toString()
-                }
+                href={messageSourceHref(window.location.search, 'input:' + author.relation.inputId)}
               >
                 {author.relation.kind === 'review'
                   ? '受托核对的原发言'
@@ -528,34 +566,18 @@ function UserMessageItem({
           )}
         </span>
       )}
-      <SessionUserBubble>
-        <SessionMessagePluginText
-          value={payload.plugins}
-          text={
-            text ??
-            (item ? messageTextOf(item) : undefined) ??
-            interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })
-          }
-        />
-      </SessionUserBubble>
-      {!remote &&
-        !hasMobileNativeCarrier() &&
-        viewer?.kind === 'local-owner' &&
-        author?.id === viewer.id &&
-        author.inputId &&
-        !author.relation &&
-        item && (
-          <DecisionMarker
-            sessionId={item.sessionId}
-            itemId={item.itemId}
-            inputId={author.inputId}
-          />
-        )}
+      <SessionMessagePlugins value={payload.plugins} />
+      <SessionMessageApplications value={payload.applications} />
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <SessionAttachmentGroup
           ids={payload.attachmentVersionIds.filter((id) => typeof id === 'string')}
         />
       ) : null}
+      <SessionUserBubble>
+        {text ??
+          (item ? messageTextOf(item) : undefined) ??
+          interfaceCopy('输入 #{{v0}}', { v0: payload.inputSeq ?? '—' })}
+      </SessionUserBubble>
       {payload.rejected ? (
         <StatusNotice
           as="span"
@@ -573,7 +595,7 @@ function UserMessageItem({
             ? '原发言或参与方已变化，请重新选择核对内容。'
             : payload.reason === 'steer_not_supported'
               ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-              : interfaceCopy('该输入未被接纳')}
+              : (sessionCapabilityRefusalText(payload.reason) ?? interfaceCopy('该输入未被接纳'))}
         </StatusNotice>
       ) : null}
       {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
@@ -597,7 +619,6 @@ function UserMessageItem({
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
         </StatusNotice>
       ) : null}
-      <SessionMessageApplications value={payload.applications} />
     </SessionUserMessage>
   );
 }
@@ -709,11 +730,13 @@ function ForkOrigin({
 
 /** Animate only this bubble while the conversation and the reader's scroll position stay stable. */
 const StreamingAgentMessage = memo(function StreamingAgentMessage({
+  reasoningKey,
   text,
   epoch,
   summary,
   phase
 }: {
+  reasoningKey: string;
   text: string;
   epoch: string;
   summary: string;
@@ -722,29 +745,38 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
   const targets = useMemo(() => ({ message: { text, epoch } }), [text, epoch]);
   const fragment = useStreamReveal(targets).message?.text;
   return fragment || summary || phase === 'recovering' ? (
-    <AgentMessageItem preview={fragment ?? ''} summaryPreview={summary} phase={phase} />
+    <AgentMessageItem
+      preview={fragment ?? ''}
+      summaryPreview={summary}
+      phase={phase}
+      reasoningKey={reasoningKey}
+    />
   ) : null;
 });
 
 function AgentMessageItem({
   item,
   deliveredFileIds,
+  projectFileAction,
   text: savedText,
   memberReport = false,
   compactFailure = false,
   preview,
   summaryPreview,
+  reasoningKey,
   pageLabel,
   phase,
   actions
 }: {
   item?: SessionItemView;
   deliveredFileIds?: readonly string[] | undefined;
+  projectFileAction?: ProjectFileAction | undefined;
   text?: string;
   compactFailure?: boolean;
   memberReport?: boolean;
   preview?: string;
   summaryPreview?: string;
+  reasoningKey?: string;
   pageLabel?: string | undefined;
   phase?: ReturnType<typeof previewPhase>;
   actions?: ReactNode;
@@ -755,8 +787,12 @@ function AgentMessageItem({
   const streaming =
     (preview !== undefined && phase === 'streaming') ||
     (!!payload.externalActivity && payload.status === 'running');
-  const thinking = streaming && !String(text ?? '').trim();
-  const [reasoningOpen, setReasoningOpen] = useState(false);
+  // Each thinking block keeps its own reading choice; the surrounding turn's
+  // disclosure never expands it.
+  const [reasoningOpen, setReasoningOpen] = useSessionDisclosure(
+    reasoningKey ?? JSON.stringify([item?.sessionId, 'reasoning', item?.itemId]),
+    false
+  );
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -775,18 +811,28 @@ function AgentMessageItem({
     summaryPreview ??
     payload.reasoningSummary ??
     (payload.externalActivity ? payload.reasoning : undefined);
+  const previewNotice =
+    phase === 'recovering'
+      ? '实时预览不完整。'
+      : phase === 'uncertain'
+        ? '结果待核对，以上为未确认内容。'
+        : phase === 'interrupted'
+          ? '输出已中断，以上为未确认内容。'
+          : phase === 'offline'
+            ? '连接已断开，重新连接后核对内容。'
+            : null;
   if (payload.externalActivity && !String(text ?? '').trim() && !String(reasoning ?? '').trim())
     return <></>;
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
-      {reasoning && !compactFailure ? (
+      {reasoning && (!compactFailure || (payload.interrupted && payload.reasoningSummary)) ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
-          title={interfaceCopy(thinking ? '正在思考' : '思考')}
-          running={thinking}
+          title={interfaceCopy('思考')}
+          running={streaming && !String(text ?? '').trim()}
           settledPreview={transcriptPolicy.settledReasoningPreview}
           expanded={reasoningOpen}
-          onToggle={() => setReasoningOpen((open) => !open)}
+          onToggle={() => setReasoningOpen(!reasoningOpen)}
         >
           <SessionMessageText text={reasoning} streaming={streaming} />
         </ReasoningRow>
@@ -801,19 +847,16 @@ function AgentMessageItem({
           <SessionMessageText
             text={text}
             deliveredFileIds={deliveredFileIds}
+            projectFileAction={projectFileAction}
             memberReport={memberReport}
             streaming={streaming}
             finalAnswer={payload.phase === 'final_answer'}
           />
-        ) : reasoning ? null : preview !== undefined ? (
-          interfaceCopy('正在同步回复…')
-        ) : payload.status === 'failed' ? (
-          failureText(payload)
+        ) : reasoning || preview !== undefined ? null : payload.status === 'failed' ? (
+          knownFailureText(payload)
         ) : payload.status === 'canceled' ? (
           interfaceCopy('已停止。')
-        ) : (
-          interfaceCopy('本轮没有文本回复。')
-        )}
+        ) : null}
       </div>
       {payload.externalActivity && payload.status === 'unknown' ? (
         <span className="sess-item-flag" role="note">
@@ -835,17 +878,9 @@ function AgentMessageItem({
           {interfaceCopy('内容超出展示上限，记录不完整。')}
         </span>
       ) : null}
-      {preview !== undefined && phase !== 'streaming' ? (
+      {preview !== undefined && previewNotice ? (
         <span className="sess-item-flag" role="note">
-          {phase === 'recovering'
-            ? interfaceCopy('流式片段不完整，完成后将同步已保存的回复。')
-            : phase === 'uncertain'
-              ? interfaceCopy('结果待核对，以上为未确认内容。')
-              : phase === 'interrupted'
-                ? interfaceCopy('输出已中断，以上为未确认内容。')
-                : phase === 'offline'
-                  ? interfaceCopy('连接已断开，重新连接后核对内容。')
-                  : interfaceCopy('正在读取已保存的回复。')}
+          {interfaceCopy(previewNotice)}
         </span>
       ) : null}
       {payload.interrupted && !compactFailure ? (
@@ -918,8 +953,6 @@ function AgentAnswerSourceView({
   const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
-  const params = new URLSearchParams(search);
-  if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
     remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
@@ -947,7 +980,7 @@ function AgentAnswerSourceView({
             <dt>发起请求的成员</dt>
             <dd>
               <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
-              · <a href={'?' + params.toString()}>查看原始请求</a>
+              · <a href={messageSourceHref(search, request.itemId)}>查看原始请求</a>
             </dd>
           </>
         )}
@@ -1049,10 +1082,17 @@ function PlanItem({
             {steps.length > 0 && (
               <progress aria-hidden="true" max={steps.length} value={summary.done} />
             )}
-            {steps.length ? `${summary.done}/${steps.length}` : null}
-            {!expanded && summaryText
-              ? ` · ${summaryText}${!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
-              : ''}
+            {steps.length > 0 && (
+              <span>
+                {summary.done}/{steps.length}
+              </span>
+            )}
+            {!expanded && summaryText && (
+              <span className="sess-plan-summary-text">
+                {summaryText}
+                {!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}
+              </span>
+            )}
           </span>
         }
       />
@@ -1101,23 +1141,37 @@ function AgentTurn({
   actions,
   profile,
   toolPreviews,
+  projectId,
+  onOpenArtifact,
+  runtime,
   background = false,
   compact = false,
-  hoistLivePlan = false
+  hoistLivePlan = false,
+  showInlineProgress = true
 }: {
   compact?: boolean;
   background?: boolean;
   hoistLivePlan?: boolean;
+  showInlineProgress?: boolean;
   profile?: { name: string; avatarUrl?: string };
   toolPreviews?: ReadonlySet<string>;
+  runtime?: TurnRuntimeSummary | undefined;
   turn: TurnEntry;
-  renderEntry: (entry: TimelineEntry) => JSX.Element | null;
+  renderEntry: (entry: TimelineEntry, projectFileAction?: ProjectFileAction) => JSX.Element | null;
+  projectId?: string | null | undefined;
+  onOpenArtifact?: OpenSessionArtifact | undefined;
   state: SessionViewState;
   items: readonly SessionItemView[];
   actions?: ReactNode;
 }): JSX.Element {
   useInterfaceLanguage();
   const incomplete = turn.incomplete;
+  const fileAction = useTurnProjectFiles(projectId, turn.projectFiles);
+  const artifacts = turn.files.flatMap((entry) =>
+    entry.kind === 'item' && entry.item.kind === 'artifact_version' ? [entry.item] : []
+  );
+  const fileCount = artifacts.length + (fileAction ? (turn.projectFiles?.length ?? 0) : 0);
+  const fileList = fileCount > 5;
   const renderStep = (entry: TimelineEntry) =>
     entry.kind === 'item' && entry.item.kind === 'plan' ? (
       // Only the running checklist moves to the status row; a settled one stays as the record.
@@ -1130,43 +1184,30 @@ function AgentTurn({
         />
       )
     ) : (
-      renderEntry(entry)
+      renderEntry(entry, entry === turn.answer ? fileAction : undefined)
     );
-  const lastToolCall = turn.process?.entries
-    .filter(
-      (entry) =>
-        entry.kind === 'item' &&
-        entry.item.kind === 'call' &&
-        presentCall(entry.item.payload).category !== 'model'
-    )
-    .at(-1);
-  const needsRecovery =
-    lastToolCall?.kind === 'item' &&
-    ['failed', 'unknown'].includes(presentCall(lastToolCall.item.payload).status);
-  const liveStatus = turn.running && !(compact && needsRecovery) && (
+  const showProcess = !compact || turn.process?.attention;
+  const live = turn.live ?? ({ kind: 'running' } as const);
+  const liveStatus = turn.running && (
     <TurnLiveStatus
       compact
-      live={turn.live ?? { kind: 'thinking' }}
-      startedAt={turn.startedAt}
+      showProgress={showInlineProgress}
+      live={live}
+      startedAt={turn.runStartedAt ?? turn.startedAt}
       runIds={turn.runIds}
+      runtime={runtime ?? EMPTY_TURN_RUNTIME}
       state={state}
       items={items}
     />
   );
-  const activeToolId =
-    turn.live?.kind === 'draft'
-      ? turn.live.itemId
-      : turn.live?.kind === 'call'
-        ? turn.live.item.itemId
-        : undefined;
   const groupActivity =
-    liveStatus && activeToolId && (!compact || turn.process?.attention)
+    liveStatus && showInlineProgress && turn.live?.kind === 'tool' && showProcess
       ? {
-          itemId: activeToolId,
+          itemId: turn.live.itemId,
           indicator: (
             <>
               <span className="sess-live-dot" aria-hidden />
-              <LiveElapsed startedAt={turn.startedAt} />
+              <LiveElapsed startedAt={turn.runStartedAt ?? turn.startedAt} />
             </>
           ),
           fallback: liveStatus
@@ -1177,6 +1218,9 @@ function AgentTurn({
       className="sess-turn"
       aria-label={interfaceCopy('{{v0}} 的回复', { v0: profile?.name || 'KeeCo' })}
       data-running={turn.running || undefined}
+      data-reply-pending={
+        (turn.running && live.kind === 'running' && !showInlineProgress && !background) || undefined
+      }
     >
       {incomplete ? (
         <ConversationProcessFlow
@@ -1188,13 +1232,8 @@ function AgentTurn({
           parallelGroup={() => undefined}
           renderEntry={renderStep}
         />
-      ) : compact && !turn.process?.attention ? (
+      ) : !showProcess ? (
         <>
-          {turn.process?.outcome === 'failed' || needsRecovery ? (
-            <StatusNotice as="p" tone="info" role="status">
-              {interfaceCopy('调用未完成，请查看完整记录处理')}
-            </StatusNotice>
-          ) : null}
           <QuestionResultSequence
             entries={turn.process?.entries ?? turn.inline}
             renderEntry={(entry) => {
@@ -1205,7 +1244,7 @@ function AgentTurn({
                 .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
             }}
           />
-          {turn.answer ? renderEntry(turn.answer) : null}
+          {turn.answer ? renderStep(turn.answer) : null}
         </>
       ) : (
         <ProcessDisclosure
@@ -1226,15 +1265,36 @@ function AgentTurn({
           groupActivity={groupActivity}
         />
       )}
-      {turn.surfaces.map(renderEntry)}
-      {turn.files.length ? (
-        <div className="sess-turn-files" aria-label={interfaceCopy('本轮文件')}>
-          {turn.files.map(renderEntry)}
-        </div>
+      {turn.surfaces.map((entry) => renderEntry(entry))}
+      {fileCount > 0 ? (
+        <ul
+          className="sess-turn-files"
+          role="list"
+          aria-label={interfaceCopy('文件')}
+          data-list={fileList || undefined}
+        >
+          {artifacts.map((item) => (
+            <li key={item.itemId}>
+              <ArtifactCard item={item} onOpen={onOpenArtifact} list={fileList} />
+            </li>
+          ))}
+          {fileAction && turn.projectFiles ? (
+            <TurnProjectFiles files={turn.projectFiles} fileAction={fileAction} list={fileList} />
+          ) : null}
+        </ul>
       ) : null}
-      {!groupActivity && liveStatus}
-      {turn.notices.map(renderEntry)}
-      {incomplete ? <ReplyFailureCard kind={incomplete.kind} turn={turn} /> : actions}
+      {turn.files.map((entry) =>
+        entry.kind === 'item' && entry.item.kind === 'artifact_version' ? null : renderEntry(entry)
+      )}
+      {incomplete || turn.live?.kind === 'model-retry' ? (
+        <div className="sess-turn-model-status">
+          {incomplete ? <ModelFailureNotice item={incomplete.notice} /> : liveStatus}
+        </div>
+      ) : (
+        !groupActivity && liveStatus
+      )}
+      {turn.notices.map((entry) => renderEntry(entry))}
+      {!incomplete && actions}
     </article>
   );
 }
@@ -1243,71 +1303,431 @@ const EMPTY_BACKGROUND_RUN_IDS: readonly string[] = [];
 const EMPTY_CONNECTION_REQUESTS: readonly ConnectionInteractionView[] = [];
 const EMPTY_INHERITED_MESSAGES: NonNullable<SessionForkOriginView['messages']> = [];
 const EMPTY_SUPPLEMENTAL_ENTRIES: readonly SessionTimelineEntry[] = [];
-const EMPTY_MEMBER_ROWS: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]> =
-  new Map();
+const readingAnchorAttributes = ['data-process-item-id', 'data-item-id', 'data-chat-anchor-key'];
+const readingAnchorSelector = readingAnchorAttributes
+  .map((attribute) => `[${attribute}]`)
+  .join(', ');
+const EMPTY_MEMBER_ROWS: ReadonlyMap<string, MemberActivityRow> = new Map();
 const EMPTY_TOOL_PREVIEWS: ReadonlySet<string> = new Set();
+const EMPTY_CONVERSATION_BY_ID: ReadonlyMap<string, ConversationNode> = new Map();
+const EMPTY_PLUGINS_BY_ITEM_ID: ReadonlyMap<string, SessionPluginRow> = new Map();
+interface RoundFailureCards {
+  retained: ReadonlySet<string>;
+  runs: ReadonlySet<string>;
+  taskReports: ReadonlyMap<string, 'delivered' | 'missing'>;
+}
+const EMPTY_FAILURE_CARDS: RoundFailureCards = {
+  retained: new Set(),
+  runs: new Set(),
+  taskReports: new Map()
+};
+const EMPTY_ITEM_MAP: ReadonlyMap<string, SessionItemView> = new Map();
+const EMPTY_DELIVERED_FILES_BY_RUN: ReadonlyMap<string, string[]> = new Map();
+const EMPTY_SAVED_PAGES: ReadonlyMap<string, string> = new Map();
+const EMPTY_PARALLEL: ReadonlySet<string> = new Set();
+const EMPTY_APPROVALS_BY_ITEM_ID: ReadonlyMap<string, readonly ApprovalRequest[]> = new Map();
+const EMPTY_RUN_STATES: ReadonlyMap<string, boolean> = new Map();
+const EMPTY_RUNTIME_BY_TURN_KEY: ReadonlyMap<string, TurnRuntimeSummary> = new Map();
+const EMPTY_TURN_RUNTIME: TurnRuntimeSummary = {};
+const EMPTY_SETTLED_STATE_BASE: SessionViewState = {
+  status: 'ready',
+  session: null,
+  control: null,
+  role: null,
+  inputs: [],
+  liveRun: null,
+  eventHead: 0,
+  items: {},
+  itemOrder: [],
+  itemsBehind: false,
+  previews: {},
+  policyRevision: 0,
+  connection: 'live',
+  needsResync: false
+};
+const EMPTY_FORK_ORIGIN: NonNullable<SessionView['forkOrigin']> = {
+  sourceSessionId: null,
+  sourceTitle: null,
+  throughSeq: 0,
+  inheritedMessages: 0
+};
+const AUTOMATION_TASK_LOOKUP_TOOLS = new Set([
+  'automation.get',
+  'automation.list',
+  'automation.create',
+  'automation.update',
+  'automation.pause',
+  'automation.resume'
+]);
+const AUTOMATION_MUTATING_TASK_TOOLS = new Set([
+  'automation.update',
+  'automation.pause',
+  'automation.resume',
+  'automation.delete'
+]);
+const SUCCEEDED_CALL_STATUSES = new Set(['succeeded', 'completed', 'ok']);
 
-interface PreviewTargetFacts {
-  hasAny: boolean;
-  ids: Set<string>;
-  anchors: Set<string>;
-  runIds: Set<string>;
-  hasUnscopedTool: boolean;
+interface RunRuntimeRecord {
+  modelName?: string | undefined;
+  modelOrder: number;
+  inputTokens?: number | undefined;
+  outputTokens?: number | undefined;
 }
 
-function collectPreviewTargetFacts(previews: SessionViewState['previews']): PreviewTargetFacts {
-  const keys = Object.keys(previews);
-  const ids = new Set<string>(keys);
-  const anchors = new Set<string>();
-  const runIds = new Set<string>();
-  let hasUnscopedTool = false;
-  for (const id of keys) {
-    const preview = previews[id]!;
-    if (preview.anchorItemId) anchors.add(preview.anchorItemId);
-    if (preview.runId) runIds.add(preview.runId);
-    if (preview.tool && !preview.runId && !preview.anchorItemId) hasUnscopedTool = true;
-  }
-  return { hasAny: keys.length > 0, ids, anchors, runIds, hasUnscopedTool };
+interface RoundLookupIndex {
+  officeName(sessionId: string, documentId: string): string | undefined;
+  readonly indexByItemId: ReadonlyMap<string, number>;
+  readonly profileItemByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>;
+  readonly lastFailedToolByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly savedReadByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly childrenByParentId: ReadonlyMap<string, readonly SessionItemView[]>;
+  readonly runControlByRunId: ReadonlyMap<string, SessionItemView>;
+  readonly callLookupRefsByItemId: ReadonlyMap<string, readonly SessionItemView[]>;
 }
 
-function entryTouchesPreview(entry: PresentationEntry, facts: PreviewTargetFacts): boolean {
-  if (entry.kind === 'preview') return true;
-  if (entry.kind === 'item') {
-    if (!facts.hasAny) return false;
-    const itemId = entry.item.itemId;
-    if (facts.ids.has(itemId) || facts.anchors.has(itemId)) return true;
-    const runId = payloadOf(entry.item).runId;
-    return typeof runId === 'string' && facts.runIds.has(runId);
+function summarizeTurnRuntime(
+  runtimeByRunId: ReadonlyMap<string, RunRuntimeRecord>,
+  runIds: readonly string[]
+): TurnRuntimeSummary | undefined {
+  if (runIds.length === 0) return undefined;
+  let modelName: string | undefined;
+  let modelOrder = -1;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+  const seenRunIds = new Set<string>();
+  for (const runId of runIds) {
+    if (seenRunIds.has(runId)) continue;
+    seenRunIds.add(runId);
+    const entry = runtimeByRunId.get(runId);
+    if (!entry) continue;
+    if (entry.modelName !== undefined && entry.modelOrder > modelOrder) {
+      modelOrder = entry.modelOrder;
+      modelName = entry.modelName;
+    }
+    if (entry.inputTokens !== undefined) {
+      inputTokens = (inputTokens ?? 0) + entry.inputTokens;
+    }
+    if (entry.outputTokens !== undefined) {
+      outputTokens = (outputTokens ?? 0) + entry.outputTokens;
+    }
   }
-  if (entry.running) return true;
-  if (!facts.hasAny) return false;
-  if (facts.hasUnscopedTool && !entry.process?.settled) return true;
-  if (entry.runIds?.some((id) => facts.runIds.has(id))) return true;
-  if (entry.answer && entryTouchesPreview(entry.answer, facts)) return true;
+  if (modelName === undefined && inputTokens === undefined && outputTokens === undefined) {
+    return undefined;
+  }
+  return {
+    ...(modelName !== undefined ? { modelName } : {}),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {})
+  };
+}
+
+function sameTurnRuntimeSummary(
+  a: TurnRuntimeSummary | undefined,
+  b: TurnRuntimeSummary | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a && !b) return true;
+  if (!a || !b) return false;
   return (
-    entry.inline.some((item) => entryTouchesPreview(item, facts)) ||
-    (entry.process?.entries.some((item) => entryTouchesPreview(item, facts)) ?? false) ||
-    entry.surfaces.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.files.some((item) => entryTouchesPreview(item, facts)) ||
-    entry.notices.some((item) => entryTouchesPreview(item, facts))
+    a.modelName === b.modelName &&
+    a.inputTokens === b.inputTokens &&
+    a.outputTokens === b.outputTokens
   );
+}
+
+function unwrapAutomationOutput(item: SessionItemView, tool: string) {
+  const payload = record(item.payload);
+  if (
+    item.kind !== 'call' ||
+    payload?.tool !== tool ||
+    !SUCCEEDED_CALL_STATUSES.has(String(payload.status).toLowerCase())
+  )
+    return undefined;
+  const receipt = record(decodeCallValue(payload.receipt ?? payload.detail));
+  const output = record(decodeCallValue(receipt?.output));
+  if (output?.isError === true) return undefined;
+  return output && typeof output.isError === 'boolean' && Object.hasOwn(output, 'value')
+    ? record(decodeCallValue(output.value))
+    : output;
+}
+
+function buildRoundLookupIndex(
+  items: readonly SessionItemView[],
+  interfaceLanguage: string
+): RoundLookupIndex {
+  const indexByItemId = new Map<string, number>();
+  const profileItemByRunId = new Map<string, SessionItemView>();
+  const runtimeByRunId = new Map<string, RunRuntimeRecord>();
+  const lastFailedToolByRunId = new Map<string, SessionItemView>();
+  const savedReadByRunId = new Map<string, SessionItemView>();
+  const childrenByParentId = new Map<string, SessionItemView[]>();
+  const runControlByRunId = new Map<string, SessionItemView>();
+  const firstPluginByProvider = new Map<string, SessionItemView>();
+  const latestOfficeDocByKey = new Map<string, { item: SessionItemView; name: string }>();
+  const latestAutomationTaskByKey = new Map<string, SessionItemView>();
+  const latestAutomationAgentByKey = new Map<string, SessionItemView>();
+  const latestAutomationResourcesBySession = new Map<string, SessionItemView>();
+  const callItems: SessionItemView[] = [];
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!;
+    if (!indexByItemId.has(item.itemId)) indexByItemId.set(item.itemId, index);
+    const payload = record(item.payload);
+    if (typeof payload?.runId === 'string') {
+      const runId = payload.runId;
+      if (item.itemId === `run:${runId}`) {
+        runControlByRunId.set(runId, item);
+      }
+      if (!profileItemByRunId.has(runId)) {
+        if (record(payload.externalActivity)) {
+          profileItemByRunId.set(runId, item);
+        } else {
+          const profile = record(payload.agentProfile);
+          if (
+            typeof profile?.agentId === 'string' &&
+            typeof profile.name === 'string' &&
+            profile.name.trim()
+          ) {
+            profileItemByRunId.set(runId, item);
+          }
+        }
+      }
+    }
+    if (item.parentItemId) {
+      const children = childrenByParentId.get(item.parentItemId);
+      if (children) children.push(item);
+      else childrenByParentId.set(item.parentItemId, [item]);
+    }
+
+    if (payload?.pluginLifecycle !== undefined || payload?.lastEventType === 'plugin.applied') {
+      const title = typeof payload.title === 'string' ? payload.title : '';
+      const name = title.replace(/^(?:载入插件|加载插件|加载)\s*/, '');
+      if (title !== name && name && !firstPluginByProvider.has(name)) {
+        firstPluginByProvider.set(name, item);
+      }
+      const lifecycle = sessionPluginLifecycleSchema.safeParse(payload.pluginLifecycle);
+      const product = lifecycle.success ? lifecycle.data.product : undefined;
+      if (product) {
+        if (product.name && !firstPluginByProvider.has(product.name)) {
+          firstPluginByProvider.set(product.name, item);
+        }
+        if (product.packageKey && !firstPluginByProvider.has(product.packageKey)) {
+          firstPluginByProvider.set(product.packageKey, item);
+        }
+      }
+    }
+
+    if (item.kind !== 'call') continue;
+    callItems.push(item);
+
+    if (typeof payload?.runId === 'string') {
+      const callRunId = payload.runId;
+      const detail =
+        record(decodeCallValue(payload.receipt)) ?? record(decodeCallValue(payload.detail));
+      if (
+        payload.kind === 'model' ||
+        detail?.kind === 'model' ||
+        payload.tool === 'model.generate'
+      ) {
+        const modelName =
+          typeof payload.modelName === 'string' && payload.modelName.trim()
+            ? payload.modelName
+            : undefined;
+        const usage = record(detail?.usage);
+        const prompt = usage?.promptTokens;
+        const completion = usage?.completionTokens;
+        const input =
+          typeof prompt === 'number' && Number.isFinite(prompt) && prompt >= 0 ? prompt : undefined;
+        const output =
+          typeof completion === 'number' && Number.isFinite(completion) && completion >= 0
+            ? completion
+            : undefined;
+        if (modelName !== undefined || input !== undefined || output !== undefined) {
+          const existing = runtimeByRunId.get(callRunId);
+          if (existing) {
+            if (modelName !== undefined) {
+              existing.modelName = modelName;
+              existing.modelOrder = index;
+            }
+            if (input !== undefined) existing.inputTokens = (existing.inputTokens ?? 0) + input;
+            if (output !== undefined) existing.outputTokens = (existing.outputTokens ?? 0) + output;
+          } else {
+            runtimeByRunId.set(callRunId, {
+              ...(modelName !== undefined ? { modelName, modelOrder: index } : { modelOrder: -1 }),
+              ...(input !== undefined ? { inputTokens: input } : {}),
+              ...(output !== undefined ? { outputTokens: output } : {})
+            });
+          }
+        }
+      }
+      const callView = presentCall(item.payload);
+      if (callView.category !== 'model' && callView.status === 'failed')
+        lastFailedToolByRunId.set(callRunId, item);
+      if (
+        callView.identity === 'browser.read' &&
+        callView.status === 'succeeded' &&
+        typeof record(callView.output)?.text === 'string' &&
+        !!record(callView.output)?.text &&
+        !!payload.callId
+      ) {
+        savedReadByRunId.set(callRunId, item);
+      }
+    }
+
+    const statusLower = String(payload?.status).toLowerCase();
+    if (!SUCCEEDED_CALL_STATUSES.has(statusLower)) continue;
+
+    const officeReceipt = officeCallReceipt(payload);
+    if (officeReceipt) {
+      const output = record(officeReceipt.output);
+      const name = officeFileName(output);
+      if (typeof output?.documentId === 'string' && name) {
+        latestOfficeDocByKey.set(`${item.sessionId}\0${output.documentId}`, { item, name });
+      }
+    }
+
+    const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+    if (tool && AUTOMATION_TASK_LOOKUP_TOOLS.has(tool)) {
+      const output = unwrapAutomationOutput(item, tool);
+      if (output) {
+        const candidates = [output.task, ...(Array.isArray(output.tasks) ? output.tasks : [])];
+        for (const candidate of candidates) {
+          const task = record(candidate);
+          if (
+            typeof task?.id === 'string' &&
+            typeof task.definitionDigest === 'string' &&
+            typeof task.name === 'string' &&
+            task.name.trim()
+          ) {
+            latestAutomationTaskByKey.set(
+              `${item.sessionId}\0${task.id}\0${task.definitionDigest}`,
+              item
+            );
+          }
+        }
+      }
+    }
+
+    if (tool === 'automation.catalog') {
+      const output = unwrapAutomationOutput(item, 'automation.catalog');
+      if (Array.isArray(output?.agents)) {
+        for (const entry of output.agents) {
+          const agent = record(entry);
+          if (
+            typeof agent?.agentId === 'string' &&
+            typeof agent.name === 'string' &&
+            agent.name.trim()
+          ) {
+            latestAutomationAgentByKey.set(`${item.sessionId}\0${agent.agentId}`, item);
+          }
+        }
+      }
+      if (Array.isArray(output?.resources)) {
+        latestAutomationResourcesBySession.set(item.sessionId, item);
+      }
+    }
+  }
+
+  const callLookupRefsByItemId = new Map<string, readonly SessionItemView[]>();
+  const hasAutomationOrPluginOrOffice =
+    firstPluginByProvider.size > 0 ||
+    latestOfficeDocByKey.size > 0 ||
+    latestAutomationTaskByKey.size > 0 ||
+    latestAutomationAgentByKey.size > 0 ||
+    latestAutomationResourcesBySession.size > 0;
+
+  if (hasAutomationOrPluginOrOffice) {
+    for (const item of callItems) {
+      const payload = record(item.payload);
+      const refs: SessionItemView[] = [];
+      const seenRef = new Set<string>();
+      const pushRef = (candidate: SessionItemView | undefined) => {
+        if (!candidate || candidate === item || seenRef.has(candidate.itemId)) return;
+        seenRef.add(candidate.itemId);
+        refs.push(candidate);
+      };
+
+      const office = officeCallReceipt(payload);
+      if (office && latestOfficeDocByKey.size > 0) {
+        const params = record(decodeCallValue(office.parameters.arguments)) ?? office.parameters;
+        const documentId = params.documentId;
+        if (typeof documentId === 'string') {
+          pushRef(latestOfficeDocByKey.get(`${item.sessionId}\0${documentId}`)?.item);
+        }
+      }
+
+      if (
+        firstPluginByProvider.size > 0 &&
+        (payload?.toolDisplay !== undefined || payload?.activity !== undefined)
+      ) {
+        const provider = presentCall(item.payload, interfaceLanguage).provider;
+        if (provider) pushRef(firstPluginByProvider.get(provider));
+      }
+
+      const tool = typeof payload?.tool === 'string' ? payload.tool : undefined;
+      if (
+        tool &&
+        (tool === 'automation.create' || AUTOMATION_MUTATING_TASK_TOOLS.has(tool)) &&
+        (approvalResultStatus(item.payload) !== null || hasPendingApproval(item.payload))
+      ) {
+        const viewInput = record(presentCall(item.payload, interfaceLanguage).input);
+        if (AUTOMATION_MUTATING_TASK_TOOLS.has(tool) && viewInput) {
+          if (
+            typeof viewInput.taskId === 'string' &&
+            typeof viewInput.expectedDefinitionDigest === 'string'
+          ) {
+            pushRef(
+              latestAutomationTaskByKey.get(
+                `${item.sessionId}\0${viewInput.taskId}\0${viewInput.expectedDefinitionDigest}`
+              )
+            );
+          }
+          if (tool === 'automation.update') {
+            const changes = record(viewInput.changes);
+            if (typeof changes?.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${changes.agentId}`));
+            }
+            if (Array.isArray(changes?.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        } else if (tool === 'automation.create') {
+          const task = record(viewInput?.task);
+          if (task) {
+            if (typeof task.agentId === 'string') {
+              pushRef(latestAutomationAgentByKey.get(`${item.sessionId}\0${task.agentId}`));
+            }
+            if (Array.isArray(task.resources)) {
+              pushRef(latestAutomationResourcesBySession.get(item.sessionId));
+            }
+          }
+        }
+      }
+
+      if (refs.length > 0) callLookupRefsByItemId.set(item.itemId, refs);
+    }
+  }
+
+  return {
+    officeName(sessionId, documentId) {
+      return latestOfficeDocByKey.get(`${sessionId}\0${documentId}`)?.name;
+    },
+    indexByItemId,
+    profileItemByRunId,
+    runtimeByRunId,
+    savedReadByRunId,
+    lastFailedToolByRunId,
+    childrenByParentId,
+    runControlByRunId,
+    callLookupRefsByItemId
+  };
 }
 
 interface TimelineRoundData {
   key: string;
   head?: SessionItemView;
   entries: PresentationEntry[];
-}
-
-function roundIsLive(
-  round: TimelineRoundData,
-  awaitingTurn: TurnEntry | undefined,
-  isLastRound: boolean,
-  facts: PreviewTargetFacts
-): boolean {
-  if (isLastRound && awaitingTurn) return true;
-  if (facts.hasAny && round.head && facts.anchors.has(round.head.itemId)) return true;
-  return round.entries.some((entry) => entryTouchesPreview(entry, facts));
 }
 
 function renderBranchButton(params: {
@@ -1407,7 +1827,7 @@ function renderUserActions(params: {
 function renderTurnActions(params: {
   turn: TurnEntry;
   presentation: 'full' | 'assistant' | 'member';
-  items: readonly SessionItemView[];
+  runtime?: TurnRuntimeSummary | undefined;
   state: SessionViewState;
   onBranch?: ((from: BranchFrom) => void) | undefined;
   draft: boolean;
@@ -1415,12 +1835,25 @@ function renderTurnActions(params: {
   branching?: string | undefined;
   restoring?: number | undefined;
 }): ReactNode {
-  const { turn, presentation, items, state, onBranch, draft, remoteSession, branching, restoring } =
-    params;
+  const {
+    turn,
+    presentation,
+    runtime,
+    state,
+    onBranch,
+    draft,
+    remoteSession,
+    branching,
+    restoring
+  } = params;
   if (presentation === 'assistant') return null;
-  const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
+  const reply = turn.answer?.kind === 'item' ? turn.answer.item : undefined;
+  const answer = reply && payloadOf(reply);
+  // A partial page can display the settlement until the reply is loaded.
+  const feedbackItemId =
+    (reply?.process?.kind === 'run' && reply.process.resultItemId) || reply?.itemId;
   const text = answer?.text ?? answer?.summary;
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+  const { modelName, inputTokens, outputTokens } = runtime ?? {};
   const hasUsage = inputTokens !== undefined || outputTokens !== undefined;
   const usage = hasUsage ? (
     <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
@@ -1436,16 +1869,12 @@ function renderTurnActions(params: {
       tabIndex={text ? undefined : 0}
     >
       {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
-      {presentation !== 'member' &&
-      !remoteSession &&
-      text &&
-      !draft &&
-      turn.answer?.kind === 'item' ? (
+      {presentation !== 'member' && !remoteSession && text && !draft && reply && feedbackItemId ? (
         <ReplyFeedback
-          key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
-          sessionId={turn.answer.item.sessionId}
-          itemId={turn.answer.item.itemId}
-          completedRunId={completedReplyRun(state, turn.answer.item)}
+          key={`${reply.sessionId}:${feedbackItemId}`}
+          sessionId={reply.sessionId}
+          itemId={feedbackItemId}
+          completedRunId={completedReplyRun(state, reply)}
         />
       ) : null}
       {canBranch
@@ -1469,6 +1898,7 @@ function renderTurnActions(params: {
 }
 
 interface SessionRoundRowProps {
+  officeName: RoundLookupIndex['officeName'] | undefined;
   round: TimelineRoundData;
   sessionKey: string;
   showPin: boolean;
@@ -1478,24 +1908,23 @@ interface SessionRoundRowProps {
   items: readonly SessionItemView[];
   receivedPreviews: Record<string, string>;
   toolPreviews: ReadonlySet<string>;
-  conversationById: ReadonlyMap<
-    string,
-    ReturnType<typeof assembleSessionConversation>['nodes'][number]
-  >;
-  pluginsByItemId: ReadonlyMap<string, ReturnType<typeof sessionPluginRows>[number]>;
-  failureCards: { kinds: ReadonlyMap<string, ReplyFailureKind>; runs: ReadonlySet<string> };
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
   memberRequests: ReadonlyMap<string, SessionItemView>;
   deliveredFilesByRun: ReadonlyMap<string, string[]>;
   savedPages: ReadonlyMap<string, string>;
   parallel: ReadonlySet<string>;
-  memberRowsByKey: ReadonlyMap<string, ReturnType<typeof memberActivityRows>[number]>;
-  collaborationMembers?: readonly SessionAgentMember[] | undefined;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  hasCollaboration: boolean;
   collaborationOnOpen?: ((key: string, name: string) => void) | undefined;
-  connectionRequests: readonly ConnectionInteractionView[];
   backgroundRunIds: readonly string[];
-  processDefinitions?: readonly ConversationDefinition[] | undefined;
+  usageByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  runtimeByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  mainRunRuntime: TurnRuntimeSummary | undefined;
   presentation: 'full' | 'assistant' | 'member';
   hoistLivePlan: boolean;
+  runningTurnKey?: string | undefined;
   agentProfile?: { name: string; avatarUrl?: string } | undefined;
   callExtensions?: boolean | undefined;
   openBrowserResource?: ((resourceId: string) => Promise<void>) | undefined;
@@ -1507,6 +1936,8 @@ interface SessionRoundRowProps {
   branching?: string | undefined;
   restoring?: number | undefined;
   restoreDisabled?: boolean | undefined;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+  renderApprovalInteraction?: ((approvals: readonly ApprovalRequest[]) => ReactNode) | undefined;
   renderInteraction?: ((itemId: string) => ReactNode) | undefined;
   onLoadOlder?: (() => Promise<void>) | undefined;
   onSurfaceApplied: () => void;
@@ -1575,6 +2006,7 @@ function sameTimelineEntry(a: TimelineEntry, b: TimelineEntry): boolean {
         a.item.itemId === b.item.itemId &&
         a.item.revision === b.item.revision &&
         a.item.kind === b.item.kind &&
+        a.item.process?.runId === b.item.process?.runId &&
         record(a.item.payload)?.timelineAt === record(b.item.payload)?.timelineAt
       );
     return false;
@@ -1589,6 +2021,17 @@ function sameTimelineEntryArray(a: readonly TimelineEntry[], b: readonly Timelin
   return true;
 }
 
+function sameProjectFiles(a: TurnEntry['projectFiles'], b: TurnEntry['projectFiles']): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((file, index) => {
+    const other = b[index]!;
+    return (
+      file.path === other.path && file.version === other.version && file.digest === other.digest
+    );
+  });
+}
+
 function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
@@ -1600,6 +2043,7 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.foregroundContinuation === b.foregroundContinuation &&
     a.running === b.running &&
     a.startedAt === b.startedAt &&
+    a.runStartedAt === b.runStartedAt &&
     a.inputSeq === b.inputSeq &&
     a.throughInputSeq === b.throughInputSeq &&
     sameStringArray(a.runIds ?? [], b.runIds ?? []) &&
@@ -1609,8 +2053,13 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     sameTimelineEntryArray(a.inline, b.inline) &&
     sameTimelineEntryArray(a.surfaces, b.surfaces) &&
     sameTimelineEntryArray(a.files, b.files) &&
+    sameProjectFiles(a.projectFiles, b.projectFiles) &&
     sameTimelineEntryArray(a.notices, b.notices) &&
-    a.incomplete === b.incomplete &&
+    (a.incomplete === b.incomplete ||
+      (!!a.incomplete &&
+        !!b.incomplete &&
+        a.incomplete.notice === b.incomplete.notice &&
+        sameTimelineEntryArray(a.incomplete.steps, b.incomplete.steps))) &&
     a.process?.key === b.process?.key &&
     a.process?.settled === b.process?.settled &&
     a.process?.running === b.process?.running &&
@@ -1619,6 +2068,11 @@ function samePresentationEntry(a: PresentationEntry, b: PresentationEntry): bool
     a.process?.observation === b.process?.observation &&
     a.process?.duration === b.process?.duration &&
     a.process?.currentRunId === b.process?.currentRunId &&
+    sameMapEntries(
+      a.process?.runStates ?? EMPTY_RUN_STATES,
+      b.process?.runStates ?? EMPTY_RUN_STATES,
+      Object.is
+    ) &&
     sameTimelineEntryArray(a.process?.entries ?? [], b.process?.entries ?? [])
   );
 }
@@ -1633,6 +2087,493 @@ function sameTimelineRound(a: TimelineRoundData, b: TimelineRoundData): boolean 
 
 const EMPTY_RECEIVED_PREVIEWS: Record<string, string> = {};
 
+function sameItemArray(
+  a: readonly SessionItemView[] | undefined,
+  b: readonly SessionItemView[] | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function sameConversationNode(
+  a: ConversationNode | undefined,
+  b: ConversationNode | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.key === b.key &&
+    a.item === b.item &&
+    a.transient === b.transient &&
+    a.eventId === b.eventId &&
+    a.eventSeq === b.eventSeq &&
+    a.projectionError === b.projectionError &&
+    a.process.kind === b.process.kind &&
+    a.process.title === b.process.title &&
+    a.process.summary === b.process.summary &&
+    a.process.status === b.process.status &&
+    a.process.outcome === b.process.outcome &&
+    a.process.nextStep === b.process.nextStep &&
+    a.process.endedAt === b.process.endedAt
+  );
+}
+
+function samePluginRow(a: SessionPluginRow | undefined, b: SessionPluginRow | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aDeps = a.lifecycle?.dependencies;
+  const bDeps = b.lifecycle?.dependencies;
+  if ((aDeps?.length ?? 0) !== (bDeps?.length ?? 0)) return false;
+  if (aDeps && bDeps) {
+    for (let i = 0; i < aDeps.length; i++) {
+      if (aDeps[i]!.name !== bDeps[i]!.name || aDeps[i]!.satisfied !== bDeps[i]!.satisfied)
+        return false;
+    }
+  }
+  return (
+    a.itemId === b.itemId &&
+    a.runId === b.runId &&
+    a.name === b.name &&
+    a.standing === b.standing &&
+    a.phase === b.phase &&
+    a.error === b.error &&
+    a.onDemand === b.onDemand &&
+    a.calls === b.calls &&
+    a.lifecycle?.state === b.lifecycle?.state &&
+    a.lifecycle?.phase === b.lifecycle?.phase &&
+    a.lifecycle?.error === b.lifecycle?.error &&
+    a.lifecycle?.pluginId === b.lifecycle?.pluginId &&
+    a.lifecycle?.installationId === b.lifecycle?.installationId &&
+    a.lifecycle?.packageVersion === b.lifecycle?.packageVersion &&
+    a.lifecycle?.effects.capabilities === b.lifecycle?.effects.capabilities &&
+    sameStringArray(a.lifecycle?.effects.provided ?? [], b.lifecycle?.effects.provided ?? []) &&
+    a.product?.packageKey === b.product?.packageKey &&
+    a.product?.name === b.product?.name &&
+    a.product?.publisher === b.product?.publisher &&
+    a.product?.icon === b.product?.icon
+  );
+}
+
+function sameMemberActivityRow(
+  a: MemberActivityRow | undefined,
+  b: MemberActivityRow | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.key === b.key &&
+    a.name === b.name &&
+    a.source === b.source &&
+    a.task === b.task &&
+    a.status === b.status &&
+    a.startedAt === b.startedAt &&
+    a.endedAt === b.endedAt
+  );
+}
+
+function sameMapEntries<K, V>(
+  a: ReadonlyMap<K, V>,
+  b: ReadonlyMap<K, V>,
+  equal: (left: V, right: V) => boolean
+): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) {
+    if (!b.has(key) || !equal(value, b.get(key)!)) return false;
+  }
+  return true;
+}
+
+function sameSetEntries<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const value of a) {
+    if (!b.has(value)) return false;
+  }
+  return true;
+}
+
+function sameRecordEntries<T>(
+  a: Readonly<Record<string, T>>,
+  b: Readonly<Record<string, T>>
+): boolean {
+  if (a === b) return true;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.hasOwn(b, key) || a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
+function sameApprovalRequestList(
+  a: readonly ApprovalRequest[],
+  b: readonly ApprovalRequest[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (left === right) continue;
+    if (
+      left.itemId !== right.itemId ||
+      left.runId !== right.runId ||
+      left.callId !== right.callId ||
+      left.requestDigest !== right.requestDigest ||
+      left.action !== right.action ||
+      left.unavailable !== right.unavailable ||
+      left.executor !== right.executor ||
+      left.target !== right.target ||
+      left.category !== right.category ||
+      left.mode !== right.mode ||
+      left.reason !== right.reason ||
+      !sameStringArray(left.changes, right.changes) ||
+      left.fileChange?.before !== right.fileChange?.before ||
+      left.fileChange?.after !== right.fileChange?.after ||
+      left.fileContent !== right.fileContent ||
+      left.contentLabel !== right.contentLabel ||
+      left.more !== right.more
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+interface RoundSlice {
+  isLive: boolean;
+  items: readonly SessionItemView[];
+  state: SessionViewState;
+  receivedPreviews: Record<string, string>;
+  toolPreviews: ReadonlySet<string>;
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
+  deliveredFilesByRun: ReadonlyMap<string, string[]>;
+  savedPages: ReadonlyMap<string, string>;
+  parallel: ReadonlySet<string>;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  backgroundRunIds: readonly string[];
+  usageByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  runtimeByTurnKey: ReadonlyMap<string, TurnRuntimeSummary>;
+  mainRunRuntime: TurnRuntimeSummary | undefined;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+}
+
+function buildRoundSlice(params: {
+  round: TimelineRoundData;
+  awaitingTurn: TurnEntry | undefined;
+  roundLookup: RoundLookupIndex;
+  settledStateBase: SessionViewState;
+  mainRunId: string | null | undefined;
+  stateItems: SessionViewState['items'];
+  statePreviews: SessionViewState['previews'];
+  receivedPreviews: Record<string, string>;
+  toolPreviews: ReadonlySet<string>;
+  conversationById: ReadonlyMap<string, ConversationNode>;
+  pluginsByItemId: ReadonlyMap<string, SessionPluginRow>;
+  failureCards: RoundFailureCards;
+  memberRequests: ReadonlyMap<string, SessionItemView>;
+  deliveredFilesByRun: ReadonlyMap<string, string[]>;
+  savedPages: ReadonlyMap<string, string>;
+  parallel: ReadonlySet<string>;
+  memberRowsByKey: ReadonlyMap<string, MemberActivityRow>;
+  backgroundRuns: ReadonlySet<string>;
+  approvalsByItemId: ReadonlyMap<string, readonly ApprovalRequest[]>;
+}): RoundSlice {
+  const {
+    round,
+    awaitingTurn,
+    roundLookup,
+    settledStateBase,
+    mainRunId,
+    stateItems,
+    statePreviews,
+    receivedPreviews,
+    toolPreviews,
+    conversationById,
+    pluginsByItemId,
+    failureCards,
+    memberRequests,
+    deliveredFilesByRun,
+    savedPages,
+    parallel,
+    memberRowsByKey,
+    backgroundRuns,
+    approvalsByItemId
+  } = params;
+
+  const roundItemsById = new Map<string, SessionItemView>();
+  const descendantQueue: string[] = [];
+  const runIds = new Set<string>();
+  const recoveryRunIds = new Set<string>();
+  const toolRecoveryRunIds = new Set<string>();
+  const contributionRunIds = new Set<string>();
+  const savedPageKeys = new Set<string>();
+  const memberArrivalKeys = new Set<string>();
+  const callIds = new Set<string>();
+  const previewIds = new Set<string>();
+  const interactionItemIds = new Set<string>();
+
+  const collectItem = (item: SessionItemView, enqueueDescendants: boolean) => {
+    if (!roundItemsById.has(item.itemId)) {
+      roundItemsById.set(item.itemId, item);
+      if (enqueueDescendants) descendantQueue.push(item.itemId);
+    }
+    const payload = payloadOf(item);
+    if (typeof payload.runId === 'string') {
+      runIds.add(payload.runId);
+      if (isToolRecoveryExhausted(payload)) toolRecoveryRunIds.add(payload.runId);
+      if (payload.failure?.code === 'recovery_unavailable') {
+        recoveryRunIds.add(payload.runId);
+      }
+    }
+    if (typeof item.process?.runId === 'string') runIds.add(item.process.runId);
+    if (item.contribution?.runId) {
+      runIds.add(item.contribution.runId);
+      contributionRunIds.add(item.contribution.runId);
+    }
+    if (item.kind === 'agent_message' && payload.callId) {
+      savedPageKeys.add(JSON.stringify([payload.runId, payload.callId]));
+    }
+    if (item.kind === 'call') {
+      callIds.add(item.itemId);
+      interactionItemIds.add(item.itemId);
+    }
+    if (item.kind === 'question') {
+      interactionItemIds.add(item.itemId);
+    }
+  };
+
+  const visitTimelineEntry = (entry: TimelineEntry) => {
+    if (entry.kind === 'preview') {
+      previewIds.add(entry.itemId);
+      if (entry.runId) {
+        runIds.add(entry.runId);
+      }
+      return;
+    }
+    if (entry.kind !== 'item') return;
+    if (entry.memberArrival) {
+      memberArrivalKeys.add(entry.memberArrival);
+      return;
+    }
+    collectItem(entry.item, true);
+  };
+
+  if (round.head) collectItem(round.head, true);
+  if (awaitingTurn) {
+    for (const runId of awaitingTurn.runIds ?? []) {
+      runIds.add(runId);
+    }
+  }
+  for (const entry of round.entries) {
+    if (entry.kind !== 'turn') {
+      visitTimelineEntry(entry);
+      continue;
+    }
+    for (const runId of entry.runIds ?? []) {
+      runIds.add(runId);
+    }
+    if (entry.answer) visitTimelineEntry(entry.answer);
+    if (entry.plan) visitTimelineEntry(entry.plan);
+    for (const step of entry.inline) visitTimelineEntry(step);
+    for (const step of entry.process?.entries ?? []) visitTimelineEntry(step);
+    for (const step of entry.incomplete?.steps ?? []) visitTimelineEntry(step);
+    for (const step of entry.surfaces) visitTimelineEntry(step);
+    for (const step of entry.files) visitTimelineEntry(step);
+    for (const step of entry.notices) visitTimelineEntry(step);
+  }
+
+  // Presentation has already placed each preview in its owning turn, including steers sharing a run.
+  const isLive =
+    !!awaitingTurn ||
+    previewIds.size > 0 ||
+    round.entries.some((entry) => entry.kind === 'turn' && entry.running);
+
+  for (let i = 0; i < descendantQueue.length; i++) {
+    const parentId = descendantQueue[i]!;
+    for (const child of roundLookup.childrenByParentId.get(parentId) ?? []) {
+      collectItem(child, true);
+    }
+  }
+
+  // Snapshot round-local item IDs before merging cross-round lookup references.
+  const ownItemIds = [...roundItemsById.keys()];
+  const scopedConversation = new Map<string, ConversationNode>();
+  const scopedPlugins = new Map<string, SessionPluginRow>();
+  const scopedRetained = new Set<string>();
+  const scopedTaskReports = new Map<string, 'delivered' | 'missing'>();
+  for (const itemId of ownItemIds) {
+    const node = conversationById.get(itemId);
+    if (node) scopedConversation.set(itemId, node);
+    const plugin = pluginsByItemId.get(itemId);
+    if (plugin) scopedPlugins.set(itemId, plugin);
+    if (failureCards.retained.has(itemId)) scopedRetained.add(itemId);
+    const taskReport = failureCards.taskReports.get(itemId);
+    if (taskReport) scopedTaskReports.set(itemId, taskReport);
+  }
+
+  const addLookupRef = (ref: SessionItemView | undefined) => {
+    if (ref && !roundItemsById.has(ref.itemId)) roundItemsById.set(ref.itemId, ref);
+  };
+  for (const callId of callIds) {
+    for (const ref of roundLookup.callLookupRefsByItemId.get(callId) ?? []) {
+      addLookupRef(ref);
+    }
+  }
+  for (const runId of runIds) {
+    addLookupRef(roundLookup.profileItemByRunId.get(runId));
+  }
+  for (const runId of toolRecoveryRunIds) {
+    addLookupRef(roundLookup.lastFailedToolByRunId.get(runId));
+  }
+  for (const runId of recoveryRunIds) {
+    addLookupRef(roundLookup.savedReadByRunId.get(runId));
+  }
+
+  const usageByTurnKey = new Map<string, TurnRuntimeSummary>();
+  const scopedRuntimeByTurnKey = new Map<string, TurnRuntimeSummary>();
+  for (const entry of round.entries) {
+    if (entry.kind !== 'turn' || !entry.runIds?.length) continue;
+    const usage = summarizeTurnRuntime(roundLookup.runtimeByRunId, entry.usageRunIds ?? []);
+    if (usage) usageByTurnKey.set(entry.key, usage);
+    if (!entry.running) continue;
+    const summary = summarizeTurnRuntime(roundLookup.runtimeByRunId, entry.runIds);
+    if (summary) scopedRuntimeByTurnKey.set(entry.key, summary);
+  }
+  if (awaitingTurn?.runIds?.length) {
+    const summary = summarizeTurnRuntime(roundLookup.runtimeByRunId, awaitingTurn.runIds);
+    if (summary) scopedRuntimeByTurnKey.set(awaitingTurn.key, summary);
+  }
+  const mainRunRuntime =
+    isLive && mainRunId ? summarizeTurnRuntime(roundLookup.runtimeByRunId, [mainRunId]) : undefined;
+
+  const roundControlItems: Record<string, SessionItemView> = {};
+  for (const runId of runIds) {
+    const runItemId = `run:${runId}`;
+    const runItem = stateItems[runItemId] ?? roundLookup.runControlByRunId.get(runId);
+    if (runItem) roundControlItems[runItemId] = runItem;
+  }
+
+  let scopedPreviews: SessionViewState['previews'] = EMPTY_SETTLED_STATE_BASE.previews;
+  let scopedReceivedPreviews: Record<string, string> = EMPTY_RECEIVED_PREVIEWS;
+  let scopedToolPreviews: ReadonlySet<string> = EMPTY_TOOL_PREVIEWS;
+  if (previewIds.size) {
+    const previewMap: Record<string, SessionViewState['previews'][string]> = {};
+    const receivedMap: Record<string, string> = {};
+    const toolIds = new Set<string>();
+    for (const id of previewIds) {
+      const preview = statePreviews[id];
+      if (!preview) continue;
+      previewMap[id] = preview;
+      if (preview.anchorItemId && stateItems[preview.anchorItemId]) {
+        roundControlItems[preview.anchorItemId] = stateItems[preview.anchorItemId]!;
+      }
+      for (const kind of ['text', 'reasoning_summary', 'tool'] as const) {
+        const key = `${id}:${kind}`;
+        if (key in receivedPreviews) receivedMap[key] = receivedPreviews[key]!;
+      }
+      if (toolPreviews.has(id)) toolIds.add(id);
+    }
+    if (Object.keys(previewMap).length > 0) {
+      scopedPreviews = previewMap;
+      scopedReceivedPreviews = receivedMap;
+    }
+    if (toolIds.size > 0) {
+      scopedToolPreviews = toolIds;
+    }
+  }
+
+  const slicedItems = [...roundItemsById.values()].sort(
+    (a, b) =>
+      (roundLookup.indexByItemId.get(a.itemId) ?? Number.MAX_SAFE_INTEGER) -
+      (roundLookup.indexByItemId.get(b.itemId) ?? Number.MAX_SAFE_INTEGER)
+  );
+
+  const scopedFailureRuns = new Set<string>();
+  const scopedDeliveredFiles = new Map<string, string[]>();
+  for (const runId of runIds) {
+    if (failureCards.runs.has(runId)) scopedFailureRuns.add(runId);
+    const files = deliveredFilesByRun.get(runId);
+    if (files) scopedDeliveredFiles.set(runId, files);
+  }
+
+  const scopedMemberRequests = new Map<string, SessionItemView>();
+  for (const runId of contributionRunIds) {
+    const request = memberRequests.get(runId);
+    if (request) scopedMemberRequests.set(runId, request);
+  }
+
+  const scopedSavedPages = new Map<string, string>();
+  for (const key of savedPageKeys) {
+    const label = savedPages.get(key);
+    if (label !== undefined) scopedSavedPages.set(key, label);
+  }
+
+  const scopedParallel = new Set<string>();
+  for (const callId of callIds) {
+    if (parallel.has(callId)) scopedParallel.add(callId);
+  }
+
+  const scopedMemberRows = new Map<string, MemberActivityRow>();
+  for (const key of memberArrivalKeys) {
+    const row = memberRowsByKey.get(key);
+    if (row) scopedMemberRows.set(key, row);
+  }
+
+  const scopedApprovals = new Map<string, readonly ApprovalRequest[]>();
+  for (const itemId of interactionItemIds) {
+    const list = approvalsByItemId.get(itemId);
+    if (list?.length) scopedApprovals.set(itemId, list);
+  }
+
+  const scopedBackgroundRuns = [...runIds].filter((runId) => backgroundRuns.has(runId));
+
+  const sliceSession =
+    isLive && settledStateBase.session && mainRunId !== undefined
+      ? { ...settledStateBase.session, mainRunId }
+      : settledStateBase.session;
+
+  return {
+    isLive,
+    items: slicedItems,
+    state: {
+      ...settledStateBase,
+      session: sliceSession,
+      previews: scopedPreviews,
+      items: roundControlItems
+    },
+    receivedPreviews: scopedReceivedPreviews,
+    toolPreviews: scopedToolPreviews,
+    conversationById: scopedConversation.size ? scopedConversation : EMPTY_CONVERSATION_BY_ID,
+    pluginsByItemId: scopedPlugins.size ? scopedPlugins : EMPTY_PLUGINS_BY_ITEM_ID,
+    failureCards:
+      scopedRetained.size || scopedFailureRuns.size || scopedTaskReports.size
+        ? { retained: scopedRetained, runs: scopedFailureRuns, taskReports: scopedTaskReports }
+        : EMPTY_FAILURE_CARDS,
+    memberRequests: scopedMemberRequests.size ? scopedMemberRequests : EMPTY_ITEM_MAP,
+    deliveredFilesByRun: scopedDeliveredFiles.size
+      ? scopedDeliveredFiles
+      : EMPTY_DELIVERED_FILES_BY_RUN,
+    savedPages: scopedSavedPages.size ? scopedSavedPages : EMPTY_SAVED_PAGES,
+    parallel: scopedParallel.size ? scopedParallel : EMPTY_PARALLEL,
+    memberRowsByKey: scopedMemberRows.size ? scopedMemberRows : EMPTY_MEMBER_ROWS,
+    backgroundRunIds: scopedBackgroundRuns.length ? scopedBackgroundRuns : EMPTY_BACKGROUND_RUN_IDS,
+    usageByTurnKey: usageByTurnKey.size ? usageByTurnKey : EMPTY_RUNTIME_BY_TURN_KEY,
+    runtimeByTurnKey: scopedRuntimeByTurnKey.size
+      ? scopedRuntimeByTurnKey
+      : EMPTY_RUNTIME_BY_TURN_KEY,
+    mainRunRuntime,
+    approvalsByItemId: scopedApprovals.size ? scopedApprovals : EMPTY_APPROVALS_BY_ITEM_ID
+  };
+}
+
 function areSessionRoundPropsEqual(
   prev: SessionRoundRowProps,
   next: SessionRoundRowProps
@@ -1640,28 +2581,43 @@ function areSessionRoundPropsEqual(
   if (prev.isLive || next.isLive) return false;
   return (
     sameTimelineRound(prev.round, next.round) &&
+    prev.officeName === next.officeName &&
     prev.sessionKey === next.sessionKey &&
     prev.showPin === next.showPin &&
     prev.awaitingTurn === next.awaitingTurn &&
-    prev.items === next.items &&
-    prev.state.inputs === next.state.inputs &&
-    prev.state.liveRun === next.state.liveRun &&
-    prev.state.conversationEvents === next.state.conversationEvents &&
-    prev.state.session === next.state.session &&
-    prev.state.policyRevision === next.state.policyRevision &&
     prev.state.status === next.state.status &&
     prev.state.connection === next.state.connection &&
-    sameConnectionRequests(prev.connectionRequests, next.connectionRequests) &&
-    prev.collaborationMembers === next.collaborationMembers &&
+    prev.state.policyRevision === next.state.policyRevision &&
+    prev.state.session?.id === next.state.session?.id &&
+    prev.state.session?.projectId === next.state.session?.projectId &&
+    Boolean(prev.state.session?.forkOrigin) === Boolean(next.state.session?.forkOrigin) &&
+    prev.state.session?.stopEpoch === next.state.session?.stopEpoch &&
+    sameRecordEntries(prev.state.items, next.state.items) &&
+    sameItemArray(prev.items, next.items) &&
+    sameMapEntries(prev.conversationById, next.conversationById, sameConversationNode) &&
+    sameMapEntries(prev.pluginsByItemId, next.pluginsByItemId, samePluginRow) &&
+    sameSetEntries(prev.failureCards.retained, next.failureCards.retained) &&
+    sameMapEntries(prev.failureCards.taskReports, next.failureCards.taskReports, Object.is) &&
+    sameSetEntries(prev.failureCards.runs, next.failureCards.runs) &&
+    sameMapEntries(prev.memberRequests, next.memberRequests, Object.is) &&
+    sameMapEntries(prev.deliveredFilesByRun, next.deliveredFilesByRun, sameStringArray) &&
+    sameMapEntries(prev.savedPages, next.savedPages, Object.is) &&
+    sameSetEntries(prev.parallel, next.parallel) &&
+    sameMapEntries(prev.memberRowsByKey, next.memberRowsByKey, sameMemberActivityRow) &&
+    prev.hasCollaboration === next.hasCollaboration &&
     prev.collaborationOnOpen === next.collaborationOnOpen &&
     sameStringArray(prev.backgroundRunIds, next.backgroundRunIds) &&
-    prev.memberRowsByKey === next.memberRowsByKey &&
-    sameProcessDefinitions(prev.processDefinitions, next.processDefinitions) &&
+    sameMapEntries(prev.usageByTurnKey, next.usageByTurnKey, sameTurnRuntimeSummary) &&
+    sameMapEntries(prev.runtimeByTurnKey, next.runtimeByTurnKey, sameTurnRuntimeSummary) &&
+    sameTurnRuntimeSummary(prev.mainRunRuntime, next.mainRunRuntime) &&
+    sameMapEntries(prev.approvalsByItemId, next.approvalsByItemId, sameApprovalRequestList) &&
+    prev.renderApprovalInteraction === next.renderApprovalInteraction &&
     prev.branching === next.branching &&
     prev.restoring === next.restoring &&
     prev.restoreDisabled === next.restoreDisabled &&
     prev.presentation === next.presentation &&
     prev.hoistLivePlan === next.hoistLivePlan &&
+    prev.runningTurnKey === next.runningTurnKey &&
     prev.agentProfile?.name === next.agentProfile?.name &&
     prev.agentProfile?.avatarUrl === next.agentProfile?.avatarUrl &&
     prev.callExtensions === next.callExtensions &&
@@ -1698,11 +2654,15 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     savedPages,
     parallel,
     memberRowsByKey,
-    collaborationMembers,
+    hasCollaboration,
     collaborationOnOpen,
     backgroundRunIds,
+    usageByTurnKey,
+    runtimeByTurnKey,
+    mainRunRuntime,
     presentation,
     hoistLivePlan,
+    runningTurnKey,
     agentProfile,
     callExtensions,
     openBrowserResource,
@@ -1713,6 +2673,8 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     branching,
     restoring,
     restoreDisabled,
+    approvalsByItemId,
+    renderApprovalInteraction,
     renderInteraction,
     onLoadOlder,
     onSurfaceApplied,
@@ -1722,9 +2684,21 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     onRestore
   } = props;
 
-  const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
+  const effectiveRenderInteraction =
+    renderInteraction ??
+    (renderApprovalInteraction
+      ? (itemId: string) => {
+          const list = approvalsByItemId.get(itemId);
+          return list?.length ? renderApprovalInteraction(list) : null;
+        }
+      : undefined);
+
+  const renderEntry = (
+    entry: PresentationEntry,
+    projectFileAction?: ProjectFileAction
+  ): JSX.Element | null => {
     if (entry.kind === 'item') {
-      if (entry.memberArrival && collaborationMembers && collaborationOnOpen) {
+      if (entry.memberArrival && hasCollaboration && collaborationOnOpen) {
         const row = memberRowsByKey.get(entry.memberArrival);
         return row ? (
           <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaborationOnOpen} />
@@ -1740,12 +2714,14 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
       )
         return <ProcessNodeContent key={node.key} node={node} />;
     }
-    if (entry.kind === 'turn')
+    if (entry.kind === 'turn') {
+      const turnRuntime = runtimeByTurnKey.get(entry.key);
       return (
         <AgentTurn
           key={entry.key}
           compact={presentation === 'assistant'}
           hoistLivePlan={hoistLivePlan}
+          showInlineProgress={entry.key !== runningTurnKey}
           background={
             entry.background ||
             (!entry.foregroundContinuation &&
@@ -1754,13 +2730,20 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
           renderEntry={renderEntry}
+          projectId={
+            !remoteSession && !draft && state.connection !== 'revoked'
+              ? state.session?.projectId
+              : undefined
+          }
+          onOpenArtifact={onOpenArtifact}
           state={state}
           items={items}
           toolPreviews={toolPreviews}
+          runtime={entry.runIds ? turnRuntime : mainRunRuntime}
           actions={renderTurnActions({
             turn: entry,
             presentation,
-            items,
+            runtime: usageByTurnKey.get(entry.key),
             state,
             onBranch,
             draft,
@@ -1770,13 +2753,22 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           })}
         />
       );
+    }
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
-      return <ToolDraftCard key={entry.itemId} state={state} itemId={entry.itemId} items={items} />;
+      return (
+        <ToolDraftCard
+          key={entry.itemId}
+          state={state}
+          itemId={entry.itemId}
+          nameOf={(id) => props.officeName?.(state.session?.id ?? '', id)}
+        />
+      );
     if (entry.kind === 'preview') {
       const preview = state.previews[entry.itemId];
       return preview ? (
         <StreamingAgentMessage
           key={entry.itemId}
+          reasoningKey={JSON.stringify([state.session?.id, 'reasoning', entry.itemId])}
           epoch={preview.streamEpoch}
           text={receivedPreviews[`${entry.itemId}:text`] ?? ''}
           summary={receivedPreviews[`${entry.itemId}:reasoning_summary`] ?? ''}
@@ -1786,8 +2778,24 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
     }
     const item = entry.item;
     const payload = payloadOf(item);
-    const failureKind = failureCards.kinds.get(item.itemId);
-    if (failureKind) return <ReplyFailureCard key={item.itemId} kind={failureKind} />;
+    if (payload.lastEventType === 'model.routing.applied') {
+      // A saved routing decision remains readable after the runtime is stopped.
+      const route = sessionModelRouteSchema.safeParse(record(item.payload)?.modelRoute);
+      return route.success ? (
+        <ModelRoutingDecisionRow key={item.itemId} route={route.data} />
+      ) : null;
+    }
+    const taskReport = failureCards.taskReports.get(item.itemId);
+    if (taskReport) {
+      const message = payload.failure?.message?.trim();
+      return taskReport === 'missing' && message ? (
+        <div className="sess-message-bubble" key={item.itemId}>
+          <SessionMessageText text={message} />
+        </div>
+      ) : null;
+    }
+    if (failureCards.retained.has(item.itemId))
+      return <ModelFailureNotice key={item.itemId} item={item} />;
     if (
       payload.lastEventType === 'run.settled' &&
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
@@ -1857,6 +2865,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
           <Fragment key={item.itemId}>
             <AgentMessageItem
               item={item}
+              projectFileAction={projectFileAction}
               memberReport={presentation === 'member'}
               compactFailure={
                 entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
@@ -1880,12 +2889,17 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         return (
           <Fragment key={item.itemId}>
             <RunTree
-              renderInteraction={renderInteraction}
+              renderInteraction={effectiveRenderInteraction}
               callExtensions={callExtensions && presentation !== 'assistant'}
               openBrowserResource={openBrowserResource}
               executionRelation
               key={item.itemId}
               item={item}
+              projectId={
+                !remoteSession && !draft && state.connection !== 'revoked'
+                  ? state.session?.projectId
+                  : undefined
+              }
               children={entry.retainedStep ? [] : directCallChildren(item.itemId, items)}
               descendants={items}
               parallel={parallel}
@@ -1904,7 +2918,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         // DSH question takeover owns the composer seat; the transcript receives
         // only the durable answer. Approval interactions stay at their call.
         if (!answered && !stopped)
-          return <Fragment key={item.itemId}>{renderInteraction?.(item.itemId)}</Fragment>;
+          return <Fragment key={item.itemId}>{effectiveRenderInteraction?.(item.itemId)}</Fragment>;
         return (
           <HostQuestionReply
             itemId={item.itemId}
@@ -2101,7 +3115,13 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         }
         if (payloadOf(item).modelMessageProjection) {
           const payload = payloadOf(item);
-          return payload.status === 'failed' || payload.status === 'canceled' ? (
+          const message =
+            payload.status === 'canceled'
+              ? interfaceCopy('已停止。')
+              : payload.status === 'failed'
+                ? knownFailureText(payload)
+                : undefined;
+          return message ? (
             <StatusNotice
               as="div"
               tone="info"
@@ -2109,11 +3129,7 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
               className="sess-message-bubble"
               role="status"
             >
-              <SessionMessageText
-                text={
-                  payload.status === 'canceled' ? interfaceCopy('已停止。') : failureText(payload)
-                }
-              />
+              <SessionMessageText text={message} />
             </StatusNotice>
           ) : null;
         }
@@ -2172,12 +3188,14 @@ const SessionRoundRow = memo(function SessionRoundRow(props: SessionRoundRowProp
         <AgentTurn
           compact={presentation === 'assistant'}
           hoistLivePlan={hoistLivePlan}
+          showInlineProgress={awaitingTurn.key !== runningTurnKey}
           turn={awaitingTurn}
           profile={turnAgentProfile(awaitingTurn, items) ?? agentProfile}
           renderEntry={renderEntry}
           state={state}
           items={items}
           toolPreviews={toolPreviews}
+          runtime={awaitingTurn.runIds ? runtimeByTurnKey.get(awaitingTurn.key) : mainRunRuntime}
         />
       ) : null}
     </TimelineRound>
@@ -2194,6 +3212,8 @@ export default function SessionTimeline({
   agentProfile,
   supplementalEntries = EMPTY_SUPPLEMENTAL_ENTRIES,
   processDefinitions,
+  approvalsByItemId = EMPTY_APPROVALS_BY_ITEM_ID,
+  renderApprovalInteraction,
   renderInteraction,
   callExtensions,
   openBrowserResource,
@@ -2204,6 +3224,7 @@ export default function SessionTimeline({
   showForkOrigin = true,
   hasOlder = false,
   loadingOlder = false,
+  olderHistoryFailed = false,
   onLoadOlder,
   onSurfaceApplied,
   onOpenArtifact,
@@ -2306,8 +3327,13 @@ export default function SessionTimeline({
   const [pinned, setPinned] = useState(true);
   const pinnedRef = useRef(true);
   const programmaticTop = useRef<number | undefined>(undefined);
+  const previousScrollTop = useRef(0);
+  const touchStartY = useRef<number | undefined>(undefined);
+  const historyWheel = useRef<{ at: number; requested: boolean } | undefined>(undefined);
+  const prefetchingHistory = useRef(false);
   const previousSessionKey = useRef(sessionKey);
   const setFollowing = (following: boolean) => {
+    if (following) prefetchingHistory.current = false;
     pinnedRef.current = following;
     setPinned(following);
   };
@@ -2318,16 +3344,34 @@ export default function SessionTimeline({
     if (Math.abs(node.scrollTop - target) <= 1) return;
     node.scrollTop = target;
     programmaticTop.current = node.scrollTop;
+    previousScrollTop.current = node.scrollTop;
   };
   const followBottom = () => {
     const node = scrollRef.current;
-    if (node && pinnedRef.current) moveTo(node.scrollHeight);
+    if (!node || !pinnedRef.current) return;
+    const bottom = node.scrollHeight - node.clientHeight;
+    const projection = contentRef.current?.lastElementChild;
+    const lastRound = projection?.classList.contains('sess-chat-projection')
+      ? projection.lastElementChild
+      : null;
+    if (bottom > 0 && lastRound?.matches('.sess-round')) {
+      const round = lastRound.getBoundingClientRect();
+      const tailHeight = node.lastElementChild?.getBoundingClientRect().height ?? 0;
+      // The column's bottom padding should not push a question out of a viewport
+      // that can show the entire latest exchange above the status row.
+      if (round.height > 0 && round.height <= node.clientHeight - tailHeight) {
+        const start = node.scrollTop + round.top - node.getBoundingClientRect().top;
+        moveTo(Math.min(bottom, start));
+        return;
+      }
+    }
+    moveTo(bottom);
   };
   const [newContent, setNewContent] = useState(false);
-  const olderRequest = useRef(false);
+  const olderRequest = useRef<Promise<void> | undefined>(undefined);
+  const olderRequestBoundary = useRef<'question' | undefined>(undefined);
   const readingPosition = useRef<{
-    anchor?: HTMLElement;
-    offset: number;
+    anchors: { element: HTMLElement; attribute: string; key: string; offset: number }[];
     height: number;
     top: number;
   }>(undefined);
@@ -2335,41 +3379,112 @@ export default function SessionTimeline({
     const node = scrollRef.current;
     if (!node) return;
     const rootTop = node.getBoundingClientRect().top;
-    const anchor = Array.from(node.querySelectorAll<HTMLElement>('[data-timeline-anchor]')).find(
-      (element) => element.getBoundingClientRect().bottom > rootTop
+    const rootBottom = rootTop + node.clientHeight;
+    const rounds = contentRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > .sess-chat-projection > .sess-round[data-timeline-anchor]'
     );
-    readingPosition.current = {
-      anchor,
-      offset: anchor ? anchor.getBoundingClientRect().top - rootTop : 0,
-      height: node.scrollHeight,
-      top: node.scrollTop
-    };
+    const round = rounds?.[firstTimelineEdgeAfter(rounds, rootTop, 'bottom')];
+    const anchors: NonNullable<typeof readingPosition.current>['anchors'] = [];
+    if (round) {
+      // A prepended question may regroup or replace the round. Keep the identities of
+      // the visible message and process rows so they survive that reconstruction.
+      for (const element of round.querySelectorAll<HTMLElement>(readingAnchorSelector)) {
+        const rect = element.getBoundingClientRect();
+        if (rect.bottom <= rootTop || rect.top >= rootBottom || rect.bottom <= rect.top) continue;
+        const attribute = readingAnchorAttributes.find((name) => element.hasAttribute(name))!;
+        const key = element.getAttribute(attribute)!;
+        if (anchors.some((anchor) => anchor.key === key)) continue;
+        anchors.push({ element, attribute, key, offset: rect.top - rootTop });
+        if (anchors.length === 2) break;
+      }
+      anchors.push({
+        element: round,
+        attribute: 'data-timeline-anchor',
+        key: round.dataset.timelineAnchor!,
+        offset: round.getBoundingClientRect().top - rootTop
+      });
+    }
+    readingPosition.current = { anchors, height: node.scrollHeight, top: node.scrollTop };
   };
   const previousContent = useRef<{
     items: SessionItemView[];
+    firstItemId: string | undefined;
     previews: Record<string, string>;
     ready: boolean;
     inheritedCount: number;
   }>(undefined);
   const followThreshold = 96;
-  const historyThreshold = 240;
+  const wheelIdleMs = 180;
+  const requestOlder = (until?: 'question') => {
+    if (!hasOlder || loadingOlder || olderRequest.current || !onLoadOlder) return false;
+    const request = onLoadOlder(until);
+    olderRequest.current = request;
+    olderRequestBoundary.current = until;
+    const release = () => {
+      if (olderRequest.current === request) olderRequest.current = undefined;
+    };
+    void request.then(release, release);
+    return true;
+  };
+  const requestOlderForScroll = () => {
+    const wheel = historyWheel.current;
+    if (wheel && performance.now() - wheel.at <= wheelIdleMs) {
+      if (!wheel.requested) wheel.requested = requestOlder();
+      return;
+    }
+    requestOlder();
+  };
+  const readEarlierAtEdge = (
+    node: HTMLDivElement,
+    target: EventTarget,
+    request: () => void = requestOlder
+  ) => {
+    if (!hasOlder || olderHistoryFailed || node.scrollTop > 1) return;
+    for (
+      let inner = target instanceof HTMLElement ? target : null;
+      inner && inner !== node;
+      inner = inner.parentElement
+    ) {
+      if (inner.scrollTop > 1 && /auto|scroll|overlay/.test(getComputedStyle(inner).overflowY))
+        return;
+    }
+    setFollowing(false);
+    prefetchingHistory.current = true;
+    rememberPosition();
+    request();
+  };
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const roundLookup = useMemo(
+    () => buildRoundLookupIndex(items, interfaceLanguage),
+    [items, interfaceLanguage]
+  );
   const pluginsByItemId = useMemo(
     () => new Map(sessionPluginRows(items).map((row) => [row.itemId, row] as const)),
     [items]
   );
   const failureCards = useMemo(() => {
-    const kinds = new Map<string, ReplyFailureKind>();
+    const retained = new Set<string>();
     const runs = new Set<string>();
+    const taskReports = new Map<string, 'delivered' | 'missing'>();
+    const answeredRuns = new Set<string>();
     for (const item of items) {
-      const kind = compactFailureKind(item, items);
-      if (!kind) continue;
-      kinds.set(item.itemId, kind);
+      if (item.kind !== 'agent_message') continue;
+      const { runId, phase, text } = payloadOf(item);
+      if (runId && phase === 'final_answer' && typeof text === 'string' && text.trim())
+        answeredRuns.add(runId);
+    }
+    for (const item of items) {
       const runId = payloadOf(item).runId;
+      if (isTaskBlockSettlement(item, items)) {
+        taskReports.set(item.itemId, runId && answeredRuns.has(runId) ? 'delivered' : 'missing');
+        continue;
+      }
+      if (!retainsFailedWork(item, items)) continue;
+      retained.add(item.itemId);
       if (runId) runs.add(runId);
     }
-    return { kinds, runs };
+    return { retained, runs, taskReports };
   }, [items]);
   const memberRequests = useMemo(
     () =>
@@ -2412,7 +3527,14 @@ export default function SessionTimeline({
   const entries = useMemo(
     () =>
       withMemberArrivals(
-        presentationEntries(state, conversation, failureCards.kinds, connectionRequests, items),
+        presentationEntries(
+          state,
+          conversation,
+          failureCards.retained,
+          connectionRequests,
+          items,
+          failureCards.taskReports
+        ),
         collaboration?.members ?? [],
         state
       ),
@@ -2444,7 +3566,12 @@ export default function SessionTimeline({
     if (previousSessionKey.current !== sessionKey) {
       previousSessionKey.current = sessionKey;
       previousContent.current = undefined;
-      olderRequest.current = false;
+      olderRequest.current = undefined;
+      olderRequestBoundary.current = undefined;
+      programmaticTop.current = undefined;
+      previousScrollTop.current = scrollRef.current?.scrollTop ?? 0;
+      touchStartY.current = undefined;
+      historyWheel.current = undefined;
     }
     readingPosition.current = undefined;
     setFollowing(true);
@@ -2452,70 +3579,51 @@ export default function SessionTimeline({
     followBottom();
   }, [sessionKey, bottomRequest]);
 
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node) return;
-    const onUserScroll = () => {
-      const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const atHistoryTop = hasOlder && node.scrollTop <= historyThreshold;
-      const pinnedNow = distance <= followThreshold && !atHistoryTop;
-      setFollowing(pinnedNow);
-      if (pinnedNow) setNewContent(false);
-      rememberPosition();
-      if (atHistoryTop && !loadingOlder && !olderRequest.current && onLoadOlder) {
-        olderRequest.current = true;
-        void onLoadOlder().finally(() => {
-          if (previousSessionKey.current === sessionKey) olderRequest.current = false;
-        });
-      }
-    };
-    const onScroll = () => {
-      const expected = programmaticTop.current;
-      programmaticTop.current = undefined;
-      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
-        rememberPosition();
-        return;
-      }
-      onUserScroll();
-    };
-    const onWheel = (event: WheelEvent) => {
-      // At the top, another upward trackpad gesture may not change scrollTop
-      // and therefore emits no scroll event (including after a failed load).
-      if (event.deltaY >= 0 || event.ctrlKey || node.scrollTop > historyThreshold) return;
-      programmaticTop.current = undefined;
-      onUserScroll();
-    };
-    node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', onWheel, { passive: true });
-    return () => {
-      node.removeEventListener('scroll', onScroll);
-      node.removeEventListener('wheel', onWheel);
-    };
-  }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
+  const updateReadingPosition = (node: HTMLDivElement) => {
+    const top = node.scrollTop;
+    const expected = programmaticTop.current;
+    const delta = top - previousScrollTop.current;
+    programmaticTop.current = undefined;
+    previousScrollTop.current = top;
+    if ((expected !== undefined && Math.abs(top - expected) <= 1) || delta === 0) return;
+
+    const readingEarlier = delta < 0 && hasOlder && top <= Math.max(240, node.clientHeight);
+    if (delta > 0) prefetchingHistory.current = false;
+    const following =
+      !readingEarlier && node.scrollHeight - top - node.clientHeight <= followThreshold;
+    setFollowing(following);
+    if (following) setNewContent(false);
+    else rememberPosition();
+    if (readingEarlier && !olderHistoryFailed) {
+      prefetchingHistory.current = true;
+      requestOlderForScroll();
+    }
+  };
 
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
     const previous = previousContent.current;
     const position = readingPosition.current;
-    const firstKnownIndex = previous?.items.length
-      ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
-      : -1;
-    if (
-      (firstKnownIndex > 0 || inheritedMessages.length > (previous?.inheritedCount ?? 0)) &&
-      position &&
-      !pinnedRef.current
-    ) {
-      // Use the existing round's position: a reply may also grow at the bottom
-      // while history loads, and the browser may already have anchored the scroll.
-      moveTo(
-        position.anchor?.isConnected
-          ? node.scrollTop +
-              position.anchor.getBoundingClientRect().top -
-              node.getBoundingClientRect().top -
-              position.offset
-          : position.top + node.scrollHeight - position.height
-      );
+    const historyPrepended =
+      (previous?.firstItemId !== undefined && state.itemOrder.indexOf(previous.firstItemId) > 0) ||
+      inheritedMessages.length > (previous?.inheritedCount ?? 0);
+    if (historyPrepended && position && !pinnedRef.current) {
+      // Measure the same visible row after pagination, independently of changes below it.
+      const rootTop = node.getBoundingClientRect().top;
+      let target = position.top + node.scrollHeight - position.height;
+      for (const { element, attribute, key, offset } of position.anchors) {
+        const current = element.isConnected
+          ? element
+          : Array.from(node.querySelectorAll(`[${attribute}]`)).find(
+              (candidate) => candidate.getAttribute(attribute) === key
+            );
+        const rect = current?.getBoundingClientRect();
+        if (!rect || rect.bottom <= rect.top) continue;
+        target = node.scrollTop + rect.top - rootTop - offset;
+        break;
+      }
+      moveTo(target);
       rememberPosition();
     }
     if (previous?.ready && !pinnedRef.current) {
@@ -2538,25 +3646,24 @@ export default function SessionTimeline({
     }
     previousContent.current = {
       items,
+      firstItemId: state.itemOrder[0],
       previews: receivedPreviews,
       ready: state.status === 'ready',
       inheritedCount: inheritedMessages.length
     };
-  }, [items, receivedPreviews, state.status, state.previews, pinned, inheritedMessages]);
+  }, [
+    items,
+    receivedPreviews,
+    state.itemOrder,
+    state.status,
+    state.previews,
+    pinned,
+    inheritedMessages
+  ]);
 
   useLayoutEffect(() => {
     followBottom();
   }, [state.items, state.inputs, inheritedMessages.length]);
-
-  // File names/previews can resolve after the timeline item itself. Preserve
-  // bottom-follow for that layout change without moving a reader who scrolled up.
-  useEffect(() => {
-    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(followBottom);
-    observer.observe(contentRef.current);
-    if (scrollRef.current) observer.observe(scrollRef.current);
-    return () => observer.disconnect();
-  }, []);
 
   const streamingItemIds = Object.keys(state.previews);
   const lastEntry = entries.at(-1);
@@ -2573,8 +3680,11 @@ export default function SessionTimeline({
             input.id === record(lastEntry.item.payload)?.inputId
         ))) &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
-  const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
   const awaitingRunId = liveRootRunId(state);
+  const awaitingSince =
+    (awaitingReply && awaitingRunId
+      ? runInputStartTimes(state.inputs).get(awaitingRunId)
+      : undefined) ?? (lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined);
   const awaitingTurn: TurnEntry | undefined = awaitingReply
     ? {
         kind: 'turn',
@@ -2585,10 +3695,29 @@ export default function SessionTimeline({
         files: [],
         notices: [],
         running: true,
-        live: { kind: state.liveRun ? 'thinking' : 'starting' },
+        live: { kind: state.liveRun ? 'running' : 'starting' },
         ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
       }
     : undefined;
+  const backgroundRuns = useMemo(() => new Set(backgroundRunIds), [backgroundRunIds]);
+  const activeTurn = tail
+    ? (awaitingTurn ??
+      entries.findLast(
+        (entry): entry is TurnEntry =>
+          entry.kind === 'turn' &&
+          entry.running &&
+          (awaitingRunId
+            ? !!entry.runIds?.includes(awaitingRunId)
+            : entry.foregroundContinuation ||
+              (!entry.background && !entry.runIds?.some((id) => backgroundRuns.has(id))))
+      ))
+    : undefined;
+  const runningTurn =
+    activeTurn &&
+    activeTurn.live?.kind !== 'model-retry' &&
+    liveTaskStatus(activeTurn.live ?? { kind: 'running' }) === 'running'
+      ? activeTurn
+      : undefined;
   // A question asked in one round splits into rounds of its own.
   const rounds = useMemo(() => {
     const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
@@ -2611,22 +3740,95 @@ export default function SessionTimeline({
     () => (memberRows.length ? new Map(memberRows.map((r) => [r.key, r])) : EMPTY_MEMBER_ROWS),
     [memberRows]
   );
-  // A newest-first history window can begin halfway through a collaboration. Fetch the
-  // preceding page once so its initiating message and early delegates can appear together.
   const rosterHistoryKey = useRef<string | undefined>(undefined);
-  useEffect(() => {
+  const fillHistory = useEffectEvent(() => {
+    const node = scrollRef.current;
     if (
+      draft ||
+      presentation !== 'full' ||
+      state.status !== 'ready' ||
       !hasOlder ||
       loadingOlder ||
-      !onLoadOlder ||
-      !memberRows.length ||
-      rounds[0]?.key !== 'lead' ||
-      rosterHistoryKey.current === sessionKey
+      olderHistoryFailed ||
+      !node?.clientHeight
     )
       return;
-    rosterHistoryKey.current = sessionKey;
-    void onLoadOlder();
-  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
+
+    // Keep a screen of history available on open. While browsing, replenish before
+    // reaching the top and leave room for more than one scroll gesture.
+    const needsHistoryBuffer = pinnedRef.current
+      ? node.scrollHeight < 2 * node.clientHeight
+      : prefetchingHistory.current && node.scrollTop < 2 * node.clientHeight;
+    if (!needsHistoryBuffer) prefetchingHistory.current = false;
+    const lead = rounds[0]?.key === 'lead' ? rounds[0] : undefined;
+    const leadBounds =
+      pinnedRef.current && lead
+        ? node.querySelector('[data-timeline-anchor="lead"]')?.getBoundingClientRect()
+        : undefined;
+    // The visible start can be a reply whose admitted question is on an older page.
+    const leadTurns = lead?.entries.filter(
+      (entry): entry is TurnEntry => entry.kind === 'turn' && !entry.background
+    );
+    const needsRoundStart =
+      leadBounds !== undefined &&
+      leadBounds.bottom > node.getBoundingClientRect().top &&
+      (needsHistoryBuffer || leadBounds.bottom - leadBounds.top <= node.clientHeight) &&
+      !!leadTurns?.length &&
+      (leadTurns.some(
+        (turn) =>
+          turn.inputSeq !== undefined &&
+          !rounds.some(
+            ({ head }) =>
+              head && (head.process?.inputSeq ?? payloadOf(head).inputSeq) === turn.inputSeq
+          )
+      ) ||
+        (rounds.length === 1 &&
+          state.inputs.some(
+            (input) =>
+              input.kind !== 'context' &&
+              input.status !== 'queued' &&
+              input.status !== 'withdrawn' &&
+              !state.items[`input:${input.id}`]
+          )));
+    // A collaboration can start before the visible window even if the viewport is full.
+    const needsRosterContext =
+      memberRows.length > 0 && lead && rosterHistoryKey.current !== sessionKey;
+    if (
+      (needsHistoryBuffer || needsRoundStart || needsRosterContext) &&
+      requestOlder(needsRoundStart ? 'question' : undefined) &&
+      needsRosterContext
+    )
+      rosterHistoryKey.current = sessionKey;
+  });
+
+  // Each page can change the cursor without changing geometry. Check again once it settles.
+  useEffect(() => {
+    fillHistory();
+  }, [
+    draft,
+    presentation,
+    sessionKey,
+    state.status,
+    rounds,
+    inheritedMessages,
+    loadingOlder,
+    hasOlder,
+    olderHistoryFailed,
+    memberRows.length,
+    onLoadOlder
+  ]);
+
+  // Files and previews can resolve later, and the available height changes with the window.
+  useEffect(() => {
+    if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      followBottom();
+      fillHistory();
+    });
+    observer.observe(contentRef.current);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -2800,21 +4002,25 @@ export default function SessionTimeline({
   useEffect(() => {
     setPinnedQuestion(undefined);
     const root = scrollRef.current;
-    if (!root) return;
-    const questions = Array.from(root.querySelectorAll<HTMLElement>('.sess-round-question'));
+    const questions = contentRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > .sess-chat-projection > .sess-round > .sess-round-question'
+    );
+    if (!root || !questions?.length) return;
     let frame: number | undefined;
     const update = () => {
       const viewport = root.getBoundingClientRect();
-      let previous: HTMLElement | undefined;
-      for (const question of questions) {
-        const rect = question.getBoundingClientRect();
-        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
-          setPinnedQuestion(undefined);
-          return;
-        }
-        if (rect.height > 0 && rect.bottom <= viewport.top) previous = question;
+      const first = firstTimelineEdgeAfter(questions, viewport.top, 'bottom');
+      const next = questions[first]?.getBoundingClientRect();
+      if (next && next.top < viewport.bottom) {
+        setPinnedQuestion(undefined);
+        return;
       }
-      setPinnedQuestion(previous?.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor);
+      const previous = questions[first - 1];
+      setPinnedQuestion(
+        previous && previous.getBoundingClientRect().height > 0
+          ? previous.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor
+          : undefined
+      );
     };
     const scheduleUpdate = () => {
       if (frame !== undefined) return;
@@ -2823,8 +4029,7 @@ export default function SessionTimeline({
         update();
       });
     };
-    // Read every question together, including on scroll: a large scroll jump can
-    // move a question from below to above without changing its intersection ratio.
+    // A jump can move a question past both edges without an intersection callback.
     update();
     root.addEventListener('scroll', scheduleUpdate, { passive: true });
     const observer =
@@ -2839,9 +4044,65 @@ export default function SessionTimeline({
     };
   }, [questionKeys, sessionKey]);
 
-  const previewTargets = useMemo(() => collectPreviewTargetFacts(state.previews), [state.previews]);
+  const settledStateBase = useMemo<SessionViewState>(() => {
+    const sessionSummary: SessionView | null = state.session
+      ? {
+          id: state.session.id,
+          projectId: state.session.projectId ?? null,
+          title: '',
+          lifecycle: 'open',
+          revision: 0,
+          controlRevision: 0,
+          policyRevision: state.policyRevision,
+          stopEpoch: state.session.stopEpoch,
+          mainRunId: null,
+          createdAt: '',
+          updatedAt: '',
+          ...(state.session.forkOrigin ? { forkOrigin: EMPTY_FORK_ORIGIN } : {})
+        }
+      : null;
+    return {
+      ...EMPTY_SETTLED_STATE_BASE,
+      status: state.status,
+      connection: state.connection,
+      policyRevision: state.policyRevision,
+      session: sessionSummary
+    };
+  }, [
+    state.status,
+    state.connection,
+    state.policyRevision,
+    state.session?.id,
+    state.session?.projectId,
+    state.session?.stopEpoch,
+    Boolean(state.session?.forkOrigin)
+  ]);
   const visibleRounds = presentation === 'assistant' ? rounds.slice(-1) : rounds;
   const lastRoundKey = rounds.at(-1)?.key;
+  const openingHistory =
+    !draft &&
+    (state.status === 'idle' || state.status === 'loading') &&
+    !items.length &&
+    !inheritedMessages.length &&
+    !supplementalEntries.length &&
+    !streamingItemIds.length;
+  const scrollHint = !pinned ? (
+    <ConversationContentButton
+      kind="scroll-hint"
+      className="sess-new-content"
+      data-new={newContent || undefined}
+      aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
+      title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
+      onClick={() => {
+        setFollowing(true);
+        followBottom();
+        setNewContent(false);
+      }}
+    >
+      <ArrowDown size={15} aria-hidden />
+      {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
+    </ConversationContentButton>
+  ) : null;
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
@@ -2874,19 +4135,72 @@ export default function SessionTimeline({
       <div
         className="sess-scroll"
         ref={scrollRef}
-        tabIndex={-1}
+        tabIndex={hasOlder ? 0 : -1}
         aria-label={interfaceCopy('会话时间线')}
         data-following={pinned || undefined}
+        onScroll={(event) => updateReadingPosition(event.currentTarget)}
+        onWheel={(event) => {
+          if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          const at = performance.now();
+          const previous = historyWheel.current;
+          // Wheel and scroll events from one physical gesture share a request,
+          // including momentum events arriving after the request has completed.
+          historyWheel.current = {
+            at,
+            requested: !!previous && at - previous.at <= wheelIdleMs && previous.requested
+          };
+          if (event.deltaY < 0 && !historyWheel.current.requested)
+            readEarlierAtEdge(event.currentTarget, event.target, requestOlderForScroll);
+        }}
+        onTouchStart={(event) => {
+          touchStartY.current = event.touches.length === 1 ? event.touches[0].clientY : undefined;
+        }}
+        onTouchMove={(event) => {
+          if (event.touches.length !== 1) touchStartY.current = undefined;
+          const start = touchStartY.current;
+          if (start === undefined || event.touches[0].clientY - start < 10) return;
+          if (event.currentTarget.scrollTop > 1) return;
+          touchStartY.current = undefined;
+          readEarlierAtEdge(event.currentTarget, event.target);
+        }}
+        onKeyDown={(event) => {
+          if (
+            !event.defaultPrevented &&
+            event.target === event.currentTarget &&
+            (['ArrowUp', 'Home', 'PageUp'].includes(event.key) ||
+              (event.key === ' ' && event.shiftKey))
+          )
+            readEarlierAtEdge(event.currentTarget, event.target);
+        }}
       >
-        {loadingOlder ? (
-          <StatusNotice
-            as="span"
-            tone="loading"
-            className="sess-history-loading sess-muted"
-            role="status"
-          >
-            {interfaceCopy('正在加载历史消息…')}
-          </StatusNotice>
+        {openingHistory ? (
+          <div className="sess-history-opening">
+            <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
+              {interfaceCopy('正在读取会话记录…')}
+            </StatusNotice>
+          </div>
+        ) : null}
+        {hasOlder ? (
+          <div className="sess-history-edge">
+            {loadingOlder ? (
+              <StatusNotice as="span" tone="loading" className="sess-muted" role="status">
+                {interfaceCopy('正在加载历史消息…')}
+              </StatusNotice>
+            ) : olderHistoryFailed ? (
+              <>
+                <StatusNotice as="span" tone="error" role="status">
+                  {interfaceCopy('历史消息加载失败')}
+                </StatusNotice>
+                <ActionButton
+                  size="small"
+                  htmlType="button"
+                  onClick={() => requestOlder(olderRequestBoundary.current)}
+                >
+                  {interfaceCopy('重试')}
+                </ActionButton>
+              </>
+            ) : null}
+          </div>
         ) : null}
         <div
           className="sess-column"
@@ -2913,7 +4227,6 @@ export default function SessionTimeline({
               </StatusNotice>
             )}
             {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
-            !state.session?.personalCompanion &&
             !state.session?.externalAgent &&
             !inheritedMessages.length &&
             !supplementalEntries.length &&
@@ -2923,12 +4236,6 @@ export default function SessionTimeline({
                 <p>{interfaceCopy('还没有消息')}</p>
               </div>
             ) : null}
-            {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
-              <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
-                {interfaceCopy('正在读取会话记录…')}
-              </StatusNotice>
-            ) : null}
-
             {!draft
               ? inheritedRounds.map((round) => (
                   <TimelineRound
@@ -2959,7 +4266,11 @@ export default function SessionTimeline({
                         })}
                       >
                         {round.replies.map((message) => (
-                          <div className="sess-inherited-reply" key={message.index}>
+                          <div
+                            className="sess-inherited-reply"
+                            key={message.index}
+                            data-chat-anchor-key={`inherited:${message.index}`}
+                          >
                             <AgentMessageItem text={message.text} />
                             <div className="sess-turn-actions">
                               <CopyButton text={message.text} label={interfaceCopy('复制回复')} />
@@ -2978,7 +4289,27 @@ export default function SessionTimeline({
               ...visibleRounds.map((round) => {
                 const isLastRound = round.key === lastRoundKey;
                 const roundAwaitingTurn = isLastRound ? awaitingTurn : undefined;
-                const isLive = roundIsLive(round, roundAwaitingTurn, isLastRound, previewTargets);
+                const slice = buildRoundSlice({
+                  round,
+                  awaitingTurn: roundAwaitingTurn,
+                  roundLookup,
+                  settledStateBase,
+                  mainRunId: state.session?.mainRunId,
+                  stateItems: state.items,
+                  statePreviews: state.previews,
+                  receivedPreviews,
+                  toolPreviews,
+                  conversationById: conversation.byId,
+                  pluginsByItemId,
+                  failureCards,
+                  memberRequests,
+                  deliveredFilesByRun,
+                  savedPages,
+                  parallel,
+                  memberRowsByKey,
+                  backgroundRuns,
+                  approvalsByItemId
+                });
                 return {
                   key: round.key,
                   at: String(
@@ -2999,28 +4330,33 @@ export default function SessionTimeline({
                       sessionKey={sessionKey}
                       showPin={pinnedQuestion === round.key}
                       awaitingTurn={roundAwaitingTurn}
-                      isLive={isLive}
-                      state={state}
-                      items={items}
-                      receivedPreviews={isLive ? receivedPreviews : EMPTY_RECEIVED_PREVIEWS}
-                      toolPreviews={isLive ? toolPreviews : EMPTY_TOOL_PREVIEWS}
-                      conversationById={conversation.byId}
-                      pluginsByItemId={pluginsByItemId}
-                      failureCards={failureCards}
-                      memberRequests={memberRequests}
-                      deliveredFilesByRun={deliveredFilesByRun}
-                      savedPages={savedPages}
-                      parallel={parallel}
-                      memberRowsByKey={memberRowsByKey}
-                      collaborationMembers={collaboration?.members}
+                      isLive={slice.isLive}
+                      state={slice.state}
+                      items={slice.items}
+                      receivedPreviews={slice.receivedPreviews}
+                      officeName={slice.toolPreviews.size ? roundLookup.officeName : undefined}
+                      toolPreviews={slice.toolPreviews}
+                      conversationById={slice.conversationById}
+                      pluginsByItemId={slice.pluginsByItemId}
+                      failureCards={slice.failureCards}
+                      memberRequests={slice.memberRequests}
+                      deliveredFilesByRun={slice.deliveredFilesByRun}
+                      savedPages={slice.savedPages}
+                      parallel={slice.parallel}
+                      memberRowsByKey={slice.memberRowsByKey}
+                      hasCollaboration={Boolean(collaboration?.members)}
                       collaborationOnOpen={
                         collaboration?.onOpen ? handleCollaborationOpen : undefined
                       }
-                      connectionRequests={connectionRequests}
-                      backgroundRunIds={backgroundRunIds}
-                      processDefinitions={processDefinitions}
+                      backgroundRunIds={slice.backgroundRunIds}
+                      usageByTurnKey={slice.usageByTurnKey}
+                      runtimeByTurnKey={slice.runtimeByTurnKey}
+                      mainRunRuntime={slice.mainRunRuntime}
+                      approvalsByItemId={slice.approvalsByItemId}
+                      renderApprovalInteraction={renderApprovalInteraction}
                       presentation={presentation}
                       hoistLivePlan={hoistLivePlan}
+                      runningTurnKey={slice.isLive ? runningTurn?.key : undefined}
                       agentProfile={agentProfile}
                       callExtensions={callExtensions}
                       openBrowserResource={
@@ -3054,42 +4390,9 @@ export default function SessionTimeline({
           </div>
           {children}
         </div>
-        <div className="sess-scroll-tail">
-          {!pinned ? (
-            <ConversationContentButton
-              kind="scroll-hint"
-              className="sess-new-content"
-              data-new={newContent || undefined}
-              aria-label={newContent ? interfaceCopy('有新内容') : interfaceCopy('滚动到底部')}
-              title={newContent ? interfaceCopy('有新内容，回到底部') : interfaceCopy('滚动到底部')}
-              onClick={() => {
-                setFollowing(true);
-                followBottom();
-                setNewContent(false);
-              }}
-            >
-              <ArrowDown size={15} aria-hidden />
-              {newContent ? <span>{interfaceCopy('有新内容')}</span> : null}
-            </ConversationContentButton>
-          ) : null}
-          {tail}
-        </div>
+        <div className="sess-scroll-tail">{tail ? tail(scrollHint, runningTurn) : scrollHint}</div>
       </div>
     </div>
   );
-  if (
-    !remoteSession &&
-    !hasMobileNativeCarrier() &&
-    viewer?.kind === 'local-owner' &&
-    state.session &&
-    state.connection !== 'revoked' &&
-    items.some((item) => discussionAuthor(item)?.id === viewer.id)
-  ) {
-    return (
-      <DecisionMarkers sessionId={state.session.id} revision={state.policyRevision}>
-        {timeline}
-      </DecisionMarkers>
-    );
-  }
   return timeline;
 }

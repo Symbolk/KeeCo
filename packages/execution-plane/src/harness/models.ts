@@ -6,23 +6,23 @@
  * which forwards to the SAME governed ModelClient the KeeCo run loop uses:
  * authorization, model resolution, provider quota, usage metering and
  * tracing happen once, inside the governed client — never re-selected at
- * the adapter layer (C08.3, C08.4). Credentials resolve per call through the
+ * the adapter layer. Credentials resolve per call through the
  * governed pipeline; nothing tenant-specific is written to global config,
- * logs, snapshots, or publication archives (C08.7).
+ * logs, snapshots, or publication archives.
  *
  * R03:
  * - identity comes from the trusted session→Run resolver (`resolveInvocation`),
  *   never from model arguments — a call the resolver cannot bind is REFUSED,
  *   so the governed client never falls back to a default model or a fallback
- *   principal (R03.1/R03.2);
+ *   principal;
  * - the DSH provider/model pair is a routing request that must agree with the
- *   sealed binding — drift refuses instead of silently re-routing (R03.2);
+ *   sealed binding — drift refuses instead of silently re-routing;
  * - deltas stream to the consumer the moment `onDelta` fires — an async
  *   wait/wake queue, not a post-settlement drain — with explicit error,
  *   cancel, upstream-abort, and consumer-early-return branches, and usage
- *   and finish settling exactly once (R03.4);
+ *   and finish settling exactly once;
  * - streamed and final content merge under stable block ids: the final
- *   assembly never replays text a delta already carried (R03.4);
+ *   assembly never replays text a delta already carried;
  * - message mapping is lossless per the upstream types: assistant tool calls
  *   become transcript `toolCalls`, tool results carry `toolCallId`, reasoning
  *   and text map to their blocks; anything the governed pipeline cannot
@@ -59,12 +59,16 @@ import type {
   ModelResponse,
   ModelStreamDelta
 } from '@keeco/agent-runtime';
-import { isTransientProviderRefusal, transientRetryDelay } from '@keeco/model-adapters';
-import { assertNativeModelInput, enterNativeModelInput, dispatchCallId } from './runs.js';
+import { dispatchWithModelRetry } from './model-retry.js';
+import {
+  assertNativeModelInput,
+  enterNativeModelInput,
+  dispatchCallId,
+  publishNativeModelRetry,
+  publishNativeModelContext
+} from './runs.js';
 
-const TRANSIENT_MODEL_RETRIES = 2;
-
-/** Builds the governed client one adapter generation binds to (C08.5). */
+/** Builds the governed client one adapter generation binds to. */
 export type GovernedClientFactory = (providerRoute: string) => ModelClient;
 
 /** Display metadata for one governed provider route. */
@@ -87,7 +91,7 @@ export interface GovernedInvocationInput {
 }
 
 /**
- * Trusted session→invocation resolution (R03.1). Returns null when the call
+ * Trusted session→invocation resolution. Returns null when the call
  * has no sealed run binding — the adapter then refuses the dispatch. Identity
  * is never taken from the model arguments.
  */
@@ -111,7 +115,7 @@ export interface GovernedHistoryProjection {
 }
 
 /**
- * Content the governed pipeline cannot carry (R03.5): the block type and role
+ * Content the governed pipeline cannot carry: the block type and role
  * are named in the refusal — never silently converted to empty text.
  */
 export class UnsupportedContentError extends Error {
@@ -126,40 +130,10 @@ export class UnsupportedContentError extends Error {
   }
 }
 
-/** A retry is a new governed dispatch under the same ledger call; nothing streamed yet means nothing to retract. */
-async function dispatchWithTransientRetry(
-  client: ModelClient,
-  request: ModelGenerateRequest
-): Promise<ModelResponse> {
-  for (let retry = 0; ; retry++) {
-    let streamed = false;
-    try {
-      return await client.generate({
-        ...request,
-        ...(retry > 0 ? { recoveryAttempt: (request.recoveryAttempt ?? 0) + retry } : {}),
-        onDelta: (delta) => {
-          streamed = true;
-          request.onDelta?.(delta);
-        }
-      });
-    } catch (error) {
-      if (
-        streamed ||
-        retry >= TRANSIENT_MODEL_RETRIES ||
-        request.signal?.aborted ||
-        !isTransientProviderRefusal(error)
-      )
-        throw error;
-      await transientRetryDelay(retry, request.signal);
-      request.signal?.throwIfAborted();
-    }
-  }
-}
-
 /**
  * One adapter instance per governed provider route. Registration goes through
  * the generation's `ctx.llm.registerAdapter([route], adapter)`, whose handle
- * owns the route's lifecycle (C08.1, C08.12): route withdrawal stops new
+ * owns the route's lifecycle: route withdrawal stops new
  * requests but never silently swaps an in-flight one.
  */
 export class GovernedLlmAdapter extends LlmAdapter {
@@ -187,13 +161,12 @@ export class GovernedLlmAdapter extends LlmAdapter {
   }
 
   override providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined {
-    // Transient refusals are retried inside dispatch(), around the governed
-    // client; the DSH-level retry listener stays unused (C08.4).
+    // The governed dispatch owns this retry budget.
     return undefined;
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    // Model discovery is an authorized capability surface (B04): the catalog
+    // Model discovery is an authorized capability surface: the catalog
     // bridge registers advertised models; the adapter itself advertises none
     // so no auto-discovered provider leaks to tenants.
     void provider;
@@ -219,7 +192,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     signal?: AbortSignal
   ): Promise<PreparedAdapterCall> {
     // Bind the governed client generation now; dispatch later reuses exactly
-    // this resolution so settings changes cannot mix generations (C08.12).
+    // this resolution so settings changes cannot mix generations.
     const client = this.clientFactory(provider);
     const resolved = await this.resolveModel(provider, model, signal);
     return {
@@ -343,6 +316,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       assertContextPackInput(current, manifest);
       await options.beforeDispatch?.(signal);
       await projected?.validate(signal);
+      publishNativeModelContext(options, current);
     };
 
     // R03.4: the consumer aborts upstream work when IT stops consuming
@@ -367,7 +341,9 @@ export class GovernedLlmAdapter extends LlmAdapter {
         await enterNativeModelInput(options);
         assertNativeModelInput(options, !!this.boundNamespace);
         request.signal?.throwIfAborted();
-        return dispatchWithTransientRetry(client, request);
+        return dispatchWithModelRetry(client, request, (progress) =>
+          publishNativeModelRetry(options, progress)
+        );
       })
       .then((response) => {
         // R03.4: settle under the same stable block ids the deltas used —
@@ -390,7 +366,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
 }
 
 /**
- * Real-time delta queue (R03.4). The producer pushes chunks the instant they
+ * Real-time delta queue. The producer pushes chunks the instant they
  * arrive; the consumer drains them concurrently. Wait/wake, producer failure,
  * producer finish, and consumer close each have an explicit branch: buffered
  * chunks are always drained before an error surfaces (partial output is not
@@ -451,7 +427,7 @@ class AsyncStreamQueue {
 }
 
 /**
- * Stable block identity across deltas and settlement (R03.4): one block index
+ * Stable block identity across deltas and settlement: one block index
  * per logical block, opened at its first delta and closed once on item or turn
  * completion. Final content already streamed is completed (tail delta) or
  * closed verbatim — the same bytes are never emitted twice.
@@ -715,7 +691,7 @@ class StreamingBlocks {
   }
 }
 
-/** Lossless DSH request → governed request mapping (R03.5). */
+/** Lossless DSH request → governed request mapping. */
 export function mapNativeModelRequest(
   options: Pick<GenerateOptions, 'provider' | 'model' | 'messages' | 'tools' | 'system'>
 ): {
@@ -832,7 +808,8 @@ function mapNativeModelParts(
         transcript.push({
           role: 'tool',
           ...mapContent(blocks, 'tool'),
-          ...(typeof callId === 'string' ? { toolCallId: callId } : {})
+          ...(typeof callId === 'string' ? { toolCallId: callId } : {}),
+          ...(message.role === 'tool' && message.isError === true ? { isError: true } : {})
         });
         break;
       }

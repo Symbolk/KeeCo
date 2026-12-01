@@ -8,6 +8,10 @@ Session is the conversation identity. The retired Assistant and Collaboration bu
 
 The `/api/v1/applications` and `/api/v1/app-store` API families are retired. Published skills and agents use `/api/v1/plugin-resources`. Desktop Feishu calendar sources and authorization use `/api/v1/plugins/installations/:pluginId/feishu-calendar`. Existing resource installations keep their IDs and pinned revisions. The storefront editor, catalog initialization and package archive browsing endpoints are retired. AppWeave installs the verified generated plugin directly. Session attachments and execution bindings continue to use their existing references.
 
+## Independent capability authorization APIs
+
+The November 2026 retirement covers the account capability settings, the old account authorization list and revoke endpoints, and the former run approval offer and submit paths. Authenticated requests to those endpoints return HTTP 410. Current clients use `/api/v1/account/permission-activity` for permission activity and `/api/v1/runs/:runId/approvals/:callId/task-authorization` for task-scoped approval. Historical approvals remain available in permission records. Resource permissions, connected-account grants, and session approval continue to apply.
+
 ## OCI agent APIs
 
 The October 2026 retirement covers OCI Studio snapshots, agent runtime-package drafts (including validation, compilation and image file inspection), runtime-package image inspection and local catalog routes, and the agent-center sandbox-package installation endpoint. The API coverage ledger lists each retired method and path. Native and Git builds, generic sandbox execution, container image digests and historical records retain their existing contracts.

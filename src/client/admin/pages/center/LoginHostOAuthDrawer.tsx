@@ -126,6 +126,7 @@ export function LoginHostOAuthDrawer({
         <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button onClick={requestClose}>{t('loginHostDetailPage.cancel')}</Button>
           <SaveButton
+            variant="solid"
             icon={<Save size={16} />}
             loading={savingAll}
             disabled={!anyOauthDirty}

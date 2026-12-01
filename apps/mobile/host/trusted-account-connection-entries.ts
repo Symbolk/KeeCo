@@ -40,6 +40,8 @@
  * connection lane honestly unavailable, never a plaintext credential path.
  */
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
+import { accountResourceCommandSchema } from '@keeco/contracts';
+import { requestAccountResource } from '@keeco/plugins/enterprise-link/flow';
 import {
   SqliteAccountConnections,
   SqliteDeviceTrustStore,
@@ -432,6 +434,24 @@ export function buildTrustedAccountConnectionEntries(
     ['account.connection.authorization.cancel', authorization('cancel')],
     ['account.connection.preview', connect('preview')],
     ['account.connection.connect', connect('connect')],
-    ['account.connection.revoke', revoke]
+    ['account.connection.revoke', revoke],
+    [
+      'account.resources',
+      async (payload) => {
+        if (!(await resolveCurrent())) return unauthenticated();
+        const command = accountResourceCommandSchema.safeParse(payload);
+        if (!command.success)
+          return {
+            ok: false,
+            status: 400,
+            code: 'invalid_resource_request',
+            message: '资源请求格式无效。'
+          };
+        return requestAccountResource(
+          { ...requireServices(), owner: async () => (await resolveCurrent())?.ownerId ?? null },
+          command.data
+        );
+      }
+    ]
   ]);
 }

@@ -63,7 +63,7 @@ describe('readToolDraft', () => {
 describe('describeToolDraft', () => {
   it('describes a file being written with its size and line count', () => {
     const view = describeToolDraft(
-      'session.office',
+      'office.use',
       JSON.stringify({ title: '行程.html', content: 'a\nb\n上' }).slice(0, -2)
     );
     expect(view).toMatchObject({
@@ -77,13 +77,36 @@ describe('describeToolDraft', () => {
   });
   it('resolves an existing document to its file name', () => {
     const view = describeToolDraft(
-      'session.office',
+      'office.use',
       '{"operation":"transact","arguments":{"documentId":"doc-1","commands":"[',
       (id) => (id === 'doc-1' ? '报告.docx' : undefined)
     );
     expect(view.target).toBe('报告.docx');
     expect(view.headline).toMatch(/^正在/);
     expect(view.body).toBeUndefined();
+  });
+  it('keeps a confirmed workbook filename while streaming a worksheet rename', () => {
+    const raw = JSON.stringify({
+      operation: 'transact',
+      arguments: {
+        documentId: 'doc-1',
+        commands: JSON.stringify([{ type: 'renameSheet', sheetId: 'sheet-1', name: '预算明细' }])
+      }
+    }).slice(0, -2);
+    expect(describeToolDraft('office.use', raw, () => undefined).target).toBeUndefined();
+    expect(describeToolDraft('office.use', raw, () => '年度预算.xlsx').target).toBe(
+      '年度预算.xlsx'
+    );
+  });
+  it('does not show the worksheet name when commands arrive before the document ID', () => {
+    const commands = [{ type: 'renameSheet', sheetId: 'sheet-1', name: '预算明细' }];
+    for (const value of [commands, JSON.stringify(commands)]) {
+      const raw = JSON.stringify({ operation: 'transact', arguments: { commands: value } }).slice(
+        0,
+        -2
+      );
+      expect(describeToolDraft('office.use', raw, () => '年度预算.xlsx').target).toBeUndefined();
+    }
   });
   it('names a call that writes no content by what it does', () => {
     const view = describeToolDraft('web.search', '{"query":"上海 天气');
@@ -100,13 +123,13 @@ it('formats byte sizes', () => {
 });
 
 it('does not present meeting notes or memory arguments as a file write', () => {
-  for (const tool of ['session.meeting.update', 'memory.write', 'session.question']) {
+  for (const tool of ['meeting.notes.update', 'memory.write', 'session.question']) {
     const view = describeToolDraft(tool, '{"text":"整理会议风险与下一步行动');
     expect(view.headline).not.toBe('正在准备写入');
     expect(view.body).toBeUndefined();
     expect(view.size).toBeUndefined();
   }
-  expect(describeToolDraft('session.meeting.update', '{"text":"讨论预算').headline).toContain(
+  expect(describeToolDraft('meeting.notes.update', '{"text":"讨论预算').headline).toContain(
     '更新会议记录'
   );
   expect(

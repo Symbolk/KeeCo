@@ -10,7 +10,7 @@ import type { NativeToolDispatchReference, NativeToolPreparationReference } from
 import { permissionDigest } from '@keeco/plugin-permissions';
 import { workManagementSpecs } from '@keeco/plugins/work-management';
 import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
-import { sessionAttachmentReadSchema } from '@keeco/plugins/sessions';
+import { sessionAttachmentReader } from '@keeco/plugins/sessions';
 import { readResourceIdentity } from '@keeco/identity';
 import { directorySearchSchema } from '@keeco/plugins/directory/capabilities';
 import type { Pool } from 'pg';
@@ -18,12 +18,18 @@ import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/
 import { personalTodoToolSchemas } from '@keeco/plugins/todos';
 import { applicationDomain } from './application-permission-port.js';
 
+const scopedReaders = new Map<
+  string,
+  { schema: typeof sessionAttachmentReader.schema; webDomains: readonly string[] }
+>([[sessionAttachmentReader.id, sessionAttachmentReader]]);
+
 function webToolSchema(capability: string) {
   const file = projectFileDeclaration(capability);
   // The web mutation adapter currently implements only the fenced single-file write.
   if (file?.resourcePermission === 'projects.files.read' || capability === 'project.files.write')
     return file?.schema;
-  if (capability === 'session.attachment.read') return sessionAttachmentReadSchema;
+  const reader = scopedReaders.get(capability);
+  if (reader) return reader.schema;
   if (Object.hasOwn(personalTodoToolSchemas, capability))
     return personalTodoToolSchemas[capability as keyof typeof personalTodoToolSchemas];
   return capability === 'organization.people.search' || capability === 'organization.teams.search'
@@ -44,11 +50,9 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
   if (auth?.kind !== 'account-session') return 'deny';
   const domain = applicationDomain(capability);
   if (!domain) return 'deny';
-  const domains = new Set([domain]);
-  if (capability === 'session.attachment.read') {
-    domains.add('documents');
-    domains.add('sessions');
-  }
+  const domains = new Set(scopedReaders.get(capability)?.webDomains);
+  // The host authorizes core file access. Only installed plugins have lifecycle state to check.
+  if (domain !== 'files') domains.add(domain);
   if (capability.startsWith('project.')) domains.add('sessions');
   if (Object.hasOwn(personalTodoToolSchemas, capability)) {
     const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;

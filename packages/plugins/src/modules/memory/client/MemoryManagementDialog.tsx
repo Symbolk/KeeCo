@@ -1,8 +1,24 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { Suspense, useContext, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Cable, ChevronRight, Radar, Server } from 'lucide-react';
-import { Button, ContentState, Input, Modal } from '@keeco/components/basic';
+import {
+  Button,
+  ContentState,
+  ListItemButton,
+  Modal,
+  MultilineInput
+} from '@keeco/components/basic';
+import {
+  mcpRegistrationCredentialDraft,
+  mcpRegistrationWithoutCredentials,
+  parseMcpRegistrationDocument,
+  type McpRegisteredConnection,
+  type McpRegistrationCredentialDraft,
+  type McpRegistrationDocument,
+  type McpRegistrationResult
+} from '@keeco/contracts';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
@@ -30,8 +46,12 @@ export function MemoryManagementDialog({
   const [connection, setConnection] = useState<Connection | undefined>(
     target.kind === 'connection' ? target.connection : undefined
   );
+  const [credentialDrafts, setCredentialDrafts] = useState<
+    Record<string, McpRegistrationCredentialDraft | undefined>
+  >({});
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(true);
+  const [connectionFooter, setConnectionFooter] = useState<HTMLDivElement | null>(null);
   const Editor = useContext(McpManagementContentContext);
   const sharing = target.kind === 'sharing';
   const { libraries } = useMemoryLibraries(!!connection);
@@ -48,7 +68,7 @@ export function MemoryManagementDialog({
       afterClose={onClose}
       overlaySize="form"
       title={title}
-      footer={null}
+      footer={sharing || connection ? null : <div ref={setConnectionFooter} />}
       rootClassName="memory-management-dialog"
       closable={!busy}
       keyboard={!busy}
@@ -92,6 +112,7 @@ export function MemoryManagementDialog({
                 packageKey={connection.packageKey}
                 installationId={connection.installationId}
                 componentId={'mcp:' + linkeeMemConnection.serverName}
+                credentials={credentialDrafts[connection.installationId]}
               />
             )
           )}
@@ -99,7 +120,16 @@ export function MemoryManagementDialog({
       ) : (
         <MemoryConnectionList
           discoverInitially={target.kind === 'connections' && !!target.discover}
+          footer={connectionFooter}
           onSelect={setConnection}
+          onRegistered={(rows, config) =>
+            setCredentialDrafts((current) => ({
+              ...current,
+              ...Object.fromEntries(
+                rows.map((row) => [row.installationId, mcpRegistrationCredentialDraft(config, row)])
+              )
+            }))
+          }
           onBusy={setBusy}
         />
       )}
@@ -109,11 +139,15 @@ export function MemoryManagementDialog({
 
 function MemoryConnectionList({
   discoverInitially,
+  footer,
   onSelect,
+  onRegistered,
   onBusy
 }: {
   discoverInitially: boolean;
+  footer: HTMLDivElement | null;
   onSelect(row: Connection): void;
+  onRegistered(rows: McpRegisteredConnection[], config: McpRegistrationDocument): void;
   onBusy(busy: boolean): void;
 }) {
   const { user } = useAuth();
@@ -122,10 +156,12 @@ function MemoryConnectionList({
   const { libraries } = useMemoryLibraries();
   const connections = libraries.data?.connections?.filter((row) => !row.hostedMemory) ?? [];
   const [discover, setDiscover] = useState(discoverInitially && local);
-  const [address, setAddress] = useState('');
+  const [config, setConfig] = useState('');
   const [validation, setValidation] = useState('');
   const inputId = useId();
-  const receipt = useRef<{ url: string; key: string } | null>(null);
+  const formId = inputId + '-form';
+  const receipt = useRef<{ config: string; key: string } | null>(null);
+  const pendingDocument = useRef<McpRegistrationDocument | null>(null);
   const client = useQueryClient();
   const scan = useQuery({
     queryKey: ['linkeemem-peers', user?.tenantId, owner],
@@ -138,99 +174,95 @@ function MemoryConnectionList({
     refetchOnWindowFocus: false
   });
   const register = useMutation({
-    mutationFn: async (url: URL) => {
-      if (receipt.current?.url !== url.href)
+    mutationFn: async (document: McpRegistrationDocument) => {
+      const serialized = JSON.stringify(document);
+      if (receipt.current?.config !== serialized)
         receipt.current = {
-          url: url.href,
+          config: serialized,
           key: createClientIdempotencyKey('linkeemem-connection')
         };
-      const result = await apiCommand<{ plugin: Connection }>(
+      const result = await apiCommand<McpRegistrationResult>(
         '/api/v1/standard-plugins/mcp-registrations',
         {
-          name: ('LinkeeMem · ' + url.host).slice(0, 100),
-          url: url.href,
-          transport: 'streamable-http',
+          ...document,
           integration: linkeeMemConnection.serverName,
           idempotencyKey: receipt.current.key
         }
       );
-      return result.plugin;
+      return result.plugins;
     },
     onMutate: () => onBusy(true),
-    onSuccess: async (row) => {
+    onSuccess: async (rows) => {
+      if (pendingDocument.current) onRegistered(rows, pendingDocument.current);
+      setConfig('');
+      receipt.current = null;
       await Promise.all(
         [['custom-mcp-connectors'], ['plugin-installations'], ['mcp-registry']].map((queryKey) =>
           client.invalidateQueries({ queryKey })
         )
       );
-      onSelect(row);
+      if (rows.length === 1) onSelect(rows[0]!);
     },
-    onSettled: () => onBusy(false)
+    onSettled: () => {
+      pendingDocument.current = null;
+      onBusy(false);
+    }
   });
   function submit() {
-    const url = URL.parse(address.trim());
+    if (pendingDocument.current) return;
+    const document = parseMcpRegistrationDocument(config);
     if (
-      !url ||
-      !['https:', 'http:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash
+      !document ||
+      Object.values(document.mcpServers).some(
+        (server) => !('url' in server) || server.type === 'sse'
+      )
     ) {
-      setValidation(copy('请输入完整的 MCP 服务地址，凭据请在下一步填写。'));
+      setValidation(copy('请输入包含 mcpServers 对象的 LinkeeMem HTTP 配置。'));
       return;
     }
-    if (
-      url.protocol === 'http:' &&
-      !['localhost', '[::1]'].includes(url.hostname) &&
-      !/^127(?:\.\d+){3}$/.test(url.hostname)
-    ) {
-      setValidation(copy('远程服务须使用 HTTPS，本机回环地址可使用 HTTP。'));
-      return;
-    }
-    register.mutate(url);
+    pendingDocument.current = document;
+    register.mutate(mcpRegistrationWithoutCredentials(document));
   }
   return (
     <div className="memory-connection-picker">
       <form
+        id={formId}
         className="memory-address-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (!register.isPending) submit();
         }}
       >
-        <label htmlFor={inputId}>{copy('MCP 服务地址')}</label>
-        <Input
+        <label htmlFor={inputId}>{copy('MCP 配置（JSON）')}</label>
+        <MultilineInput
           id={inputId}
-          type="url"
           required
-          value={address}
+          value={config}
           disabled={register.isPending}
-          placeholder="https://example.com/mcp"
+          rows={8}
+          monospace
+          spellCheck={false}
+          placeholder={JSON.stringify(
+            {
+              mcpServers: { linkeemem: { type: 'streamableHttp', url: 'https://example.com/mcp' } }
+            },
+            null,
+            2
+          )}
           aria-describedby={inputId + '-hint'}
           aria-invalid={!!validation}
           onChange={(e) => {
-            setAddress(e.target.value);
+            setConfig(e.target.value);
             setValidation('');
             register.reset();
           }}
         />
-        <p id={inputId + '-hint'}>
-          {copy('填写服务方提供的完整 MCP 端点。下一步核对允许的 IP，并按服务要求配置凭据。')}
-        </p>
+        <p id={inputId + '-hint'}>{copy('粘贴包含 mcpServers 的 JSON。请求头会填入连接授权。')}</p>
         {(validation || register.isError) && (
           <StatusNotice as="p" tone="error" role="alert">
             {validation || copy('无法配置连接。请检查地址和权限，远程服务须使用 HTTPS。')}
           </StatusNotice>
         )}
-        <Button
-          htmlType="submit"
-          type="primary"
-          loading={register.isPending}
-          disabled={!address.trim()}
-        >
-          {copy('保存并配置授权')} <ArrowRight size={14} aria-hidden />
-        </Button>
       </form>
       {local && (
         <section className="memory-dialog-section">
@@ -260,11 +292,18 @@ function MemoryConnectionList({
               <ul>
                 {scan.data.peers.map(({ endpoint }) => (
                   <li key={endpoint}>
-                    <button
-                      type="button"
+                    <Button
                       disabled={register.isPending}
                       onClick={() => {
-                        setAddress(endpoint);
+                        setConfig(
+                          JSON.stringify(
+                            {
+                              mcpServers: { LinkeeMem: { type: 'streamableHttp', url: endpoint } }
+                            },
+                            null,
+                            2
+                          )
+                        );
                         setValidation('');
                         register.reset();
                         document.getElementById(inputId)?.focus();
@@ -273,7 +312,7 @@ function MemoryConnectionList({
                       <Server size={16} aria-hidden />
                       <code>{endpoint}</code>
                       <span>{copy('选用')}</span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -283,9 +322,9 @@ function MemoryConnectionList({
         </section>
       )}
       {(connections.length > 0 || libraries.isError) && (
-        <section className="memory-dialog-section">
+        <section className="memory-dialog-section" aria-labelledby={inputId + '-services'}>
           <header>
-            <h3>
+            <h3 id={inputId + '-services'}>
               <Cable size={16} aria-hidden />
               {copy('已配置的服务')}
             </h3>
@@ -294,19 +333,56 @@ function MemoryConnectionList({
             <LoadFailure title={copy('无法读取独立记忆库')} onRetry={libraries.refetch} />
           ) : (
             <ul>
-              {connections.map((row) => (
-                <li key={row.installationId}>
-                  <button type="button" disabled={register.isPending} onClick={() => onSelect(row)}>
-                    <span>{row.name}</span>
-                    {row.serverOrigin && <small>{row.serverOrigin}</small>}
-                    <ChevronRight size={15} aria-hidden />
-                  </button>
-                </li>
-              ))}
+              {connections.map((row) => {
+                const host = row.serverOrigin && URL.parse(row.serverOrigin)?.host;
+                const connected = row.availableToolCount !== undefined;
+                const detailsId = inputId + '-' + row.installationId;
+                return (
+                  <li key={row.installationId}>
+                    <ListItemButton
+                      variant="navigation"
+                      className="memory-configured-service"
+                      aria-label={row.name}
+                      aria-describedby={detailsId}
+                      disabled={register.isPending}
+                      onClick={() => onSelect(row)}
+                    >
+                      <span className="memory-configured-service-icon" aria-hidden="true">
+                        <Server size={16} />
+                      </span>
+                      <span className="memory-configured-service-identity">
+                        <span>{row.name}</span>
+                        {host && <small>{host}</small>}
+                      </span>
+                      <span
+                        id={detailsId}
+                        className="memory-configured-service-status"
+                        data-connected={connected}
+                      >
+                        {copy(connected ? '已连接' : '未连接')}
+                      </span>
+                      <ChevronRight size={15} aria-hidden />
+                    </ListItemButton>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
       )}
+      {footer &&
+        createPortal(
+          <Button
+            form={formId}
+            htmlType="submit"
+            type="primary"
+            loading={register.isPending}
+            disabled={!config.trim()}
+          >
+            {copy('保存并配置授权')} <ArrowRight size={14} aria-hidden />
+          </Button>,
+          footer
+        )}
     </div>
   );
 }

@@ -78,6 +78,7 @@ export type UnderlineStyle =
 
 /** Format-specific inspect views returned by the document engines. */
 export interface DocxBlock {
+  sectionIndex?: number;
   /** Native text regions before/between/after immutable pictures. */
   textSegments?: string[];
   blockId: string;
@@ -111,6 +112,8 @@ export interface DocxBlock {
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
   pageBreakBefore?: boolean;
+  /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
+  columnBreak?: boolean;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: { text: string; link?: string; format?: NonNullable<DocxBlock['format']> }[];
@@ -165,6 +168,12 @@ export interface XlsxSheet {
     offsetX: number;
     offsetY: number;
     svg: string;
+    /** Present when the chart's source range is gone (usually the worksheet it
+     * read was deleted): the affected series names, so the client reports the
+     * deleted data source instead of trusting the historical snapshot. */
+    dataSourceDeleted?: string[];
+    /** The chart title referenced a source range that no longer exists. */
+    titleSourceDeleted?: boolean;
   }>;
 
   sheetId: string;
@@ -179,6 +188,9 @@ export interface XlsxSheet {
     rawValue?: string;
     formula?: string;
     calculation?: '' | 'calculated' | 'deferred';
+    /** Present when `calculation` is `deferred`: why the engine could not yet
+     * produce a trustworthy result, shown instead of the stale cached value. */
+    calculationReason?: string;
     format?: XlsxCellFormat;
     truncated?: boolean;
   }[];
@@ -191,6 +203,8 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
+  /** Value-list criteria on the auto-filter, one entry per filtered column. */
+  filterColumns?: { colId: number; values: string[] }[];
   /** Tab color as #RRGGBB; absent when the tab is uncolored, or when it is
    * colored through a theme or indexed color that carries no rgb value. */
   tabColor?: string;
@@ -201,11 +215,17 @@ export interface XlsxSheet {
    * why, so the sheet menu can state it instead of failing silently. */
   renameBlocked?: boolean;
   renameReason?: string;
+  /** True when this tab cannot be deleted (it owns objects another part
+   * depends on, another tab's chart or pivot cache names it, or protection
+   * applies); the reason explains the exact blocker. */
+  deleteBlocked?: boolean;
+  deleteReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   defaultRowHeight?: number;
   hiddenColumns?: string[];
-  /** One-based row numbers the workbook marks hidden, within the loaded window. */
+  /** One-based row numbers hidden within the loaded window — rows the workbook
+   *  marks hidden plus rows an auto-filter value list rejects. */
   hiddenRows?: number[];
   /** Excel table objects on this sheet, each with its range and style name. */
   tables?: {
@@ -245,7 +265,18 @@ export interface XlsxCellFormat {
   styleName?: string;
 }
 
+export interface WordPageStoryParagraph {
+  align?: 'left' | 'center' | 'right';
+  rule?: boolean;
+  runs: Array<{ text: string } | { field: 'page' }>;
+}
+
 export interface OfficeInspectResult {
+  /** Default header/footer content for each Word section, in document order. */
+  pageStories?: Array<{
+    header?: WordPageStoryParagraph[];
+    footer?: WordPageStoryParagraph[];
+  }>;
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
   pageLayout?: {
     pageSize: string;
@@ -280,6 +311,8 @@ export interface OfficeInspectResult {
   editable?: boolean;
   readOnlyReason?: string;
   readOnlyCode?: string;
+  /** Whether any sheet can be duplicated (the objects' lifecycle locks it);
+   * sheet deletion is per sheet — blockers live on each sheet. */
   sheetStructureEditable?: boolean;
   sheetStructureReason?: string;
   sheetStructureConstraint?: 'protected_workbook' | 'external_or_structured_references';

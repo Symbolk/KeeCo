@@ -36,6 +36,15 @@ function run(command, args, cwd = repo, env = process.env) {
   if (result.error || result.status !== 0)
     throw new Error(`${command} failed (${result.status}): ${result.error ?? ''}`);
 }
+function runNpm(args, cwd = repo) {
+  // Windows ships npm only as a `npm.cmd` shell shim, which spawn() cannot start
+  // without a shell. Run the npm beside the current Node through its JS entry,
+  // the same one the scoped install selects.
+  const cli =
+    process.platform === 'win32' &&
+    join(dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  run(cli ? process.execPath : 'npm', cli ? [cli, ...args] : args, cwd);
+}
 async function json(path, data) {
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
@@ -178,10 +187,15 @@ async function prepareBackend(destination, platform, arch) {
     destination
   );
   await materializeWorkspaceLinks(destination, lock);
+  const dependencies = `${join(destination, 'node_modules')}${sep}`;
   // electron-builder deliberately ignores these empty/OS metadata files.
   // Remove them before hashing so the package must match the plan exactly.
   for (const path of await files(destination)) {
-    if (['.gitkeep', '.DS_Store'].includes(path.split(sep).at(-1))) await rm(path);
+    const dependencySourceMap =
+      platform === 'win32' &&
+      path.startsWith(dependencies) &&
+      /\.(?:[cm]?[jt]s|css)\.map$/i.test(path);
+    if (dependencySourceMap || ['.gitkeep', '.DS_Store'].includes(basename(path))) await rm(path);
   }
   // esbuild's JS launcher normally creates this during postinstall. Select the
   // pinned target binary directly; never execute a foreign-platform installer.
@@ -332,8 +346,9 @@ async function main() {
     throw new Error(`Build directory already exists; choose a new --work: ${work}`);
   await mkdir(work, { recursive: true });
   if (!args.includes('--skip-build')) {
-    run('npm', ['run', 'build:server']);
-    run('npm', ['run', 'build:client']);
+    runNpm(['run', 'build:server']);
+    runNpm(['run', 'build:client']);
+    runNpm(['run', 'build:docs']);
   }
   await copyFile(
     join(repo, 'apps/desktop/src/preload.cjs'),
@@ -485,7 +500,9 @@ async function main() {
   run(
     process.execPath,
     [
-      join(repo, 'node_modules/electron-builder/out/cli/cli.js'),
+      ...(platform === 'win32'
+        ? [join(repo, 'scripts/release/windows-nsis.cjs'), work]
+        : [join(repo, 'node_modules/electron-builder/out/cli/cli.js')]),
       '--projectDir',
       join(repo, 'apps/desktop'),
       '--config',

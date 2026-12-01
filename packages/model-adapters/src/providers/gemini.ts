@@ -165,7 +165,7 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
     const body: Record<string, unknown> = {
       contents: toGeminiContents(rendered.transcript)
     };
-    // Skill instructions ride Gemini's systemInstruction channel (E01 round-5).
+    // Skill instructions ride Gemini's systemInstruction channel.
     if (system) body['systemInstruction'] = { parts: [{ text: system }] };
     if (request.tools.length) body['tools'] = geminiTools(request.tools);
     return completeProviderTurn({

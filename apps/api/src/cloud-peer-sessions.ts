@@ -1,13 +1,15 @@
 import { sessionApplicationFailureOf } from './session-application-policy.js';
-import { keeReadPage } from './kee/read-pages.js';
-import { receiveSnapshot, snapshotRefs, readSnapshotPart } from './kee/enterprise-sync.js';
-import { collaborateWithKee, enterpriseKeeRecords } from './kee/enterprise.js';
+import { peerSessionActions } from './peer-session-permissions.js';
 import { registerSessionQuestionRoutes } from './session-members.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
-import { PeerSessionRequestSchema, PeerSessionScopeSchema } from '@keeco/contracts';
+import {
+  PeerSessionRequestSchema,
+  PeerSessionScopeSchema,
+  type SessionMemberRole
+} from '@keeco/contracts';
 import { peerSessionOperation } from '@keeco/connections';
 import { effectiveRole, roleAllows } from '@keeco/session';
 import {
@@ -101,7 +103,7 @@ export async function registerCloudPeerSessions(
     sessionId: string,
     actions: z.infer<typeof PeerSessionScopeSchema>['actions']
   ) => {
-    if (actions.includes('attachment.submit') || actions.includes('kee.guide'))
+    if (actions.includes('attachment.submit'))
       throw new PeerTrustError('peer_operation_unavailable', 501);
     const identity = await readResourceIdentity(deps.pool, { account: proof });
     if (!identity) throw new PeerTrustError('peer_not_authorized');
@@ -119,36 +121,15 @@ export async function registerCloudPeerSessions(
       'human',
       actor.userId
     );
-    if (
-      !session ||
-      session.lifecycle === 'tombstoned' ||
-      !role ||
-      actions.some(
-        (action) =>
-          !roleAllows(
-            role,
-            action === 'read' ||
-              action === 'kee.read' ||
-              action === 'kee.contribute' ||
-              action === 'kee.guide' ||
-              action === 'kee.sync'
-              ? 'session.read'
-              : action === 'approval.respond'
-                ? 'interaction.respond'
-                : action === 'attachment.submit'
-                  ? 'input.submit'
-                  : action
-          )
-      )
-    )
+    if (!session || session.lifecycle === 'tombstoned' || !role)
       throw new PeerTrustError('peer_resource_denied');
-    if (
-      actions.includes('input.submit') &&
-      deps.sessions.nativeSources &&
-      (await deps.sessions.nativeSources.sources(actor, 'session', [sessionId]))[sessionId]
-    )
+    const native = roleAllows(role, 'input.submit')
+      ? (await deps.sessions.nativeSources?.sources(actor, 'session', [sessionId]))?.[sessionId]
+      : undefined;
+    const available = peerSessionActions(role, Boolean(native), false);
+    if (actions.some((action) => !available.includes(action)))
       throw new PeerTrustError('peer_resource_denied');
-    return actor;
+    return { actor, actions: available };
   };
   const authenticate = async (request: FastifyRequest): Promise<DeviceResourceAuthentication> => {
     const key = /^Bearer ([A-Za-z0-9_-]+)$/.exec(request.headers.authorization ?? '')?.[1];
@@ -173,77 +154,7 @@ export async function registerCloudPeerSessions(
     )
       throw new PeerTrustError('peer_operation_unavailable', 501);
     const { grant, binding } = await grants.authorize(proof, request, operation);
-    const actor = await actorOf(proof, request.sessionId, [operation]);
-    if (operation === 'kee.read' || operation === 'kee.contribute' || operation === 'kee.sync') {
-      const result = await deps
-        .applicationForPrincipal(proof)
-        .withPermissions(
-          actor,
-          operation === 'kee.contribute' &&
-            (request.body as { record?: { operation?: string } })?.record?.operation === 'publish'
-            ? ['sessions.read', 'sessions.send']
-            : ['sessions.read'],
-          () =>
-            grants.guard(binding, operation, async (client) => {
-              const member = await client.query(
-                `SELECT 1 FROM session_memberships m JOIN sessions s ON s.id=m.session_id AND s.tenant_id=m.tenant_id WHERE m.tenant_id=$1 AND m.session_id=$2 AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active' AND s.lifecycle<>'tombstoned' FOR SHARE OF m,s`,
-                [actor.tenantId, binding.sessionId, actor.userId]
-              );
-              if (!member.rowCount) throw new PeerTrustError('peer_resource_denied');
-              if (
-                operation === 'kee.contribute' &&
-                (request.body as { record?: { operation?: string } })?.record?.operation ===
-                  'publish' &&
-                deps.sessions.nativeSources &&
-                (await deps.sessions.nativeSources.sources(actor, 'session', [request.sessionId]))[
-                  request.sessionId
-                ]
-              )
-                throw new PeerTrustError('peer_resource_denied');
-              if (operation === 'kee.contribute')
-                return collaborateWithKee(
-                  client,
-                  actor,
-                  binding,
-                  grant.session?.keeIdentity,
-                  request.body
-                );
-              if (operation === 'kee.sync')
-                return receiveSnapshot(client, binding, grant.session?.keeIdentity, request.body);
-              if (request.path.endsWith('/snapshot'))
-                return readSnapshotPart(
-                  client,
-                  proof.accountId,
-                  request.sessionId,
-                  actor.userId,
-                  request.query.stream!,
-                  Number(request.query.revision),
-                  Number(request.query.part)
-                );
-              return keeReadPage(
-                {
-                  records: await enterpriseKeeRecords(client, actor, request.sessionId),
-                  snapshots: await snapshotRefs(
-                    client,
-                    proof.accountId,
-                    request.sessionId,
-                    actor.userId
-                  ),
-                  ...((
-                    await client.query(
-                      'SELECT identity_card AS identity, subject_id AS "subjectId" FROM kee_enterprise_subjects WHERE account_id=$1',
-                      [proof.accountId]
-                    )
-                  ).rows[0] ?? {})
-                },
-                request.query
-              );
-            })
-        );
-      await grants.authorize(proof, request, operation);
-      await actorOf(proof, request.sessionId, [operation]);
-      return { status: 200, body: result };
-    }
+    const { actor } = await actorOf(proof, request.sessionId, [operation]);
     if (request.path.startsWith('/api/v1/genui/runs/')) {
       const run = await deps.runs.store.getRun(request.path.split('/')[5]!);
       if (
@@ -266,6 +177,7 @@ export async function registerCloudPeerSessions(
       if (!draft.rowCount) throw new PeerTrustError('peer_resource_denied');
     }
     if (
+      grant &&
       request.path === `/api/v1/sessions/${request.sessionId}/controls` &&
       (request.body as { action?: string })?.action === 'cancel_queued'
     ) {
@@ -287,50 +199,57 @@ export async function registerCloudPeerSessions(
     const query = { ...request.query };
     if (request.method === 'GET' && !request.path.includes('session-submissions'))
       query.limit = String(Math.min(200, Math.max(1, Number(query.limit) || 100)));
-    const response = await grants.guard(binding, operation, () =>
-      current.run({ actor, binding, proof }, async () => {
-        const response = await owner.inject({
-          method: request.method,
-          url:
-            request.path +
-            (Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : ''),
-          ...(request.method === 'POST' ? { payload: request.body ?? {} } : {})
-        });
-        if (request.path === '/api/v1/session-drafts' && response.statusCode === 201) {
-          const bound = await deps.pool.query(
-            `UPDATE session_drafts SET peer_binding=$4 WHERE tenant_id=$1 AND actor_id=$2
+    const response = await grants.guard(
+      binding,
+      operation,
+      () =>
+        current.run({ actor, binding, proof }, async () => {
+          const response = await owner.inject({
+            method: request.method,
+            url:
+              request.path +
+              (Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : ''),
+            ...(request.method === 'POST' ? { payload: request.body ?? {} } : {})
+          });
+          if (request.path === '/api/v1/session-drafts' && response.statusCode === 201) {
+            const bound = await deps.pool.query(
+              `UPDATE session_drafts SET peer_binding=$4 WHERE tenant_id=$1 AND actor_id=$2
             AND submission_token=$3 AND peer_binding IS NULL AND consumed_at IS NULL`,
-            [actor.tenantId, actor.userId, response.json().submissionToken, JSON.stringify(binding)]
-          );
-          if (bound.rowCount !== 1) throw new PeerTrustError('peer_resource_denied');
-        }
-        return response;
-      })
+              [
+                actor.tenantId,
+                actor.userId,
+                response.json().submissionToken,
+                JSON.stringify(binding)
+              ]
+            );
+            if (bound.rowCount !== 1) throw new PeerTrustError('peer_resource_denied');
+          }
+          return response;
+        }),
+      actor
     );
     const body = response.json();
-    // A revoked grant must not return data buffered before revocation.
-    try {
-      await grants.authorize(proof, request, operation);
-    } catch (error) {
-      if (request.method === 'POST')
-        throw new PeerTrustError('peer_authorization_changed_after_dispatch', 503);
-      throw error;
-    }
     if (request.path === `/api/v1/sessions/${request.sessionId}` && response.statusCode === 200) {
       if (Array.isArray(body.inputs)) {
         const ownInputs = new Set(
           (
             await deps.pool.query<{ id: string }>(
-              `SELECT id FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
-          AND authority_ceiling->'peerAccess'->>'deviceId'=$3 AND authority_ceiling->'peerAccess'->>'pairingId'=$4
-          AND authority_ceiling->'peerAccess'->>'grantId'=$5`,
-              [
-                request.sessionId,
-                actor.tenantId,
-                binding.deviceId,
-                binding.pairingId,
-                binding.grantId
-              ]
+              grant
+                ? `SELECT id FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
+                   AND authority_ceiling->'peerAccess'->>'deviceId'=$3
+                   AND authority_ceiling->'peerAccess'->>'pairingId'=$4
+                   AND authority_ceiling->'peerAccess'->>'grantId'=$5`
+                : `SELECT id FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
+                   AND actor_type='human' AND actor_id=$3`,
+              grant
+                ? [
+                    request.sessionId,
+                    actor.tenantId,
+                    binding.deviceId,
+                    binding.pairingId,
+                    binding.grantId
+                  ]
+                : [request.sessionId, actor.tenantId, actor.userId]
             )
           ).rows.map((row) => row.id)
         );
@@ -339,14 +258,32 @@ export async function registerCloudPeerSessions(
           remoteWithdrawAllowed: ownInputs.has(item.id)
         }));
       }
-      body.role =
-        grant.session!.actions.includes('input.submit') && ['owner', 'editor'].includes(body.role)
-          ? 'editor'
-          : 'viewer';
-      body.session = {
-        ...body.session,
-        remoteAccess: { deviceId: request.targetDeviceId, actions: grant.session!.actions }
-      };
+    }
+    // Recheck the live user and device before disclosing the completed projection.
+    try {
+      const live = await actorOf(proof, request.sessionId, [operation]);
+      if (live.actor.userId !== actor.userId || live.actor.tenantId !== actor.tenantId)
+        throw new PeerTrustError('peer_resource_denied');
+      if (request.path === `/api/v1/sessions/${request.sessionId}` && response.statusCode === 200) {
+        if (grant)
+          body.role =
+            grant.session!.actions.includes('input.submit') &&
+            ['owner', 'editor'].includes(body.role)
+              ? 'editor'
+              : 'viewer';
+        body.session = {
+          ...body.session,
+          remoteAccess: {
+            deviceId: request.targetDeviceId,
+            actions: grant?.session?.actions ?? live.actions
+          }
+        };
+      }
+      await grants.authorize(proof, request, operation);
+    } catch (error) {
+      if (request.method === 'POST')
+        throw new PeerTrustError('peer_authorization_changed_after_dispatch', 503);
+      throw error;
     }
     if (Buffer.byteLength(JSON.stringify(body)) > 192 * 1024)
       throw new PeerTrustError('peer_response_too_large', 413);
@@ -373,30 +310,126 @@ export async function registerCloudPeerSessions(
           .send({ error: { code: failure.code, message: '会话访问不可用' } });
       }
     };
+  const accountDirectory = async (
+    proof: DeviceResourceAuthentication,
+    deviceId: string,
+    cursor: string | undefined
+  ) => {
+    const pairingId = await grants.connected(proof, deviceId);
+    const readSubjects = async () => {
+      const identity = await readResourceIdentity(deps.pool, { account: proof });
+      if (!identity) throw new PeerTrustError('peer_not_authorized');
+      const application = deps.applicationForPrincipal(proof);
+      const members = identity.members.map((member) => ({
+        tenantId: member.tenant_id,
+        userId: member.id
+      }));
+      const permitted = await Promise.all(
+        members.map(async (subject) => {
+          try {
+            return await application.withPermissions(
+              subject,
+              ['sessions.read'],
+              async () => subject
+            );
+          } catch (error) {
+            if (sessionApplicationFailureOf(error)?.status === 403) return null;
+            throw error;
+          }
+        })
+      );
+      return permitted.filter((subject) => subject !== null);
+    };
+    const subjects = await readSubjects();
+    const page = subjects[0]
+      ? await deps.sessions.store.listSessions(
+          { tenantId: subjects[0].tenantId, workspaceId: deps.sessions.workspaceId },
+          subjects[0].userId,
+          { subjects, limit: 64, ...(cursor ? { cursor } : {}) }
+        )
+      : { sessions: [], nextCursor: null };
+    const ids = page.sessions.map((session) => session.id);
+    const native = new Set(
+      (
+        await Promise.all(
+          subjects.map(async (subject) => {
+            const own = page.sessions
+              .filter((session) => session.tenantId === subject.tenantId)
+              .map((session) => session.id);
+            return own.length
+              ? Object.keys(
+                  (await deps.sessions.nativeSources?.sources(subject, 'session', own)) ?? {}
+                )
+              : [];
+          })
+        )
+      ).flat()
+    );
+    const roles = ids.length
+      ? (
+          await deps.pool.query<{ session_id: string; role: SessionMemberRole }>(
+            `SELECT m.session_id, m.role FROM session_memberships m
+             JOIN jsonb_to_recordset($2::jsonb) AS subject("tenantId" text, "userId" text)
+               ON subject."tenantId"=m.tenant_id AND subject."userId"=m.principal_id
+             JOIN sessions s ON s.id=m.session_id AND s.tenant_id=m.tenant_id
+             WHERE m.session_id=ANY($1::text[]) AND s.lifecycle<>'tombstoned'
+               AND m.principal_type='human' AND m.status='active'`,
+            [ids, JSON.stringify(await readSubjects())]
+          )
+        ).rows
+      : [];
+    const byId = new Map(roles.map(({ session_id, role }) => [session_id, role]));
+    const sessions = page.sessions.flatMap((session) => {
+      const role = byId.get(session.id);
+      if (!role) return [];
+      return [
+        {
+          id: session.id,
+          title: session.title,
+          lifecycle: session.lifecycle,
+          updatedAt: session.updatedAt.toISOString(),
+          pairingId,
+          grantId: pairingId,
+          actions: peerSessionActions(role, native.has(session.id), false)
+        }
+      ];
+    });
+    if ((await grants.connected(proof, deviceId)) !== pairingId)
+      throw new PeerTrustError('peer_not_authorized');
+    return {
+      deviceId,
+      accountId: proof.accountId,
+      sourceDeviceId: proof.deviceId,
+      accountPairingId: pairingId,
+      sessions,
+      nextCursor: page.nextCursor
+    };
+  };
   app.post(
     CLOUD_PEER_SESSION_PATHS[1],
     { bodyLimit: 20000 },
     guarded(async (request) => {
       const parsed = PeerSessionRequestSchema.safeParse(request.body);
       if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
-      try {
-        return await invoke(await authenticate(request), parsed.data);
-      } catch (error) {
-        if (error instanceof PeerTrustError && error.code === 'kee_receipt_authority_changed')
-          return { status: 409, body: { error: { code: error.code } } };
-        throw error;
-      }
+      return await invoke(await authenticate(request), parsed.data);
     })
   );
   app.post(
     CLOUD_PEER_SESSION_PATHS[0],
     { bodyLimit: 1024 },
     guarded(async (request) => {
-      const parsed = z
-        .strictObject({ targetDeviceId: z.uuidv7(), kee: z.literal(true).optional() })
-        .safeParse(request.body);
+      const parsed = z.strictObject({ targetDeviceId: z.uuidv7() }).safeParse(request.body);
       if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
       const proof = await authenticate(request);
+      const query = z
+        .object({
+          scope: z.literal('account').optional(),
+          cursor: z.string().min(1).max(256).optional()
+        })
+        .safeParse(request.query);
+      if (!query.success) throw new PeerTrustError('peer_request_invalid', 400);
+      if (query.data.scope === 'account')
+        return accountDirectory(proof, parsed.data.targetDeviceId, query.data.cursor);
       const available = await grants.visible(proof, parsed.data.targetDeviceId);
       available.sort(
         (a, b) =>
@@ -407,14 +440,7 @@ export async function registerCloudPeerSessions(
         seen = new Set<string>();
       for (const grant of available)
         for (const sessionId of grant.session!.sessionIds) {
-          if (
-            parsed.data.kee
-              ? !grant.session!.actions.some(
-                  (a) => a === 'kee.read' || a === 'kee.contribute' || a === 'kee.sync'
-                )
-              : seen.has(sessionId)
-          )
-            continue;
+          if (seen.has(sessionId)) continue;
           try {
             const response = await invoke(proof, {
               version: 1,
@@ -435,8 +461,7 @@ export async function registerCloudPeerSessions(
               updatedAt: detail.updatedAt,
               pairingId: grant.pairingId,
               grantId: grant.id,
-              actions: grant.session!.actions,
-              ...(grant.session?.keeIdentity ? { keeIdentity: grant.session.keeIdentity } : {})
+              actions: grant.session!.actions
             });
             seen.add(sessionId);
           } catch (error) {
@@ -444,11 +469,13 @@ export async function registerCloudPeerSessions(
             void error;
           }
         }
+      const page = await accountDirectory(proof, parsed.data.targetDeviceId, undefined);
       return {
         deviceId: parsed.data.targetDeviceId,
         accountId: proof.accountId,
         sourceDeviceId: proof.deviceId,
-        sessions
+        // Older clients use the original envelope and can still resolve saved grant links.
+        sessions: [...sessions, ...page.sessions.filter((session) => !seen.has(session.id))]
       };
     })
   );
@@ -458,108 +485,6 @@ export async function registerCloudPeerSessions(
       throw new PeerTrustError('peer_local_auth_required', 401);
     return proof;
   };
-  app.get(
-    '/api/v1/kee/identity',
-    guarded(async (request) => {
-      const proof = await deps.account(request);
-      if (!proof || !(await readResourceIdentity(deps.pool, { account: proof })))
-        throw new PeerTrustError('peer_not_authorized', 401);
-      const row = (
-        await deps.pool.query<{ id: string }>(
-          'SELECT subject_id AS id FROM kee_enterprise_subjects WHERE account_id=$1',
-          [proof.accountId]
-        )
-      ).rows[0];
-      return { id: row?.id ?? null, kind: 'agent', displayName: 'Kee' };
-    })
-  );
-  app.post(
-    '/api/v1/account/kee/snapshot',
-    guarded(async (request) => {
-      const input = z
-        .strictObject({
-          sessionId: z.uuidv7(),
-          stream: z.uuidv7(),
-          revision: z.number().int().positive(),
-          part: z.number().int().nonnegative().max(1023)
-        })
-        .parse(request.body);
-      const proof = await account(request),
-        actor = await actorOf(proof, input.sessionId, ['read']);
-      return deps
-        .applicationForPrincipal(proof)
-        .withPermissions(actor, ['sessions.read'], async () => {
-          const client = await deps.pool.connect();
-          try {
-            return await readSnapshotPart(
-              client,
-              proof.accountId,
-              input.sessionId,
-              actor.userId,
-              input.stream,
-              input.revision,
-              input.part
-            );
-          } finally {
-            client.release();
-          }
-        });
-    })
-  );
-  app.post(
-    '/api/v1/account/kee/home',
-    guarded(async (request) => {
-      const proof = await account(request);
-      const identity = await readResourceIdentity(deps.pool, { account: proof });
-      if (!identity) throw new PeerTrustError('peer_not_authorized');
-      const client = await deps.pool.connect();
-      try {
-        const own = (
-          await client.query<{ subject_id: string }>(
-            'SELECT subject_id FROM kee_enterprise_subjects WHERE account_id=$1',
-            [proof.accountId]
-          )
-        ).rows[0];
-        const records: import('@keeco/contracts').KeeCollaborationReceipt[] = [];
-        const snapshots: import('@keeco/contracts').KeeSnapshotRef[] = [];
-        for (const member of identity.members) {
-          const actor = { tenantId: member.tenant_id, userId: member.id };
-          const active = await client.query<{ session_id: string }>(
-            `SELECT DISTINCT r.session_id FROM kee_collaboration_receipts r
-          JOIN kee_collaboration_audience a ON a.receipt_id=r.id JOIN session_memberships m ON m.id=a.membership_id AND m.policy_revision=a.revision
-          WHERE r.tenant_id=$1 AND m.principal_id=$2 AND m.principal_type='human' AND m.status='active'
-          UNION SELECT DISTINCT k.session_id FROM kee_sync_streams k JOIN session_memberships m ON m.session_id=k.session_id
-          WHERE k.account_id=$3 AND m.tenant_id=$1 AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'`,
-            [actor.tenantId, actor.userId, proof.accountId]
-          );
-          if (!active.rowCount) continue;
-          await deps
-            .applicationForPrincipal(proof)
-            .withPermissions(actor, ['sessions.read'], async () => {
-              for (const row of active.rows) {
-                records.push(...(await enterpriseKeeRecords(client, actor, row.session_id)));
-                snapshots.push(
-                  ...(await snapshotRefs(client, proof.accountId, row.session_id, actor.userId))
-                );
-              }
-            });
-        }
-        records.sort(
-          (a, b) =>
-            new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime() ||
-            b.id.localeCompare(a.id)
-        );
-        snapshots.sort(
-          (a, b) =>
-            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime() ||
-            a.stream.localeCompare(b.stream)
-        );
-        return { subjectId: own?.subject_id ?? null, records, snapshots };
-      } finally {
-        client.release();
-      }
-    })
-  );
   app.post(
     '/api/v1/account/device-access/session-grant',
     { bodyLimit: 20000 },

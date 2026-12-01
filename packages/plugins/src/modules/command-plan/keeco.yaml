@@ -1,0 +1,16 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: command-plan
+  version: 0.1.0
+  title: 计划
+  description: 让智能体先调查、再给方案，这一轮不做任何修改。以 /plan 开头描述任务，它会读取项目里的实际资料和代码，澄清必要的问题，然后给出一份可以审阅的实施方案，写明步骤、约束和验证方式。你可以接着对话修改方案，确认后再转为执行。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Plan
+      description: Have the agent investigate first and propose a plan instead of changing anything this turn. Describe the task after /plan and it reads the actual materials and code in the project, asks about what is unclear, and returns an implementation plan you can review, with steps, constraints and how to verify them. Keep talking to revise the plan, then carry it out once you are satisfied.
+  tags:
+    zh-CN: [任务模式, 方案]
+    en: [Task modes, Planning]

@@ -241,7 +241,7 @@ function externalUnknownContract(
       const { service, clock } = await makeService(handle, model);
       const { runId, toolClaim } = await driveToExternalToolCall(service, handle.store, clock.now);
 
-      // Rewind voids the open tool call (F3); the in-flight attempt stays open.
+      // Rewind voids the open tool call; the in-flight attempt stays open.
       const checkpoints = await handle.store.listCheckpoints(runId);
       const rewound = await service.rewind(runId, checkpoints[0]!.id);
       expect(rewound.outcome).toBe('rewound');

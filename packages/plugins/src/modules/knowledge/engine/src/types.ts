@@ -1,5 +1,5 @@
 /**
- * Knowledge domain (P16 batch 3), ported from the legacy Go
+ * Knowledge domain, ported from the legacy Go
  * `knowledge/domain`: tenant- or user-owned retrieval corpora (Base) and their
  * platform-owned document ingestion state machine (Document). Engine ids are
  * recorded but never authoritative — the platform database is the system of

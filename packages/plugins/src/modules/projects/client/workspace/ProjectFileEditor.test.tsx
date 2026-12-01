@@ -1,7 +1,7 @@
 import { App, ConfigProvider } from '@keeco/components/basic';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ProjectFileEditor } from './ProjectFileEditor';
+import { ProjectFileEditor, ProjectFileReader } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
 import { writeProjectFile, readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -64,6 +64,74 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+it('requests the saved revision again when the read-only preview is retried', async () => {
+  const revision = { version: file.version, digest: 'a'.repeat(64) };
+  vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('文件已变化，请重新读取。'));
+  render(<ProjectFileReader projectId="p" path="a.ts" revision={revision} />);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByText('old')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText('old')).toBeTruthy();
+  expect(vi.mocked(readProjectFileContent).mock.calls).toEqual([
+    ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }],
+    ['p', 'a.ts', undefined, { revision, signal: expect.any(AbortSignal) }]
+  ]);
+});
+
+it.each([true, false])(
+  'cancels a file read when the user switches to another file (readOnly=%s)',
+  async (readOnly) => {
+    presentation.readOnly = readOnly;
+    vi.mocked(readProjectFileContent).mockImplementationOnce(() => new Promise(() => {}));
+    const registerGuard = vi.fn();
+    const contents = (path: string) => (
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path={path}
+          tabKey={path}
+          actionsContainer={null}
+          registerGuard={registerGuard}
+        />
+      </App>
+    );
+    const view = render(contents('large.ts'));
+    await screen.findByText('正在读取文件…');
+    const signal = vi.mocked(readProjectFileContent).mock.calls[0]?.[3]?.signal;
+
+    view.rerender(contents('a.ts'));
+
+    if (readOnly) await screen.findByText('old');
+    else await screen.findByLabelText('项目原文');
+    expect(signal?.aborted).toBe(true);
+  }
+);
+
+it.each([true, false])(
+  'uses the file content area for first-read feedback (readOnly=%s)',
+  async (readOnly) => {
+    presentation.readOnly = readOnly;
+    vi.mocked(readProjectFileContent).mockRejectedValueOnce(new Error('示例读取失败'));
+    render(
+      <App>
+        <ProjectFileEditor
+          projectId="p"
+          path="a.ts"
+          tabKey="file"
+          actionsContainer={null}
+          registerGuard={vi.fn()}
+        />
+      </App>
+    );
+    expect(screen.getByText('正在读取文件…').closest('.content-state--fill')).toBeTruthy();
+    expect((await screen.findByRole('alert')).classList.contains('content-state--fill')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    if (readOnly) await screen.findByText('old');
+    else expect((await screen.findByLabelText<HTMLTextAreaElement>('项目原文')).value).toBe('old');
+    expect(screen.queryByRole('alert')).toBeNull();
+  }
+);
 
 it.each([true, false])(
   'previews binary files through the pinned owner read (readOnly=%s)',

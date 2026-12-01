@@ -1,3 +1,5 @@
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
@@ -23,7 +25,7 @@ import { useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
-import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
+import { hasManagementEntry } from '@keeco/shared/auth/managementSurface';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
@@ -254,7 +256,7 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
     const accessContext = {
       localOwner: user?.kind === 'local-owner',
       managementScopes: management.scopes,
-      managementEnabled: hasManagementSurface(user),
+      managementEnabled: hasManagementEntry(user),
       signedIn,
       roles: user?.roles ?? [],
       tenantId: user?.tenantId
@@ -461,9 +463,9 @@ function WorkspaceSearchPanel({ signedIn, onClose, onLogin, beforeNavigate }: Se
           ))}
         </div>
         {loading ? (
-          <StatusNotice as="p" tone="loading" className="os-search-status" role="status">
-            {interfaceCopy('正在搜索…')}
-          </StatusNotice>
+          <ContentLoadingIsolation>
+            <ContentState busy title={interfaceCopy('正在搜索…')} className="os-search-status" />
+          </ContentLoadingIsolation>
         ) : null}
         {!signedIn ? (
           <p className="os-search-status">

@@ -10,7 +10,11 @@
  */
 
 import { staleProcessCheckpoint } from './process-event-integrity.js';
-import { blindToPluginLifecycle, stalePluginLifecycle } from './plugin-lifecycle.js';
+import {
+  appendPluginLifecycleHistory,
+  blindToPluginLifecycle,
+  stalePluginLifecycle
+} from './plugin-lifecycle.js';
 import { SessionError } from './domain.js';
 import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
 import type {
@@ -66,6 +70,7 @@ export function foldProjectedItem(
       stalePluginLifecycle(previous.payload, incoming))
   )
     return null;
+  const pluginHistory = appendPluginLifecycleHistory(previous?.payload, incoming);
   return {
     itemId: fold.itemId,
     kind: fold.kind,
@@ -77,13 +82,14 @@ export function foldProjectedItem(
       ? {
           ...previous.payload,
           ...incoming,
+          ...pluginHistory,
           firstSeq: previous.payload.firstSeq ?? String(previous.throughSeq),
           timelineAt: previous.payload.timelineAt ?? incoming.timelineAt,
           ...(blindToPluginLifecycle(previous.payload, incoming)
             ? { conversation: previous.payload.conversation }
             : {})
         }
-      : { ...incoming, firstSeq: String(fold.throughSeq) }
+      : { ...incoming, ...pluginHistory, firstSeq: String(fold.throughSeq) }
   };
 }
 
@@ -132,6 +138,7 @@ export interface SessionProjectionStore {
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -178,10 +185,11 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'external.turn.updated': 'notice',
   'input.rejected': 'user_message',
   'run.settled': 'agent_message',
+  'model.routing.applied': 'notice',
   'context.compacted': 'notice',
   // US07 DC03: a question IS timeline-visible (one stable item per question;
   // the answer event merges into the same notice row). Delegation lifecycle
-  // events carry no itemId — child work never writes main history (B09).
+  // events carry no itemId — child work never writes main history.
   'question.asked': 'question',
   'question.answered': 'question',
   'surface.published': 'surface',
@@ -314,6 +322,17 @@ export function sessionEventItemShape(row: AppendEventInput): {
   // Host-owned item IDs cannot be overwritten by a foreign event on replay.
   const reserved = /^(?:plugin|application)-(?:delivery|progress):/.test(row.itemId);
   if ((reserved || isPluginHostEventType(row.type)) && !pluginHostEventKind(row)) return null;
+  if (
+    (row.itemId.startsWith('model-route:') || row.type === 'model.routing.applied') &&
+    (row.type !== 'model.routing.applied' ||
+      !row.itemId.startsWith('model-route:') ||
+      row.actor.type !== 'service' ||
+      row.actor.id !== 'run-projection' ||
+      row.source.kind !== 'run' ||
+      row.source.eventId !== row.itemId ||
+      row.eventId !== row.itemId)
+  )
+    return null;
   const kind =
     row.itemId.startsWith('input:') &&
     row.actor.type === 'service' &&

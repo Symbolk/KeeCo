@@ -1,3 +1,4 @@
+import { Button } from '@keeco/components/basic';
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import {
   SessionPluginListTitle,
@@ -99,9 +100,9 @@ export function SessionMessagePluginReferences({
           <SessionPluginReference key={index} info={info} history grouped />
         ))}
         {remaining > 0 && (
-          <button
+          <Button
             ref={trigger}
-            type="button"
+            htmlType="button"
             className="session-plugin-reference session-message-plugin-more"
             aria-label={showAll}
             aria-haspopup="dialog"
@@ -112,7 +113,7 @@ export function SessionMessagePluginReferences({
             }}
           >
             +{remaining}
-          </button>
+          </Button>
         )}
       </div>
       {children}

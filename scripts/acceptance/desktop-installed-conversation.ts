@@ -273,27 +273,10 @@ async function recoverLostRenderer() {
 }
 
 async function firstUseWithoutModel(label: string) {
-  const companion = await api<{ companion: { sessionId: string } }>(
-    '/api/v1/personal-companion',
-    {}
-  );
-  await page!.goto(origin + `/session/${companion.companion.sessionId}`);
-  const visit = await api<{ status: string }>('/api/v1/personal-companion/visit', {
-    timeZone: 'Asia/Shanghai'
-  });
-  assert.equal(visit.status, 'skipped');
-  await page!.locator('.personal-companion-panel').waitFor();
-  assert.equal(await page!.locator('.personal-companion-panel [role="alert"]').count(), 0);
+  await page!.goto(origin + '/session');
+  await page!.locator('.sess-composer:visible textarea.agent-composer__input').waitFor();
   const database = new DatabaseSync(resolvePersonalDataRoot(data).databaseFile, { readOnly: true });
   try {
-    assert.equal(
-      database
-        .prepare(
-          "SELECT count(*) AS n FROM session_events WHERE type='personal-companion.greeting-requested'"
-        )
-        .get()!.n,
-      0
-    );
     assert.equal(database.prepare('SELECT count(*) AS n FROM session_inputs').get()!.n, 0);
     assert.equal(database.prepare('SELECT count(*) AS n FROM agent_runs').get()!.n, 0);
   } finally {
@@ -404,7 +387,6 @@ try {
       report.preflightRepeated = false;
       report.preflightEvidence = 'installed-conversation-final-native-observer/report.json';
     }
-    // Leave the automatic companion surface while configuring this isolated model.
     await page!.goto(origin + '/settings');
     await page!.getByRole('heading', { name: '常规', exact: true }).waitFor();
     provider = await openConnectedCodingModel(acceptancePath(), 'sophnet/DeepSeek-V4-Flash');
@@ -467,19 +449,6 @@ try {
       enabled: true,
       private: true
     });
-    const permissions = await api<{
-      capabilities: { id: string; settingsRevision: number; definitionDigest: string }[];
-    }>('/api/v1/account/capability-authorizations');
-    const readMemory = permissions.capabilities.find(
-      (capability) => capability.id === 'memory.read'
-    );
-    assert(readMemory, 'The installed catalog must contain the canonical memory.read capability');
-    await api('/api/v1/account/capability-settings/mode', {
-      capability: readMemory.id,
-      revision: readMemory.settingsRevision,
-      definitionDigest: readMemory.definitionDigest,
-      mode: 'ask'
-    });
     await page!.reload();
     await page!
       .getByRole('navigation', { name: '主导航', exact: true })
@@ -501,6 +470,8 @@ try {
       );
     });
     assert.equal(await input.isEditable(), true);
+    await page!.getByRole('button', { name: '选择执行权限' }).click();
+    await page!.getByRole('menuitemradio', { name: /始终询问/ }).click();
     await input.fill(prompt);
     assert.equal(await input.inputValue(), prompt);
     await page!.locator('.agent-home-send:visible').click();

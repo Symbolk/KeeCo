@@ -23,7 +23,7 @@ import {
 } from './types.js';
 
 /**
- * Host token signer (P14 batch 2), ported from the legacy Go
+ * Host token signer, ported from the legacy Go
  * `document/integration/hosttoken` (signer.go / document.go / grants.go).
  * Signs the short-lived bearer capability an out-of-process plugin uses to
  * call the platform Host APIs during exactly one tool invocation.

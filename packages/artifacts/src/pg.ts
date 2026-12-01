@@ -72,10 +72,10 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       access?: Parameters<ArtifactHandoffMetadata['bindAccess']>[0] | undefined;
     } = { broken: false }
   ) {}
-  async findLiveBlob(digest: string): Promise<string | null> {
+  async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     const result = await this.queryOwner.query<{ blob_key: string }>(
-      "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
-      [digest]
+      "SELECT blob_key FROM artifacts WHERE digest=$1 AND status='available' AND blob_key > $2 ORDER BY blob_key LIMIT 1",
+      [digest, afterKey]
     );
     return result.rows[0]?.blob_key ?? null;
   }
@@ -148,7 +148,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
         // Serialized on purpose: the statement must carry no caller `Date`
         // object. `updated_at` is the sync watermark and is stamped by
         // `now()`; keeping the application clock out of the parameter list
-        // makes that the only clock value bound to the row (S16).
+        // makes that the only clock value bound to the row.
         record.createdAt.toISOString(),
         record.deletedAt,
         record.recoveryPolicy ?? null,
@@ -179,11 +179,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     const records = result.rows.map(toRecord);
     if (this.connectionState.access)
       for (const record of records)
-        await this.connectionState.access(
-          { tenantId, userId: record.createdBy },
-          record.id,
-          false
-        );
+        await this.connectionState.access({ tenantId, userId: record.createdBy }, record.id, false);
     return records;
   }
 
@@ -251,7 +247,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       deletedAt?: Date | null;
     },
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date
   ): Promise<boolean> {
     const current = await this.get(tenantId, id);
@@ -275,13 +271,12 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
     return result.rowCount === 1;
   }
 
-  async countLiveByBlobKey(blobKey: string): Promise<number> {
-    const result = await this.queryOwner.query<{ count: string }>(
-      `SELECT count(*) AS count FROM artifacts
-       WHERE blob_key=$1 AND status NOT IN ('failed','deleted')`,
-      [blobKey]
+  async hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean> {
+    const result = await this.queryOwner.query(
+      'SELECT 1 FROM artifacts WHERE blob_key=$1 AND id IS DISTINCT FROM $2 LIMIT 1',
+      [blobKey, exceptId ?? null]
     );
-    return Number(result.rows[0]!.count);
+    return result.rows.length > 0;
   }
 
   async listCollectable(limit: number): Promise<ArtifactRecord[]> {

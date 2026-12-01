@@ -3,7 +3,7 @@ import { KernelComputeError } from './errors.js';
 import type { OfficeFormat } from './formats.js';
 
 /**
- * Bounded compute host (P14-5b). Pure first-party kernel computation runs on
+ * Bounded compute host. Pure first-party kernel computation runs on
  * worker threads for load control and interruption — never as a tenant
  * security boundary, and never executing plugin code.
  *
@@ -13,10 +13,11 @@ import type { OfficeFormat } from './formats.js';
  * worker is terminated and its exit is awaited before the job rejects — a
  * cancelled job can neither resolve nor commit late results.
  *
- * Lifecycle: idle workers are kept in a small pool and reused; dispose stops
+ * Lifecycle: each computation runs in a dedicated worker thread that is
+ * retired as soon as the job settles (no cross-job reuse); dispose stops
  * admission, rejects everything queued with a terminal error, terminates all
- * workers and waits for their actual exit events. Repeated dispose calls
- * share the same drain promise.
+ * live and retiring workers and waits for their actual exit events. Repeated
+ * dispose calls share the same drain promise.
  */
 
 export interface ComputeHostOptions {
@@ -161,7 +162,6 @@ export class ComputeHost {
   private readonly serviceWindowMs: number;
   private readonly formatsUrlJson: string;
   private readonly imagesUrlJson: string;
-  private readonly idle: WorkerEntry[] = [];
   private readonly live = new Set<WorkerEntry>();
   private readonly active = new Map<string, ActiveJob>();
   private readonly queue: Array<{
@@ -181,6 +181,11 @@ export class ComputeHost {
     const { formatsUrl, imagesUrl } = builtModuleUrls();
     this.formatsUrlJson = JSON.stringify(formatsUrl.href);
     this.imagesUrlJson = JSON.stringify(imagesUrl.href);
+  }
+
+  /** Number of currently live or still-exiting worker threads. */
+  get liveWorkerCount(): number {
+    return this.live.size;
   }
 
   /** Runs one pure kernel computation on a first-party worker thread. */
@@ -220,7 +225,7 @@ export class ComputeHost {
           reject(new Error('office: compute aborted while queued'));
         }
       };
-      if (this.active.size < this.maxWorkers) executeNow();
+      if (this.live.size < this.maxWorkers) executeNow();
       else {
         // Bounded FIFO wait; the queued wait counts toward the deadline.
         this.queue.push({ run: executeNow, reject, abort: abortQueued });
@@ -238,7 +243,6 @@ export class ComputeHost {
     for (const entry of queued) entry.reject(new Error('office: compute host is disposed'));
     const exits: Promise<void>[] = [];
     for (const entry of this.live) {
-      if (entry.terminated) continue;
       exits.push(this.terminateEntry(entry));
     }
     for (const job of this.active.values()) {
@@ -261,9 +265,13 @@ export class ComputeHost {
   private spawnWorker(): WorkerEntry {
     const source = `${WORKER_SOURCE_PREFIX}\nconst FORMATS_URL_JSON = ${JSON.stringify(this.formatsUrlJson.replace(/^"|"$/g, ''))};\nconst IMAGES_URL_JSON = ${JSON.stringify(this.imagesUrlJson.replace(/^"|"$/g, ''))};\n${WORKER_SOURCE_SUFFIX}`;
     const worker = new Worker(source, { eval: true });
+    let resolveExited!: () => void;
+    const exited = new Promise<void>((resolve) => {
+      resolveExited = resolve;
+    });
     const entry: WorkerEntry = {
       worker,
-      exited: new Promise<void>((resolve) => worker.once('exit', resolve)),
+      exited,
       terminated: false
     };
     this.live.add(entry);
@@ -282,33 +290,51 @@ export class ComputeHost {
         this.active.delete(message.id);
         clearTimeout(job.timer);
         job.signal?.removeEventListener('abort', job.onAbort);
-        if (message.ok) job.resolve(message.result);
-        else
-          job.reject(
-            // The kernel code rides along so the service can map the exact
-            // legacy tool error; infrastructure codes stay distinguishable.
+        const exit = this.terminateEntry(entry);
+        const aborted = job.signal?.aborted === true;
+        if (this.disposed || aborted) {
+          const reason = this.disposed
+            ? new Error('office: compute host is disposed')
+            : new Error('office: compute aborted');
+          void exit.then(() => job.reject(reason));
+        } else if (message.ok) {
+          void exit.then(() => job.resolve(message.result));
+        } else {
+          const error =
             typeof message.code === 'string' && message.code !== ''
               ? new KernelComputeError(message.code, String(message.message ?? 'unknown'))
-              : new Error(`office: kernel compute failed: ${String(message.message ?? 'unknown')}`)
-          );
-        // The worker stays idle in the pool for reuse; concurrency is freed now.
-        this.pump();
+              : new Error(`office: kernel compute failed: ${String(message.message ?? 'unknown')}`);
+          void exit.then(() => job.reject(error));
+        }
       }
     );
     worker.on('error', (error: Error) => {
-      // A crashed worker fails every job it owns; the slot is recycled.
+      // A crashed worker fails every job it owns; exit handler completes retirement.
+      const owned: ActiveJob[] = [];
       for (const [id, job] of [...this.active]) {
         if (job.worker !== worker) continue;
         this.active.delete(id);
         clearTimeout(job.timer);
         job.signal?.removeEventListener('abort', job.onAbort);
-        job.reject(new Error(`office: compute worker crashed: ${error.message}`));
+        owned.push(job);
+      }
+      const exit = this.terminateEntry(entry);
+      const failure = new Error(`office: compute worker crashed: ${error.message}`);
+      void exit.then(() => {
+        for (const job of owned) job.reject(failure);
+      });
+    });
+    worker.once('exit', () => {
+      for (const [id, job] of [...this.active]) {
+        if (job.worker !== worker) continue;
+        this.active.delete(id);
+        clearTimeout(job.timer);
+        job.signal?.removeEventListener('abort', job.onAbort);
+        job.reject(new Error('office: compute worker exited unexpectedly'));
       }
       this.live.delete(entry);
+      resolveExited();
       this.pump();
-    });
-    worker.on('exit', () => {
-      this.live.delete(entry);
     });
     return entry;
   }
@@ -392,7 +418,7 @@ export class ComputeHost {
   }
 
   private pump(): void {
-    while (!this.disposed && this.active.size < this.maxWorkers && this.queue.length > 0) {
+    while (!this.disposed && this.live.size < this.maxWorkers && this.queue.length > 0) {
       const entry = this.queue.shift()!;
       entry.run();
     }

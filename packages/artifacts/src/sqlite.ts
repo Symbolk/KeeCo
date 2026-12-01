@@ -269,12 +269,12 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       ).rows[0]
     );
   }
-  async findLiveBlob(digest: string): Promise<string | null> {
+  async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
     return (
       ((
         await this.database.query(
-          "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key IS NOT NULL ORDER BY id LIMIT 1",
-          [digest]
+          "SELECT blob_key FROM artifacts WHERE digest=? AND status='available' AND blob_key > ? ORDER BY blob_key LIMIT 1",
+          [digest, afterKey]
         )
       ).rows[0]?.['blob_key'] as string | undefined) ?? null
     );
@@ -325,15 +325,12 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       ).changes === 1
     );
   }
-  async countLiveByBlobKey(blobKey: string) {
-    return Number(
-      (
-        await this.database.query(
-          "SELECT count(*) AS n FROM artifacts WHERE blob_key=? AND status NOT IN ('failed','deleted')",
-          [blobKey]
-        )
-      ).rows[0]?.['n'] ?? 0
+  async hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean> {
+    const result = await this.database.query(
+      'SELECT 1 FROM artifacts WHERE blob_key=? AND id IS NOT ? LIMIT 1',
+      [blobKey, exceptId ?? null]
     );
+    return result.rows.length > 0;
   }
   async listCollectable(limit: number) {
     return (

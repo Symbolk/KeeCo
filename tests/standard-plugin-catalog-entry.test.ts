@@ -6,7 +6,7 @@ import {
   releasePluginDeclaration,
   storedBuiltinPackageName
 } from '@keeco/contracts';
-import { parseAgentSkill } from '@keeco/imports';
+import { importManifestPackage, parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
 import { linkeeMemOffer, previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
@@ -18,6 +18,9 @@ it('ships Linkee Community under a fresh installation identity', async () => {
   const retired = '@keeco/plugins/lingji-community';
   expect(isWithdrawnBuiltinPackage(retired)).toBe(true);
   expect(storedBuiltinPackageName(retired)).toBe(retired);
+  expect(isWithdrawnBuiltinPackage('@keeco/h2h')).toBe(true);
+  expect(isWithdrawnBuiltinPackage('h2h')).toBe(true);
+  expect(isWithdrawnBuiltinPackage('keeco-h2h')).toBe(true);
 });
 
 it('reads an archived plugin declaration with a retired catalog section', async () => {
@@ -47,6 +50,24 @@ it('identifies the shipped native agent release without claiming an imported pac
   ).toBeUndefined();
 });
 
+it('follows the current shipped icon when an older release stays installed', async () => {
+  const bundle = await readHostBundle('klein');
+  const current = standardPluginCatalogEntry(bundle.supply, [bundle]);
+  expect(current.icon?.startsWith('data:image/png;base64,')).toBe(true);
+  const installed = standardPluginCatalogEntry(
+    {
+      packageKey: bundle.supply.packageKey,
+      digest: 'sha256:' + 'b'.repeat(64),
+      originalManifest: { name: '@keeco/plugins', icon: 'icon.svg' },
+      components: bundle.supply.components,
+      packageId: 'installed-klein',
+      assets: [{ path: 'icon.svg', artifactId: 'old-klein-icon', digest: 'old', sizeBytes: 17 }]
+    },
+    [bundle]
+  );
+  expect(installed.icon).toBe(current.icon);
+});
+
 it('uses the shipped plan artwork for its iconless revision', async () => {
   const archived = {
     packageKey: 'keeco-command-plan',
@@ -69,9 +90,18 @@ it('attributes usage and documentation to the shipped release, not an imported n
   expect(entry).toMatchObject({
     hostKey: 'feishu',
     publisher: 'KeeCo',
-    name: '飞书',
+    // The manifest's translation reaches clients that pick one language from the entry.
+    name: { 'zh-CN': '飞书', en: 'Feishu' },
+    summary: {
+      'zh-CN':
+        '连接飞书后，可以在会话里读写飞书文档、浏览知识库和云盘，读取电子表格与多维表格，查看任务，并管理日历日程。个人功能使用你授权的飞书账号；部署在企业服务器时，还可以接入机器人消息和组织通讯录。创建或修改文档、修改日程、发送消息这类写操作需要单独授权。',
+      en: 'After connecting Feishu, read and write Feishu documents, browse wikis and Drive folders, read spreadsheets and Base records, look up tasks and manage calendar events in a conversation. Personal features use your own authorized Feishu account; on an enterprise server the plugin can also carry bot messages and the organization directory. Writes, such as creating or editing documents, changing events or sending messages, need a separate grant.'
+    },
     section: 'apps',
-    localizedTags: { 'zh-CN': ['日程', '通讯录'], en: ['Calendars', 'Directory'] },
+    localizedTags: {
+      'zh-CN': ['文档', '日历', '知识库', '电子表格'],
+      en: ['Documents', 'Calendars', 'Wiki', 'Spreadsheets']
+    },
     features: [{ key: 'feishu' }]
   });
   expect(localizedAssetField(entry, 'name', 'zh-CN')).toBe('飞书');
@@ -108,10 +138,20 @@ it('displays the current brand for the archived memory package and preserves its
   expect(standardPluginCatalogEntry(revision, [])).toMatchObject({
     tags: ['LinkeeMem'],
     localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
-    summary: { 'zh-CN': 'LinkeeMem' }
+    summary: {
+      'zh-CN': linkeeMemOffer.agentPlugin.originalManifest.description,
+      en: expect.stringMatching(/^[A-Za-z]/)
+    }
   });
   expect(revision.originalManifest.keywords).toEqual([archivedName]);
-  const references = standardPluginCatalogEntry(linkeeMemOffer.agentPlugin, []).references;
+  const { references, icon } = standardPluginCatalogEntry(
+    linkeeMemOffer.agentPlugin,
+    [],
+    linkeeMemOffer.agentPlugin
+  );
+  expect(icon).toMatch(/^data:image\/svg\+xml;base64,/);
+  expect(standardPluginCatalogEntry(revision, []).icon).toBe(icon);
+  expect(standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).icon).toBeUndefined();
   expect(references?.map(({ url }) => url)).toEqual([
     'https://gitee.com/tlaic/LinkeeMem',
     'https://github.com/TongmingLAIC/LinkeeMem',
@@ -132,6 +172,41 @@ it('displays the current brand for the archived memory package and preserves its
   ).toBeUndefined();
 });
 
+it('reads the current assembled introduction when projecting the same archived installation', () => {
+  const revision = {
+    packageKey: 'linkeemem',
+    digest: previousLinkeeMemDigest,
+    originalManifest: { description: '历史版本的介绍' },
+    components: []
+  };
+  const current = linkeeMemOffer.agentPlugin;
+  const description = '当前装配的 LinKeeMem 记忆介绍';
+  const next = importManifestPackage(
+    current.files
+      .filter(({ path }) => path !== 'plugin.json')
+      .map(({ path, content }) => ({
+        path,
+        content:
+          path === 'keeco.yaml'
+            ? Buffer.from(
+                new TextDecoder()
+                  .decode(content)
+                  .replace(/^ {2}description:.*$/m, `  description: ${description}`)
+              )
+            : content
+      }))
+  ).supply;
+
+  expect(next.digest).not.toBe(current.digest);
+  expect(standardPluginCatalogEntry(revision, [], current).summary).toMatchObject({
+    'zh-CN': current.originalManifest.description
+  });
+  expect(standardPluginCatalogEntry(revision, [], next).summary).toMatchObject({
+    'zh-CN': description
+  });
+  expect(revision.originalManifest.description).toBe('历史版本的介绍');
+});
+
 it('projects the LinkeeOS tags of all five shipped products', async () => {
   const bundles = await Promise.all(
     (['linkee-community', 'appweave', 'data', 'klein'] as const).map(readHostBundle)
@@ -149,7 +224,7 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
     await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
-  expect(entry.name).toBe('Office');
+  expect(entry.name).toEqual({ 'zh-CN': 'KeeCo Office', en: 'KeeCo Office' });
   expect(entry.contents?.tools).toEqual(OFFICE_TOOLS.map((tool) => tool.name));
   expect(entry.contents?.skills.map((skill) => skill.key)).toEqual(
     officeSkillDefinitions.map((skill) => skill.key)
@@ -167,7 +242,7 @@ it('projects the tools, Skills and library of the shipped KeeCo-Office revision'
   ).toBeUndefined();
 });
 
-it('shows the same upstream workflow skill in Klein contents and documentation', async () => {
+it('keeps the Klein usage guide separate from its upstream skill instructions', async () => {
   const bundle = await readHostBundle('klein');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   const path = 'skills/web-app-workflow/SKILL.md';
@@ -179,13 +254,11 @@ it('shows the same upstream workflow skill in Klein contents and documentation',
       instruction: skill.body
     })
   ]);
-  expect(entry.documentationFiles).toEqual([
-    expect.objectContaining({
-      path,
-      content: new TextDecoder().decode(file.content),
-      digest: file.digest
-    })
+  expect(entry.documentationFiles?.map((document) => document.path)).toEqual([
+    'docs/overview.md',
+    'en/docs/overview.md'
   ]);
+  expect(entry.documentationFiles?.[0]?.content).not.toContain('klein.draft');
   expect(skill.body).toContain('klein.draft');
   expect(skill.body).toContain('## 上游流程');
   expect(

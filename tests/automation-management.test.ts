@@ -21,10 +21,10 @@ import { registerAutomationRoutes } from '@keeco/automation/server';
 import { createSessionApprovalPolicy } from '@keeco/execution-plane';
 import { isJsonValue } from '../packages/harness/src/runtime/values.js';
 
-async function fixture(authorize?: AutomationPluginOptions['authorize']) {
+async function fixture(authorize?: AutomationPluginOptions['authorize'], now = () => new Date()) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-automation-management-'));
   const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
-  const store = await SqliteAutomationStore.open(db);
+  const store = await SqliteAutomationStore.open(db, { now });
   const ctx = new Context();
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
   const agentId = newEntityId();
@@ -33,6 +33,7 @@ async function fixture(authorize?: AutomationPluginOptions['authorize']) {
       store,
       ...(authorize ? { authorize } : {}),
       autoPoll: false,
+      now,
       execution: {
         prepare: async () => ({}),
         start: async () => ({ executionId: newEntityId() }),
@@ -279,6 +280,51 @@ describe('unified automation management', () => {
       });
       expect(expired.statusCode).toBe(409);
       expect(expired.json().error.code).toBe('automation_schedule_exhausted');
+    } finally {
+      await f.close();
+    }
+  });
+
+  it('accepts an overdue display-zone edit and keeps the queued one-shot on a retry', async () => {
+    let now = new Date('2026-10-01T00:00:00Z');
+    const f = await fixture(undefined, () => now);
+    try {
+      const runAt = '2026-10-01T01:00:00.000Z';
+      const schedule = { kind: 'once', runAt, timezone: 'UTC' };
+      const created = await f.app.inject({
+        method: 'POST',
+        url: '/api/v1/automation-tasks',
+        payload: { ...f.definition, schedule }
+      });
+      expect(created.statusCode).toBe(200);
+      const { id, definitionDigest } = created.json<AutomationTask>();
+      now = new Date('2026-10-02T00:00:00Z');
+      const update = (zone: string, instant: string, key: string) =>
+        f.app.inject({
+          method: 'POST',
+          url: '/api/v1/automation-tasks/update',
+          payload: {
+            id,
+            schedule: { ...schedule, runAt: instant, timezone: zone },
+            expectedDefinitionDigest: definitionDigest,
+            patchFields: ['schedule'],
+            idempotencyKey: key
+          }
+        });
+      const moved = await update('UTC', '2026-10-01T02:00:00Z', 'past');
+      expect(moved.json().error.code).toBe('automation_schedule_exhausted');
+      const edit = () => update('Asia/Shanghai', '2026-10-01T09:00:00+08:00', 'zone');
+      expect((await edit()).json()).toMatchObject({ enabled: true, nextDueAt: runAt });
+      expect(await f.store.materializeDue()).toBe(1);
+      expect((await edit()).json()).toMatchObject({ enabled: false, nextDueAt: null });
+      const enable = await f.app.inject({
+        method: 'POST',
+        url: '/api/v1/automation-tasks/enablement',
+        payload: { id, enabled: true }
+      });
+      expect(enable.json().error.code).toBe('automation_schedule_exhausted');
+      expect(await f.store.materializeDue()).toBe(0);
+      expect((await f.store.claim())?.run.scheduledAt).toBe(runAt);
     } finally {
       await f.close();
     }

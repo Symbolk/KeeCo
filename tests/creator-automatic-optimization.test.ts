@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { registerSessionCreatorRoutes } from '../apps/api/src/session-creators.js';
 import { evaluationFixture } from './evaluation-fixture.js';
-import { creatorModelJob } from '@keeco/plugins/authoring';
+import { creatorModelJob, creatorMcpTools } from '@keeco/plugins/authoring';
 import type { CreatorServiceOptions } from '@keeco/creator-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -156,6 +156,38 @@ function fixture(evaluation?: CreatorServiceOptions['evaluation'], normalPass = 
 }
 
 describe('Creator automatically invokes registered optimization plugins', () => {
+  it.each([undefined, false, true])(
+    'honors the test tool automaticRepair selection: %s',
+    async (automaticRepair) => {
+      const f = fixture();
+      const draft = await f.create();
+      const tool = creatorMcpTools(
+        { registry: f.registry, service: () => f.service, catalog: async () => ({}) },
+        'skill-creator'
+      ).find((entry) => entry.name === 'skill_creator_test')!;
+      const input = tool.schema.parse({
+        jobId: draft.id,
+        expectedVersion: draft.version,
+        ...(automaticRepair === undefined ? {} : { automaticRepair })
+      });
+      await tool.run(f.actor, input);
+      const result = await f.service.get(f.actor, draft.id);
+      expect(result.state).toBe(automaticRepair ? 'tested' : 'test_failed');
+      expect(f.propose).toHaveBeenCalledTimes(automaticRepair ? 1 : 0);
+      expect(result.input.instruction).toBe(automaticRepair ? 'fixed' : 'broken');
+      expect(result.artifacts[0]!.draft.entityId).toBe(draft.artifacts[0]!.draft.entityId);
+      expect(result.artifacts[0]!.evidence?.results[0]?.output).toBe(
+        automaticRepair ? 'OK' : 'BAD'
+      );
+      expect(f.domains.skill.publish).not.toHaveBeenCalled();
+      if (!automaticRepair) {
+        expect(result.input.examples).toEqual(draft.input.examples);
+        expect(result.repairs ?? []).toHaveLength(0);
+        expect(f.writes).toEqual(['skill']);
+      }
+    }
+  );
+
   it('repairs skill and dependent Agent in the same task, retaining IDs and human publication', async () => {
     const f = fixture();
     const draft = await f.create(true);

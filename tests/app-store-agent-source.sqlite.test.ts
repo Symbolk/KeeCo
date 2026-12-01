@@ -76,7 +76,11 @@ it('publishes real native evidence privately, retains accepted retry and rejects
       receipt
     );
     const management = new AppStoreManagementService(catalog, installations, {
-      source: source
+      source: {
+        revalidate: (consumer, graph) => source.revalidate(consumer, graph),
+        isAgentPublicationRevoked: (itemId, versionId) =>
+          source.isPublicationRevoked(itemId, versionId)
+      }
     });
     const input = {
       itemId: receipt.item.id,
@@ -85,12 +89,17 @@ it('publishes real native evidence privately, retains accepted retry and rejects
       versionPolicy: 'fixed' as const,
       configuration: []
     };
+    expect(await management.browse(owner, { kind: 'agent' })).toHaveLength(1);
     await management.createPlan(owner, input, testHost);
     await lifecycle.revokeRelease({
       tenantId: scope.tenantId,
       releaseId: release.id,
       reasonCode: 'withdrawn',
       actor: scope.userId
+    });
+    expect(await management.browse(owner, { kind: 'agent' })).toEqual([]);
+    await expect(management.detail(owner, receipt.item.id)).rejects.toMatchObject({
+      code: 'app_store_not_found'
     });
     await expect(management.createPlan(owner, input, testHost)).rejects.toThrow();
     expect(await source.publish({ principal, owner, release, visibility: 'owner' })).toEqual(

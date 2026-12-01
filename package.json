@@ -1,6 +1,6 @@
 {
   "name": "keeco",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -79,6 +79,7 @@
     "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",
     "build": "npm run build:server && npm run build:client && npm run build:docs",
     "release:manifest": "node scripts/release-manifest.mjs",
+    "android:release": "node scripts/release/android-channel.mjs",
     "desktop:package": "node scripts/release/desktop-build.mjs",
     "desktop:signing:check": "node scripts/release/mac-signing.mjs",
     "start": "node apps/api/dist/index.js",

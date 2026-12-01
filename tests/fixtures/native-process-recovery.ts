@@ -771,13 +771,19 @@ try {
   const end = selection.run.agent.session
     .workingEvents()
     .findLast((event) => event.type === 'turn/end');
-  const truncated = end?.type === 'turn/end' && end.data.reason.kind === 'max-tokens';
+  const reason = end?.type === 'turn/end' ? end.data.reason : undefined;
+  const failureMessage =
+    reason?.kind === 'error'
+      ? reason.error.message
+      : reason?.kind === 'max-tokens'
+        ? 'provider_truncated'
+        : undefined;
   const settlement = await ledger.settleBridgedRun(scenario.runId, {
     output: null,
-    ...(truncated
+    ...(failureMessage
       ? {
           failureCode: 'bridge_settled_failed',
-          failureMessage: 'provider_truncated',
+          failureMessage,
           forceFailure: true
         }
       : {}),

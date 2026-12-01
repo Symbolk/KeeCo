@@ -27,11 +27,12 @@ export function preserveTextBodyRuns(
       paragraph,
       runs,
       textRuns: runs.map((run) => {
+        if (run.localName === 'br') return { text: '', node: run, run, softBreak: true };
         const texts = directChildren(run, NS.drawing, 't');
         if (run.localName !== 'r' || texts.length !== 1)
           throw new OfficeError(
             'unsupportedFeature',
-            'Structural text editing requires ordinary native text runs; fields and soft breaks are preserved by leaving this text body unchanged.'
+            'Structural text editing requires ordinary native text runs; fields must remain unchanged.'
           );
         const node = texts[0]!;
         const text = node.children
@@ -41,13 +42,66 @@ export function preserveTextBodyRuns(
       })
     };
   });
+  const logicalBefore = sources
+    .map((source) => source.textRuns.map((run) => (run.softBreak ? '\n' : run.text)).join(''))
+    .join('\n');
+  const usedMarkers = new Set([logicalBefore, text]);
+  let softBreakMarker = '\uE000';
+  while ([...usedMarkers].some((value) => value.includes(softBreakMarker))) {
+    const next = softBreakMarker.codePointAt(0)! + 1;
+    if (next > 0xf8ff)
+      throw new OfficeError('operationInvalid', 'Unable to reserve an internal soft-break marker.');
+    softBreakMarker = String.fromCodePoint(next);
+  }
+  const markedSources = sources.map((source) => ({
+    ...source,
+    textRuns: source.textRuns.map((run) =>
+      run.softBreak ? { ...run, text: softBreakMarker } : run
+    )
+  }));
+  const softBreakOffsets: number[] = [];
+  let sourceOffset = 0;
+  for (const [paragraphIndex, source] of sources.entries()) {
+    for (const run of source.textRuns) {
+      if (run.softBreak) softBreakOffsets.push(sourceOffset++);
+      else sourceOffset += [...run.text].length;
+    }
+    if (paragraphIndex < sources.length - 1) sourceOffset++;
+  }
+  const left = [
+    ...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(logicalBefore)
+  ].map((part) => part.segment);
+  const right = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map(
+    (part) => part.segment
+  );
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++;
+  while (
+    suffix < left.length - prefix &&
+    suffix < right.length - prefix &&
+    left[left.length - suffix - 1] === right[right.length - suffix - 1]
+  )
+    suffix++;
+  const scalarLength = (value: string) => [...value].length;
+  const changedStart = scalarLength(left.slice(0, prefix).join(''));
+  const changedEnd =
+    scalarLength(logicalBefore) - scalarLength(left.slice(left.length - suffix).join(''));
+  const delta = scalarLength(text) - scalarLength(logicalBefore);
+  const target = [...text];
+  for (const offset of softBreakOffsets) {
+    const mappedOffset =
+      offset < changedStart ? offset : offset >= changedEnd ? offset + delta : undefined;
+    if (mappedOffset !== undefined && target[mappedOffset] === '\n')
+      target[mappedOffset] = softBreakMarker;
+  }
   const plan = planTextBodyEdit(
-    sources.map((source) => ({ runs: source.textRuns })),
-    text
+    markedSources.map((source) => ({ runs: source.textRuns })),
+    target.join('')
   );
   return plan
     .map((paragraph) => {
-      const source = sources[paragraph.paragraphIndex]!;
+      const source = markedSources[paragraph.paragraphIndex]!;
       const value = paragraph.runs.map((run) => run.text).join('');
       if (
         value === source.textRuns.map((run) => run.text).join('') &&
@@ -57,6 +111,7 @@ export function preserveTextBodyRuns(
       const runs = paragraph.runs
         .map((slice) => {
           const original = sources[slice.paragraphIndex]!.textRuns[slice.runIndex];
+          if (original?.softBreak && slice.text === softBreakMarker) return raw(original.run);
           if (!original) {
             const prefix = source.paragraph.prefix;
             const q = (name: string) => (prefix ? `${prefix}:${name}` : name);

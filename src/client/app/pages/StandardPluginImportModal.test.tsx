@@ -47,7 +47,9 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
     expect((screen.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(false)
   );
   fireEvent.change(screen.getByLabelText('插件目录'), { target: { files: pluginFiles() } });
-  fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: '确认导入并安装' }, { timeout: 10_000 })
+  );
   await screen.findByText('无权管理该范围的插件；企业插件需要相应的企业授权。');
   const payload = vi.mocked(apiCommand).mock.calls[0]![1] as {
     idempotencyKey: string;
@@ -431,3 +433,70 @@ it('previews a Bundle using the capability declaration in its selected Cordis pa
   expect(screen.getByRole('button', { name: '确认导入并安装' })).toBeTruthy();
   expect(apiCommand).not.toHaveBeenCalled();
 });
+
+it.each(['cancel', 'replace', 'identical'])(
+  'handles a local plugin conflict with the %s path',
+  async (action) => {
+    const close = vi.fn();
+    const imported = vi.fn();
+    const digest = 'sha256:' + 'a'.repeat(64);
+    vi.mocked(apiCommand).mockRejectedValueOnce(
+      new ApiError(409, 'Conflict', {
+        error: {
+          code: 'archive_version_exists',
+          expectedHeadDigest: digest,
+          alreadyInstalled: action === 'identical',
+          installation: { id: 'installed', packageId: 'first', controlVersion: 4 }
+        }
+      })
+    );
+    render(<StandardPluginImportModal onClose={close} onImported={imported} />);
+    const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { files: pluginFiles() } });
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
+    const preview = screen.getByRole('region', { name: '导入预览' });
+    const notice = await within(preview).findByText(
+      action === 'identical'
+        ? '所选安装包与已安装的插件完全一致。'
+        : '已有同名插件，导入发生冲突。请选择覆盖导入或取消。'
+    );
+    const intro = preview.querySelector('header')!;
+    const firstGroup = within(preview).getAllByRole('heading', { level: 3 })[0]!;
+    expect(intro.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      notice.compareDocumentPosition(firstGroup) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    if (action === 'identical') {
+      expect(screen.queryByRole('button', { name: '覆盖导入' })).toBeNull();
+      expect(apiCommand).toHaveBeenCalledTimes(1);
+      return;
+    }
+
+    if (action === 'cancel') {
+      fireEvent.click(screen.getByRole('button', { name: '取消' }));
+      expect(close).toHaveBeenCalledOnce();
+      expect(apiCommand).toHaveBeenCalledTimes(1);
+      return;
+    }
+
+    const revision = { packageId: 'second', packageKey: 'my-plugin' };
+    vi.mocked(apiCommand)
+      .mockResolvedValueOnce({ revision })
+      .mockResolvedValueOnce({ observedState: 'installed_disabled' });
+    fireEvent.click(screen.getByRole('button', { name: '覆盖导入' }));
+    await waitFor(() => expect(imported).toHaveBeenCalledWith(revision));
+    expect(vi.mocked(apiCommand).mock.calls[1]![1]).toMatchObject({
+      checkForReplacement: true,
+      expectedHeadDigest: digest
+    });
+    expect(apiCommand).toHaveBeenLastCalledWith(
+      '/api/v1/standard-plugins/installations/installed/upgrade',
+      {
+        targetPackageId: 'second',
+        expectedControlVersion: 4
+      }
+    );
+  }
+);

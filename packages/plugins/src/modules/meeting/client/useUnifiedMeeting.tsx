@@ -402,7 +402,7 @@ export function useUnifiedMeeting(
       if (current()) setResearchError('');
     } catch (cause) {
       if (current())
-        setResearchError(cause instanceof Error ? cause.message : '考拉跟进设置未保存，请重试。');
+        setResearchError(cause instanceof Error ? cause.message : '会后跟进设置未保存，请重试。');
     } finally {
       if (current()) {
         researchPending.current = false;

@@ -126,3 +126,51 @@ it('a replaced document releases a stuck screenshot without publishing its late 
     vi.useRealTimers();
   }
 });
+
+it('defers lossless still while inputActive is true, surfaces onScreenshotPending barrier, and captures still on refresh once idle', async () => {
+  vi.useFakeTimers();
+  const pendingCaptures: Promise<void>[] = [];
+  let active = true;
+  const cdp = Object.assign(new EventEmitter(), {
+    send: vi.fn(async (method: string) =>
+      method === 'Page.captureScreenshot' ? { data: still } : {}
+    )
+  });
+  const mainFrame = {};
+  const page = Object.assign(new EventEmitter(), {
+    context: () => ({}),
+    mainFrame: () => mainFrame,
+    viewportSize: () => ({ width: 800, height: 600 })
+  });
+  const frames: ScreencastCapture[] = [];
+  const handle = await startScreencast(
+    page as unknown as Page,
+    {
+      cdpSession: cdp as unknown as CDPSession,
+      inputActive: () => active,
+      onScreenshotPending: (p) => pendingCaptures.push(p)
+    },
+    (frame) => frames.push(frame)
+  );
+  try {
+    cdp.emit('Page.screencastFrame', {
+      sessionId: 1,
+      data: Buffer.from([0xff, 0xd8, 1]).toString('base64')
+    });
+    await vi.advanceTimersByTimeAsync(BROWSER_FRAME_INTERVAL_MS);
+    expect(cdp.send.mock.calls.filter(([m]) => m === 'Page.captureScreenshot')).toHaveLength(0);
+    expect(frames.at(-1)?.motion).toBe(true);
+
+    active = false;
+    const refreshed = handle.refresh!();
+    await vi.advanceTimersByTimeAsync(BROWSER_FRAME_INTERVAL_MS);
+    await refreshed;
+    expect(cdp.send.mock.calls.filter(([m]) => m === 'Page.captureScreenshot')).toHaveLength(1);
+    expect(pendingCaptures).toHaveLength(1);
+    await Promise.all(pendingCaptures);
+    expect(frames.at(-1)?.mimeType).toBe('image/png');
+  } finally {
+    await handle.stop();
+    vi.useRealTimers();
+  }
+});

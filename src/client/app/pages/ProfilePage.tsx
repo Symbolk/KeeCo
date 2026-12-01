@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PersonalModelSettings } from './PersonalModelSettings';
@@ -11,7 +12,7 @@ import ProfileDevicesSection from './ProfileDevicesSection';
 import ProfileDeviceConnections from './ProfileDeviceConnections';
 import ConnectionCardPage from './ConnectionCardPage';
 import { useAccountConnection } from './ProfileUnifiedConnection';
-import { Alert, App, Button, Skeleton, Spin } from '@keeco/components/basic';
+import { Alert, App, Button, Skeleton } from '@keeco/components/basic';
 import { ProfilePageHeader } from './ProfilePageHeader';
 import {
   Activity,
@@ -20,7 +21,6 @@ import {
   ChartNoAxesColumn,
   ChevronRight,
   Copy,
-  Download,
   KeyRound,
   LineChart,
   Mail,
@@ -77,20 +77,12 @@ import {
   AppUsageTrendChart
 } from './AppUsageCharts';
 import ProfileAPIKeysSection from './ProfileAPIKeysSection';
-import DesktopDownloadsPage from './DesktopDownloadsPage';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
 type ProfileSection =
-  | 'overview'
-  | 'token'
-  | 'billing'
-  | 'model-access'
-  | 'api-keys'
-  | 'insights'
-  | 'devices'
-  | 'downloads';
+  'overview' | 'token' | 'billing' | 'model-access' | 'api-keys' | 'insights' | 'devices';
 
 interface NavItem {
   key: ProfileSection;
@@ -159,14 +151,6 @@ const sideNavItems: NavItem[] = [
     },
     icon: ShieldCheck,
     to: '/profile/devices'
-  },
-  {
-    key: 'downloads',
-    get label() {
-      return interfaceCopy('下载应用');
-    },
-    icon: Download,
-    to: '/profile/downloads'
   }
 ];
 
@@ -221,8 +205,6 @@ export default function ProfilePage() {
   const localOwner = user?.kind === 'local-owner';
   if (section === 'overview')
     return <ProfilePageLayout currentSection={section} sectionContent={<ConnectionCardPage />} />;
-  if (section === 'downloads')
-    return <ProfilePageLayout currentSection={section} sectionContent={<DesktopDownloadsPage />} />;
   if (signedIn && section === 'devices')
     return (
       <ProfilePageLayout
@@ -526,7 +508,7 @@ function ProfileAccountPage() {
           onRetry={usageDetailQuery.refetch}
         />
       ) : usageDetailQuery.isLoading && !usageDetailQuery.data ? (
-        <Spin aria-label="正在读取模型明细" />
+        <ContentState busy title="正在读取模型明细" />
       ) : billingDetailRows.length > 0 ? (
         <table className="profile-model-table" aria-label={interfaceCopy('本结算周期模型明细')}>
           <thead>

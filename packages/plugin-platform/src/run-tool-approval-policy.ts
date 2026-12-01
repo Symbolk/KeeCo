@@ -50,8 +50,8 @@ interface ExistingApproval {
   decided_by: string | null;
 }
 
-/** A new explicit ask supersedes a mode waiver. Never replace a human verdict
- * or relax an explicit pending ask during crash recovery. */
+/** A new explicit ask supersedes a mode waiver. Pending delegation
+ * requests can become operation confirmations under the current policy revision. */
 export function reconcileBridgedApproval(
   row: ExistingApproval,
   policy: ReturnType<typeof bridgedApprovalPolicy>,
@@ -64,18 +64,30 @@ export function reconcileBridgedApproval(
     !(row.status === 'approved' && row.decided_by?.startsWith('policy:'))
   )
     return null;
+  const delegationResolved =
+    row.reason === 'delegation-required' &&
+    input.reason === 'operation-confirmation' &&
+    ((!!input.reviewedDecision && !!policy.approver) ||
+      (row.status === 'pending' && policy.revision === live.revision));
   if (
     row.status === 'pending' &&
     (row.policy_revision === null ||
       row.reason === 'mandatory-confirmation' ||
       row.reason === 'delegation-required') &&
+    !delegationResolved &&
     !(row.reason === 'delegation-required' && input.reason === 'mandatory-confirmation')
   )
     return null;
   if (input.reviewedDecision && policy.approver === null) return null;
   if (policy.revision !== null && policy.revision !== live.revision && !policy.approver)
     return null;
-  if (row.status === 'pending' && !policy.approver && policy.revision !== null) return null;
+  if (
+    row.status === 'pending' &&
+    !policy.approver &&
+    policy.revision !== null &&
+    !delegationResolved
+  )
+    return null;
   if (row.status === 'approved' && row.decided_by === policy.approver) return null;
   return {
     status: policy.approver ? 'approved' : 'pending',

@@ -20,6 +20,8 @@ export interface ProviderView {
   baseUrl: string;
   rpmLimit: number;
   tpmLimit: number;
+  /** Daily spend ceiling in micro-units of the pricing currency; null means unlimited. */
+  spendLimitMicros: number | null;
   status: 'active' | 'disabled';
   hasCredential: boolean;
   credentialStatus: 'ok' | 'unavailable' | 'missing';
@@ -41,6 +43,7 @@ export interface CreateProviderRequest {
   apiKey: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;
+  spendLimitMicros?: number | null;
 }
 
 export interface UpdateProviderRequest {
@@ -51,10 +54,16 @@ export interface UpdateProviderRequest {
   apiKey?: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;
+  spendLimitMicros?: number | null;
   status?: 'active' | 'disabled';
 }
 
+export type EnableProviderModelResult =
+  | { upstreamModelId: string; modelCatalogId: string; needsPricing: boolean }
+  | { upstreamModelId: string; error: string };
+
 export interface DiscoverProviderModelsRequest {
+  protocol?: import('@keeco/contracts/language-protocol').LanguageProtocol;
   providerId?: string;
   /** @deprecated Discovery now uses the persisted provider contract. */
   kind?: ProviderKind;
@@ -90,6 +99,7 @@ export interface DiscoveredProviderModel {
   vision?: boolean;
   /** Present only when the provider model list reported thinking. */
   reasoning?: boolean;
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   createdAt?: string;
 }
 
@@ -266,6 +276,7 @@ export interface CatalogView extends AssetDisplayMetadata {
 }
 
 export interface SelfMaasCatalogView extends CatalogView {
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   providerKey?: string;
   providerName: string;
   /** @deprecated Use providerKey. */
@@ -563,6 +574,7 @@ export interface AuthorizedModelAuthoringView extends AssetDisplayMetadata {
 }
 
 export interface AuthorizedModel extends AssetDisplayMetadata {
+  providerCapabilities?: readonly import('@keeco/contracts').ProviderModelCapability[];
   catalogProviderId?: string;
   modelAccessSource?: import('@keeco/contracts').ModelAccessSource | undefined;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;

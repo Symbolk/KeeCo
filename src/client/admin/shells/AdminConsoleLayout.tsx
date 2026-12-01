@@ -1,9 +1,9 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
-import { Suspense, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { BrandLoading, PageErrorBoundary } from '@keeco/components/basic';
+import { PageErrorBoundary } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -320,6 +320,7 @@ function ScopedAdminConsoleLayout({
           activeKey={activeKey}
           labels={labels}
           detail={detailTitle}
+          compact={compact}
           homeHref={homeHref}
         />
         <main
@@ -330,9 +331,7 @@ function ScopedAdminConsoleLayout({
         >
           <div className="admin-pro-layout-content">
             <PageErrorBoundary pageLabel={title}>
-              <ManagementTabContext.Provider value={tab}>
-                <Suspense fallback={<BrandLoading />}>{children}</Suspense>
-              </ManagementTabContext.Provider>
+              <ManagementTabContext.Provider value={tab}>{children}</ManagementTabContext.Provider>
             </PageErrorBoundary>
           </div>
         </main>

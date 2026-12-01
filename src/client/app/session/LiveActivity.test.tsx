@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TurnLiveStatus, elapsedLabel, liveTaskStatus, turnRuntimeInfo } from './LiveActivity';
-import { initialSessionViewState, type SessionViewState } from './sessionReducer';
+import { initialSessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
 
 afterEach(() => {
@@ -21,7 +21,7 @@ const call = (payload: unknown): SessionItemView => ({
 });
 
 describe('live status', () => {
-  it('does not count a pending service connection as model thinking', () => {
+  it('pauses the clock while waiting for a service connection', () => {
     const view = render(
       <TurnLiveStatus live={{ kind: 'connection' }} state={initialSessionViewState} items={[]} />
     );
@@ -29,9 +29,10 @@ describe('live status', () => {
     expect(document.querySelector('.sess-live')?.getAttribute('aria-busy')).toBeNull();
     expect(document.querySelector('.sess-live-elapsed')).toBeNull();
     view.rerender(
-      <TurnLiveStatus live={{ kind: 'thinking' }} state={initialSessionViewState} items={[]} />
+      <TurnLiveStatus live={{ kind: 'running' }} state={initialSessionViewState} items={[]} />
     );
-    expect(screen.getByRole('status').textContent).toBe('正在思考');
+    expect(screen.getByRole('status').textContent).toBe('运行中');
+    expect(screen.getByRole('status').className).toBe('sess-sr-only');
     expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
   });
   it('waits for a real decision and resumes only after its answered receipt', () => {
@@ -48,7 +49,8 @@ describe('live status', () => {
         items={[]}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe('正在继续执行');
+    expect(screen.getByRole('status').textContent).toBe('运行中');
+    expect(screen.getByRole('status').className).toBe('sess-sr-only');
     expect(document.querySelector('.sess-live-elapsed')).not.toBeNull();
   });
   it('keeps enterprise marks attached to the actual model instead of an earlier model', () => {
@@ -84,38 +86,11 @@ describe('live status', () => {
     expect(elapsedLabel(65_000)).toBe('1 分 05 秒');
     expect(elapsedLabel(3_725_000)).toBe('1 小时 02 分');
   });
-  it('shows only the process state without call details', () => {
-    expect(liveTaskStatus({ kind: 'thinking' })).toBe('running');
-    expect(liveTaskStatus({ kind: 'reply', itemId: 'm' })).toBe('running');
-    const running = call({
-      tool: 'web.search',
-      status: 'running',
-      receipt: { parameters: { query: '上海' } }
-    });
-    expect(liveTaskStatus({ kind: 'call', item: running })).toBe('running');
+  it('treats an active tool as running and an approval as waiting', () => {
+    expect(liveTaskStatus({ kind: 'tool', itemId: 'c' })).toBe('running');
     expect(liveTaskStatus({ kind: 'approval', item: call({ tool: 'files.write' }) })).toBe(
       'waiting'
     );
-  });
-  it('keeps draft filenames and content out of the status line', () => {
-    const state: SessionViewState = {
-      ...initialSessionViewState,
-      previews: {
-        d: {
-          runId: 'r',
-          attemptId: 'a',
-          streamEpoch: 'e',
-          chunks: { 0: '{"title":"行程.html","content":"<h1>' },
-          chunkKinds: { 0: 'tool' },
-          tool: { name: 'session.office' }
-        }
-      }
-    };
-    render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
-    expect(screen.getByRole('status').textContent).toBe('正在准备操作');
-    expect(document.body.textContent).not.toContain('行程.html');
-    expect(document.querySelector('.sess-live-tokens')).toBeNull();
-    expect(document.querySelector('.sess-live-model')).toBeNull();
   });
   it('shows the actual model and sums only model receipts from this turn', () => {
     const receipt = (
@@ -135,7 +110,7 @@ describe('live status', () => {
       });
     render(
       <TurnLiveStatus
-        live={{ kind: 'thinking' }}
+        live={{ kind: 'running' }}
         state={initialSessionViewState}
         runIds={['current']}
         items={[
@@ -194,41 +169,17 @@ describe('live status', () => {
     vi.setSystemTime(new Date('2026-10-04T00:00:10Z'));
     render(
       <TurnLiveStatus
-        live={{ kind: 'thinking' }}
+        live={{ kind: 'running' }}
         startedAt={Date.parse('2026-10-04T00:00:00Z')}
         state={initialSessionViewState}
         items={[]}
       />
     );
-    expect(screen.getByRole('status').textContent).toBe('正在思考');
+    expect(document.querySelector('.sess-live-label')).toBeNull();
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('10 秒');
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('12 秒');
-  });
-  it('does not invent a new execution phase from elapsed silence', () => {
-    vi.useFakeTimers();
-    const withText = (text: string): SessionViewState => ({
-      ...initialSessionViewState,
-      previews: { m: { runId: 'r', attemptId: 'a', streamEpoch: 'e', chunks: { 0: text } } }
-    });
-    const live = { kind: 'reply' as const, itemId: 'm' };
-    const { rerender } = render(
-      <TurnLiveStatus live={live} state={withText('好的，')} items={[]} />
-    );
-    expect(screen.getByRole('status').textContent).toBe('正在回复');
-    act(() => {
-      vi.advanceTimersByTime(3000);
-    });
-    rerender(<TurnLiveStatus live={live} state={withText('好的，我来写入：')} items={[]} />);
-    act(() => {
-      vi.advanceTimersByTime(3000);
-    });
-    expect(screen.getByRole('status').textContent).toBe('正在回复');
-    act(() => {
-      vi.advanceTimersByTime(2000);
-    });
-    expect(screen.getByRole('status').textContent).toBe('正在回复');
   });
 });

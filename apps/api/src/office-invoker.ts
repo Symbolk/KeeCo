@@ -30,7 +30,7 @@ export type {
 
 /**
  * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —
- * the same deployment identity the first-party authorizer pins (B03/V86).
+ * the same deployment identity the first-party authorizer pins.
  */
 export const OFFICE_HTTP_INSTALLATION = OFFICE_DEPLOYMENT_INSTALLATION;
 
@@ -45,6 +45,7 @@ export const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   invalid_request: 400,
   not_found: 404,
   version_conflict: 409,
+  document_write_locked: 423,
   identity_conflict: 409,
   idempotency_conflict: 409,
   review_scope_denied: 403,
@@ -64,6 +65,16 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export { officeHttpEnvelope } from '@keeco/office';
 import { officeHttpEnvelope } from '@keeco/office';
 
+function publicOfficeMessage(code: string, message: string): string | undefined {
+  // These are deliberate kernel instructions already handled by the client,
+  // rather than infrastructure diagnostics or English command validation.
+  return code === 'document_state_limit' ||
+    code === 'document_write_locked' ||
+    (code === 'invalid_request' && /[㐀-鿿]/u.test(message))
+    ? message
+    : undefined;
+}
+
 function officeHttpFailure(error: unknown): never {
   if (error instanceof PluginToolFailure) throw error;
   if (error instanceof OfficeServiceError) {
@@ -71,9 +82,9 @@ function officeHttpFailure(error: unknown): never {
       OFFICE_HTTP_ERROR_STATUS[error.code],
       error.code,
       error,
-      error instanceof OfficeResourceError || error.code === 'document_state_limit'
+      error instanceof OfficeResourceError
         ? error.message
-        : undefined
+        : publicOfficeMessage(error.code, error.message)
     );
   }
   if (
@@ -88,7 +99,7 @@ function officeHttpFailure(error: unknown): never {
       status,
       code,
       error instanceof Error ? error : undefined,
-      code === 'document_state_limit' && error instanceof Error ? error.message : undefined
+      error instanceof Error ? publicOfficeMessage(code, error.message) : undefined
     );
   }
   throw new PluginToolFailure(

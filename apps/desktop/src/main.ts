@@ -1,5 +1,8 @@
-import { desktopCompanionPreferencesSchema } from '@keeco/contracts';
-import { CompanionSystemNotifications } from './companion-notifications.js';
+import {
+  desktopConnectionLink,
+  desktopConnectionProtocol,
+  readDesktopConnectionLink
+} from '@keeco/contracts';
 import { desktopLanguage, desktopText, type DesktopLanguage } from './localization.js';
 import { createSystemCalendar } from './system-calendar.js';
 import { createMeetingLauncher } from './meeting-launch.js';
@@ -27,6 +30,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   Notification,
   powerMonitor,
   powerSaveBlocker,
@@ -36,6 +40,7 @@ import {
   Tray,
   type Event as ElectronEvent,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -65,6 +70,7 @@ import {
   writeJsonAtomically,
   type DesktopArgs,
   type DesktopLayout,
+  type DesktopSettings,
   type PreparedDesktopConfig
 } from './config-bootstrap.js';
 import { installSystemAudio, supportsSystemAudio } from './system-audio.js';
@@ -78,6 +84,7 @@ import {
   type WindowActivitySnapshot
 } from './desktop-lifecycle-policy.js';
 import { AgendaNotifications } from './agenda-notifications.js';
+import { NativeBrowserHost } from './native-browser.js';
 import { HostControlServer } from './host-control.js';
 import {
   HOST_IPC,
@@ -91,6 +98,7 @@ import {
 } from './protocol.js';
 import { OsKeyVault, VaultError } from './vault.js';
 import { confirmLocalFolder } from './local-folder-trust.js';
+import { NativeDialogPresenter } from './native-dialog-presenter.js';
 import { LocalFiles } from './local-files.js';
 import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
@@ -107,11 +115,33 @@ import {
   confirmMissingRenderer
 } from './renderer-recovery.js';
 import { startupDiagnostic } from './startup-diagnostic.js';
+import {
+  darkStartupBackground,
+  fatalPageUrl,
+  lightStartupBackground,
+  startupPageUrl,
+  startupStageScript,
+  type DesktopStartupStage
+} from './startup-page.js';
 import { createDesktopUpdates } from './updates.js';
 import type { DesktopUpdateController } from './update-controller.js';
 
+// Stdout and stderr are pipes whenever the host is launched from a terminal or
+// supervisor. If that reader goes away while the host keeps running (an
+// orphaned dev host with PPID 1), every console write raises EPIPE and
+// Electron surfaces each one as a modal "JavaScript error in the main
+// process" dialog. Losing a log line is acceptable; losing the host is not.
+// Attach the listener before any module-level code can log.
+for (const stdio of [process.stdout, process.stderr]) {
+  stdio?.on?.('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EPIPE') return;
+    throw error;
+  });
+}
+
 const APP_NAME = 'KeeCo';
-const STARTUP_TIMEOUT_MS = 60_000;
+// The backend verifies an online SQLite backup before applying a migration.
+const STARTUP_TIMEOUT_MS = 120_000;
 const DRAIN_TIMEOUT_MS = 15_000;
 const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
@@ -178,8 +208,6 @@ class DesktopHost {
   private caches: DesktopCacheMaintenance | undefined;
   private updates: DesktopUpdateController | null = null;
   private readonly args: DesktopArgs;
-  private companionPreferences = desktopCompanionPreferencesSchema.parse({});
-  private companionNotifications: CompanionSystemNotifications | null = null;
   private agendaNotifications: AgendaNotifications | null = null;
   private reminderLease: ReturnType<typeof setInterval> | null = null;
   private reminderLockExpiryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -190,10 +218,12 @@ class DesktopHost {
   private nextCacheMaintenanceAtMs = 0;
   private hiddenSyncTimer: ReturnType<typeof setImmediate> | null = null;
   private window: BrowserWindow | null = null;
+  private startupUrl: string | null = null;
   private tray: Tray | null = null;
   private trayReason: string | null = null;
   private supervisor: BackendSupervisor | null = null;
   private control: HostControlServer | null = null;
+  private nativeBrowser = new NativeBrowserHost(() => this.window);
   private vault: OsKeyVault | null = null;
   private folderGrants: SecurityScopedFolders | null = null;
   private layout: DesktopLayout | null = null;
@@ -242,8 +272,8 @@ class DesktopHost {
   private cancelRendererExitConfirmation: (() => void) | null = null;
   private recoveryDialogOpen = false;
   private navigationReady = false;
-  private pendingCompanionRoute: string | null = null;
   private pendingAgendaEvent: string | null = null;
+  private pendingConnectionLink: string | null = null;
 
   constructor(args: DesktopArgs) {
     this.args = args;
@@ -254,6 +284,9 @@ class DesktopHost {
     if (process.platform === 'win32')
       app.setAppUserModelId(app.isPackaged ? 'com.keeco.desktop' : process.execPath);
     await app.whenReady();
+    this.settingsPath = join(app.getPath('userData'), 'desktop-settings.json');
+    const settings = await readDesktopSettings(this.settingsPath);
+    this.language = settings.language ?? desktopLanguage(app.getLocale());
     // Packaged apps use their bundle icon; the npm development host otherwise
     // keeps Electron's default Dock icon. Leave its keychain identity untouched.
     if (!app.isPackaged && app.dock) {
@@ -290,9 +323,6 @@ class DesktopHost {
       this.handlePowerPauseChanged(paused)
     );
     app.once('will-quit', disposePowerPause);
-    // Run once before opening the renderer, then infrequently while the host lives.
-    await caches.enforce().catch(() => undefined);
-    if (!this.shutdownPromise) this.scheduleCacheMaintenance();
     const onDidResignActive = () => this.scheduleAppVisibilitySync();
     const onDidBecomeActive = () => {
       this.clearHiddenSyncTimer();
@@ -312,7 +342,16 @@ class DesktopHost {
         app.removeListener('did-become-active', onDidBecomeActive);
       }
     });
-    installWebContentsGuards(app, () => this.origin);
+    installWebContentsGuards(
+      app,
+      () => this.origin,
+      (contents) => this.nativeBrowser.owns(contents),
+      (contents, preferences, params) =>
+        this.nativeBrowser.allowWebview(contents, preferences, params)
+    );
+    app.once('will-quit', () => {
+      void this.nativeBrowser.dispose();
+    });
     const systemAudio = installSystemAudio(
       session.defaultSession,
       () => this.window?.webContents,
@@ -327,38 +366,60 @@ class DesktopHost {
     installSessionGuards(session.defaultSession, () => this.origin, systemAudio);
     this.registerIpc();
 
-    this.updates = await createDesktopUpdates({
-      currentVersion: app.getVersion(),
-      appleStore: process.mas === true,
-      packaged: app.isPackaged,
-      acceptance: this.args.acceptance,
-      resources: process.resourcesPath,
-      openDownload: (url) => shell.openExternal(url),
-      changed: (state) => {
-        const contents = this.window?.webContents;
-        if (contents && !contents.isDestroyed()) contents.send(HOST_IPC.updateChanged, state);
-      },
-      prepareInstall: async () => {
-        if (this.quitting) throw new Error('update_host_stopping');
-        const report = await this.supervisor?.drain();
-        if (!report?.clean) throw new Error('update_backend_drain_failed');
-        this.quitting = true;
-        this.clearReminderLease();
-        this.clearReminderLockExpiryTimer();
-        this.clearCacheMaintenanceTimer();
-      },
-      recoverInstall: async () => {
-        if (this.shutdownPromise) return;
-        this.quitting = false;
-        this.handlePowerPauseChanged(this.powerPause.isPaused());
-        await this.startBackend();
-        await this.loadRenderer();
-      }
-    });
-
     try {
-      await this.prepareHost();
+      if (this.quitting) return;
+      if (!this.args.devBrowser || this.args.withDesktopWindow) {
+        const logo = await readFile(
+          app.isPackaged
+            ? join(process.resourcesPath, 'dist', 'client', 'logo-mark.svg')
+            : new URL('../../../public/logo-mark.svg', import.meta.url),
+          'base64'
+        ).catch(() => '');
+        if (this.quitting) return;
+        const window = this.createWindow();
+        await window.loadURL(startupPageUrl(this.language, logo));
+        if (this.quitting || window.isDestroyed()) return;
+        this.startupUrl = window.webContents.getURL();
+        window.show();
+      }
+
+      // Run once before loading the client, then infrequently while the host lives.
+      await caches.enforce().catch(() => undefined);
+      if (this.quitting) return;
+      this.scheduleCacheMaintenance();
+      this.updates = await createDesktopUpdates({
+        currentVersion: app.getVersion(),
+        appleStore: process.mas === true,
+        packaged: app.isPackaged,
+        acceptance: this.args.acceptance,
+        resources: process.resourcesPath,
+        openDownload: (url) => shell.openExternal(url),
+        changed: (state) => {
+          const contents = this.window?.webContents;
+          if (contents && !contents.isDestroyed()) contents.send(HOST_IPC.updateChanged, state);
+        },
+        prepareInstall: async () => {
+          if (this.quitting) throw new Error('update_host_stopping');
+          const report = await this.supervisor?.drain();
+          if (!report?.clean) throw new Error('update_backend_drain_failed');
+          this.quitting = true;
+          this.clearReminderLease();
+          this.clearReminderLockExpiryTimer();
+          this.clearCacheMaintenanceTimer();
+        },
+        recoverInstall: async () => {
+          if (this.shutdownPromise) return;
+          this.quitting = false;
+          this.handlePowerPauseChanged(this.powerPause.isPaused());
+          await this.startBackend();
+          await this.loadRenderer();
+        }
+      });
+      if (this.quitting) return;
+      await this.prepareHost(settings);
+      if (this.quitting) return;
       await this.startBackend();
+      if (this.quitting) return;
       if (this.args.devBrowser) {
         if (!this.args.withDesktopWindow) app.dock?.hide();
         if (this.args.devBrowser === 'open') {
@@ -371,12 +432,15 @@ class DesktopHost {
         }
       }
       if (this.quitting) return;
-      this.createWindow();
-      await this.loadRenderer();
+      this.createTray();
+      await this.showStartupStage('interface');
+      this.startupUrl = null;
+      await this.loadRenderer(false);
       if (this.quitting) return;
       this.log('desktop_window_ready');
       this.updates.start();
     } catch (error) {
+      this.startupUrl = null;
       this.reportFatal(error);
     }
     this.publishStatus();
@@ -386,7 +450,7 @@ class DesktopHost {
   /* Startup                                                                 */
   /* ---------------------------------------------------------------------- */
 
-  private async prepareHost(): Promise<void> {
+  private async prepareHost(settings: DesktopSettings): Promise<void> {
     const platform = process.platform;
     this.homeDir = app.getPath('home');
     const userData = app.getPath('userData');
@@ -405,7 +469,6 @@ class DesktopHost {
       );
       await this.folderGrants.restore();
     }
-    this.settingsPath = join(userData, 'desktop-settings.json');
     this.rendererRecoveryPath = join(userData, 'renderer-recovery.json');
     let lastRestart: number | null = null;
     try {
@@ -416,7 +479,6 @@ class DesktopHost {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') lastRestart = 0;
     }
     this.rendererRecovery = new RendererRecoveryPolicy(lastRestart);
-    const settings = await readDesktopSettings(this.settingsPath);
     if (platform === 'darwin' || platform === 'win32') {
       const trusted = new Set(settings.trustedLocalFolders ?? []);
       this.localFiles = new LocalFiles({
@@ -437,8 +499,6 @@ class DesktopHost {
         reveal: (path) => shell.showItemInFolder(path)
       });
     }
-    this.companionPreferences = settings.companion ?? desktopCompanionPreferencesSchema.parse({});
-    this.language = settings.language ?? desktopLanguage(app.getLocale());
     this.defaultRoot = join(this.homeDir, '.keeco');
 
     let resolution = resolveDataRoot({
@@ -492,30 +552,8 @@ class DesktopHost {
         'The desktop config template is missing.'
       );
     });
+    if (this.quitting) return;
 
-    const companionNotifications = new CompanionSystemNotifications({
-      legacyQuiet: () => this.companionPreferences.quiet,
-      consumeLegacyQuiet: async () => {
-        const companion = { ...this.companionPreferences, quiet: false };
-        await this.saveSettings({ companion });
-        this.companionPreferences = companion;
-      },
-      supported: () => Notification.isSupported(),
-      create: (options) => new Notification(options),
-      open: (route) => {
-        if (!this.window || this.window.isDestroyed() || this.quitting || !this.origin) return;
-        this.pendingCompanionRoute = route;
-        this.show();
-        this.flushCompanionNavigation();
-      }
-    });
-    this.companionNotifications = companionNotifications;
-    const companionLease = setInterval(() => companionNotifications.expire(), 10_000);
-    companionLease.unref();
-    app.once('will-quit', () => {
-      clearInterval(companionLease);
-      companionNotifications.dispose();
-    });
     const agendaNotifications = new AgendaNotifications({
       supported: () => Notification.isSupported(),
       create: (options) => new Notification(options),
@@ -540,7 +578,10 @@ class DesktopHost {
       process.platform === 'darwin'
     );
     app.once('will-quit', () => systemCalendar.dispose());
-    this.control = await HostControlServer.start({
+    const control = await HostControlServer.start({
+      ...(!this.args.devBrowser || this.args.withDesktopWindow
+        ? { nativeBrowser: this.nativeBrowser }
+        : {}),
       socketPath: this.layout.socketPath,
       noncePath: this.layout.noncePath,
       vault: this.vault,
@@ -554,8 +595,6 @@ class DesktopHost {
         openExternal: (url) => shell.openExternal(url)
       }),
       systemCalendar,
-      companionNotificationsAvailable: () => Notification.isSupported(),
-      syncCompanionNotifications: async (batch) => companionNotifications.sync(batch),
       syncAgendaReminders: async (batch) => {
         const receipt = agendaNotifications.sync(batch);
         if (this.powerPause.isPaused() && !this.quitting) this.scheduleReminderLockExpiry();
@@ -568,9 +607,9 @@ class DesktopHost {
           securityScopedBookmarks: process.mas === true,
           properties: ['openDirectory', 'createDirectory']
         };
-        const result = this.window
-          ? await dialog.showOpenDialog(this.window, options)
-          : await dialog.showOpenDialog(options);
+        const result = await this.showNativeDialog((owner) =>
+          owner ? dialog.showOpenDialog(owner, options) : dialog.showOpenDialog(options)
+        );
         const path = result.canceled ? null : (result.filePaths[0] ?? null);
         if (path && this.folderGrants)
           await this.folderGrants.remember(path, result.bookmarks?.[0]);
@@ -587,6 +626,11 @@ class DesktopHost {
       platform,
       log: (event, detail) => this.log(event, detail)
     });
+    if (this.quitting) {
+      await control.close();
+      return;
+    }
+    this.control = control;
 
     this.config = await prepareDesktopConfig({
       layout: this.layout,
@@ -665,6 +709,7 @@ class DesktopHost {
       drainTimeoutMs: this.args.drainTimeoutMs ?? DRAIN_TIMEOUT_MS,
       maxRestarts: MAX_BACKEND_RESTARTS,
       onStatus: () => this.publishStatus(),
+      onStartupStage: (stage) => void this.showStartupStage(stage),
       log: (event, detail) => this.log(event, detail)
     });
 
@@ -706,14 +751,16 @@ class DesktopHost {
   /* Window, tray, menu                                                      */
   /* ---------------------------------------------------------------------- */
 
-  private createWindow(): void {
+  private createWindow(): BrowserWindow {
     const window = new BrowserWindow({
       width: 1280,
       height: 860,
       minWidth: 960,
       minHeight: 640,
       show: false,
-      backgroundColor: '#0f1115',
+      backgroundColor: nativeTheme.shouldUseDarkColors
+        ? darkStartupBackground
+        : lightStartupBackground,
       title: APP_NAME,
       webPreferences: {
         preload: join(HERE, 'preload.cjs'),
@@ -723,21 +770,27 @@ class DesktopHost {
         nodeIntegrationInWorker: false,
         // Active recording temporarily lifts throttling through its trusted capture lease.
         backgroundThrottling: true,
-        webviewTag: false,
+        webviewTag: true,
         spellcheck: false,
         webSecurity: true,
         allowRunningInsecureContent: false
       }
     });
     this.window = window;
+    window.webContents.on('did-attach-webview', (_event, contents) =>
+      this.nativeBrowser.attachGuest(contents)
+    );
     window.on('show', () => this.publishWindowActivity(true));
     window.on('hide', () => this.publishWindowActivity(false));
     window.on('minimize', () => this.publishWindowActivity(false));
     window.on('restore', () => this.publishWindowActivity(true));
     let navigation = 0;
 
+    window.on('hide', () => this.nativeBrowser.hideAll());
+    window.webContents.on('render-process-gone', () => this.nativeBrowser.hideAll());
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) {
+        this.nativeBrowser.hideAll();
         navigation++;
         this.localFiles?.close();
         this.cancelRendererExitConfirmation?.();
@@ -805,7 +858,7 @@ class DesktopHost {
       void url;
     });
 
-    this.createTray(window);
+    return window;
   }
 
   private async recoverRenderer(
@@ -878,7 +931,7 @@ class DesktopHost {
     }
   }
 
-  private createTray(window: BrowserWindow): void {
+  private createTray(): void {
     if (this.args.noTray) {
       this.trayReason = 'disabled_by_launch_option';
       return;
@@ -902,7 +955,6 @@ class DesktopHost {
       this.trayReason = 'tray_unavailable';
       this.log('tray_unavailable', error instanceof Error ? error.name : 'unknown');
     }
-    void window;
   }
 
   private installMenu(): void {
@@ -937,11 +989,66 @@ class DesktopHost {
       if (!this.origin || this.quitting) return;
       await shell.openExternal(this.origin);
     } catch {
-      await dialog.showMessageBox({
+      await this.showNativeMessageBox({
         type: 'warning',
         message: t('操作未完成，请确认本机服务可用后重试。')
       });
     }
+  }
+
+  /** Native dialogs route through a hidden owner when the host is windowless;
+   * see native-dialog-presenter.ts for the lifecycle and why it never destroys.
+   *
+   * Why an owner window rather than `app.focus({ steal: true })` (#506's other
+   * suggestion): focus-stealing only asks the OS to activate our process, and
+   * Windows' foreground lock can deny that request — the same restriction that
+   * stranded the dialog to begin with. A modal dialog shown against an owner
+   * window is drawn in that owner's z-order regardless of whether the process
+   * is foreground, so it does not depend on the steal being granted. */
+  private readonly nativeDialogs = new NativeDialogPresenter<BrowserWindow>({
+    mainWindow: () => this.window,
+    createOwner: () => this.dialogOwnerWindow()
+  });
+
+  private showNativeDialog<T>(show: (owner: BrowserWindow | undefined) => Promise<T>): Promise<T> {
+    return this.nativeDialogs.show(show);
+  }
+
+  private dialogOwnerWindow(): BrowserWindow {
+    // Invisible to the user: fully transparent, shadowless and 1×1, so it never
+    // paints a pixel on screen. It stays focusable because `focus()` is what
+    // lifts the dialog into its z-order. Explicit webPreferences keep it the
+    // same hardened surface as every other window.
+    return new BrowserWindow({
+      show: false,
+      skipTaskbar: true,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      opacity: 0,
+      // A normal owned window can still fall behind the browser when Windows
+      // denies foreground activation. Keep this invisible owner topmost so its
+      // native modal dialog stays above the browser for the pending request.
+      alwaysOnTop: true,
+      focusable: true,
+      width: 1,
+      height: 1,
+      webPreferences: {
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        nodeIntegrationInWorker: false,
+        webviewTag: false,
+        webSecurity: true,
+        devTools: false
+      }
+    });
+  }
+
+  private async showNativeMessageBox(options: MessageBoxOptions) {
+    return this.showNativeDialog((owner) =>
+      owner ? dialog.showMessageBox(owner, options) : dialog.showMessageBox(options)
+    );
   }
 
   private checkingUpdateFromMenu = false;
@@ -1017,21 +1124,6 @@ class DesktopHost {
     }
   }
 
-  private flushCompanionNavigation(): void {
-    const window = this.window;
-    if (
-      !this.navigationReady ||
-      !this.pendingCompanionRoute ||
-      !window ||
-      window.isDestroyed() ||
-      this.quitting
-    )
-      return;
-    const route = this.pendingCompanionRoute;
-    this.pendingCompanionRoute = null;
-    window.webContents.send(HOST_IPC.navigate, route);
-  }
-
   private flushAgendaNavigation(): void {
     const window = this.window;
     if (
@@ -1053,7 +1145,7 @@ class DesktopHost {
   private setMenuReady(ready: boolean): void {
     this.navigationReady = ready;
     this.flushAgendaNavigation();
-    this.flushCompanionNavigation();
+    this.flushConnectionLink();
     for (const item of Menu.getApplicationMenu()?.items ?? []) {
       for (const child of item.submenu?.items ?? []) {
         if (child.id?.startsWith('navigate:')) child.enabled = ready;
@@ -1061,7 +1153,15 @@ class DesktopHost {
     }
   }
 
-  private async loadRenderer(): Promise<void> {
+  private async showStartupStage(stage: DesktopStartupStage): Promise<void> {
+    const { window, startupUrl } = this;
+    if (!window || this.quitting || window.isDestroyed() || !startupUrl) return;
+    const contents = window.webContents;
+    if (contents.getURL() !== startupUrl) return;
+    await contents.executeJavaScript(startupStageScript(startupUrl, stage)).catch(() => undefined);
+  }
+
+  private async loadRenderer(reveal = true): Promise<void> {
     if (this.quitting) return;
     const window = this.window;
     const origin = this.origin;
@@ -1080,7 +1180,7 @@ class DesktopHost {
       );
     }
     await window.loadURL(`${origin}/`);
-    if (this.quitting || window.isDestroyed()) return;
+    if (!reveal || this.quitting || window.isDestroyed()) return;
     window.show();
     window.focus();
   }
@@ -1131,7 +1231,9 @@ class DesktopHost {
       width: 720,
       height: 460,
       show: false,
-      backgroundColor: '#0f1115',
+      backgroundColor: nativeTheme.shouldUseDarkColors
+        ? darkStartupBackground
+        : lightStartupBackground,
       title: desktopText('{{v0}} — 启动失败', this.language, { v0: APP_NAME }),
       webPreferences: {
         contextIsolation: true,
@@ -1141,6 +1243,9 @@ class DesktopHost {
       }
     });
     this.window = window;
+    window.webContents.on('did-attach-webview', (_event, contents) =>
+      this.nativeBrowser.attachGuest(contents)
+    );
     window.on('closed', () => {
       this.window = null;
     });
@@ -1347,6 +1452,16 @@ class DesktopHost {
       });
     }
 
+    ipcMain.handle(HOST_IPC.nativeBrowserPages, (event) => {
+      this.assertSender(guard(event));
+      return this.nativeBrowser.pages();
+    });
+
+    ipcMain.handle(HOST_IPC.nativeBrowserPresent, (event, input: unknown) => {
+      this.assertSender(guard(event));
+      return this.nativeBrowser.present(input);
+    });
+
     ipcMain.handle(HOST_IPC.getLanguage, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
       return this.language;
@@ -1378,6 +1493,12 @@ class DesktopHost {
     ipcMain.handle(HOST_IPC.getWindowActivity, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
       return this.windowActivity(this.window!);
+    });
+    ipcMain.handle(HOST_IPC.focusWindow, (event: IpcMainInvokeEvent) => {
+      this.assertSender(guard(event));
+      if (this.quitting) return;
+      this.focus();
+      if (process.platform === 'darwin' && !app.isActive()) app.focus({ steal: true });
     });
     ipcMain.handle(HOST_IPC.getPerformance, (event: IpcMainInvokeEvent) => {
       this.assertSender(guard(event));
@@ -1623,6 +1744,24 @@ class DesktopHost {
   /* Lifecycle                                                               */
   /* ---------------------------------------------------------------------- */
 
+  receiveConnectionLink(args: readonly string[]): void {
+    for (const arg of args) {
+      const service = readDesktopConnectionLink(arg);
+      if (!service) continue;
+      this.pendingConnectionLink = desktopConnectionLink(service);
+      this.flushConnectionLink();
+      break;
+    }
+  }
+
+  private flushConnectionLink(): void {
+    const window = this.window;
+    const link = this.pendingConnectionLink;
+    if (!this.navigationReady || !link || !window || window.isDestroyed() || this.quitting) return;
+    this.pendingConnectionLink = null;
+    window.webContents.send(HOST_IPC.navigate, link);
+  }
+
   focus(): void {
     const window = this.window;
     if (window === null || window.isDestroyed()) return;
@@ -1795,52 +1934,25 @@ function mediaTypeFor(path: string): string | null {
   return MEDIA_TYPES[extname(path).toLowerCase()] ?? null;
 }
 
-/** Opaque-origin failure page; values are fixed error codes and messages. */
-function fatalPageUrl(code: string, message: string, language: DesktopLanguage): string {
-  const text = (source: string) => escapeHtml(desktopText(source, language));
-  const html = `<!doctype html>
-<html lang="${language}">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>${text('KeeCo 启动失败')}</title>
-<style>
-  :root { color-scheme: dark }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e6e8eb;
-    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
-  main { max-width: 520px; padding: 32px }
-  .failure-symbol { width: 40px; height: 40px; margin-bottom: 20px; color: #f29b94 }
-  h1 { font-size: 20px; margin: 0 0 12px }
-  code { background: #1b1f27; padding: 2px 6px; border-radius: 4px; color: #8ad4c8 }
-  p { color: #aab1bd }
-</style>
-</head>
-<body><main role="alert">
-<svg class="failure-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v1"/></svg>
-<h1>${text('KeeCo 本地服务未能启动')}</h1>
-<p>${escapeHtml(message)}</p>
-<p>${text('错误代码：')}<code>${escapeHtml(code)}</code></p>
-<p>${text('请退出后重试。若问题持续，请查看数据目录下的')} <code>logs/backend.log</code>.</p>
-</main></body></html>`;
-  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 // Bootstrap last: class declarations above must be initialized before the
 // single-instance lock decides whether to construct the host.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   const host = new DesktopHost(launchArgs);
-  app.on('second-instance', () => host.focus());
+  host.receiveConnectionLink(process.argv.slice(1));
+  app.on('second-instance', (_event, argv) => {
+    host.receiveConnectionLink(argv);
+    host.focus();
+  });
+  app.on('open-url', (event, url) => {
+    if (!readDesktopConnectionLink(url)) return;
+    event.preventDefault();
+    host.receiveConnectionLink([url]);
+    host.focus();
+  });
+  if (app.isPackaged && !launchArgs.acceptance && process.platform === 'win32')
+    app.setAsDefaultProtocolClient(desktopConnectionProtocol);
   app.on('activate', () => host.show());
   app.on('window-all-closed', () => host.onAllWindowsClosed());
   app.on('before-quit', (event) => host.onBeforeQuit(event));

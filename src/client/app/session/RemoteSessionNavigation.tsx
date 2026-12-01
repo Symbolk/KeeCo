@@ -1,8 +1,10 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { useLocation } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { SidebarIconButton, SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
+import { Button } from '@keeco/components/basic';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { interfaceCopy } from '../../shared/interfaceCopy';
 import { remoteSessionLink } from './SessionAccess';
@@ -25,7 +27,7 @@ export function RemoteSessionNavigation({
   beforeNavigate?: () => boolean;
 }) {
   const location = useLocation();
-  const query = useRemoteSessionGroups(refresh);
+  const query = useRemoteSessionGroups(refresh, deviceId);
   if (!query.enabled) return null;
   return (
     <div className="remote-session-navigation">
@@ -37,9 +39,11 @@ export function RemoteSessionNavigation({
         />
       )}
       {query.isPending && (
-        <StatusNotice as="p" tone="loading" role="status" className="remote-session-status">
-          {interfaceCopy('正在读取会话…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在读取会话…')}
+          className="remote-session-status"
+        />
       )}
       {query.data &&
         !query.isPending &&
@@ -144,6 +148,11 @@ export function RemoteSessionNavigation({
               )}
           </section>
         ))}
+      {query.hasOlder && (
+        <Button variant="text" loading={query.loadingOlder} onClick={query.loadOlder}>
+          {interfaceCopy(query.olderFailed ? '重新读取较早的会话' : '更多会话')}
+        </Button>
+      )}
     </div>
   );
 }

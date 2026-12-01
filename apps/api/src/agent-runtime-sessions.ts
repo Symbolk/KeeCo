@@ -278,7 +278,7 @@ export class AgentRuntimeTrigger {
        */
       sessionProjection?: NativeExecutionSessionProjection | null;
       /**
-       * B08 single-loop routing after a durable accept (§27.3 R09.2): the
+       * B08 single-loop routing after a durable accept: the
        * run's sealed composition decides — 'bridge' → the orchestrator's DSH
        * loop, 'legacy' → explicitly-marked legacy identity only, 'unrouted' →
        * refused or awaiting a matching execution owner. Absent = always
@@ -405,7 +405,8 @@ export class AgentRuntimeTrigger {
       userId: string;
       accountAuthentication?: import('@keeco/agent-runtime').ExecutionPrincipal['accountAuthentication'];
     },
-    rawBody: unknown
+    rawBody: unknown,
+    mayAdmit?: (agent: { agentId: string; releaseId: string }) => Promise<boolean>
   ): Promise<TriggerResult> {
     const parsed = triggerBodySchema.safeParse(rawBody);
     if (!parsed.success)
@@ -567,6 +568,13 @@ export class AgentRuntimeTrigger {
       };
     }
     const binding = resolved.binding;
+    if (mayAdmit && (!binding.agent || !(await mayAdmit(binding.agent))))
+      return {
+        ok: false,
+        status: 403,
+        code: 'resource_not_authorized',
+        message: '此智能体已不可用或未获授权。'
+      };
     // Plugin selections are verified against the frozen publication; the
     // sealed closure still executes (a selection is not a permission change).
     if (body.pluginIds && body.pluginIds.length > 0) {

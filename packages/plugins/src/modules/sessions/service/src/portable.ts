@@ -88,7 +88,6 @@ export { canonicalJson } from './canonical-json.js';
 export { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
 export { goalAdmissionFence, goalAdmissionMatches } from './goal-admission.js';
 export { isGoalContinuationActor, answerContinuationOf } from './admission.js';
-export { isCompanionGreetingActor } from './companion-greeting.js';
 export {
   DEFAULT_SESSION_TITLE,
   SessionTitles,

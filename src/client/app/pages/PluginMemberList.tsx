@@ -213,25 +213,6 @@ export function PluginMemberContent({
       }
     />
   ) : (
-    <dl className="plugin-member-facts">
-      <dt>{copy('组件标识')}</dt>
-      <dd>
-        <code>{member.key}</code>
-      </dd>
-      {member.source && (
-        <>
-          <dt>{copy('来源')}</dt>
-          <dd>
-            <code>{member.source}</code>
-          </dd>
-        </>
-      )}
-      {pkg.originalVersion && (
-        <>
-          <dt>{copy('插件版本')}</dt>
-          <dd>{pkg.originalVersion}</dd>
-        </>
-      )}
-    </dl>
+    <p>{copy('该版本未提供使用说明')}</p>
   );
 }

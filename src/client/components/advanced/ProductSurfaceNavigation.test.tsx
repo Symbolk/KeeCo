@@ -1,8 +1,11 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductSurfaceNavigation } from './ProductSurfaceNavigation';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('ProductSurfaceNavigation', () => {
   it('lays out the shared site functions as direct links', () => {
@@ -41,8 +44,16 @@ describe('ProductSurfaceNavigation', () => {
     );
 
     const navigation = screen.getByRole('navigation', { name: 'Website navigation' });
-    expect(within(navigation).queryByRole('link', { name: 'Tenant console' })).toBeNull();
+    expect(within(navigation).queryByRole('link', { name: 'Console' })).toBeNull();
     expect(within(navigation).queryByRole('link', { name: 'Platform' })).toBeNull();
     expect(within(navigation).getByRole('link', { name: 'Documentation' })).toBeTruthy();
   });
+});
+
+it('omits management links in desktop site navigation even when both scopes are visible', () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  render(<ProductSurfaceNavigation current="profile" locale="zh-CN" showAdmin showPlatform />);
+  expect(screen.queryByRole('link', { name: '控制台' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '平台管理' })).toBeNull();
+  expect(screen.getByRole('link', { name: '个人中心' })).toBeTruthy();
 });

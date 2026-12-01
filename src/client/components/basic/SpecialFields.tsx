@@ -56,6 +56,7 @@ export interface ColorInputProps {
   'aria-label'?: string;
   title?: string;
   children?: ReactNode;
+  inline?: boolean;
   placement?: 'bottom' | 'right' | 'rightTop';
 }
 export function ColorInput({
@@ -65,6 +66,7 @@ export function ColorInput({
   'aria-label': label = interfaceCopy('选择颜色'),
   title,
   children,
+  inline,
   placement = 'bottom'
 }: ColorInputProps) {
   useInterfaceLanguage();
@@ -102,7 +104,9 @@ export function ColorInput({
     >
       <Button
         ref={trigger}
+        type="text"
         disabled={disabled}
+        inline={inline}
         aria-label={label}
         title={title ?? label}
         icon={children ? undefined : <Palette size={16} />}
@@ -119,10 +123,10 @@ export function ColorInput({
 export type FilePickerProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,
   'type' | 'style' | 'className'
-> & { showSelection?: boolean };
+> & { showSelection?: boolean; buttonProps?: Pick<ButtonProps, 'type' | 'variant'> };
 /** Native file access stays inside the shared control; visible actions use shared buttons. */
 export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function FilePicker(
-  { hidden, disabled, onChange, showSelection = true, ...props },
+  { hidden, disabled, onChange, showSelection = true, buttonProps, ...props },
   ref
 ) {
   useInterfaceLanguage();
@@ -154,6 +158,8 @@ export const FilePicker = forwardRef<HTMLInputElement, FilePickerProps>(function
     <span className="keeco-file-picker">
       {field}
       <Button
+        type="default"
+        {...buttonProps}
         disabled={disabled}
         aria-label={
           props['aria-label'] ? interfaceCopy('选择{{v0}}', { v0: props['aria-label'] }) : undefined

@@ -14,6 +14,8 @@ import { createFeishuDriveConnector } from './drive.js';
 import { createFeishuSheetsConnector } from './sheets.js';
 import { createFeishuBaseConnector } from './base.js';
 import { createFeishuTaskConnector } from './task.js';
+import { createFeishuMinutesConnector } from './minutes.js';
+import { createFeishuWhiteboardConnector } from './whiteboard.js';
 import { createFeishuCalendarPlugin } from './calendar.js';
 import { FEISHU_TOKEN_URL, parseFeishuOAuthToken, refreshFeishuCredential } from './oauth.js';
 import { readFeishuTenant } from './app-facts.js';
@@ -248,6 +250,18 @@ export function feishuProviderDefinition(
         title: '读取妙记转写',
         dataClasses: ['personal-read', 'enterprise-read']
       },
+      'minutes:minutes.search:read': {
+        title: '搜索妙记',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.basic:read': {
+        title: '读取妙记基础信息',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
+      'minutes:minutes.artifacts:read': {
+        title: '读取妙记产物',
+        dataClasses: ['personal-read', 'enterprise-read']
+      },
       'board:whiteboard:node:read': {
         title: '读取画板',
         dataClasses: ['personal-read', 'enterprise-read']
@@ -415,6 +429,8 @@ export function createFeishuProviderPlugin(
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
       ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
+      ctx.connections.connector(createFeishuWhiteboardConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };
@@ -437,6 +453,8 @@ export function createFeishuProviderManifestPlugin(
       ctx.connections.connector(createFeishuSheetsConnector());
       ctx.connections.connector(createFeishuBaseConnector());
       ctx.connections.connector(createFeishuTaskConnector());
+      ctx.connections.connector(createFeishuMinutesConnector());
+      ctx.connections.connector(createFeishuWhiteboardConnector());
       await ctx.plugin(createFeishuApplicationReadersPlugin());
     }
   };

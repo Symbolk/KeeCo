@@ -342,7 +342,7 @@ function assertGenerationDeliverable(
 }
 
 /**
- * Trusted invocation context (P14-5b): supplied by the authenticated host,
+ * Trusted invocation context: supplied by the authenticated host,
  * never decoded from tool arguments. The human/model distinction preserves
  * the legacy approval differences (models cannot self-approve proposals).
  */
@@ -367,7 +367,7 @@ export interface OfficeInvocationContext {
 }
 
 /**
- * The facts an installation authorization decision is pinned to (V86):
+ * The facts an installation authorization decision is pinned to:
  * installation identity, capability, and the authenticated actor — every one
  * sealed by the caller's trusted context, never decoded from tool input.
  */
@@ -381,7 +381,7 @@ export interface InstallationAuthorizationRequest {
 
 /**
  * Installation/operation authorization port: must be supplied by the
- * composition root (E01). Missing authorization is an explicit refusal —
+ * composition root. Missing authorization is an explicit refusal —
  * the service never defaults to allowed. Called on EVERY invocation before
  * the store or any cached receipt is touched, so a revocation takes effect
  * at the next dispatch.
@@ -528,6 +528,13 @@ export interface OfficeTemplatePort {
 }
 
 export interface OfficeServiceOptions {
+  writeActivity?: {
+    before(
+      context: OfficeInvocationContext,
+      operation: Operation,
+      current: DocumentRevision
+    ): Promise<((next: DocumentRevision) => Promise<void>) | undefined>;
+  };
   /** Host-owned publication review. Sources and reviewer cannot be supplied by tool arguments. */
   reviewPublication?(
     context: OfficeInvocationContext,
@@ -1678,6 +1685,7 @@ export class OfficeService {
           'blocks',
           'styles',
           'pageLayout',
+          'pageStories',
           'statistics',
           'styleParts',
           'templateProfile',
@@ -1709,7 +1717,7 @@ export class OfficeService {
       );
     // Authorization happens BEFORE touching the store or a cached receipt,
     // and is re-evaluated per dispatch — a revocation lands on the NEXT
-    // invocation, never only on process start (V86).
+    // invocation, never only on process start.
     const allowed = await this.options.installationAuthorizer.authorize({
       installationId: context.installationId,
       operation,
@@ -1993,6 +2001,7 @@ export class OfficeService {
         async (tx) => {
           signal.throwIfAborted();
           const before = tx.current();
+          const stageWrite = await this.options.writeActivity?.before(context, operation, before);
           const editingContract =
             context.source === 'model' && before.format === 'docx' && mutation
               ? (await this.options.templates?.readUse?.(context.actor, documentId))
@@ -2013,6 +2022,15 @@ export class OfficeService {
           if (editingContract && tx.current().digest !== before.digest)
             assertWordTemplateStructure(before.content, tx.current().content);
           await assertCurrent();
+          if (
+            stageWrite &&
+            (operation !== 'create' || invocation.args.plan !== undefined) &&
+            operation !== 'startgeneration' &&
+            operation !== 'updateoutline'
+          ) {
+            const next = tx.current();
+            if (next.version > before.version) await stageWrite(next);
+          }
           return value;
         },
         signal

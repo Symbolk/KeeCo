@@ -7,6 +7,8 @@ import {
 } from '@keeco/connections';
 import {
   createRepositoryHostingConnector,
+  injectUnmanagedRepositoryCredential,
+  repositoryOAuthMode,
   type RepositoryHostingOptions
 } from '@keeco/repository-hosting';
 import { createGithubRepositoryPlugin } from './repository.js';
@@ -43,6 +45,7 @@ export function githubProviderDefinition(
       ? { productApp: { clientId: options.productClientId, clientType: 'public' as const } }
       : {}),
     hooks: {
+      injectCredential: injectUnmanagedRepositoryCredential,
       async refresh({ credential, app, grantedScopes, fetch }) {
         if (!credential || typeof credential !== 'object' || !app) return { kind: 'unavailable' };
         const old = credential as Record<string, unknown>;
@@ -79,13 +82,18 @@ export function githubProviderDefinition(
           throw new Error('GitHub token refresh unavailable');
         const expiresIn = body['expires_in'];
         const refreshExpiresIn = body['refresh_token_expires_in'];
+        const now = Date.now();
+        const expiresAt = now + Number(expiresIn) * 1000;
+        const refreshExpiresAt = now + Number(refreshExpiresIn) * 1000;
         if (
           typeof expiresIn !== 'number' ||
           !Number.isFinite(expiresIn) ||
           expiresIn <= 0 ||
           typeof refreshExpiresIn !== 'number' ||
           !Number.isFinite(refreshExpiresIn) ||
-          refreshExpiresIn <= 0
+          refreshExpiresIn <= 0 ||
+          !Number.isFinite(expiresAt) ||
+          !Number.isFinite(refreshExpiresAt)
         )
           throw new Error('GitHub token refresh unavailable');
         return {
@@ -94,13 +102,13 @@ export function githubProviderDefinition(
             ...old,
             token: body['access_token'],
             refreshToken: body['refresh_token'],
-            refreshExpiresAt: Date.now() + refreshExpiresIn * 1000
+            refreshExpiresAt
           },
           grantedScopes:
             typeof body['scope'] === 'string'
               ? body['scope'].split(/[ ,]+/).filter(Boolean)
               : [...grantedScopes],
-          expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString()
+          expiresAt: new Date(expiresAt).toISOString()
         };
       },
       async accountInfo(fetch) {
@@ -163,7 +171,10 @@ export function createGithubProviderPlugin(
       // 新模型清单面：provider 声明 + 过渡桥连接器。
       ctx.connections.provider(githubProviderDefinition(options));
       ctx.connections.connector(adaptLegacyConnector(adapter, { provider: 'github' }));
-      await ctx.plugin(createGithubRepositoryPlugin());
+      // Managed authorization stays on the adapter that checks the installation
+      // on each repository request, including legacy agent operation bindings.
+      if (!repositoryOAuthMode('github', options.oauth))
+        await ctx.plugin(createGithubRepositoryPlugin());
     }
   };
 }

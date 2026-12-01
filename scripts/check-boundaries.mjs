@@ -44,7 +44,7 @@
 //                         packages/ source and no @deepseek-ai/* deps in any
 //                         workspace manifest — the vendored local kernel
 //                         (@keeco/cordis and friends) replaced the DSH
-//                         application runtime (P10). Provenance comments stay
+//                         application runtime. Provenance comments stay
 //                         legal; this is an AST/manifest check.
 //   manifest-closure      workspace package.json dependency graphs respect the
 //                         above (contracts → reviewed Zod packages only; core never reaches apps;
@@ -106,6 +106,16 @@ export const KNOWN_VIOLATIONS = [
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
+  },
+  {
+    // The memory plugin host is a Node-side process manager: it spawns uv with
+    // the host environment so managed Python builds inherit the toolchain.
+    // That is host process plumbing, not service configuration.
+    match:
+      'packages/plugins/src/modules/memory/host/managed-engine.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'memory-plugin',
+    reason:
+      'Node host process spawns uv and propagates process.env to the child; service config itself stays in YAML'
   }
 ];
 

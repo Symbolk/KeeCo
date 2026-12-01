@@ -1,9 +1,11 @@
 import type { GenuiStore } from '@keeco/plugins/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
-import { withSessionProcess } from '@keeco/session/process-projection';
+import { projectSessionProcess, withSessionProcess } from '@keeco/session/process-projection';
 import { sessionMemberFacts } from './session-member-participation.js';
+import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import {
+  legacyResultItemId,
   readLegacySessionModelMessage,
   readSessionAssistantMessage,
   sessionModelMessageItemId
@@ -23,7 +25,8 @@ type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'fai
   /** Only graph presence is needed; the online reader does not fetch full bindings. */
   binding?: { graph?: unknown } | null;
 };
-type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
+type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'> &
+  Partial<Pick<CallRecord, 'idempotencyKey'>>;
 type NativeMessageCall = Pick<
   CallCorrelationRecord,
   'callId' | 'kind' | 'dispatchState' | 'receipt' | 'intent'
@@ -32,6 +35,7 @@ type NativeMessageCall = Pick<
 export interface HydrationSources {
   runs: {
     getRun(id: string): Promise<MessageRun | null>;
+    /** Creation order, including the run's last call when hydrating an old settlement. */
     listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
@@ -53,6 +57,23 @@ function memoizeRead<T>(read: (key: string) => Promise<T>): (key: string) => Pro
     }
     return value;
   };
+}
+
+/** Native call details written before review status was projected still carry the declaration. */
+function oldDeclarationDetail(value: unknown) {
+  if (typeof value !== 'string' || !value.includes('"applicationDeclaration"')) return undefined;
+  try {
+    const detail = JSON.parse(value) as {
+      applicationDeclaration?: { id?: unknown };
+      permissionReview?: unknown;
+    } | null;
+    const id = detail?.applicationDeclaration?.id;
+    return detail && detail.permissionReview === undefined && typeof id === 'string'
+      ? { detail, id }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function hydrateSessionItems(
@@ -148,6 +169,27 @@ export async function hydrateSessionItems(
         run = candidate;
         payload = { ...payload, agentProfile: run.agentProfile ?? null };
         if (
+          item.kind === 'call' &&
+          payload.kind === 'tool' &&
+          !payload.externalActivity &&
+          typeof payload.callId === 'string' &&
+          item.itemId === `native-call:${run.id}:${payload.callId}`
+        ) {
+          const old = oldDeclarationDetail(payload.detail);
+          if (old) {
+            const call = (await getCalls(run.id)).find(
+              (candidate) => candidate.callId === payload.callId
+            );
+            const declaration = reviewedApplicationDeclaration(call);
+            if (declaration?.id === old.id)
+              payload.detail = JSON.stringify({
+                ...old.detail,
+                applicationDeclaration: declaration,
+                permissionReview: 'passed'
+              });
+          }
+        }
+        if (
           run.runRole === 'child' &&
           item.kind === 'call' &&
           item.parentItemId &&
@@ -240,6 +282,32 @@ export async function hydrateSessionItems(
         };
       }
       if (payload['historical'] === true) return item;
+      if (
+        item.itemId === 'run:' + run.id &&
+        payload.lastEventType === 'run.settled' &&
+        payload.status === 'succeeded' &&
+        !payload.resultItemId &&
+        run.status === 'succeeded' &&
+        run.output &&
+        !run.binding?.graph
+      ) {
+        const resultItemId = legacyResultItemId(
+          run.id,
+          run.output,
+          (await getLegacyCalls(run.id)).at(-1)
+        );
+        if (resultItemId) {
+          // Feedback and permalinks on old replies belong to the settlement item.
+          payload = {
+            ...payload,
+            resultItemId,
+            conversation: {
+              ...projectSessionProcess({ ...item, payload: { ...payload, text: run.output } }),
+              resultItemId
+            }
+          };
+        }
+      }
       let text = run.output;
       // Graph End values use JSON serialization in the ledger. Decode only a
       // proven graph's string value for display; leave structured values and

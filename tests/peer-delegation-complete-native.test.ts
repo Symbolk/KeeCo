@@ -469,7 +469,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       );
       await call(h, 'POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     }
-    const caps = (await call(a, 'GET', '/api/v1/account/capability-authorizations')).capabilities;
+    const caps = (await call(a, 'GET', '/api/v1/account/permission-activity')).capabilities;
     const allowed = caps.filter((c: { id: string }) =>
       [
         'tools.load',
@@ -484,41 +484,13 @@ it('delegates tools and fixed materials through native plugins with remote appro
     );
     expect(allowed).toHaveLength(8);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
-    // Original Session-internal capabilities are admitted by their own live Session authority.
-    const configurable = allowed.filter((c: { defaultAllowed: boolean }) => !c.defaultAllowed);
-    if (configurable.length)
-      await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: configurable.map(
-          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          })
-        )
-      });
-    const targetCaps = (await call(b, 'GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
+    const targetCaps = (await call(b, 'GET', '/api/v1/account/permission-activity')).capabilities;
     const enabledTargetCaps = targetCaps.filter((c: { id: string }) =>
       ['tools.load', 'agent.plan'].includes(c.id)
     );
     expect(enabledTargetCaps).toHaveLength(2);
     for (const capability of enabledTargetCaps)
       expect(capability.registered, capability.id).toBe(true);
-    const targetConfigurable = enabledTargetCaps.filter(
-      (c: { defaultAllowed: boolean }) => !c.defaultAllowed
-    );
-    if (targetConfigurable.length)
-      await call(b, 'POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: targetConfigurable.map(
-          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          })
-        )
-      });
     const draft = await call(a, 'POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       a,

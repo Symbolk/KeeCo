@@ -1,7 +1,7 @@
 import type { TargetKind } from './types.js';
 
 /**
- * Authoring plugin pins (P21e), ported from the legacy Go
+ * Authoring plugin pins, ported from the legacy Go
  * `capabilityconversion/domain/authoring.go`. These are the catalog plugin
  * keys / MCP server identities the construction agent may call for each
  * target kind. "all" is never a substitute.

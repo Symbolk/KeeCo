@@ -1,6 +1,7 @@
 import {
   PeerTaskLimitsSchema,
   PeerSessionScopeSchema,
+  readStoredPeerSessionScope,
   PeerSyncScopeSchema,
   PeerHandoffScopeSchema
 } from '@keeco/contracts';
@@ -19,26 +20,32 @@ export class SqlitePeerAuthorizationStore {
         'SELECT * FROM identity_peer_grants WHERE pairing_id=? ORDER BY created_at DESC LIMIT 100',
         [pairingId]
       )
-    ).rows.map((r) => ({
-      id: String(r.id),
-      pairingId: String(r.pairing_id),
-      resourceId: String(r.resource_id),
-      action: r.action as PeerGrant['action'],
-      purpose: String(r.purpose),
-      expiresAt: String(r.expires_at),
-      revision: Number(r.revision),
-      revoked: r.revoked_at !== null,
-      ...(String(r.scope_json) === '{}'
-        ? {}
-        : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(
-              String(r.action)
-            )
-          ? (JSON.parse(String(r.scope_json)) as Pick<
-              PeerGrant,
-              'execution' | 'sync' | 'handoff' | 'session'
-            >)
-          : { scope: JSON.parse(String(r.scope_json)) as NonNullable<PeerGrant['scope']> })
-    }));
+    ).rows.map((r) => {
+      const stored =
+        String(r.scope_json) === '{}'
+          ? {}
+          : ['task.execute', 'resource.sync', 'resource.handoff', 'session.access'].includes(
+                String(r.action)
+              )
+            ? (JSON.parse(String(r.scope_json)) as Pick<
+                PeerGrant,
+                'execution' | 'sync' | 'handoff' | 'session'
+              >)
+            : { scope: JSON.parse(String(r.scope_json)) as NonNullable<PeerGrant['scope']> };
+      if ('session' in stored && stored.session)
+        stored.session = readStoredPeerSessionScope(stored.session);
+      return {
+        id: String(r.id),
+        pairingId: String(r.pairing_id),
+        resourceId: String(r.resource_id),
+        action: r.action as PeerGrant['action'],
+        purpose: String(r.purpose),
+        expiresAt: String(r.expires_at),
+        revision: Number(r.revision),
+        revoked: r.revoked_at !== null,
+        ...stored
+      };
+    });
   }
 
   async approve(
@@ -222,6 +229,13 @@ export class SqlitePeerAuthorizationStore {
     try {
       const pair = await this.trust.pair(binding.pairingId);
       if (pair.state !== 'paired' || pair.peerDeviceId !== binding.deviceId) return false;
+      if (binding.grantId === pair.id)
+        return Boolean(
+          binding.revision === 1 &&
+          pair.acknowledged &&
+          !pair.revocationPending &&
+          pair.useOwnerSessions
+        );
       const grant = (await this.grants(pair.id)).find((g) => g.id === binding.grantId);
       if (
         !grant ||

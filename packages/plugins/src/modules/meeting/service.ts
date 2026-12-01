@@ -323,9 +323,9 @@ export function meetingContextProjection(meeting: SessionMeeting) {
     includedFrom: recentTranscript[0]?.position,
     includedThrough: recentTranscript.at(-1)?.position,
     completeTranscript: recentTranscript.length === meeting.sources.length,
-    evidenceTool: 'session.meeting.read',
-    updateTool: 'session.meeting.update',
-    waitForTranscriptTool: 'session.meeting.next',
+    evidenceTool: 'meeting.transcript.read',
+    updateTool: 'meeting.notes.update',
+    waitForTranscriptTool: 'meeting.transcript.wait',
     recentTranscript
   };
 }
@@ -511,7 +511,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       try {
         submissionToken = await options.tasks!.prepareResearch!(actor);
       } catch {
-        record.research.error = '考拉跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '会后跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
         return null;
       }
@@ -551,7 +551,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       await store.coordinate(sessionId, async (tx) => {
         const record = await read(sessionId, personalDataOwnerId(actor), tx);
         if (record?.research?.task?.submissionToken !== task.submissionToken) return;
-        record.research.error = '考拉跟进未提交，可以重试；会议记录已保存。';
+        record.research.error = '会后跟进未提交，可以重试；会议记录已保存。';
         await save(actor, record, tx);
       });
     }
@@ -608,7 +608,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
               ? 'failed'
               : 'queued';
     if (status?.state === 'failed')
-      value.error = '考拉跟进已停止，可以重试。原有结果保留在会话中。';
+      value.error = '会后跟进已停止，可以重试。原有结果保留在会话中。';
   };
   let recovery: Promise<number> | undefined;
   const recoverResearch = (): Promise<number> => {
@@ -738,7 +738,7 @@ export async function createMeetingService(options: MeetingServiceOptions) {
       }
       if (input.action === 'research') {
         if (input.enabled && (!options.tasks?.research || !options.tasks.prepareResearch))
-          throw fail(503, '此宿主暂不支持考拉跟进。');
+          throw fail(503, '此宿主暂不支持会后跟进。');
         const prior = record.research;
         // An explicit retry may replace a proven terminal run. An unknown acceptance
         // always retains its token, so a lost response cannot duplicate paid work.

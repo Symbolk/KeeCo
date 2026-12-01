@@ -23,6 +23,7 @@ import { remarkMemberTables } from './remarkMemberTables';
 import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
+import type { ProjectFileAction } from './TurnProjectFiles';
 import {
   createStreamingMarkdownSplitState,
   splitStreamingMarkdown,
@@ -46,6 +47,7 @@ interface SessionMessageTextProps {
   downloadFile?: { artifactId: string; fileName?: string } | undefined;
   finalAnswer?: boolean;
   memberReport?: boolean;
+  projectFileAction?: ProjectFileAction | undefined;
   streaming?: boolean;
   sourceListCards?: boolean;
 }
@@ -90,6 +92,7 @@ function SessionMessageText({
   downloadFile,
   finalAnswer = false,
   memberReport = false,
+  projectFileAction,
   sourceListCards = false,
   streaming = false
 }: SessionMessageTextProps) {
@@ -108,6 +111,27 @@ function SessionMessageText({
       pre: streaming
         ? ({ children }) => <SessionCodeBlock renderDiagrams={false}>{children}</SessionCodeBlock>
         : SessionCodeBlock,
+      code: ({ node, children, ...props }) => {
+        const open =
+          node?.properties.dataInlineCode === true && typeof children === 'string'
+            ? projectFileAction?.(children)
+            : undefined;
+        return (
+          <code className={props.className}>
+            {open ? (
+              <Button
+                className="sess-project-file-reference"
+                title={copy('打开文件内容', {}, language)}
+                onClick={open}
+              >
+                {children}
+              </Button>
+            ) : (
+              children
+            )}
+          </code>
+        );
+      },
       table: ({ children }) => (
         <div className="sess-markdown-table">
           <table>{children}</table>
@@ -210,7 +234,7 @@ function SessionMessageText({
         );
       }
     }),
-    [sourceListCards, remote, downloadFile, streaming, language]
+    [sourceListCards, remote, downloadFile, streaming, language, projectFileAction]
   );
   const urlTransform = useCallback<NonNullable<Options['urlTransform']>>(
     (url, key) => {
@@ -272,6 +296,7 @@ export default memo(
     prev.finalAnswer === next.finalAnswer &&
     prev.memberReport === next.memberReport &&
     prev.sourceListCards === next.sourceListCards &&
+    prev.projectFileAction === next.projectFileAction &&
     prev.streaming === next.streaming &&
     prev.downloadFile?.artifactId === next.downloadFile?.artifactId &&
     prev.downloadFile?.fileName === next.downloadFile?.fileName &&

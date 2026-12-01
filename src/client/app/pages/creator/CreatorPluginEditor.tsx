@@ -262,11 +262,11 @@ export function CreatorPluginEditor({
       keyboard={!busy}
       footer={
         <>
-          <Button onClick={onClose} disabled={busy}>
+          <Button type="text" onClick={onClose} disabled={busy}>
             {copy('取消')}
           </Button>
           {picked && (
-            <Button disabled={busy} onClick={() => void select(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
               {copy('重新选择')}
             </Button>
           )}
@@ -315,7 +315,7 @@ export function CreatorPluginEditor({
             {view === 'manifest' ? (
               <MultilineInput
                 aria-label="keeco.yaml"
-                className="creator-plugin-manifest"
+                monospace
                 value={manifest}
                 rows={24}
                 spellCheck={false}
@@ -334,6 +334,7 @@ export function CreatorPluginEditor({
             <div>
               <strong>{copy('插件目录')}</strong>
               <FilePicker
+                buttonProps={{ type: 'primary' }}
                 multiple
                 showSelection={false}
                 aria-label={copy('插件目录')}

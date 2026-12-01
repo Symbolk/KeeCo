@@ -646,7 +646,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
         'tools.load'
       ]);
       const restored = new NativeToolVisibility();
-      restored.restore(h.ledger.correlationsOf('tool-run'));
+      restored.restore(h.ledger.correlationsOf('tool-run'), String(h.run.agent.id));
       expect(
         restored
           .project(h.tools.schemas())
@@ -877,10 +877,15 @@ describe('native tools use durable intent and receipt under the held writer', ()
               id: toolId,
               description: 'Question fixture',
               schema: { type: 'object', properties: {} },
-              sideEffect: 'idempotent'
+              sideEffect: 'idempotent',
+              sessionRole: 'humanInput'
             }
           ],
-          runFor: async () => ({ id: 'tool-run' }) as never,
+          runFor: async () =>
+            ({
+              id: 'tool-run',
+              binding: { tools: [{ capability: 'session.question', sessionRole: 'humanInput' }] }
+            }) as never,
           invoke: async () => {
             questions += 1;
             return { questionId: 'durable-question', awaitingHuman: true };
@@ -1110,6 +1115,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
 it('persists declared presentation on the admitted dispatch without changing tool identity', async () => {
   const h = await fixture();
   const display = { provider: 'Skill Creator', operation: 'create' };
+  const invoke = vi.fn(async () => ({ saved: true }));
   h.tools.register(
     defineNativeToolDefinitions({
       specs: [
@@ -1122,7 +1128,7 @@ it('persists declared presentation on the admitted dispatch without changing too
         }
       ],
       runFor: async () => ({ id: 'tool-run' }) as never,
-      invoke: async () => ({ saved: true })
+      invoke
     })[0]!
   );
   try {
@@ -1135,6 +1141,11 @@ it('persists declared presentation on the admitted dispatch without changing too
     };
     const result = await h.tools.execute(input);
     expect(result.isError).toBe(false);
+    expect(result.value).toEqual({ saved: true });
+    expect(result.content).toEqual([
+      { type: 'text', text: '{"saved":true}' },
+      { type: 'text', text: 'Receipt callId: "display-call"' }
+    ]);
     expect(
       h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:display-call')
     ).toMatchObject({
@@ -1145,6 +1156,7 @@ it('persists declared presentation on the admitted dispatch without changing too
       }
     });
     expect(await h.tools.execute(input)).toEqual(result);
+    expect(invoke).toHaveBeenCalledOnce();
   } finally {
     await h.close();
   }

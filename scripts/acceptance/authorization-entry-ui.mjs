@@ -111,14 +111,28 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     const context = await browser.newContext({ viewport: { width, height: 900 } });
     let phase = 'idle',
       calendarReads = 0,
-      _catalogReads = 0,
+      catalogReads = 0,
       allowCatalog = false,
+      serviceSaves = 0,
       connected = false,
       inspections = 0,
       approvals = 0,
       starts = 0,
       localChecks = 0;
-    const calls = [];
+    const serviceAttempt = {
+      attemptId: 'fixture-service',
+      providerId: 'http-request',
+      authMethod: 'secret-input',
+      status: 'pending',
+      step: {
+        kind: 'secret-form',
+        fields: [
+          { name: 'label', label: '账号名称', secret: false },
+          { name: 'audience', label: '服务地址', secret: false },
+          { name: 'token', label: '访问令牌', secret: true }
+        ]
+      }
+    };
     await context.route('**/*', async (route) => {
       const request = route.request(),
         url = new URL(request.url());
@@ -135,7 +149,6 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       }
       const body = request.postDataJSON() ?? {},
         path = url.pathname;
-      calls.push({ path, body });
       const ok = (data) =>
         route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
       const fail = (message) =>
@@ -173,18 +186,44 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
             : []
         });
       }
-      if (path === '/api/v1/connectors') {
-        _catalogReads++;
+      if (path === '/api/v1/connections/providers') {
+        catalogReads++;
         if (!allowCatalog) return fail('目录暂不可用');
         return ok({
-          connectors: [
-            { connectorId: 'github', title: 'GitHub' },
-            { connectorId: 'gitee', title: 'Gitee' },
-            { connectorId: 'http-request', title: 'HTTP' }
+          providers: [
+            {
+              providerId: 'http-request',
+              title: 'HTTP',
+              connectors: [{ connectorId: 'http-request' }]
+            }
           ]
         });
       }
-      if (path === '/api/v1/connections') return ok({ connection: {} });
+      if (path === '/api/v1/connections/attempts') {
+        assert.equal(body.providerId, serviceAttempt.providerId);
+        return ok(serviceAttempt);
+      }
+      if (path === '/api/v1/connections/attempts/fixture-service')
+        return ok(request.method() === 'DELETE' ? { canceled: true } : serviceAttempt);
+      if (path === '/api/v1/connections/attempts/fixture-service/continue') {
+        assert.deepEqual(body, {
+          kind: 'secrets',
+          values: {
+            label: '工作代码',
+            audience: 'https://api.example.test',
+            token: 'isolated-token'
+          }
+        });
+        if (++serviceSaves === 1) return fail('保存暂不可用');
+        return ok({
+          completed: true,
+          connection: {
+            connectionId: 'fixture-connection',
+            providerId: serviceAttempt.providerId,
+            expiresAt: null
+          }
+        });
+      }
       if (path.endsWith('/authorization/start')) {
         starts++;
         return ok({
@@ -267,38 +306,40 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     );
     await page.goto(`${origin}/__auth?view=service`);
     await page.getByRole('button', { name: '重试', exact: true }).waitFor();
-    await page.getByLabel('账号名称', { exact: true }).fill('工作代码');
-    await page.getByLabel('服务地址', { exact: true }).fill('https://api.example.test');
-    await page.getByLabel('访问令牌', { exact: true }).fill('isolated-token');
     allowCatalog = true;
     await page.getByRole('button', { name: '重试', exact: true }).click();
-    await page.getByRole('alert').waitFor({ state: 'hidden' });
-    assert.equal(await page.getByLabel('访问令牌', { exact: true }).inputValue(), 'isolated-token');
+    await page.getByLabel('账号名称', { exact: true }).fill('工作代码');
+    assert.equal(catalogReads, 2);
+    await page.getByLabel('服务地址', { exact: true }).fill('https://api.example.test');
+    const token = page.getByLabel('访问令牌', { exact: true });
+    await token.fill('isolated-token');
+    const connect = page.getByRole('button', { name: '连接', exact: true });
+    await connect.click();
+    await page.getByText('保存暂不可用', { exact: true }).waitFor();
+    assert.equal(await token.inputValue(), 'isolated-token');
     await screenshot('service');
-    await page.getByRole('button', { name: '保存连接' }).focus();
+    await connect.focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__completed === 1);
-    assert.equal(await page.getByLabel('访问令牌', { exact: true }).inputValue(), '');
+    await token.waitFor({ state: 'detached' });
+    assert.equal(serviceSaves, 2);
     report.checks.push(
-      `${width}: shared service form retries catalog in place and clears credentials only after successful explicit submission`
+      `${width}: shared service form retries the catalog, retains credentials on submission failure, and removes the form after success`
     );
     await page.goto(`${origin}/__auth?view=local`);
-    await page.getByRole('button', { name: '生成设备授权码' }).click();
     await page.getByRole('button', { name: '重新核验' }).waitFor();
     await screenshot('local-device-error');
     await page.getByRole('button', { name: '重新核验' }).click();
     await page.waitForFunction(() => window.__completed === 1);
     assert.equal(starts, 1);
     report.checks.push(`${width}: device status retry retains the same challenge`);
-    await page.goto(`${origin}/__auth?view=device`);
-    await page.getByLabel('授权码第 1 位', { exact: true }).fill('ABCD1234EFGH5678');
-    await page.getByRole('button', { name: '核验设备' }).focus();
-    await page.keyboard.press('Enter');
+    await page.goto(`${origin}/__auth?view=device#code=ABCD-1234-EFGH-5678`);
     await page.getByRole('button', { name: '确认授权此设备' }).waitFor();
     assert.equal(inspections, 1);
     assert.equal(approvals, 0);
     await screenshot('device-confirm');
-    await page.getByRole('button', { name: '确认授权此设备' }).click();
+    await page.getByRole('button', { name: '确认授权此设备' }).focus();
+    await page.keyboard.press('Enter');
     await page.getByRole('heading', { name: '授权已完成' }).waitFor();
     assert.equal(approvals, 1);
     report.checks.push(

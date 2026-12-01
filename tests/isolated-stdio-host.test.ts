@@ -1,7 +1,16 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createServer as createTcpServer, connect as tcpConnect } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1092,6 +1101,83 @@ describe.skipIf(!SEATBELT)('isolated stdio host (macOS seatbelt)', () => {
       approved.close();
       firstParty.close();
       rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('confines createOsIsolatedAgentHost cwd to workspace.root and forwards protectProject', async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'p07l-cwd-')));
+    const workspace = join(base, 'ws');
+    const nested = join(workspace, 'packages', 'sub');
+    const outside = join(base, 'outside');
+    const linkInside = join(workspace, 'escape-link');
+    mkdirSync(nested, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'secret.txt'), 'outside-secret');
+    writeFileSync(join(workspace, '.env'), 'SECRET_ENV=1');
+    writeFileSync(join(workspace, 'root.txt'), 'workspace-root-data');
+    symlinkSync(outside, linkInside);
+
+    const port = createOsIsolatedAgentHost({
+      principal: principal(),
+      workspace: { root: workspace, protectProject: true }
+    });
+    try {
+      await expect(
+        port.spawn({
+          command: process.execPath,
+          args: ['-e', 'console.log(process.cwd())'],
+          cwd: outside
+        })
+      ).rejects.toMatchObject({ code: 'invalid_args' });
+
+      await expect(
+        port.spawn({
+          command: process.execPath,
+          args: ['-e', 'console.log(process.cwd())'],
+          cwd: linkInside
+        })
+      ).rejects.toMatchObject({ code: 'invalid_args' });
+
+      const probeScript = `
+        const fs = require('node:fs');
+        const path = require('node:path');
+        let outsideDenied = false;
+        try { fs.readFileSync(${JSON.stringify(join(outside, 'secret.txt'))}, 'utf8'); } catch { outsideDenied = true; }
+        let envDenied = false;
+        try { fs.readFileSync(${JSON.stringify(join(workspace, '.env'))}, 'utf8'); } catch { envDenied = true; }
+        let envWriteDenied = false;
+        try { fs.writeFileSync(${JSON.stringify(join(workspace, '.env'))}, 'MUTATED=1'); } catch { envWriteDenied = true; }
+        const rootRead = fs.readFileSync(${JSON.stringify(join(workspace, 'root.txt'))}, 'utf8');
+        console.log(JSON.stringify({ cwd: process.cwd(), outsideDenied, envDenied, envWriteDenied, rootRead }));
+      `;
+
+      for (const cwdOption of [undefined, workspace, nested]) {
+        const expectedCwd = cwdOption ?? workspace;
+        const child = await port.spawn({
+          command: process.execPath,
+          args: ['-e', probeScript],
+          ...(cwdOption !== undefined ? { cwd: cwdOption } : {})
+        });
+        const output = JSON.parse(await readLine(child.stdout)) as {
+          cwd: string;
+          outsideDenied: boolean;
+          envDenied: boolean;
+          envWriteDenied: boolean;
+          rootRead: string;
+        };
+        expect(output).toEqual({
+          cwd: expectedCwd,
+          outsideDenied: true,
+          envDenied: true,
+          envWriteDenied: true,
+          rootRead: 'workspace-root-data'
+        });
+        await child.exit;
+        await child.killTree();
+      }
+    } finally {
+      if (port.close) await port.close();
+      rmSync(base, { recursive: true, force: true });
     }
   }, 30_000);
 });

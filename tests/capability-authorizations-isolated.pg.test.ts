@@ -15,7 +15,6 @@ import { newEntityId } from '@keeco/ids';
 import { createCallApproval, type RunRecord, type CallRecord } from '@keeco/agent-runtime';
 import {
   CapabilityPermissions,
-  permissionDigest,
   createRunToolApprovalPolicy,
   startMcpDshToolSync,
   createPgSessionApprovalPolicy
@@ -30,7 +29,7 @@ const suite = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-
   ? describe
   : describe.skip;
 suite('unified capability authorization, isolated database', () => {
-  it('enforces one account switch at admission and execution, without duplicate approval or widening old state', async () => {
+  it('keeps historical account decisions inert at admission and dispatch while enforcing provider and resource authority', async () => {
     const loaded = await loadConfig(
       process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
     );
@@ -110,7 +109,7 @@ suite('unified capability authorization, isolated database', () => {
           }
         }
       } as unknown as RunRecord;
-      const endpoint = '/api/v1/account/capability-authorizations';
+      const endpoint = '/api/v1/account/permission-activity';
       const readCatalog = async () =>
         (await api!.app.inject({ url: endpoint, headers: { cookie: owner.cookie } })).json();
       const catalogReads = vi.spyOn(CapabilityPermissions.prototype, 'contextsFor');
@@ -119,7 +118,6 @@ suite('unified capability authorization, isolated database', () => {
       catalogReads.mockRestore();
       expect(catalogue.capabilities.length).toBeGreaterThan(30);
       expect(catalogue.capabilities.every((c: { enabled: boolean }) => !c.enabled)).toBe(true);
-      const dynamic = new CapabilityPermissions(pool, () => catalogue.capabilities);
       // Directory reads must not scale database round trips with tool count.
       const participationReads = vi.spyOn(permissions.participation, 'list');
       const queries = vi.spyOn(pool, 'query');
@@ -135,14 +133,11 @@ suite('unified capability authorization, isolated database', () => {
           String(sql).includes('FROM capability_enterprise_policies')
         )
       ).toHaveLength(1);
-      // One batched read per authority: executor settings and shared system policy.
-      const settingsReads = queries.mock.calls.filter(([sql]) =>
-        String(sql).includes('FROM account_capability_settings')
-      );
-      expect(settingsReads).toHaveLength(2);
-      expect(settingsReads.map(([, values]) => (Array.isArray(values) ? values[2] : null))).toEqual(
-        ['builtin:assistant', 'system:keeco']
-      );
+      expect(
+        queries.mock.calls.filter(([sql]) =>
+          String(sql).includes('FROM account_capability_settings')
+        )
+      ).toHaveLength(0);
       queries.mockClear();
       participationReads.mockClear();
       expect(await permissions.contexts(auth, 'knowledge.search')).toEqual(
@@ -165,11 +160,6 @@ suite('unified capability authorization, isolated database', () => {
           headers: { cookie },
           payload: { capability, enabled, revision }
         });
-      const allow = async (capability: string, revision = 0) => {
-        const r = await switchUse(capability, true, revision);
-        expect(r.statusCode, r.body).toBe(200);
-        return r.json().revision as number;
-      };
       await pool.query(
         `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at)
         VALUES($1,$2,$3,'test',$1,$1,'running',$4,'{}','{}',0,$5,'{}',now(),now())`,
@@ -190,11 +180,13 @@ suite('unified capability authorization, isolated database', () => {
         (await readCatalog()).capabilities.find((c: { id: string }) => c.id === 'knowledge.search')
           .enabled
       ).toBe(false);
-      const unconfirmed = (await permissions.offer(run, 'knowledge.search', request))!;
-      expect(unconfirmed.accountAuthorized).toBe(false);
-      expect(await permissions.allows(auth, unconfirmed)).toBe(false);
-      expect((await switchUse('browser.open', true)).statusCode).toBe(409);
-      let revision = await allow('knowledge.search', 1);
+      const knowledgeCapabilities = [
+        'knowledge.search',
+        'knowledge.bases.search',
+        'knowledge.sources.read'
+      ];
+      await bindWebTools(pool, run, knowledgeCapabilities);
+      expect((await switchUse('browser.open', true)).statusCode).toBe(410);
       const policy = createRunToolApprovalPolicy(
         { getRun: async () => run },
         { waiver: async () => null },
@@ -214,49 +206,25 @@ suite('unified capability authorization, isolated database', () => {
         expect((await decision()).kind).toBe(mode === 'always_ask' ? 'ask' : 'allow');
       }
       const offer = (await permissions.offer(run, 'knowledge.search', request))!;
-      expect(offer.accountAuthorized).toBe(true);
-      // Eligibility remains true; accountAuthorized suppresses the duplicate
-      // persistent grant action in the existing permission UI.
-      expect(offer.canRemember).toBe(true);
-      expect(await permissions.allows(auth, offer)).toBe(true);
+      expect(offer.canRemember).toBe(false);
+      expect(await permissions.allows(auth, offer, run)).toBe(true);
       await permissions.assertCall(run, 'knowledge.search', request);
-      const otherAgent = {
-        ...run,
-        binding: {
-          ...run.binding!,
-          tools: [],
-          agent: { ...run.binding?.agent, agentId: newEntityId(), installationId: newEntityId() }
-        }
-      } as RunRecord;
-      expect(
-        await permissions.allows(
-          auth,
-          (await permissions.offer(otherAgent, 'knowledge.search', { query: 'different query' }))!
-        )
-      ).toBe(false); // an uninstalled executor cannot inherit the built-in executor's grant
+      const unbound = { ...run, binding: { ...run.binding!, tools: [] } };
+      expect(await permissions.allows(auth, offer, unbound)).toBe(false);
       const strangerAuth = {
         kind: 'account-session' as const,
         accountId: stranger.account_id,
         sessionId: stranger.session_id
       };
-      expect(await permissions.allows(strangerAuth, offer)).toBe(false);
-      expect((await switchUse('knowledge.search', false, 0, stranger.cookie)).statusCode).toBe(200);
-      expect((await decision()).kind).toBe('allow');
-      expect((await switchUse('knowledge.search', false, 0)).statusCode).toBe(409);
-      expect((await switchUse('knowledge.search', false, revision)).statusCode).toBe(200);
-      revision++;
-      expect((await decision()).kind).toBe('deny');
-      expect(await permissions.allows(auth, offer)).toBe(false);
-      // Even a previously approved call cannot override off.
-      const callId = newEntityId();
+      expect(await permissions.allows(strangerAuth, offer, run)).toBe(false);
+      expect((await switchUse('knowledge.search', false, 0, stranger.cookie)).statusCode).toBe(410);
+      expect((await switchUse('knowledge.search', false, 1)).statusCode).toBe(410);
       await pool.query(
-        `INSERT INTO agent_run_tool_approvals(run_id,runtime_session_id,call_id,tool_name,arguments_digest,arguments_json,writer_fence,status,expires_at)
-        VALUES($1,$2,$3,'knowledge.search','old',$4,'test','approved',now()+interval '10 minutes')`,
-        [run.id, newEntityId(), callId, request]
+        "UPDATE account_capability_settings SET enabled=false,mode='deny',revision=2 WHERE account_id=$1 AND capability='knowledge.search'",
+        [owner.account_id]
       );
-      await expect(
-        permissions.assertCall(run, 'knowledge.search', request, callId)
-      ).rejects.toThrow('capability_permission_denied');
+      expect((await decision()).kind).toBe('allow');
+      await permissions.assertCall(run, 'knowledge.search', request);
       const legacyPolicy = createPgSessionApprovalPolicy(
         pool,
         undefined,
@@ -269,38 +237,21 @@ suite('unified capability authorization, isolated database', () => {
         capabilityId: 'knowledge.search',
         arguments: request
       };
-      expect(await legacyPolicy.waiver(legacyInput)).toBe('authorization-denied');
       const legacyCall = {
         id: newEntityId(),
         kind: 'tool',
         sideEffect: 'idempotent',
         createdAt: new Date()
       } as CallRecord;
-      expect(createCallApproval(run, legacyCall, 'authorization-denied')).toMatchObject({
-        status: 'rejected',
-        decidedBy: 'policy:authorization-denied'
-      });
-      revision = await allow('knowledge.search', revision);
-      expect(await legacyPolicy.waiver(legacyInput)).toBeNull();
+      const waiver = await legacyPolicy.waiver(legacyInput);
+      expect(waiver).toBeNull();
       expect(
         createCallApproval(
           { ...run, input: { ...run.input, approvalMode: 'always_ask' } },
           legacyCall,
-          'persistent-grant'
+          waiver
         )
       ).toMatchObject({ status: 'pending', reason: 'operation-confirmation' });
-      expect(
-        (await readCatalog()).capabilities.find((c: { id: string }) => c.id === 'knowledge.search')
-          .enabled
-      ).toBe(true);
-      expect(
-        (
-          await pool.query(
-            'SELECT count(*)::int n FROM account_capability_setting_events WHERE account_id=$1',
-            [owner.account_id]
-          )
-        ).rows[0].n
-      ).toBe(3);
       // Actual knowledge discovery still pages and checks resource ownership.
       const knowledge = new KnowledgeService(
         new PgKnowledgeRepository(pool),
@@ -332,8 +283,6 @@ suite('unified capability authorization, isolated database', () => {
           engineConfig: {}
         }
       );
-      await allow('knowledge.bases.search');
-      await allow('knowledge.sources.read');
       const businessPermissions = new CapabilityPermissions(
         pool,
         api.runtime.harness.capabilityCatalog.list
@@ -429,7 +378,7 @@ suite('unified capability authorization, isolated database', () => {
         allowPersistent: true,
         revision: 0
       });
-      await bindWebTools(pool, run, ['organization.people.search']);
+      await bindWebTools(pool, run, [...knowledgeCapabilities, 'organization.people.search']);
       await allowWebApplication(pool, api.app, owner.cookie, owner.account_id, 'directory', [
         'directory.read'
       ]);
@@ -493,7 +442,7 @@ suite('unified capability authorization, isolated database', () => {
         [tenantId, memberId]
       );
       const taskOnlyOffer = (await permissions.offer(run, 'organization.people.search', {}))!;
-      expect(taskOnlyOffer).toMatchObject({ accountAuthorized: false, canRemember: false });
+      expect(taskOnlyOffer).toMatchObject({ canRemember: false });
       // The installation still permits this task, but cannot create a persistent grant.
       expect(await permissions.allows(auth, taskOnlyOffer, run)).toBe(true);
       await pool.query(
@@ -512,45 +461,7 @@ suite('unified capability authorization, isolated database', () => {
         invoke('organization.people.search', { query: 'Directory', limit: 20, offset: 0 })
       ).rejects.toThrow('capability_permission_denied');
       expect((await invoke('knowledge.search', request)).searchedBaseIds).toHaveLength(20);
-      // A general tool grant covers different calls and sessions, but not schema changes or off.
-      await allow('workflow-authoring.create');
       run.input.approvalMode = 'always_ask';
-      const general = createRunToolApprovalPolicy(
-        { getRun: async () => run },
-        { waiver: async () => null },
-        dynamic
-      );
-      expect(
-        (
-          await general({
-            runId: run.id,
-            tenantId: run.tenantId,
-            capabilityId: 'workflow-authoring.create',
-            arguments: { displayName: 'New workflow' },
-            sideEffect: 'idempotent',
-            signal: new AbortController().signal
-          })
-        ).kind
-      ).toBe('ask');
-      const generalOffer = (await dynamic.offer(run, 'workflow-authoring.create', {
-        displayName: 'Different workflow'
-      }))!;
-      expect(await dynamic.allows(auth, generalOffer)).toBe(true);
-      const changed = new CapabilityPermissions(pool, () =>
-        catalogue.capabilities.map((c: { id: string }) =>
-          c.id === 'workflow-authoring.create'
-            ? { ...c, schema: { type: 'object', properties: { changed: { type: 'string' } } } }
-            : c
-        )
-      );
-      const changedOffer = (await changed.offer(run, 'workflow-authoring.create', {}))!;
-      expect(changedOffer.accountAuthorized).toBe(false);
-      expect(await changed.allows(auth, changedOffer)).toBe(false);
-      await dynamic.setEnabled(auth, 'workflow-authoring.create', false, 1);
-      expect(await dynamic.allows(auth, generalOffer)).toBe(false);
-      await expect(
-        dynamic.assertCall(run, 'workflow-authoring.create', {}, newEntityId())
-      ).rejects.toThrow('capability_permission_denied');
       await pool.query('UPDATE agent_runs SET barrier=$2 WHERE id=$1', [run.id, { active: true }]);
       await expect(invoke('knowledge.search', request)).rejects.toThrow('permission_request_stale');
       // A plugin uses the same catalogue, switch and dispatch policy as built-ins.
@@ -573,7 +484,18 @@ suite('unified capability authorization, isolated database', () => {
       );
       const pluginRun: RunRecord = {
         ...run,
-        barrier: { active: false, reason: null, targetCheckpointId: null }
+        barrier: { active: false, reason: null, targetCheckpointId: null },
+        binding: {
+          ...run.binding!,
+          tools: [
+            {
+              capability: 'plugin.example',
+              capabilityVersion: '1.0.0',
+              plugin: null,
+              operations: ['search']
+            }
+          ]
+        }
       };
       const pluginPolicy = createRunToolApprovalPolicy(
         { getRun: async () => pluginRun },
@@ -733,8 +655,7 @@ suite('unified capability authorization, isolated database', () => {
         expect(after.definitionDigest).toBe(before.definitionDigest);
         expect(after.enabled).toBe(before.enabled);
         expect((await checkInstance(mineB)).kind).toBe('ask');
-        // The switch grants the operation, not a specific connection. Another
-        // authorized installation with the same contract needs no duplicate grant.
+        // An equivalent installation is eligible when bound to its own authorized account.
         const equivalent = { ...mineA, installationId: newEntityId() };
         instances.push(equivalent);
         mcpSync.resync();
@@ -770,172 +691,25 @@ suite('unified capability authorization, isolated database', () => {
         mcpSync.stop();
       }
 
-      // Batch writes share one transaction, including audit events.
-      const batchEndpoint = '/api/v1/account/capability-settings/batch';
-      const batchIds = ['knowledge.bases.search', 'knowledge.search'];
-      const itemsFor = async () =>
-        (await readCatalog()).capabilities
-          .filter((c: { id: string }) => batchIds.includes(c.id))
-          .map((c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          }));
-      const batchWrite = (
-        items: { capability: string; revision: number; definitionDigest: string }[],
-        enabled: boolean,
-        cookie = owner.cookie
-      ) =>
-        api!.app.inject({
+      for (const url of [
+        '/api/v1/account/capability-settings/batch',
+        '/api/v1/account/capability-settings/mode',
+        '/api/v1/account/capability-authorizations',
+        '/api/v1/account/capability-authorizations/archived/revoke'
+      ]) {
+        const retired = await api.app.inject({
           method: 'POST',
-          url: batchEndpoint,
-          headers: { cookie },
-          payload: { items, enabled }
+          url,
+          headers: { cookie: owner.cookie },
+          payload: {}
         });
-      expect((await batchWrite(await itemsFor(), false)).statusCode).toBe(200);
-      const offItems = await itemsFor();
-      const auditCount = async () =>
-        Number(
-          (
-            await pool.query(
-              'SELECT count(*) FROM account_capability_setting_events WHERE account_id=$1',
-              [owner.account_id]
-            )
-          ).rows[0].count
-        );
-      const beforeFailure = await auditCount();
-      // The second update conflicts after the first has written; neither persists.
-      expect(
-        (
-          await batchWrite(
-            offItems.map((i: { capability: string; revision: number; definitionDigest: string }) =>
-              i.capability === 'knowledge.search' ? { ...i, revision: 0 } : i
-            ),
-            true
-          )
-        ).statusCode
-      ).toBe(409);
-      expect(await itemsFor()).toEqual(offItems);
-      expect(await auditCount()).toBe(beforeFailure);
-      expect(
-        (await readCatalog()).capabilities
-          .filter((c: { id: string }) => batchIds.includes(c.id))
-          .every((c: { enabled: boolean }) => !c.enabled)
-      ).toBe(true);
-      // A provider-managed operation rejects the entire legacy settings batch.
-      expect(
-        (
-          await batchWrite(
-            [
-              ...offItems,
-              {
-                capability: 'organization.people.search',
-                revision: 1,
-                definitionDigest: (await readCatalog()).capabilities.find(
-                  (c: { id: string }) => c.id === 'organization.people.search'
-                ).definitionDigest
-              }
-            ],
-            true
-          )
-        ).statusCode
-      ).toBe(410);
-      expect(await itemsFor()).toEqual(offItems);
-      expect(await auditCount()).toBe(beforeFailure);
-      expect(
-        (
-          await batchWrite(
-            offItems.map(
-              (item: { capability: string; revision: number; definitionDigest: string }) => ({
-                ...item,
-                definitionDigest: '0'.repeat(64)
-              })
-            ),
-            true
-          )
-        ).statusCode
-      ).toBe(409);
-      expect(await itemsFor()).toEqual(offItems);
-      expect((await batchWrite([offItems[0], offItems[0]], true)).statusCode).toBe(400);
-      expect((await batchWrite([], true)).statusCode).toBe(400);
-      expect((await batchWrite(offItems, true, stranger.cookie)).statusCode).toBe(409);
-      expect(await itemsFor()).toEqual(offItems);
-      // Competing submissions cannot partially overwrite one another.
-      const races = await Promise.all([batchWrite(offItems, true), batchWrite(offItems, true)]);
-      expect(races.map((r) => r.statusCode).sort()).toEqual([200, 409]);
-      expect(await auditCount()).toBe(beforeFailure + 2);
-      expect(
-        (await readCatalog()).capabilities
-          .filter((c: { id: string }) => batchIds.includes(c.id))
-          .every((c: { enabled: boolean }) => c.enabled)
-      ).toBe(true);
-      expect((await batchWrite(await itemsFor(), false)).statusCode).toBe(200);
-      expect(
-        (await readCatalog()).capabilities
-          .filter((c: { id: string }) => batchIds.includes(c.id))
-          .every((c: { enabled: boolean }) => !c.enabled)
-      ).toBe(true);
-      // No pool reads while holding the transaction client: max=1 must work too.
-      const singlePool = createPool({ ...database, maxConnections: 1 }, () => {});
-      try {
-        const single = new CapabilityPermissions(singlePool);
-        const items = (await itemsFor()).map((item: { capability: string; revision: number }) => ({
-          ...item,
-          definitionDigest: permissionDigest(single.definition(item.capability))
-        }));
-        const client = await singlePool.connect();
-        const statements = vi.spyOn(client, 'query');
-        client.release();
-        const result = await single.setEnabledBatch(auth, items, true);
-        expect(
-          statements.mock.calls.filter(([sql]) =>
-            String(sql).includes('INSERT INTO account_capability_settings')
-          )
-        ).toHaveLength(1);
-        expect(
-          statements.mock.calls.filter(([sql]) =>
-            String(sql).includes('INSERT INTO account_capability_setting_events')
-          )
-        ).toHaveLength(1);
-        statements.mockRestore();
-        expect(result.changes).toHaveLength(2);
-        expect(result.changes.every((c) => c.enabled)).toBe(true);
-        const settings = await single.contextsFor(auth, batchIds);
-        expect([...settings.capabilities.values()].every((c) => c.enabled)).toBe(true);
-      } finally {
-        await singlePool.end();
+        expect(retired.statusCode, retired.body).toBe(410);
+        expect(retired.json().error.code).toBe('capability_settings_retired');
       }
-      const resetCapability = 'knowledge.search';
-      const setting = await permissions.contexts(auth, resetCapability);
-      const resetItem = {
-        capability: resetCapability,
-        revision: setting.settingsRevision,
-        definitionDigest: permissionDigest(permissions.definition(resetCapability))
-      };
-      const reset = await permissions.setMode(auth, resetItem, 'unset');
-      expect(reset.changes[0]).toMatchObject({
-        enabled: false,
-        mode: 'unset',
-        revision: resetItem.revision + 1
-      });
-      const offerAfterReset = await permissions.offer(run, resetCapability, {});
-      expect(offerAfterReset).not.toBeNull();
-      expect(await permissions.allows(auth, offerAfterReset!, run)).toBe(false);
-      await expect(permissions.setMode(auth, resetItem, 'allow')).rejects.toThrow(
-        'capability_setting_conflict'
+      expect((await readCatalog()).grants).toEqual([]);
+      expect((await pool.query('SELECT id FROM account_capability_setting_events')).rows).toEqual(
+        []
       );
-      expect(
-        (
-          await pool.query(
-            'SELECT mode,revision,authorization_scope FROM account_capability_setting_events WHERE account_id=$1 AND capability=$2 ORDER BY revision DESC LIMIT 1',
-            [owner.account_id, resetCapability]
-          )
-        ).rows[0]
-      ).toMatchObject({
-        mode: 'unset',
-        revision: resetItem.revision + 1,
-        authorization_scope: null
-      });
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

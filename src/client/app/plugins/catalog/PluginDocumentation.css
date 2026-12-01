@@ -10,6 +10,10 @@
   vertical-align: middle;
   text-align: inherit;
 }
+.plugin-documentation-prose .markdown > :is(p, ul, ol) {
+  max-inline-size: 72ch;
+  line-height: var(--keeco-leading-content);
+}
 .plugin-documentation-source {
   margin-top: var(--keeco-space-6);
   font-size: var(--keeco-font-caption);
@@ -21,29 +25,26 @@
   margin-block: var(--keeco-space-6);
   font-size: var(--keeco-font-body);
 }
-.plugin-documentation-related summary {
-  cursor: pointer;
-}
 .plugin-documentation-related ul {
   list-style: none;
   margin: var(--keeco-space-2) 0;
   padding: 0;
+}
+.plugin-documentation-related li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.plugin-documentation-related .plugin-documentation-file {
   display: grid;
-  gap: var(--keeco-space-2);
-}
-.plugin-documentation-path {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  margin-left: var(--keeco-space-3);
-  overflow-wrap: anywhere;
-}
-.plugin-documentation-related button {
-  max-width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
   height: auto;
+  min-height: 44px;
   white-space: normal;
-  text-align: left;
+  text-align: start;
 }
-
+.plugin-documentation-file svg {
+  color: var(--keeco-color-text-secondary);
+}
 .plugin-documentation-content:focus {
   outline: none;
 }

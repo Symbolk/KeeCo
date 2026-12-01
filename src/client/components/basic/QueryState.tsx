@@ -1,10 +1,11 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Skeleton } from 'antd';
 import { Button } from './Controls';
 import type { ReactNode } from 'react';
+import './QueryState.css';
 import type { ApiError } from '../../shared/api';
-import { LoadFailure } from './LoadFailure';
+import { LoadFailure, LoadFailureScope } from './LoadFailure';
 import { ProductStatus } from './ProductStatus';
+import { useContentLoading } from './ContentLoadingBoundary';
 
 /**
  * Standard loading / error / empty wrapper for query-backed content. Renders
@@ -24,6 +25,7 @@ export function QueryState<T>({
   errorDescription,
   skeleton,
   layout = 'section',
+  retainDataOnError = true,
   emptyActions,
   children
 }: {
@@ -38,37 +40,33 @@ export function QueryState<T>({
   errorDescription?: ReactNode | ((error: ApiError) => ReactNode);
   skeleton?: ReactNode;
   layout?: 'section' | 'fill';
+  /** Disable when stale configuration must not remain actionable after a failed read. */
+  retainDataOnError?: boolean;
   emptyActions?: ReactNode;
   children: (data: T) => ReactNode;
 }) {
   useInterfaceLanguage();
-  if (isLoading && (data === undefined || isEmpty(data))) {
-    return (
-      <>
-        {skeleton ??
-          (layout === 'fill' ? (
-            <ProductStatus domain="load" value="loading" layout="fill" />
-          ) : (
-            <div role="status" aria-label={interfaceCopy('读取中')} aria-busy="true">
-              <Skeleton active />
-            </div>
-          ))}
-      </>
-    );
-  }
-  if (error) {
+  // Only transport and server failures permit already-authorized content to remain.
+  // Revoked access, removed resources and other domain errors clear it immediately.
+  const retainData =
+    data != null && (!error || (retainDataOnError && (error.status === 0 || error.status >= 500)));
+  const pending = isLoading && (data == null || isEmpty(data));
+  const showContent = data != null && retainData && !isEmpty(data);
+  useContentLoading(pending && !showContent);
+  let state: ReactNode;
+  if (pending && !showContent) {
+    state = skeleton ?? <ProductStatus domain="load" value="loading" layout={layout} />;
+  } else if (error) {
     const presentation = queryErrorPresentation(error);
     const detail =
       typeof errorDescription === 'function' ? errorDescription(error) : errorDescription;
-    if (layout === 'section')
-      return (
-        <LoadFailure
-          title={errorMessage ?? presentation.message}
-          description={detail ?? presentation.description}
-          onRetry={onRetry}
-        />
-      );
-    return (
+    state = showContent ? (
+      <LoadFailure
+        title={errorMessage ?? presentation.message}
+        description={detail ?? presentation.description}
+        onRetry={onRetry}
+      />
+    ) : (
       <ProductStatus
         domain="load"
         value="failed"
@@ -84,23 +82,25 @@ export function QueryState<T>({
         }
       />
     );
-  }
-  if (data == null || isEmpty(data)) {
-    return (
-      <>
-        {empty ?? (
-          <ProductStatus
-            domain="load"
-            value="empty"
-            layout={layout}
-            title={emptyDescription}
-            actions={emptyActions}
-          />
-        )}
-      </>
+  } else if (!showContent) {
+    state = empty ?? (
+      <ProductStatus
+        domain="load"
+        value="empty"
+        layout={layout}
+        title={emptyDescription}
+        actions={emptyActions}
+      />
     );
   }
-  return <>{children(data)}</>;
+  return (
+    <div className={`query-state query-state--${layout}`} aria-busy={isLoading || undefined}>
+      <LoadFailureScope placement="overlay">
+        {showContent ? children(data!) : null}
+        {state}
+      </LoadFailureScope>
+    </div>
+  );
 }
 
 export function queryErrorPresentation(error: ApiError): {

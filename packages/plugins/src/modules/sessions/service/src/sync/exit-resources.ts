@@ -17,7 +17,7 @@
  * its own, because defaulting governance anywhere would widen an enterprise
  * policy.
  *
- * Authority rule (S14/S25):
+ * Authority rule:
  *
  *   - a live (non-aborted, non-superseded) handoff in a SEALED phase
  *     (`target-active`, `completed`) means authority already left this
@@ -121,7 +121,7 @@ const defaultModelResources = (at: (index: number) => string): string =>
     ORDER BY updated_at, id LIMIT ${at(2)}`;
 
 /**
- * Cloud catalog projection (A01 ruling, 2026-10-18): the cloud's model-config
+ * Cloud catalog projection: the cloud's model-config
  * is the normalized catalog, not `model_catalog_entries`. Providers, models
  * and routes are three independent tenant-owned entities and the exit PLAN is
  * not a watermark read — it needs every non-deleted row, not an `updated_at`
@@ -380,11 +380,11 @@ export interface SqlCloudExitFactsOptions extends SqlExitResourceAuthorityOption
  * The composite `CloudExitFactsPort` (sync/exit-service.ts) over the three
  * authorities that own its facts:
  *
- *   - resources + authority: this package's enumeration (A03);
- *   - governance: the identity exit policy (A02), read once per tenant and
+ *   - resources + authority: this package's enumeration;
+ *   - governance: the identity exit policy, read once per tenant and
  *     applied to every resource — the planner restricts by the TENANT's
  *     policy, so an unreadable policy blocks the whole plan;
- *   - running work: the execution ledger (A04), passed straight through.
+ *   - running work: the execution ledger, passed straight through.
  *
  * The composition root constructs this one object and nothing else; no
  * authority value is invented here. `listResources` deliberately leaves

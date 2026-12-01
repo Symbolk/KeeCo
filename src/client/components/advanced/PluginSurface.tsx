@@ -1,18 +1,26 @@
 import { isPermissionSlot } from '@keeco/shared/pluginUI/permissionControl';
 import { permissionSlotRegistry } from '@keeco/shared/pluginUI/permissionControlSlots';
+import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Component,
   lazy,
   Suspense,
   useContext,
+  useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ComponentType,
   type ReactNode
 } from 'react';
 import { Button, ContentState } from '@keeco/components/basic';
+import {
+  ContentLoadingBoundary,
+  useContentLoading
+} from '@keeco/components/basic/ContentLoadingBoundary';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   type SurfaceProps,
@@ -20,45 +28,129 @@ import {
   type TypedBinding,
   RegistryContext,
   UIAvailabilityContext,
+  SurfaceFailureContext,
   SignalContext
 } from '@keeco/shared/pluginUI/index';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
+import type { SessionExtensionOwner } from '@keeco/shared/pluginUI/sessionExtensions';
 
+type SurfaceLayout = 'inline' | 'section' | 'fill';
 const empty: readonly Binding[] = [];
 
 const noSubscribe = () => () => {};
 
-class Boundary extends Component<{ children: ReactNode; retry: () => void }, { failed: boolean }> {
+function InlineSurfaceLoading() {
+  useContentLoading(true);
+  return (
+    <StatusNotice as="span" tone="loading" role="status">
+      {interfaceCopy('加载中…')}
+    </StatusNotice>
+  );
+}
+
+class Boundary extends Component<
+  {
+    children: ReactNode;
+    retry: () => void;
+    background: boolean;
+    layout: SurfaceLayout;
+    silent: boolean;
+    onFailure?: () => void;
+  },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch() {
+    this.props.onFailure?.();
+  }
   render() {
-    return this.state.failed ? (
-      <StatusNotice as="p" tone="warning" role="alert">
-        {interfaceCopy('视图暂不可用')}{' '}
+    if (!this.state.failed) return this.props.children;
+    if (this.props.silent) return null;
+    const title = interfaceCopy('视图暂不可用');
+    return this.props.background ? (
+      <LoadFailure title={title} onRetry={this.props.retry} />
+    ) : this.props.layout !== 'inline' ? (
+      <ContentState
+        layout={this.props.layout}
+        tone="error"
+        title={title}
+        actions={
+          <Button variant="outlined" onClick={this.props.retry}>
+            {interfaceCopy('重试')}
+          </Button>
+        }
+      />
+    ) : (
+      <StatusNotice as="span" tone="warning" role="alert">
+        {title}{' '}
         <Button type="text" onClick={this.props.retry}>
           {interfaceCopy('重试')}
         </Button>
       </StatusNotice>
-    ) : (
-      this.props.children
     );
   }
 }
 
-function Surface({ binding, props }: { binding: Binding | TypedBinding; props: object }) {
+function Surface({
+  binding,
+  props,
+  background = false,
+  silent = false,
+  layout = 'inline',
+  loadingScope
+}: {
+  binding: Binding | TypedBinding;
+  props: object;
+  background?: boolean;
+  silent?: boolean;
+  layout?: SurfaceLayout;
+  loadingScope?: 'initial' | 'module';
+}) {
   const [attempt, setAttempt] = useState(0);
   const [RetryView, setRetryView] = useState(() => binding.View as ComponentType<object>);
   const [signal, setSignal] = useState<AbortSignal>();
+  const lifetime = useRef<AbortController | undefined>(undefined);
+  const [retired, setRetired] = useState(false);
+  const retire = useCallback(() => {
+    lifetime.current?.abort();
+    setRetired(true);
+  }, []);
   useEffect(() => {
     const occurrence = new AbortController();
+    lifetime.current = occurrence;
     setSignal(AbortSignal.any([binding.signal, occurrence.signal]));
     return () => occurrence.abort();
   }, [binding]);
+  const scopedProps = useMemo(() => {
+    if (!silent) return props;
+    const owner = props as SessionExtensionOwner;
+    const workspace = owner.workspace;
+    return workspace
+      ? {
+          ...owner,
+          workspace: {
+            ...workspace,
+            open: (tab: Parameters<typeof workspace.open>[0]) => {
+              if (signal && !signal.aborted) workspace.open(tab);
+            },
+            hideIfActive: (key: string) => {
+              if (signal && !signal.aborted) workspace.hideIfActive(key);
+            }
+          }
+        }
+      : owner;
+  }, [props, signal, silent]);
+  const content = !retired && signal && !signal.aborted ? <RetryView {...scopedProps} /> : null;
   return (
     <Boundary
       key={attempt}
+      background={background}
+      silent={silent}
+      onFailure={silent ? retire : undefined}
+      layout={layout}
       retry={() => {
         setRetryView(() =>
           lazy(async () => {
@@ -71,17 +163,19 @@ function Surface({ binding, props }: { binding: Binding | TypedBinding; props: o
         setAttempt((v) => v + 1);
       }}
     >
-      <SignalContext.Provider value={signal}>
-        <Suspense
-          fallback={
-            <StatusNotice as="span" tone="loading" role="status">
-              {interfaceCopy('加载中…')}
-            </StatusNotice>
-          }
-        >
-          {signal && !signal.aborted ? <RetryView {...props} /> : null}
-        </Suspense>
-      </SignalContext.Provider>
+      <SurfaceFailureContext.Provider value={silent ? retire : undefined}>
+        <SignalContext.Provider value={signal}>
+          {silent ? (
+            <Suspense fallback={null}>{content}</Suspense>
+          ) : !background && layout === 'inline' ? (
+            <Suspense fallback={<InlineSurfaceLoading />}>{content}</Suspense>
+          ) : (
+            <ContentLoadingBoundary layout={layout} mode={loadingScope} enabled={!background}>
+              {content}
+            </ContentLoadingBoundary>
+          )}
+        </SignalContext.Provider>
+      </SurfaceFailureContext.Provider>
     </Boundary>
   );
 }
@@ -106,6 +200,17 @@ export function SlotOutlet<N extends SlotName>({
   fallback?: ReactNode;
 }) {
   const applicationRegistry = useContext(RegistryContext);
+  // These contributions either run without a surface or add optional controls to existing chrome.
+  const background = name === 'application.runtime' || name === 'composer.actions';
+  // Discovery contributes no host UI of its own. Loading or a broken extension
+  // must not replace conversation chrome; any owned output has its own boundary.
+  const silent = name === 'session.extensions';
+  const layout: SurfaceLayout =
+    name === 'resource.viewer' || name === 'project.panel'
+      ? 'fill'
+      : name === 'plugin.settings' || name === 'plugin.model'
+        ? 'section'
+        : 'inline';
   const reserved = isPermissionSlot(name);
   const registry = reserved ? permissionSlotRegistry() : applicationRegistry;
   const availability = useContext(UIAvailabilityContext);
@@ -124,6 +229,9 @@ export function SlotOutlet<N extends SlotName>({
         entryKey,
         installationId,
         bundledPluginKey,
+        ...(silent
+          ? { onConflict: (cell: string) => console.error('Ambiguous session extension', cell) }
+          : {}),
         eligible: (entry) => {
           if (entryId !== undefined && (entry.declaration !== handle.token || entry.id !== entryId))
             return false;
@@ -144,17 +252,27 @@ export function SlotOutlet<N extends SlotName>({
               return false;
           }
           const matches = entry.value.matches as ((props: object) => boolean) | undefined;
-          return !matches || matches(owner);
+          try {
+            return !matches || matches(owner);
+          } catch (error) {
+            if (!silent) throw error;
+            console.error('Session extension matching failed', error);
+            return false;
+          }
         }
       })
       .map((entry) => entry.value);
   } catch {
+    if (silent) return fallback;
+    const title = interfaceCopy('插件视图配置冲突，请在插件管理中检查提供方。');
+    const manage = availability?.managementHref && (
+      <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
+    );
+    if (background) return <LoadFailure title={title} action={manage} />;
     return (
       <StatusNotice as="div" tone="error" role="alert">
-        {interfaceCopy('插件视图配置冲突，请在插件管理中检查提供方。')}
-        {availability?.managementHref ? (
-          <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
-        ) : null}
+        {title}
+        {manage}
         {fallback}
       </StatusNotice>
     );
@@ -162,7 +280,7 @@ export function SlotOutlet<N extends SlotName>({
   if (!bindings.length) return fallback;
   const occurrence = JSON.stringify(
     'scopeKey' in owner
-      ? [owner.scopeKey]
+      ? [owner.scopeKey, 'sessionId' in owner ? owner.sessionId : undefined]
       : 'project' in owner
         ? [owner.project.id]
         : 'itemId' in owner
@@ -173,7 +291,14 @@ export function SlotOutlet<N extends SlotName>({
   return (
     <>
       {bindings.map((binding) => (
-        <Surface key={`${binding.generation}:${occurrence}`} binding={binding} props={owner} />
+        <Surface
+          key={`${binding.generation}:${occurrence}`}
+          binding={binding}
+          props={owner}
+          background={background}
+          silent={silent}
+          layout={layout}
+        />
       ))}
     </>
   );
@@ -183,8 +308,18 @@ export function PluginSurface({
   slot,
   id,
   unavailableTitle,
+  loadingScope,
   ...props
-}: SurfaceProps & { slot: string; id?: string; unavailableTitle?: string }) {
+}: SurfaceProps & {
+  slot: string;
+  id?: string;
+  unavailableTitle?: string;
+  loadingScope?: 'initial' | 'module';
+}) {
+  const layout: SurfaceLayout =
+    unavailableTitle || slot.startsWith('resource.') || slot === 'market.section'
+      ? 'fill'
+      : 'inline';
   const registry = useContext(RegistryContext);
   const availability = useContext(UIAvailabilityContext);
   const entries = useSyncExternalStore(
@@ -193,14 +328,20 @@ export function PluginSurface({
   );
   if (availability && !availability.ready)
     return id ? (
-      <StatusNotice as="p" tone="error" role="status">
-        {interfaceCopy(availability.error ? '插件状态读取失败' : '正在读取插件状态')}{' '}
-        {availability.retry && (
-          <Button type="text" onClick={availability.retry}>
-            {interfaceCopy('重试')}
-          </Button>
-        )}
-      </StatusNotice>
+      <ContentState
+        layout={layout === 'inline' ? 'section' : layout}
+        busy={!availability.error}
+        tone={availability.error ? 'error' : 'neutral'}
+        title={interfaceCopy(availability.error ? '插件状态读取失败' : '正在读取插件状态')}
+        actions={
+          availability.error &&
+          availability.retry && (
+            <Button variant="outlined" onClick={availability.retry}>
+              {interfaceCopy('重试')}
+            </Button>
+          )
+        }
+      />
     ) : null;
   const bindings = entries.filter(
     (entry) =>
@@ -223,15 +364,16 @@ export function PluginSurface({
   return (
     <>
       {availability?.error && id ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {interfaceCopy('插件状态暂未更新')}{' '}
-          <Button type="text" onClick={availability.retry}>
-            {interfaceCopy('重试')}
-          </Button>
-        </StatusNotice>
+        <LoadFailure title={interfaceCopy('插件状态暂未更新')} onRetry={availability.retry} />
       ) : null}
       {bindings.map((binding) => (
-        <Surface key={`${binding.id}:${binding.generation}`} binding={binding} props={props} />
+        <Surface
+          key={`${binding.id}:${binding.generation}`}
+          binding={binding}
+          props={props}
+          layout={layout}
+          loadingScope={loadingScope}
+        />
       ))}
     </>
   );

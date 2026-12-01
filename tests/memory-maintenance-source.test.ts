@@ -524,7 +524,7 @@ it.each([
     else await copyPage(w, 'result');
     const later: RunToolEvidence = {
       callId: 'later-source',
-      tool: 'session.office',
+      tool: 'office.use',
       arguments: { content: '{}', encoding: 'recorded-json' },
       result: { content: '{}', encoding: 'stored-json' }
     };
@@ -549,7 +549,7 @@ it.each([
     ];
     // Domain callback fixture changes the real Session during the later source await.
     const changed = vi.fn<SessionMaintenanceSourceAuthorizer>(async (_request, entries) => {
-      expect(entries.every((entry) => entry.tool === 'session.office')).toBe(true);
+      expect(entries.every((entry) => entry.tool === 'office.use')).toBe(true);
       if (change === 'runtime') w.setActive(false);
       else
         await w.store.addMembership({
@@ -576,7 +576,7 @@ it.each([false, true])(
     await sessionCopy(w, true);
     const later: RunToolEvidence = {
       callId: 'project-later',
-      tool: 'session.office',
+      tool: 'office.use',
       arguments: { content: '{}', encoding: 'recorded-json' },
       result: { content: '{}', encoding: 'stored-json' }
     };

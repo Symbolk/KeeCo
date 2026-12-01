@@ -4,19 +4,15 @@ metadata:
   name: knowledge-subscription
   version: 1.0.0
   icon: icon.svg
-  title: 知识订阅
-  references:
-    - label: tech-news-crawler · Gitee
-      url: https://gitee.com/gaozibo/tech-news-crawler
-    - label: video-agent-content · Gitee
-      url: https://gitee.com/WEB-05/video-agent-content
-  description: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
+  title: KeeCo 内容订阅
+  description: 从选定的科技新闻来源持续跟踪报道，按你关注的主题生成简报。可以先预览来源、保存订阅方案，再在会话里生成带原文链接的简报，也可以把一份已交付的简报制作成视频。
   purpose: content
   section: builtin
   i18n:
     en:
-      title: Knowledge subscriptions
-      description: Create a news brief from selected sources and topics, with links to the original articles.
+      title: KeeCo Content Subscriptions
+
+      description: Follow selected technology news sources and get briefs on the topics you care about. Preview sources and save subscription plans, then generate a brief with links to the original articles in a conversation, or turn a delivered brief into a video.
   tags:
     zh-CN:
       - 订阅
@@ -24,6 +20,11 @@ metadata:
     en:
       - Subscriptions
       - News briefs
+  references:
+    - label: tech-news-crawler · Gitee
+      url: https://gitee.com/gaozibo/tech-news-crawler
+    - label: video-agent-content · Gitee
+      url: https://gitee.com/WEB-05/video-agent-content
 spec:
   patches:
     insert:
@@ -212,7 +213,7 @@ spec:
         i18n:
           zh-CN:
             title: 预览新闻来源
-            description: 输入公开的栏目、RSS 或 Atom 地址，检查文章标题和原文链接。
+            description: 按公开的栏目页、RSS 或 Atom 地址预览文章标题和链接。
           en:
             title: Preview a source
             description: Preview article titles and links from a public section, RSS or Atom feed.
@@ -222,7 +223,7 @@ spec:
         i18n:
           zh-CN:
             title: 添加新闻来源
-            description: 将预览过的来源保存到个人订阅目录。
+            description: 把预览过的来源保存到你的个人目录。
           en:
             title: Add a source
             description: Save a previewed source to your personal directory.
@@ -252,7 +253,7 @@ spec:
         i18n:
           zh-CN:
             title: 查看来源和方案
-            description: 查看可选来源、已保存的方案和关注点。
+            description: 查看可订阅的来源，以及已经保存的订阅方案。
           en:
             title: List subscription plans
             description: See available sources, saved plans and the topics they follow.
@@ -262,7 +263,7 @@ spec:
         i18n:
           zh-CN:
             title: 保存订阅方案
-            description: 选择来源和关注点，新建或更新自己的订阅方案。
+            description: 把一组来源和关注点保存为订阅方案。
           en:
             title: Save a plan
             description: Choose sources and topics to create or update a subscription plan.
@@ -282,20 +283,20 @@ spec:
         i18n:
           zh-CN:
             title: 生成新闻简报
-            description: 在会话中按所选来源和主题生成简报，附图片与原文链接。
+            description: 按订阅方案抓取近期新闻，生成带原文链接和配图的简报。
           en:
             title: Generate a news brief
-            description: Generate a brief in a session with images and links to the original articles.
+            description: Fetch recent news for a plan and generate a brief with links and images.
     knowledge.video:
       order: 9
       metadata:
         i18n:
           zh-CN:
             title: 将简报制作成视频
-            description: 用会话中的简报制作带配音和字幕的视频。需要宿主已配置视频生成服务。
+            description: 把最近一份简报做成带配音和字幕的视频。
           en:
             title: Create a video from a brief
-            description: Turn a brief into a narrated, captioned video. Requires a configured video service.
+            description: Turn the latest brief into a narrated, captioned video. Requires a configured video service.
   operationGroups:
     sources:
       order: 1

@@ -1,5 +1,5 @@
 /**
- * Embedded knowledge engine (P16 batch 4), a verbatim port of the legacy Go
+ * Embedded knowledge engine, a verbatim port of the legacy Go
  * `knowledge/integration/embedded/engine.go`: a durable PostgreSQL-backed
  * engine for installations that do not operate a separate retrieval service.
  * Documents index synchronously on upload; retrieval is a bounded table scan

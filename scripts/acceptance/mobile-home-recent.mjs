@@ -88,9 +88,7 @@ try {
     });
   const actual = await context.request.get(origin + '/api/v1/sessions?limit=50');
   assert.equal(actual.status(), 200);
-  const expected = (await actual.json()).sessions
-    .filter((row) => !row.personalCompanion)
-    .slice(0, 3);
+  const expected = (await actual.json()).sessions.slice(0, 3);
   assert.equal(expected.length, 3);
   assert(expected.some((row) => row.projectId === project.id));
   const requests = [];

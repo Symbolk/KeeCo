@@ -86,7 +86,7 @@ export function openAiToolNameRestorer(
 }
 
 /**
- * Verified skill instructions (E01 round-5) joined into one system document —
+ * Verified skill instructions joined into one system document —
  * null when the call pinned no skills. Adapters place this in their
  * provider's system channel; the documents themselves are digest-verified
  * upstream and must not be reworded here.
@@ -94,6 +94,12 @@ export function openAiToolNameRestorer(
 export function joinedInstructions(instructions: readonly string[] | undefined): string | null {
   if (!instructions || instructions.length === 0) return null;
   return instructions.join('\n\n');
+}
+
+const toolErrorMarker = '[tool_error: true]';
+
+function toolResultText(entry: DriverTranscriptEntry, content: string): string {
+  return entry.isError === true ? [toolErrorMarker, content].filter(Boolean).join('\n') : content;
 }
 
 export function toOpenAiMessages(
@@ -142,12 +148,15 @@ export function toOpenAiMessages(
     messages.push({
       role: 'tool',
       tool_call_id: entry.toolCallId ?? '',
-      content: entry.contentParts
-        ? entry.contentParts
-            .filter((part) => part.type === 'text')
-            .map((part) => part.text)
-            .join('')
-        : entry.content
+      content: toolResultText(
+        entry,
+        entry.contentParts
+          ? entry.contentParts
+              .filter((part) => part.type === 'text')
+              .map((part) => part.text)
+              .join('')
+          : entry.content
+      )
     });
     if (entry.contentParts?.some((part) => part.type !== 'text')) {
       media.push({ type: 'text', text: 'Media from tool result ' + (entry.toolCallId ?? '') });
@@ -196,6 +205,7 @@ export function toAnthropicMessages(transcript: DriverTranscriptEntry[]): unknow
         {
           type: 'tool_result',
           tool_use_id: entry.toolCallId ?? '',
+          ...(entry.isError === true ? { is_error: true } : {}),
           content: entry.contentParts ? wireContent(entry, 'anthropic.messages') : entry.content
         }
       ]
@@ -235,7 +245,17 @@ export function toOpenAiResponseItems(transcript: DriverTranscriptEntry[]): unkn
     items.push({
       type: 'function_call_output',
       call_id: entry.toolCallId ?? '',
-      output: entry.contentParts ? wireContent(entry, 'openai.responses') : entry.content
+      output: entry.contentParts
+        ? wireContent(
+            entry.isError === true
+              ? {
+                  ...entry,
+                  contentParts: [{ type: 'text', text: toolErrorMarker }, ...entry.contentParts]
+                }
+              : entry,
+            'openai.responses'
+          )
+        : toolResultText(entry, entry.content)
     });
   }
   return items;
@@ -280,7 +300,7 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
           functionResponse: {
             ...(entry.toolCallId ? { id: entry.toolCallId } : {}),
             name,
-            response: { content: entry.content }
+            response: entry.isError === true ? { error: entry.content } : { content: entry.content }
           }
         },
         ...(entry.contentParts

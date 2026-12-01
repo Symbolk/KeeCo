@@ -48,6 +48,38 @@ it('assembles a complete editable file while pinning later reads to the initial 
   });
   expect(readProjectFile).toHaveBeenLastCalledWith('project', 'src/a.ts', 3, 3);
 });
+
+it('stops paging if a file read is aborted before an in-flight page returns', async () => {
+  const controller = new AbortController();
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 9
+    })
+    .mockImplementationOnce(async () => {
+      controller.abort();
+      return {
+        file,
+        formatClass: 'text',
+        text: 'def',
+        offset: 3,
+        nextOffset: 6,
+        totalCharacters: 9
+      };
+    });
+
+  await expect(
+    readProjectFileContent('project', file.path, undefined, { signal: controller.signal })
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(vi.mocked(readProjectFile).mock.calls).toEqual([
+    ['project', file.path, 0, undefined, controller.signal],
+    ['project', file.path, 3, 3, controller.signal]
+  ]);
+});
 it('never enables full-file writes for truncated or inconsistent reads', async () => {
   vi.mocked(readProjectFile).mockResolvedValue({
     file,
@@ -82,6 +114,61 @@ it('preserves honest binary metadata instead of editing a text substitution', as
   vi.mocked(readProjectFile).mockResolvedValue(binary);
   expect(await readProjectFileContent('project', 'src/a.ts')).toEqual(binary);
 });
+
+it('uses the saved revision from the first request through the last page', async () => {
+  const revision = { version: 3, digest: 'a'.repeat(64) };
+  const signal = new AbortController().signal;
+  const saved = { ...file, digest: revision.digest };
+  vi.mocked(readProjectFile)
+    .mockResolvedValueOnce({
+      file: saved,
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 6
+    })
+    .mockResolvedValueOnce({
+      file: saved,
+      formatClass: 'text',
+      text: 'def',
+      offset: 3,
+      nextOffset: null,
+      totalCharacters: 6
+    });
+  await expect(
+    readProjectFileContent('project', file.path, undefined, { revision, signal })
+  ).resolves.toMatchObject({
+    file: saved,
+    text: 'abcdef'
+  });
+  expect(vi.mocked(readProjectFile).mock.calls).toEqual([
+    ['project', file.path, 0, 3, signal],
+    ['project', file.path, 3, 3, signal]
+  ]);
+});
+
+it.each([{ version: 4 }, { digest: 'b'.repeat(64) }])(
+  'rejects the first page if it no longer matches the saved revision (%j)',
+  async (change) => {
+    const revision = { version: 3, digest: 'a'.repeat(64) };
+    vi.mocked(readProjectFile).mockResolvedValue({
+      file: { ...file, digest: revision.digest, ...change },
+      formatClass: 'text',
+      text: 'abc',
+      offset: 0,
+      nextOffset: 3,
+      totalCharacters: 6
+    });
+    await expect(
+      readProjectFileContent('project', file.path, undefined, {
+        revision,
+        signal: new AbortController().signal
+      })
+    ).rejects.toThrow('无法打开保存时的文件');
+    expect(readProjectFile).toHaveBeenCalledTimes(1);
+  }
+);
 it('distinguishes staged and working changes and decodes Git paths safely', () => {
   expect(parseGitEntry('MM src/a.ts')).toMatchObject({
     path: 'src/a.ts',

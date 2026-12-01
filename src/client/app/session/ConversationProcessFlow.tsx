@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, type ReactNode } from 'react';
 import { ChatProcessGroup } from '@keeco/components/advanced/conversation/dsh/ChatProcessGroup';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -11,7 +10,6 @@ import {
 } from './conversationProcessGroups';
 import { QuestionResultSequence } from './QuestionResultSequence';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
-import { presentCall } from './callPresentation';
 import { ChangeFileChips } from './ChangeFileChips';
 import {
   activityLabelsFor,
@@ -54,69 +52,39 @@ function ProcessGroup({
 }) {
   const summary = group.summary;
   const labels = activityLabelsFor(group);
-  const statistics = summarizeGroup(group, labels);
-  let workflowProgress: string | undefined;
-  for (const entry of group.entries) {
-    if (entry.kind !== 'item' || entry.item.kind !== 'call') continue;
-    const tool = (entry.item.payload as { tool?: string } | null)?.tool;
-    if (tool?.startsWith('plugin.native-'))
-      workflowProgress = presentCall(entry.item.payload).workflowProgress ?? workflowProgress;
-  }
-  // A closed group reads as counted statistics; the running tail keeps its live activity.
-  const activity = group.closed ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
-  const label = group.closed ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
+  const statistics = summarizeGroup(group);
+  const hasCalls = group.entries.some(
+    (entry) => entry.kind === 'item' && entry.item.kind === 'call'
+  );
+  const showCounts = group.closed || (hasCalls && statistics.pending === 0 && !summary.running);
+  const activity = showCounts ? statisticsActivity(statistics) : (summary.running ?? 'thinking');
+  const label = showCounts ? closedGroupTitle(statistics) : liveActivityLabel(labels, activity);
   const title =
-    workflowProgress ??
-    (transcriptPolicy.liveProcessDetail && !group.closed && summary.runningDetail
-      ? `${label} · ${summary.runningDetail}`
-      : label);
+    transcriptPolicy.liveProcessDetail && !showCounts && summary.runningDetail
+      ? `${label} ${summary.runningDetail}`
+      : label;
   // Only a group that changed files and did nothing else names them in its header.
-  const files = group.closed && changeOnly(statistics) ? statistics.files : undefined;
-  const collapsedTitle = files ? (
-    <>
-      {files.length === 1 && !statistics.unresolved ? interfaceCopy('已修改') : title}
-      <ChangeFileChips files={files} />
-    </>
-  ) : undefined;
-  // One member is its own row: a counted header would only hide the call behind a click.
-  if (grouped && group.entries.length === 1) {
-    const entry = group.entries[0]!;
-    return (
-      <div
-        className="sess-process-single"
-        data-chat-group-key={group.key}
-        data-chat-flow-key={group.key}
-        data-chat-anchor-key={`group:${group.key}`}
-        hidden={!visible}
-      >
-        <div data-process-item-id={conversationEntryKey(entry)}>{renderEntry(entry)}</div>
-        {indicator}
-      </div>
-    );
-  }
+  const files = showCounts && changeOnly(statistics) ? statistics.files : undefined;
+  const single = group.entries.length === 1 ? group.entries[0] : undefined;
+  const inlineSingle = Boolean(single);
   return (
     <ChatProcessGroup
-      grouped={grouped}
+      grouped={grouped && !inlineSingle}
+      inlineSingle={inlineSingle}
       groupKey={group.key}
       disclosureKey={JSON.stringify([sessionId, 'group', group.key])}
-      closed={group.closed}
+      closed={showCounts}
       activity={activity}
       title={title}
-      collapsedTitle={collapsedTitle}
-      trailing={
-        <>
-          {group.hasFailure && (
-            <StatusNotice as="span" tone="error" className="sess-process-failure">
-              {interfaceCopy('· 含异常')}
-            </StatusNotice>
-          )}
-          {indicator}
-        </>
+      collapsedDetail={files && <ChangeFileChips files={files} />}
+      deferDetails={
+        !single &&
+        group.turnClosed &&
+        group.entries.every((entry) => entry.kind === 'item' && entry.item.kind === 'call')
       }
+      trailing={indicator}
       visible={visible}
-      label={interfaceCopy('操作组：{{title}}', {
-        title: group.hasFailure ? `${title} ${interfaceCopy('· 含异常')}` : title
-      })}
+      label={interfaceCopy('操作组：{{title}}', { title })}
     >
       <QuestionResultSequence
         entries={group.entries}

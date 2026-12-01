@@ -66,6 +66,7 @@ await new Promise((done) => allocate.listen(0, '127.0.0.1', done));
 const port = allocate.address().port;
 await new Promise((done) => allocate.close(done));
 const origin = `http://127.0.0.1:${port}`;
+const routingSettingsPath = '/market/plugins?plugin=%40keeco%2Fplugins%2Fmodel-routing';
 const key = randomBytes(32);
 const config = configSchema.parse({
   server: { port },
@@ -237,13 +238,19 @@ async function runAcceptance() {
   if (routingOnly) {
     await Promise.race([
       welcome.waitFor(),
-      page.getByRole('radio', { name: '仅观察', exact: true }).waitFor()
+      page.getByRole('heading', { name: 'KeeCo 模型路由', exact: true }).waitFor()
     ]);
     if (await welcome.isVisible()) {
       await welcome.click();
       await page.goto(origin + '/settings/models?tab=routing');
     }
   }
+  await page.waitForURL(origin + routingSettingsPath);
+  await page.getByRole('heading', { name: 'KeeCo 模型路由', exact: true }).waitFor();
+  const routingSwitch = page.getByRole('switch', { name: '启用 KeeCo 模型路由', exact: true });
+  if ((await routingSwitch.getAttribute('aria-checked')) !== 'true') await routingSwitch.click();
+  await page.getByRole('radio', { name: '仅观察', exact: true }).waitFor();
+
   const choose = async (name, text) => {
     const control = page.getByRole('combobox', { name, exact: true });
     await control.click();
@@ -362,7 +369,7 @@ async function runAcceptance() {
     const agentPath = '/api/v1/agents/draft?agentId=' + pinnedAgent.id;
     const savedDrafts = await Promise.all([api(agentPath), api(flowPath)]);
     await api('/api/v1/models/update?scope=own&id=' + small.id, { status: 'disabled' });
-    await page.goto(origin + '/settings/models?tab=routing');
+    await page.goto(origin + routingSettingsPath);
     const retired = page.locator('[data-routing-key]').filter({ hasText: '模型已失效' });
     await retired.getByText('路由会自动跳过此候选。').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0);
@@ -401,14 +408,17 @@ async function runAcceptance() {
       { key: draftKey, id: small.id }
     );
     await page.goto(origin + '/session/' + fallbackSession);
-    await page.getByText('模型已失效', { exact: true }).first().waitFor();
+    const composer = page.getByRole('region', { name: '消息输入区', exact: true });
+    const composerNotice = page.locator('.keeco-composer-alert');
+    await composerNotice.getByText('模型已失效', { exact: true }).waitFor();
+    assert.equal(await composer.getByText('模型已失效', { exact: true }).count(), 0);
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(
       await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)).modelId, draftKey),
       small.id
     );
     report.checks.push(
-      '供应商停用后原位提示失效，自动跳过并完成调用，智能体和工作流原固定版本保留'
+      '路由设置标记失效候选，会话提示位于输入框外，自动跳过失效模型并保留智能体和工作流的固定版本'
     );
   }
   if (routingOnly) {
@@ -651,7 +661,7 @@ async function runAcceptance() {
       )
     );
     await page.screenshot({ path: join(evidence, `memory-${width}.png`) });
-    await page.goto(origin + '/settings/models?tab=routing');
+    await page.goto(origin + routingSettingsPath);
     await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
     assert.ok(
       await page.evaluate(
@@ -678,15 +688,23 @@ async function runAcceptance() {
     );
     await managerDialog.getByRole('button', { name: '返回插件列表', exact: true }).waitFor();
   };
+  const setRoutingEnabled = async (enabled) => {
+    await page.goto(origin + routingSettingsPath);
+    const control = page.getByRole('switch', { name: '启用 KeeCo 模型路由', exact: true });
+    await control.waitFor();
+    if ((await control.getAttribute('aria-checked')) !== String(enabled)) await control.click();
+    await page.getByRole('switch', { name: '启用 KeeCo 模型路由', checked: enabled }).waitFor();
+  };
   const enablePlugin = async (key) => {
+    if (key === 'keeco.model-routing') return setRoutingEnabled(true);
     await manage(key);
     await managerDialog.getByRole('button', { name: '启用', exact: true }).click();
     await managerDialog.getByText('已启用', { exact: true }).waitFor();
     await page.bringToFront();
   };
   const disablePlugin = async (name) => {
+    if (name === 'model-routing') return setRoutingEnabled(false);
     const key = {
-      'model-routing': 'keeco.model-routing',
       'keeco-automation': 'keeco.automation',
       memory: 'keeco.memory'
     }[name];
@@ -718,15 +736,23 @@ async function runAcceptance() {
     '统一管理入口停用记忆后，读写/整理/调用记录拒绝且新调用不注入；从不可用页面可进入管理并恢复原数据'
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(origin + '/settings/models?tab=routing');
+  await page.goto(origin + routingSettingsPath);
   await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const beforeState = await api('/api/v1/ui-plugins');
   assert.deepEqual(await api('/api/v1/ui-plugins'), beforeState);
-  const enableRouting = await disablePlugin('model-routing');
-  await api('/api/self/v1/models/routing', undefined, 503);
-  await page.getByText('插件已停用或暂不可用').first().waitFor();
-  assert.equal(await page.getByRole('radio', { name: '自动', exact: true }).count(), 0);
-  await enableRouting();
+  await setRoutingEnabled(false);
+  assert.equal((await api('/api/self/v1/models/routing')).settings.mode, 'auto');
+  await page.getByText('插件已停用。可以保存配置，启用插件后生效。').waitFor();
+  assert.equal(await page.getByRole('heading', { name: '最近路由', exact: true }).count(), 0);
+  await page.getByRole('button', { name: 'KeeCo 模型路由的更多操作', exact: true }).click();
+  await page.getByRole('menuitem', { name: '路由记录', exact: true }).click();
+  await page.getByRole('heading', { name: '路由记录', exact: true }).waitFor();
+  const retainedRoutingRecords = await api('/api/self/v1/models/routing/records');
+  assert.ok(
+    retainedRoutingRecords.records.some((record) => record.snapshot && record.selected.receipt)
+  );
+  await page.getByRole('link', { name: '返回路由配置', exact: true }).click();
+  await setRoutingEnabled(true);
   await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const afterState = await api('/api/v1/ui-plugins');
   assert.notEqual(
@@ -812,7 +838,7 @@ async function runAcceptance() {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.screenshot({ path: join(evidence, 'automation-390.png') });
   report.checks.push(
-    '真实 Cordis 停用使接口拒绝并卸载界面；重启实例后路由实际生效、任务编辑恢复且不重复执行，取消编辑保留筛选'
+    '真实 Cordis 停用停止运行能力；路由配置与记录仍可读取；重启实例后路由实际生效、任务编辑恢复且不重复执行，取消编辑保留筛选'
   );
   await disablePlugin('memory');
   await disablePlugin('model-routing');

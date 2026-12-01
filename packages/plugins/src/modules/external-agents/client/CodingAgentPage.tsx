@@ -2,6 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
 import {
   BookOpen,
@@ -409,11 +410,9 @@ function CodingAgentRailLogo({
   const [failed, setFailed] = useState(false);
   if (failed) return <Icon size={size} />;
   return (
-    <img
-      className="maas-rail-logo-img"
-      src={logo.src}
-      alt=""
-      loading="lazy"
+    <BrandLogoAvatar
+      imgClassName="maas-rail-logo-img"
+      logo={logo}
       onError={() => setFailed(true)}
     />
   );
@@ -498,11 +497,9 @@ function CodingAgentToolLogo({ doc }: { doc: CodingToolDoc }) {
   return (
     <span className={`coding-agent-tool-logo coding-agent-tool-logo-${doc.tone}`}>
       {logo && !failed ? (
-        <img
-          className="coding-agent-tool-logo-img"
-          src={logo.src}
-          alt=""
-          loading="lazy"
+        <BrandLogoAvatar
+          imgClassName="coding-agent-tool-logo-img"
+          logo={logo}
           onError={() => setFailed(true)}
         />
       ) : (

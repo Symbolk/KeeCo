@@ -227,17 +227,18 @@ it('writes and reads a character shading fill, and clears it with none', () => {
   // Word stores character shading as a solid `clear` fill with an auto pattern color.
   expect(xml).toContain('<w:shd w:val="clear" w:color="auto" w:fill="FFE699"/>');
   const inspected = engine.inspect(styled);
-  const block = (inspected.metadata as { blocks: { blockId: string; runs?: { format?: Record<string, unknown> }[] }[] })
-    .blocks.find((item) => item.blockId === 'p1');
+  const block = (
+    inspected.metadata as {
+      blocks: { blockId: string; runs?: { format?: Record<string, unknown> }[] }[];
+    }
+  ).blocks.find((item) => item.blockId === 'p1');
   expect(block?.runs?.some((run) => run.format?.['shading'] === '#FFE699')).toBe(true);
 
   // `none` writes an explicit auto fill so the run stops carrying a color.
   const cleared = engine.apply(styled, [
     { type: 'setRunStyle', blockId: 'p1', start: 1, count: 2, shading: 'none' }
   ]).document;
-  const clearedXml = new TextDecoder().decode(
-    new OoxmlPackage(cleared).part('word/document.xml')
-  );
+  const clearedXml = new TextDecoder().decode(new OoxmlPackage(cleared).part('word/document.xml'));
   expect(clearedXml).toContain('w:fill="auto"');
   expect(clearedXml).not.toContain('FFE699');
 

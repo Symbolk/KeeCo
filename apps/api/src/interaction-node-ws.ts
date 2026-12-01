@@ -1,5 +1,5 @@
 /**
- * Remote node endpoint (WP10, design §14) — the control-plane socket
+ * Remote node endpoint — the control-plane socket
  * binding for the node wire contract in @keeco/interaction-contracts. A
  * node initiates an outbound connection here and authenticates with the
  * hello possession handshake (credential from pairing — NOT a user

@@ -1,13 +1,21 @@
 import { expect, it } from 'vitest';
-import { failureText, toolFailureText } from './executionFailure';
+import { knownFailureText, modelFailureText, toolFailureText } from './executionFailure';
+
+it('shows a model connection failure recorded under the legacy bridge settlement code', () => {
+  expect(
+    modelFailureText({
+      failure: { code: 'bridge_settled_failed', message: 'connected_model_unavailable' }
+    })
+  ).toContain('所选企业模型当前不可用');
+});
 it('shows the recorded HTTP status and includes a provider code only when it was recorded', () => {
-  const historical = failureText({
+  const historical = knownFailureText({
     failure: { code: 'bridge_settled_failed', message: 'model provider HTTP 400' }
   });
   expect(historical).toContain('HTTP 400');
   expect(historical).not.toContain('1210');
   expect(
-    failureText({
+    knownFailureText({
       failure: { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' }
     })
   ).toContain('服务代码 1210');
@@ -21,7 +29,9 @@ it.each([
     'ppt/slideLayouts/slideLayout1.xml 的占位符放不下这段内容。请改版式或拆页，不要删掉内容。',
     '调整版式或拆页'
   ],
-  ['Error: Native tool owner closed', '核对本次操作的结果']
+  ['Error: Native tool owner closed', '本次操作结果未确认'],
+  ['Error: tool_result_not_found', '未找到工具执行结果。'],
+  ['tool_result_ambiguous', '有多条工具执行记录匹配。']
 ])('explains known failure %s without exposing raw diagnostics', (error, expected) => {
   expect(toolFailureText(error)).toContain(expected);
   expect(toolFailureText({ message: error })).toContain(expected);
@@ -36,14 +46,14 @@ it('does not expose arbitrary provider diagnostics', () => {
 });
 it('explains the historical receipt failure on an already settled continuation', () => {
   expect(
-    failureText({
+    knownFailureText({
       failure: { code: 'bridge_settled_failed', message: 'memory_history_envelope_unsupported' }
     })
-  ).toContain('读取历史工具记录时中断');
+  ).toBe('读取历史工具记录时中断。');
 });
 it('explains a historical Office input failure without presenting it as a provider failure', () => {
   expect(
-    failureText({
+    knownFailureText({
       failure: { code: 'bridge_settled_failed', message: 'office_history_source_unavailable' }
     })
   ).toContain('历史文档操作记录未通过校验');
@@ -52,16 +62,18 @@ it('explains a historical Office input failure without presenting it as a provid
 it.each(['application_dependency_declaration_required', 'application_call_declaration_required'])(
   'explains settled authorization failure %s instead of suggesting another blind retry',
   (message) => {
-    expect(failureText({ failure: { code: 'bridge_settled_failed', message } })).toContain(
+    expect(knownFailureText({ failure: { code: 'bridge_settled_failed', message } })).toContain(
       '内部执行授权校验未通过'
     );
-    expect(failureText({ failure: { code: message } })).toContain('复制问题信息');
+    expect(knownFailureText({ failure: { code: message } })).toBe(
+      '内部执行授权校验未通过，此操作尚未执行。'
+    );
   }
 );
 it('explains exhausted recovery without offering a blind replay', () => {
   expect(
-    failureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
-  ).toContain('检查已保存内容后继续');
+    knownFailureText({ failure: { message: 'decision_blocked:tool_recovery_exhausted' } })
+  ).toBe('同一操作连续失败，已停止重试。已保存的内容仍可使用。');
 });
 
 it('uses the typed Office receipt even if the model-facing wording changes', () => {
@@ -81,7 +93,7 @@ it('distinguishes the recovery actions recorded for an Office export and a stale
   expect(toolFailureText('private upstream error', 'office.publication_review_rejected')).toContain(
     '补充依据'
   );
-  expect(failureText({ failure: { message: 'office_catalog_history_source_changed' } })).toContain(
-    '主题或模板'
-  );
+  expect(
+    knownFailureText({ failure: { message: 'office_catalog_history_source_changed' } })
+  ).toContain('主题或模板');
 });

@@ -2,23 +2,27 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { AccountConnectionCode } from './AccountConnectionCode';
 import { ApiError } from '@keeco/shared/api/errors';
-const request = vi.hoisted(() => vi.fn());
+const { request, copy } = vi.hoisted(() => ({ request: vi.fn(), copy: vi.fn() }));
 vi.mock('@keeco/components/basic', async (original) => ({
   ...(await original<typeof import('@keeco/components/basic')>()),
+  copyTextToClipboard: copy,
   QRCode: () => <div aria-label="连接二维码" />,
   Modal: ({
     open,
     onCancel,
-    children
+    children,
+    footer
   }: {
     open: boolean;
     onCancel(): void;
     children: import('react').ReactNode;
+    footer: import('react').ReactNode;
   }) =>
     open ? (
       <div role="dialog">
         <button aria-label="Close" onClick={onCancel} />
         {children}
+        {footer}
       </div>
     ) : null
 }));
@@ -30,16 +34,25 @@ const code = {
   displayName: '我的账号',
   expiresAt: '2030-01-01T00:00:00Z'
 };
-beforeEach(() => request.mockReset());
+beforeEach(() => {
+  request.mockReset();
+  copy.mockReset();
+});
 const issue = async () => {
   render(<AccountConnectionCode />);
   expect(request).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: '连接手机或电脑' }));
-  await screen.findByText('账号：我的账号');
+  fireEvent.click(screen.getByRole('button', { name: '扫码连接其他设备' }));
+  await screen.findByText('我的账号');
 };
-it('creates a code only on request and revokes it before closing', async () => {
+it('creates a code on request, offers direct copy and revokes it before closing', async () => {
   request.mockResolvedValueOnce(code).mockResolvedValueOnce(undefined);
+  copy.mockResolvedValueOnce(true);
   await issue();
+  const copyButton = screen.getByRole('button', { name: '复制连接码' });
+  expect(copyButton.classList.contains('ant-btn-variant-outlined')).toBe(true);
+  fireEvent.click(copyButton);
+  await screen.findByText('已复制');
+  expect(copy).toHaveBeenCalledWith(code.authorizationCode);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
@@ -56,7 +69,7 @@ it('lets a consumed code close without revoking the connected device', async () 
     );
   await issue();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-  await waitFor(() => expect(screen.queryByText('账号：我的账号')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('我的账号')).toBeNull());
   expect(screen.queryByText('already used')).toBeNull();
   expect(request.mock.calls.some(([path]) => String(path).includes('device-access/'))).toBe(false);
 });
@@ -72,6 +85,6 @@ it('does not display an expired QR and allows a replacement', async () => {
   request.mockResolvedValueOnce({ ...code, expiresAt: '2020-01-01T00:00:00Z' });
   await issue();
   await screen.findByText('连接码已过期');
-  expect(screen.getByRole('button', { name: '复制连接码' }).hasAttribute('disabled')).toBe(true);
+  expect(screen.queryByRole('button', { name: '复制连接码' })).toBeNull();
   expect(screen.getByRole('button', { name: '生成连接二维码' })).toBeTruthy();
 });

@@ -70,7 +70,7 @@ function capturingModel(replyOf: (prompt: string, index: number) => string): {
       id: 'capturing-test-model',
       async generate(request) {
         // The LAST user entry is THIS run's own prompt; earlier ones are
-        // run-history context (H2) — capture only the current turn's.
+        // run-history context — capture only the current turn's.
         const users = request.transcript.filter((entry) => entry.role === 'user');
         const user = users[users.length - 1]?.content ?? '';
         prompts.push(user);

@@ -18,7 +18,8 @@ import {
 const token = z
   .string()
   .min(1)
-  .max(128)
+  // Aligned with the domain protocol token cap; Feishu tokens stay far below it.
+  .max(100)
   .regex(/^[A-Za-z0-9_-]+$/);
 const cursor = z.string().min(1).max(4096);
 const revision = z.number().int().positive();
@@ -63,11 +64,12 @@ const wikiNode = z.object({
 
 export function reference(
   value: string,
-  kind: 'wiki' | 'docx' | 'drive/folder' | 'sheets' | 'base'
+  kind: 'wiki' | 'docx' | 'drive/folder' | 'sheets' | 'base' | 'minutes' | 'whiteboard'
 ) {
   if (token.safeParse(value).success) return value;
   const url = URL.parse(value);
-  const prefix = '/' + kind + '/';
+  // Feishu exposes whiteboards at /board/{token}; the API path uses /board/v1/whiteboards.
+  const prefix = kind === 'whiteboard' ? '/board/' : '/' + kind + '/';
   if (
     url &&
     url.protocol === 'https:' &&
@@ -82,7 +84,7 @@ export function reference(
   }
   throw new ConnectorInvokeError(
     'feishu_invalid_input',
-    '请提供有效的飞书 /' + kind + '/ 链接或资源 ID。'
+    `请提供有效的飞书 /${kind === 'whiteboard' ? 'board' : kind}/ 链接或资源 ID。`
   );
 }
 
@@ -285,10 +287,14 @@ const operations = [
         nextPageToken: blocks.nextPageToken,
         blocks: blocks.items.map((block) => {
           const text = plainFeishuBlockText(block);
+          const board = z
+            .object({ board: z.object({ token: z.string().min(1) }).optional() })
+            .safeParse(block);
           return {
             blockId: block.block_id,
             blockType: block.block_type,
-            ...(text !== undefined ? { text } : {})
+            ...(text !== undefined ? { text } : {}),
+            ...(board.success && board.data.board ? { boardToken: board.data.board.token } : {})
           };
         })
       };

@@ -1,5 +1,5 @@
 /**
- * File transfer (WP05, design §10.4/A13) — downloads land in per-resource
+ * File transfer — downloads land in per-resource
  * staging with normalized names, bounded size and sha256 verification, then
  * move into the owner-scoped attachment store. A download event alone is
  * NEVER delivery: interrupted/failed downloads refuse honestly. Uploads are
@@ -36,7 +36,7 @@ export function normalizeFilename(raw: string): string {
   return bounded.length > 0 ? bounded : 'download';
 }
 
-/** How long collect waits for an in-flight download to settle (A13). */
+/** How long collect waits for an in-flight download to settle. */
 export const DOWNLOAD_SETTLE_TIMEOUT_MS = 30_000;
 
 /** Stage one finished download into the owned attachment store. */

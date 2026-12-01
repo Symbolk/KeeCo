@@ -2,7 +2,7 @@ import type { UsageStore } from './port.js';
 import type { UsageEventInput, UsageRange, UsageEventRecord, UsageTotals } from './types.js';
 
 /**
- * Durable outbox for usage metering (P09 batch 3). When the ledger write
+ * Durable outbox for usage metering. When the ledger write
  * fails transiently, the event is queued here and replayed with capped
  * exponential backoff. Replay is safe because the ledger dedups on
  * (tenantId, requestId): a queued event that was in fact recorded is a

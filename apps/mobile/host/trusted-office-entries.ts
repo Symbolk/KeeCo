@@ -1,12 +1,12 @@
 import {
   DocumentContentStore,
-  SqliteDocumentStore,
   DocumentError,
+  SqliteDocumentStore,
   type DocumentActor
 } from '@keeco/document/portable';
-import { localSessionOfficeTool } from '@keeco/execution-plane/portable';
 import {
   createOfficePlugin,
+  createSqliteOfficeUseTool,
   firstPartyOfficeAuthorizer,
   OFFICE_DEPLOYMENT_INSTALLATION,
   officeAttachmentsFromDocumentHost,
@@ -28,12 +28,15 @@ export async function openTrustedOffice(input: {
   composition: Composition;
   driver: SqliteDriverPort;
   attachments: Awaited<ReturnType<typeof openTrustedAttachments>>;
+  documents?: SqliteDocumentStore;
   resolve(): Promise<TrustedLocalOwnerView | null>;
 }) {
-  const documents = new SqliteDocumentStore(
-    input.driver,
-    new DocumentContentStore(input.attachments.documentObjects)
-  );
+  const documents =
+    input.documents ??
+    new SqliteDocumentStore(
+      input.driver,
+      new DocumentContentStore(input.attachments.documentObjects)
+    );
   await documents.initialize();
   let suspended = false;
   const reads = new Set<AbortController>();
@@ -70,7 +73,7 @@ export async function openTrustedOffice(input: {
   });
   const host = input.context.get('office') as OfficeHost;
   if (!host) throw new Error('office_composition_unavailable');
-  const tool = localSessionOfficeTool(
+  const tool = createSqliteOfficeUseTool(
     input.driver,
     async (context, operation, body, key, report) => {
       await revalidate(context.actor);
@@ -159,7 +162,7 @@ export async function openTrustedOffice(input: {
   });
   return {
     entries,
-    tool,
+    tools: [tool],
     documents,
     async authorizeResultTransfer(entry: string, raw: unknown) {
       if (entry !== 'office.read') return null;

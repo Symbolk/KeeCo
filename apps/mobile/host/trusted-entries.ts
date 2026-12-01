@@ -1,18 +1,22 @@
+// Install pure language and URL standards before shared modules validate plugin manifests.
+import './shared-utf8.js';
+import './realm-url.js';
+import 'core-js/modules/es.uint8-array.from-base64.js';
+import 'core-js/modules/es.uint8-array.to-base64.js';
+import '@formatjs/intl-getcanonicallocales/polyfill.js';
+import { meetingTools } from '@keeco/plugins/meeting/portable';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { createPortableRuntimeAsyncContext } from '@keeco/harness/platform-portable';
 import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-device-bundles.js';
-// Standards must initialize before domain modules evaluate schemas.
-import './shared-utf8.js';
-import './realm-url.js';
 import { mobileAccountTodoSchema } from '@keeco/contracts';
 import { requestAccountTodos } from '@keeco/plugins/todos/remote';
 import { openTrustedTodoReminders } from './trusted-todo-reminders.js';
 import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
 import { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
 import { openTrustedTodos } from './trusted-todo-entries.js';
-// Pure standards must precede shared dependencies that parse schemas at load.
-// They provide no networking or host authority.
 import { openTrustedOffice } from './trusted-office-entries.js';
+import { buildTrustedFilesEntries } from './trusted-files-entries.js';
+import { DocumentContentStore, SqliteDocumentStore } from '@keeco/document/portable';
 import { installMobileOfficeFacilities } from './office-platform.js';
 import { cloneRealmValue } from './realm-clone.js';
 import { openTrustedDevice } from './trusted-device-entries.js';
@@ -288,12 +292,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
     const resolveCurrent = async (): Promise<TrustedLocalOwnerView | null> => {
       if (sessionToken === null) return null;
       const principal = await requireOwners().resolve(sessionToken);
-      if (principal === null) {
-        // Missing/revoked/expired: no current owner, never a replacement.
-        sessionToken = null;
-        return null;
-      }
-      return sanitized(principal);
+      // Keep the prior token in the trusted realm for the foreground renewal proof.
+      return principal ? sanitized(principal) : null;
     };
 
     const bootstrap: TrustedEntryHandler = async (payload) => {
@@ -601,9 +601,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 }
               : null;
             if (facilities.socket) sockets = mobileSocketDialer(facilities.socket);
+            let documents: SqliteDocumentStore | undefined;
             if (facilities.files) {
               attachments = await openTrustedAttachments(opened, facilities.files, resolveCurrent);
               for (const [name, handler] of attachments.entries) entries.set(name, handler);
+              documents = new SqliteDocumentStore(
+                opened,
+                new DocumentContentStore(attachments.documentObjects)
+              );
+              for (const [name, handler] of buildTrustedFilesEntries(
+                opened,
+                documents,
+                resolveCurrent
+              ))
+                entries.set(name, handler);
             }
             if (facilities.device && attachments) {
               device = openTrustedDevice(
@@ -637,6 +648,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               businessComposition = openComposition(businessContext, mobileProfile);
               if (
                 attachments &&
+                documents &&
                 supportsHostPlatform(
                   await readHostBundle('documents'),
                   facilities.platform ?? 'mobile'
@@ -648,6 +660,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   composition: businessComposition,
                   driver: opened,
                   attachments,
+                  documents,
                   resolve: resolveCurrent
                 });
                 for (const [name, handler] of office.entries) entries.set(name, handler);
@@ -721,7 +734,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     return pluginComponents.withCommitGuard(principal, tools, task);
                   }
                 },
-                deviceTools: [...(device?.tools ?? []), ...(office ? [office.tool] : [])],
+                deviceTools: [...(device?.tools ?? []), ...(office?.tools ?? [])],
                 ...(facilities.async?.fail
                   ? { onUnhandledRejection: () => facilities.async!.fail!('unhandled_rejection') }
                   : {})
@@ -753,7 +766,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               if (office)
                 await plugins.register('documents', {
                   mounted: true,
-                  capabilities: ['session.office'],
+                  capabilities: office.tools.map((tool) => tool.id),
                   destination: '本机文档',
                   active: () => Boolean(office && businessContext),
                   async probe() {
@@ -855,6 +868,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   (await chatServices?.authorizeResultTransfer(entry, payload)) ??
                   (await memory?.authorizeResultTransfer(entry, payload)) ??
                   (await office?.authorizeResultTransfer(entry, payload)) ??
+                  (await pluginRegistry?.authorizeResultTransfer(entry, payload)) ??
                   null;
                 if (!authorize) return null;
                 const domain =
@@ -883,11 +897,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               );
               await pluginRegistry!.register('meeting', {
                 mounted: true,
-                capabilities: [
-                  'session.meeting.read',
-                  'session.meeting.next',
-                  'session.meeting.update'
-                ],
+                capabilities: Object.values(meetingTools),
                 destination: '本机会议',
                 active: () => Boolean(meetings && businessContext),
                 async probe() {
@@ -978,7 +988,6 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   chat: peerChat,
                   resolve: resolveCurrent,
                   token: () => sessionToken,
-                  workspaceId: 'personal',
                   ...(connectionServices ? { connections: connectionServices } : {}),
                   ...(facilities.socket ? { sockets: facilities.socket } : {})
                 });
@@ -1056,19 +1065,20 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     '/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fdevice-link'
                 });
               for (const [name, handler] of entries) {
-                const domain = name.startsWith('account.connection.')
-                  ? 'enterprise-link'
-                  : name === 'peer.command'
-                    ? 'device-link'
-                    : name.startsWith('session.')
-                      ? 'sessions'
-                      : name.startsWith('project.')
-                        ? 'projects'
-                        : name.startsWith('meeting.')
-                          ? 'meeting'
-                          : name === 'office.read'
-                            ? 'documents'
-                            : null;
+                const domain =
+                  name.startsWith('account.connection.') || name === 'account.resources'
+                    ? 'enterprise-link'
+                    : name === 'peer.command'
+                      ? 'device-link'
+                      : name.startsWith('session.')
+                        ? 'sessions'
+                        : name.startsWith('project.')
+                          ? 'projects'
+                          : name.startsWith('meeting.')
+                            ? 'meeting'
+                            : name === 'office.read'
+                              ? 'documents'
+                              : null;
                 if (!domain) continue;
                 entries.set(name, async (raw) => {
                   // Preserve each entry's original unauthenticated response contract.
@@ -1134,25 +1144,21 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           await reconcilePeers();
         },
         async onResume(): Promise<void> {
-          // Revalidate on resume through the authority itself. A revoked or
-          // expired session reads back as no-current-owner (no fallback);
-          // an authority ERROR fails the resume redacted with the cached
-          // session revoked and the engine left suspended (recoverable) —
-          // never a successful resume on unverifiable state.
           if (sessionToken === null || !owners) return;
           try {
             const principal = await owners.resolve(sessionToken);
-            if (principal === null) sessionToken = null;
-            else {
-              peerForeground = true;
-              await reconcilePeers();
-              await deviceExecution?.resume();
-              office?.resume();
-              chatServices?.resume();
-              await todoReminders?.tick();
+            if (!principal) {
+              const renewed = await owners.renewExpiredSession(sessionToken);
+              sessionToken = renewed?.token ?? null;
+              if (!renewed) return;
             }
+            peerForeground = true;
+            await reconcilePeers();
+            await deviceExecution?.resume();
+            office?.resume();
+            chatServices?.resume();
+            await todoReminders?.tick();
           } catch {
-            sessionToken = null;
             throw new TrustedEntryFailure(
               'trusted_entry_failed',
               'the session could not be revalidated on resume'

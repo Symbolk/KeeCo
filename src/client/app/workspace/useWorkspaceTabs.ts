@@ -6,7 +6,11 @@ import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import type { FileEntry } from './FileEntries';
-import { fileEntryKey, projectFileTabKey } from '../../shared/pluginUI/fileNavigation';
+import {
+  fileEntryKey,
+  projectFileTabKey,
+  type ProjectFileRevision
+} from '../../shared/pluginUI/fileNavigation';
 import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 import { canCloseWorkspaceTab } from './workspaceTabActions';
@@ -42,7 +46,7 @@ export type SessionTab =
   | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
   | { key: string; kind: 'session-agent'; title: string; memberKey: string }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
-  | { key: string; kind: SessionTool | 'kee' | 'start'; title: string }
+  | { key: string; kind: SessionTool | 'start'; title: string }
   | {
       key: string;
       kind: 'interaction-resource';
@@ -60,10 +64,18 @@ export type SessionTab =
       projectId: string;
       path: string;
       preview?: boolean;
+      revision?: ProjectFileRevision;
     }
   | {
       key: string;
-      kind: 'git' | 'project-files' | 'project-environment';
+      kind: 'git';
+      title: string;
+      projectId: string;
+      focus?: { path: string; staged: boolean };
+    }
+  | {
+      key: string;
+      kind: 'project-files' | 'project-environment';
       title: string;
       projectId: string;
     }
@@ -429,6 +441,7 @@ export function useWorkspaceTabs(
         const relocate = (tab: SessionTab): SessionTab => {
           if (
             tab.kind !== 'project-file' ||
+            tab.revision ||
             tab.projectId !== projectId ||
             (tab.path !== source && !tab.path.startsWith(source + '/'))
           )

@@ -2,7 +2,7 @@ import type { DocumentStore } from './store.js';
 import { DocumentError, type DocumentActor } from './types.js';
 
 /**
- * Version evidence reader (P14 batch 4), ported from the legacy Go
+ * Version evidence reader, ported from the legacy Go
  * `integration/orchestration/version_events.go` DocumentVersionReader: an
  * owner-scoped, exact-version read of immutable commit evidence for consumers
  * (orchestration / collaboration) that need proof a revision existed without

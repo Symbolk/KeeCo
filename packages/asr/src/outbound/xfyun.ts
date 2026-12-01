@@ -4,7 +4,7 @@ import type { AsrEvent, AsrStreamClient } from '../types.js';
 import { AsrEventQueue, AsrProviderError } from './queue.js';
 
 /**
- * xfyun RTASR (实时语音转写) WebSocket protocol (P15 batch 4), ported from
+ * xfyun RTASR (实时语音转写) WebSocket protocol, ported from
  * the legacy Go `asr/integration/outbound/xfyun_rtasr.go`, per the public
  * RTASR docs (rtasr.xfyun.cn/v1/ws):
  *

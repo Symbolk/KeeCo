@@ -668,9 +668,16 @@ function catalogContract(
           ownedBy: null,
           contextLength: 200000,
           maxOutputTokens: 128000,
-          vision: true
+          vision: true,
+          providerCapabilities: ['image-input']
         },
-        { upstreamModelId: 'glm-5.4', ownedBy: null, contextLength: 1000000, reasoning: true }
+        {
+          upstreamModelId: 'glm-5.4',
+          ownedBy: null,
+          contextLength: 1000000,
+          reasoning: true,
+          providerCapabilities: ['reasoning']
+        }
       ]);
       h.fakeFetch.impl = (async () =>
         new Response(`{"oops":"${CANARY}"}`, { status: 503 })) as typeof fetch;
@@ -678,6 +685,59 @@ function catalogContract(
       expect(failure).toBeInstanceOf(CatalogError);
       expect(failure.code).toBe('modelhub_unavailable');
       expect(String(failure.message)).not.toContain(CANARY);
+
+      h.fakeFetch.impl = (async () => new Response('', { status: 404 })) as typeof fetch;
+      const missing = await h.service.discoverModels(ADMIN_T1, seeded.providerId).catch((e) => e);
+      expect(missing).toBeInstanceOf(CatalogError);
+      expect(missing.code).toBe('modelhub_unavailable');
+      expect(String(missing.message)).toContain('endpoint_missing');
+      expect(String(missing.message)).toContain(
+        'Check the base URL does not include extra path segments'
+      );
+    });
+
+    it('projects only provider-reported capabilities for the configured model and protocol', async () => {
+      const { providerId, modelId } = await seedPlatformModel(h.service);
+      await h.service.updateModel(ADMIN_T1, modelId, {
+        modelFeatures: ['reasoning'],
+        protocolCapabilities: { 'openai.chat': { inputModalities: ['video'] } }
+      });
+      await h.service.createGrant(ADMIN_T1, {
+        modelCatalogId: modelId,
+        scope: 'tenant',
+        subjectId: TENANT_A
+      });
+      const view = async () => (await h.service.listModelsForUser(USER_A, 'execution'))[0];
+      expect(await view()).not.toHaveProperty('providerCapabilities');
+      h.fakeFetch.impl = async () =>
+        json(200, {
+          data: [
+            {
+              id: 'gpt-pro-upstream',
+              architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+              supported_parameters: ['tools']
+            }
+          ]
+        });
+      await h.service.discoverModels(ADMIN_T1, providerId, 'openai.responses');
+      expect(await view()).not.toHaveProperty('providerCapabilities');
+      await h.service.discoverModels(ADMIN_T1, providerId, 'openai.chat');
+      expect((await view())?.providerCapabilities).toEqual([
+        'text-input',
+        'image-input',
+        'text-output',
+        'tools'
+      ]);
+      await h.service.updateModel(ADMIN_T1, modelId, { upstreamModelId: 'another-model' });
+      expect(await view()).not.toHaveProperty('providerCapabilities');
+      await h.service.updateModel(ADMIN_T1, modelId, { upstreamModelId: 'gpt-pro-upstream' });
+      await h.service.updateProvider(ADMIN_T1, providerId, { apiKey: 'replacement-key' });
+      expect(await view()).not.toHaveProperty('providerCapabilities');
+      await h.service.discoverModels(ADMIN_T1, providerId, 'openai.chat');
+      expect((await view())?.providerCapabilities).toContain('tools');
+      h.fakeFetch.impl = async () => json(200, { data: [{ id: 'gpt-pro-upstream' }] });
+      await h.service.discoverModels(ADMIN_T1, providerId, 'openai.chat');
+      expect(await view()).not.toHaveProperty('providerCapabilities');
     });
 
     it('discovers Gemini generation models with the same base and authentication as inference', async () => {
@@ -1004,6 +1064,7 @@ if (existsSync(databaseConfig)) {
             'model_routes',
             'model_grants',
             'provider_protocol_checks',
+            'provider_model_capabilities',
             'model_preferences',
             'account_model_preferences'
           ]

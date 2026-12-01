@@ -4,8 +4,19 @@ metadata:
   name: data-tools
   version: 1.0.0
   title: JSON 数据工具
-  description: 格式化 JSON，或列出对象的顶层键。
+  description: 示例插件，提供两个处理 JSON 文本的小工具。json.format 按安装时配置的缩进重新排版一段 JSON；json.keys 按字典序列出对象顶层的键名。
   purpose: content
+  i18n:
+    en:
+      title: JSON data tools
+      description: An example plugin with two small tools for JSON text. json.format re-indents JSON using the indent width set at installation; json.keys lists an object’s top-level keys in lexical order.
+  tags:
+    zh-CN:
+      - 示例
+      - JSON
+    en:
+      - Example
+      - JSON
 spec:
   patches:
     insert:

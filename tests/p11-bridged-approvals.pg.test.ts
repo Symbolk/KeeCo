@@ -1,7 +1,7 @@
 /**
  * P11 (V94 审批继续): durable bridged tool approvals on the REAL PostgreSQL
  * rows (agent_run_tool_approvals, migration 0155). WRITTEN, NOT RUN — the
- * unified verification phase (§28.10) executes these against
+ * unified verification phase executes these against
  * `.local/test-database.yaml` (skips silently without it, the repo convention
  * for *.pg.test.ts).
  *

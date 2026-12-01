@@ -46,7 +46,6 @@ import {
   type SubmissionReceipt,
   type SubmissionStatusView
 } from './admission.js';
-import { isCompanionGreetingActor } from './companion-greeting.js';
 import {
   roleAllows,
   type PrincipalType,
@@ -992,23 +991,20 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       )
         return { outcome: 'permission_denied' };
       dispatchPaused = num(locked['dispatch_paused']) === 1;
-      const visitingUser = isCompanionGreetingActor(input.actor)
-        ? (input.actor.authorityCeiling as { onBehalfOf?: { userId?: string } }).onBehalfOf?.userId
-        : undefined;
-      if (input.actor.type === 'human' || visitingUser) {
+      if (input.actor.type === 'human') {
         const member = (
           await this.database.query(
             `SELECT 1 FROM session_memberships WHERE session_id=? AND tenant_id=?
               AND principal_type='human' AND principal_id=? AND status='active'
               AND role IN ('owner','editor')`,
-            [sessionId, input.tenantId, visitingUser ?? input.actor.id]
+            [sessionId, input.tenantId, input.actor.id]
           )
         ).rows[0];
         if (!member) return { outcome: 'permission_denied' };
       }
       if (!(await this.runs.ownsExecution(input.tenantId, sessionId))) {
         const adopted =
-          (input.actor.type === 'human' || Boolean(visitingUser)) &&
+          input.actor.type === 'human' &&
           ['advance', 'queue'].includes(input.kind) &&
           (await this.runs.tryAdoptExecution?.(input.tenantId, sessionId));
         if (!adopted) return { outcome: 'execution_service_conflict' };
@@ -1169,18 +1165,6 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
       return { outcome: 'session_busy' } as const;
     }
 
-    if (
-      isCompanionGreetingActor(input.actor) &&
-      (disposition !== 'scheduled' ||
-        nextInputSeq !==
-          Number(
-            (input.actor.authorityCeiling as { greetingAfterInputSeq?: number })
-              .greetingAfterInputSeq
-          ) +
-            1)
-    )
-      return { outcome: 'session_not_writable' };
-
     const inputId = newEntityId();
     if (
       !planReviewMatches(
@@ -1298,9 +1282,9 @@ export class SqliteSessionAdmission implements SessionAdmissionStore {
                   responseMode: source.responseMode
                 }
               : {}),
-            ...(isCompanionGreetingActor(input.actor)
-              ? { origin: 'companion-greeting' }
-              : inputExcerptOf(input.content))
+            // US10: bounded display excerpt so the semantic timeline can render
+            // the human's own words without re-reading session_inputs.content.
+            ...inputExcerptOf(input.content)
           }),
           input.now.getTime()
         ]

@@ -576,7 +576,23 @@ describe('trusted chat execution slice (phase 5d full vertical)', () => {
           'SELECT binding FROM agent_runs WHERE session_id=? AND binding IS NOT NULL',
           [sessionId]
         ).rows[0];
-        const acceptedPrincipal = JSON.parse(String(sealed?.['binding'])).principal;
+        const acceptedBinding = JSON.parse(String(sealed?.['binding']));
+        const boundTools: string[] = acceptedBinding.tools.map(
+          (tool: { capability: string }) => tool.capability
+        );
+        expect(boundTools).toEqual(
+          expect.arrayContaining([
+            'meeting.transcript.read',
+            'meeting.transcript.wait',
+            'meeting.notes.update'
+          ])
+        );
+        expect(
+          boundTools.filter((id) =>
+            /^session[._](?:office|meeting|model|continuation)(?:[._]|$)/.test(id)
+          )
+        ).toEqual([]);
+        const acceptedPrincipal = acceptedBinding.principal;
         expect(acceptedPrincipal).toMatchObject({
           source: 'trusted-local',
           localOwnerAuthentication: {
@@ -1634,14 +1650,14 @@ it('captures the native detail event watermark before execution facts and clears
 }, 60_000);
 
 it.each(['approved', 'rejected'] as const)(
-  'uses shared SQLite allow/deny settings and always-ask task policy and resumes one exact tool approval after native restart (%s)',
+  'retires native allow and deny settings and resumes one exact always-ask approval after restart (%s)',
   async (decision) => {
     await withFile(async (path) => {
       let engine = await freshChatHost(path, Date.now());
       try {
         await ok(engine.host, 'owner.bootstrap', null);
         await configureModel(engine.host);
-        const snapshot = await ok(engine.host, 'capability.authorizations.list', {});
+        const snapshot = await ok(engine.host, 'permission.activity.list', {});
         const capability = (snapshot['capabilities'] as Record<string, unknown>[]).find(
           (row) => row['id'] === 'memory.read'
         )!;
@@ -1653,10 +1669,10 @@ it.each(['approved', 'rejected'] as const)(
         };
         expect(
           await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'allow' })
-        ).toMatchObject({ changes: [{ mode: 'allow', revision: 1 }] });
+        ).toMatchObject({ ok: false, status: 410, code: 'capability_settings_retired' });
         expect(
           await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'deny' })
-        ).toMatchObject({ ok: false, status: 409 });
+        ).toMatchObject({ ok: false, status: 410, code: 'capability_settings_retired' });
         engine.http.enqueue({
           kind: 'sse',
           mode: 'auto',
@@ -1747,12 +1763,12 @@ it.each(['approved', 'rejected'] as const)(
           chunks: [deltaChunk('The memory operation decision was consumed.'), finishChunk()]
         });
         await ok(engine.host, 'owner.bootstrap', null);
-        const restored = await ok(engine.host, 'capability.authorizations.list', {});
+        const restored = await ok(engine.host, 'permission.activity.list', {});
         expect(
           (restored['capabilities'] as Record<string, unknown>[]).find(
             (row) => row['id'] === 'memory.read'
           )
-        ).toMatchObject({ mode: 'allow', settingsRevision: 1 });
+        ).toMatchObject({ mode: 'unset', settingsRevision: 0, canAuthorize: false });
         expect(
           await ok(engine.host, 'run.approval.decide', {
             runId,
@@ -1787,8 +1803,8 @@ it.each(['approved', 'rejected'] as const)(
           )
         ).toMatchObject({ status: decision });
         expect(
-          await ok(engine.host, 'capability.mode.set', { ...setting, revision: 1, mode: 'deny' })
-        ).toMatchObject({ changes: [{ mode: 'deny', revision: 2 }] });
+          await ok(engine.host, 'capability.mode.set', { ...setting, mode: 'deny' })
+        ).toMatchObject({ ok: false, status: 410, code: 'capability_settings_retired' });
       } finally {
         await engine.close();
       }

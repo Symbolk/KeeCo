@@ -334,7 +334,9 @@ export function LoginPage({
 
   if (localHost)
     return (
-      <div className="tm-login-shell">
+      <div
+        className={`tm-local-session-recovery${variant === 'page' ? ' tm-local-session-recovery--page' : ''}`}
+      >
         <section aria-label={interfaceCopy('恢复本机会话')}>
           <h1>{interfaceCopy('本机会话已结束')}</h1>
           {error && (
@@ -350,8 +352,8 @@ export function LoginPage({
               try {
                 await authApi.localHost();
                 window.location.assign('/');
-              } catch {
-                setError('本机服务暂不可用，请重新打开 KeeCo 后重试。');
+              } catch (err) {
+                fail(err, interfaceCopy('本机服务暂不可用，请重新打开 KeeCo 后重试。'));
                 setSubmitting(false);
               }
             }}

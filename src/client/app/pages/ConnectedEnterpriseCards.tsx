@@ -1,4 +1,4 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -16,10 +16,19 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Alert, Button, UnifiedSearchInput } from '@keeco/components/basic';
-import { apiRequest } from '@keeco/shared/api/client';
+import {
+  enterpriseCapabilityKinds,
+  type AccountResourceCatalog,
+  type AccountResourceCatalogEntry,
+  type EnterpriseCapabilityKind
+} from '@keeco/contracts';
 import { CapabilityEmpty, CapabilityStatus } from '../plugins/capabilities/CapabilityDirectory';
-import type { AccountConnectionView } from '../../shared/hooks/useAccountConnection';
-import type { Catalog, Resource } from './ConnectedResources';
+import {
+  accountResourceCatalogOptions,
+  accountResourceDisplay,
+  isResourceConnectionAvailable,
+  type ResourceConnection
+} from './accountResourceCatalog';
 import './ConnectedEnterpriseCards.css';
 
 /** Known grant lists. Models and agents are always offered; any other array on
@@ -32,8 +41,10 @@ const RESOURCE_KINDS: { key: string; label: string; Icon: LucideIcon }[] = [
   { key: 'workflows', label: '工作流', Icon: Workflow }
 ];
 
-function resourceGroups(resources: Catalog | undefined, enterpriseId?: string) {
-  const record = (resources ?? {}) as Record<string, Resource[] | undefined>;
+function resourceGroups(resources: AccountResourceCatalog | undefined, enterpriseId?: string) {
+  const record = Object.fromEntries(
+    Object.entries(resources ?? {}).filter(([, items]) => Array.isArray(items))
+  ) as Record<string, AccountResourceCatalogEntry[]>;
   const known = new Set(RESOURCE_KINDS.map((kind) => kind.key));
   const keys = [
     ...RESOURCE_KINDS.map((kind) => kind.key),
@@ -54,32 +65,55 @@ function resourceGroups(resources: Catalog | undefined, enterpriseId?: string) {
     });
 }
 
+export function EnterpriseUsageLinks({ baseUrl, name }: { baseUrl: string; name: string }) {
+  const serviceUrl = baseUrl.replace(/\/+$/, '');
+  return (
+    <>
+      <Button
+        size="small"
+        variant="outlined"
+        href={serviceUrl + '/profile/token'}
+        target="_blank"
+        rel="noopener noreferrer"
+        icon={<LineChart size={15} />}
+        aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', { v0: name })}
+      >
+        {interfaceCopy('Token 用量')}
+        <ExternalLink size={12} aria-hidden />
+      </Button>
+      <Button
+        size="small"
+        variant="outlined"
+        href={serviceUrl + '/profile/billing'}
+        target="_blank"
+        rel="noopener noreferrer"
+        icon={<ReceiptText size={15} />}
+        aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', { v0: name })}
+      >
+        {interfaceCopy('费用账单')}
+        <ExternalLink size={12} aria-hidden />
+      </Button>
+    </>
+  );
+}
+
 /** Enterprise resources are a read-only projection of this service's grants. */
 export function ConnectedEnterpriseCards({
   connection,
   headerChrome = true
 }: {
-  connection: AccountConnectionView['connections'][number];
+  connection: ResourceConnection;
   /** The connection header already shows the service address and billing links. */
   headerChrome?: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
+  const language = useInterfaceLanguage();
   const [selected, setSelected] = useState<string>();
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('models');
-  const connected = connection.state === 'connected' && connection.availability === 'available';
+  const connected = isResourceConnectionAvailable(connection);
   const catalog = useQuery({
-    queryKey: ['account-resources', connection.id],
-    queryFn: () =>
-      apiRequest<Catalog>('/api/v1/account/resources/catalog', {
-        method: 'POST',
-        body: { connectionId: connection.id, input: {} },
-        tolerate401: true
-      }),
-    enabled: connected,
-    retry: false,
-    staleTime: 60_000
+    ...accountResourceCatalogOptions(connection),
+    enabled: connected
   });
   const enterprises = connection.enterprises ?? [];
   const enterprise = enterprises.find((item) => item.id === selected) ?? enterprises[0];
@@ -87,13 +121,22 @@ export function ConnectedEnterpriseCards({
   const resources = connected && !catalog.isError ? catalog.data : undefined;
   const groups = resourceGroups(resources, enterprise?.id);
   const active = groups.find((group) => group.key === kind) ?? groups[0];
-  const items = (active?.items ?? []).filter((item) =>
-    [item.name, item.providerName, item.description]
-      .join(' ')
-      .toLowerCase()
-      .includes(search.trim().toLowerCase())
-  );
-  const serviceUrl = connection.baseUrl.replace(/\/+$/, '');
+  const access = (key: string) =>
+    enterpriseCapabilityKinds.some((kind) => kind === key)
+      ? resources?.enterpriseCatalog?.[key as EnterpriseCapabilityKind]
+      : undefined;
+  const catalogUnavailable = (key: string) =>
+    Boolean(enterprise && access(key)?.unavailable?.includes(enterprise.id));
+  const catalogDenied = (key: string) =>
+    Boolean(enterprise && access(key)?.denied?.includes(enterprise.id));
+  const items = (active?.items ?? [])
+    .map((item) => accountResourceDisplay(item, language))
+    .filter((item) =>
+      [item.name, item.providerName, item.description]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase())
+    );
   return (
     <div className="connected-enterprise-directory cap-page">
       {headerChrome && (
@@ -112,8 +155,8 @@ export function ConnectedEnterpriseCards({
       {!enterprise ? (
         <CapabilityEmpty title={interfaceCopy('暂无连接的企业')}>
           {connected
-            ? interfaceCopy('账号已连接，暂无企业成员关系。个人使用不受影响。')
-            : interfaceCopy('连接恢复后可重新核验企业资源。')}
+            ? interfaceCopy('此账号尚未加入企业。')
+            : interfaceCopy('连接恢复后可查看企业资源。')}
         </CapabilityEmpty>
       ) : (
         <div className="enterprise-resource-board">
@@ -131,6 +174,7 @@ export function ConnectedEnterpriseCards({
                   <Button
                     htmlType="button"
                     key={item.id}
+                    variant="outlined"
                     aria-pressed={enterprise.id === item.id}
                     onClick={() => {
                       setSelected(item.id);
@@ -161,7 +205,11 @@ export function ConnectedEnterpriseCards({
                     >
                       <Icon size={16} aria-hidden />
                       {interfaceCopy(group.label)}
-                      <small>{resources ? group.items.length : '—'}</small>
+                      <small>
+                        {resources && !catalogUnavailable(group.key) && !catalogDenied(group.key)
+                          ? group.items.length
+                          : '—'}
+                      </small>
                     </Button>
                   );
                 })}
@@ -177,36 +225,7 @@ export function ConnectedEnterpriseCards({
               </div>
               <div className="enterprise-service-actions">
                 {headerChrome && connected && (
-                  <>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      href={`${serviceUrl}/profile/token`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      icon={<LineChart size={15} />}
-                      aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', {
-                        v0: enterprise.name
-                      })}
-                    >
-                      {interfaceCopy('Token 用量')}
-                      <ExternalLink size={12} aria-hidden />
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      href={`${serviceUrl}/profile/billing`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      icon={<ReceiptText size={15} />}
-                      aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', {
-                        v0: enterprise.name
-                      })}
-                    >
-                      {interfaceCopy('费用账单')}
-                      <ExternalLink size={12} aria-hidden />
-                    </Button>
-                  </>
+                  <EnterpriseUsageLinks baseUrl={connection.baseUrl} name={enterprise.name} />
                 )}
                 <Button
                   size="small"
@@ -220,21 +239,27 @@ export function ConnectedEnterpriseCards({
               </div>
             </div>
             {!connected ? (
-              <Alert type="warning" title={interfaceCopy('连接恢复后才能核验和使用企业资源')} />
-            ) : catalog.isError ? (
+              <Alert type="warning" title={interfaceCopy('连接恢复后可查看企业资源。')} />
+            ) : catalog.isError || (active && catalogUnavailable(active.key)) ? (
               <Alert
                 type="warning"
                 title={interfaceCopy('授权资源暂时无法读取')}
                 action={
-                  <Button type="text" onClick={() => void catalog.refetch()}>
-                    {interfaceCopy('重新读取')}
+                  <Button variant="outlined" onClick={() => void catalog.refetch()}>
+                    {interfaceCopy('重试')}
                   </Button>
                 }
               />
             ) : !resources ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('正在读取授权资源…')}
-              </StatusNotice>
+              <ContentState busy title={interfaceCopy('正在读取授权资源…')} />
+            ) : active && catalogDenied(active.key) ? (
+              <ContentState
+                tone="warning"
+                title={interfaceCopy('当前账号缺少企业{{v0}}的查看权限', {
+                  v0: interfaceCopy(active.label)
+                })}
+                description={interfaceCopy('请联系企业管理员确认当前账号的访问权限。')}
+              />
             ) : items.length ? (
               <ul className="enterprise-resource-list">
                 {items.map((item) => {

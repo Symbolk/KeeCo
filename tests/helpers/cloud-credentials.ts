@@ -13,6 +13,7 @@ export async function cloudCredentialWorld(
     executionAuthority?: string;
     artifacts?: false;
     modelProviderFetch?: typeof fetch;
+    pluginCommunity?: NonNullable<ReturnType<typeof configSchema.parse>['pluginCommunity']>;
     appStoreScanner?: { toolDirectory: string; tempDirectory: string };
   } = {}
 ) {
@@ -56,6 +57,7 @@ export async function cloudCredentialWorld(
     await migrate(pool, resolve('migrations'), schema);
     const config = configSchema.parse({
       database,
+      ...(options.pluginCommunity ? { pluginCommunity: options.pluginCommunity } : {}),
       ...(options.executionAuthority ? { runtime: { authority: options.executionAuthority } } : {}),
       ...(options.appStoreScanner ? { appStoreScanner: options.appStoreScanner } : {}),
       ...(options.artifacts === false ? {} : { artifacts: { directory: root } }),

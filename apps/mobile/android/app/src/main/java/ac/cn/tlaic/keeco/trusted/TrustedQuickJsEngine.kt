@@ -1,5 +1,6 @@
 package ac.cn.tlaic.keeco.trusted
 
+import android.util.Base64
 import androidx.annotation.VisibleForTesting
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
@@ -732,39 +733,25 @@ class TrustedQuickJsEngine private constructor(
         }
     }
 
-    /**
-     * `{"__blob__":[...]}` markers become real ByteArray for binding. Every
-     * element must be an integer byte in 0..255 and the map must carry the
-     * marker key EXACTLY — anything else is refused, never coerced (a
-     * silent `?: 0` would corrupt stored blobs).
-     */
-    private fun unwrapParams(params: List<Any?>): List<Any?> =
-        params.map { value ->
-            if (value is Map<*, *> && value.size == 1 && value.containsKey("__blob__")) {
-                val bytes = value["__blob__"] as? List<*>
-                    ?: throw KeecoSqliteBinding.BindingFailure(
-                        "sqlite_param_invalid", "blob marker must carry a byte array"
-                    )
-                ByteArray(bytes.size) { index ->
-                    val byte = bytes[index] as? Long
-                        ?: throw KeecoSqliteBinding.BindingFailure(
-                            "sqlite_param_invalid", "blob marker byte is not an integer"
-                        )
-                    if (byte < 0 || byte > 255) {
-                        throw KeecoSqliteBinding.BindingFailure(
-                            "sqlite_param_invalid", "blob marker byte is out of range"
-                        )
-                    }
-                    byte.toByte()
-                }
-            } else {
-                value
+    /** SQLite blobs are one scalar on the private wire, including empty blobs. */
+    private fun unwrapParams(params: List<Any?>): List<Any?> = params.map { value ->
+        if (value is Map<*, *> && value.size == 1 && value.containsKey("__blob__")) {
+            val encoded = value["__blob__"] as? String
+                ?: throw KeecoSqliteBinding.BindingFailure("sqlite_param_invalid", "expected a base64 blob")
+            val bytes = try {
+                Base64.decode(encoded, Base64.NO_WRAP)
+            } catch (_: IllegalArgumentException) {
+                throw KeecoSqliteBinding.BindingFailure("sqlite_param_invalid", "invalid base64 blob")
             }
-        }
+            if (Base64.encodeToString(bytes, Base64.NO_WRAP) != encoded) {
+                throw KeecoSqliteBinding.BindingFailure("sqlite_param_invalid", "noncanonical base64 blob")
+            }
+            bytes
+        } else value
+    }
 
-    /** Row values: ByteArray becomes a `__blob__` marker for the JSON wire. */
     private fun wireValue(value: Any?): Any? = when (value) {
-        is ByteArray -> mapOf("__blob__" to value.map { it.toInt() and 0xFF })
+        is ByteArray -> mapOf("__blob__" to Base64.encodeToString(value, Base64.NO_WRAP))
         else -> value
     }
 

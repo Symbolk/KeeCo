@@ -2,6 +2,7 @@ import { App, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Link, MemoryRouter, useLocation } from 'react-router-dom';
+import { lazy, type ReactNode } from 'react';
 import { buildCenterNavigation, buildTenantNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminPageTabs } from './AdminPageTabs';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
@@ -17,11 +18,6 @@ vi.mock('@keeco/shared/branding', () => ({
   }),
   resolveBrandingAsset: (_profile: unknown, key: string) =>
     key === 'logo_mark' ? '/mark.svg' : '/logo.svg'
-}));
-
-vi.mock('@keeco/components/basic', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/components/basic')>()),
-  PageErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
 
 describe('AdminConsoleLayout', () => {
@@ -44,6 +40,13 @@ describe('AdminConsoleLayout', () => {
   afterEach(cleanup);
 
   it('keeps the header, navigation and tab strip outside the route page', async () => {
+    let finish!: () => void;
+    const Page = lazy(
+      () =>
+        new Promise<{ default: () => ReactNode }>((resolve) => {
+          finish = () => resolve({ default: () => <div>content</div> });
+        })
+    );
     render(
       <ConfigProvider>
         <App>
@@ -60,7 +63,7 @@ describe('AdminConsoleLayout', () => {
                 onLogout: () => undefined
               }}
             >
-              <div>content</div>
+              <Page />
             </AdminConsoleLayout>
           </MemoryRouter>
         </App>
@@ -68,7 +71,11 @@ describe('AdminConsoleLayout', () => {
     );
 
     const main = screen.getByRole('main', { name: '企业' });
-    expect(main.textContent).toContain('content');
+    expect(within(main).getByRole('status', { name: '加载中' })).toBeTruthy();
+    const tabList = screen.getByRole('tablist');
+    finish();
+    expect(await within(main).findByText('content')).toBeTruthy();
+    expect(screen.getByRole('tablist')).toBe(tabList);
     expect(main.contains(screen.getByRole('banner'))).toBe(false);
     expect(main.contains(screen.getByRole('navigation', { name: '平台控制台导航' }))).toBe(false);
     expect(main.contains(screen.getByRole('tablist'))).toBe(false);
@@ -337,7 +344,8 @@ function EnterpriseConsoleJourney() {
 
 function TabJourney() {
   const { pathname } = useLocation();
-  const activeKey = pathname === '/platform' ? 'overview' : pathname.split('/').at(-1)!;
+  const page = pathname.split('/')[2];
+  const activeKey = page === 'models' || page === 'users' ? page : 'overview';
   return (
     <>
       <AdminPageTabs
@@ -353,6 +361,9 @@ function TabJourney() {
       />
       <Link to="/platform/models?search=keeco">打开模型</Link>
       <Link to="/platform/users">打开成员</Link>
+      <Link to="/center/models/?search=latest">通过别名打开模型</Link>
+      <Link to="/center">通过别名打开首页</Link>
+      <Link to="/center/unlisted">打开没有菜单项的页面</Link>
       <output data-testid="current-path">
         {useLocation().pathname}
         {useLocation().search}
@@ -363,6 +374,22 @@ function TabJourney() {
 
 describe('management page close operations', () => {
   afterEach(cleanup);
+  it('reuses the same page and pinned home tab across console aliases', () => {
+    render(
+      <MemoryRouter initialEntries={['/platform']}>
+        <TabJourney />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('link', { name: '打开模型' }));
+    fireEvent.click(screen.getByRole('link', { name: '通过别名打开模型' }));
+    expect(screen.getByRole('tab', { name: '模型' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('link', { name: '通过别名打开首页' }));
+    expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('link', { name: '打开没有菜单项的页面' }));
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('tab', { name: '模型' }));
+    expect(screen.getByTestId('current-path').textContent).toBe('/center/models/?search=latest');
+  });
   it('closes a range, restores the stored query, and keeps home after closing all', async () => {
     render(
       <MemoryRouter initialEntries={['/platform']}>

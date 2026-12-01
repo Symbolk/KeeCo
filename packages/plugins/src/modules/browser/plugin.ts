@@ -1,5 +1,5 @@
 /**
- * Browser-use plugin definition (WP05) — the capability bundle the
+ * Browser-use plugin definition — the capability bundle the
  * composition root (apps/api runtime / worker profile) mounts. It now lives
  * in the browser builtin module: the module owns the bundle assembly and the
  * Cordis lifecycle (`cordis.ts`), while the service, provider registry,
@@ -32,6 +32,7 @@ import { BROWSER_TOOL_WHITELIST, createBrowserUseToolAccess } from './tools.js';
 export const BROWSER_USE_PLUGIN_ID = 'browser-use';
 
 export interface BrowserUsePluginDeps {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   readonly store: InteractionStore;
   readonly authoritySource: ConstructorParameters<typeof InteractionAuthority>[0]['source'];
   readonly launchRoot: string;
@@ -45,7 +46,7 @@ export interface BrowserUsePluginDeps {
     readonly closeTimeoutMs?: number;
   };
   /**
-   * Host-registered CDP attach endpoints (§10.3, WP09). Empty/omitted = the
+   * Host-registered CDP attach endpoints. Empty/omitted = the
    * attach path stays off (every attachRef refuses as unregistered).
    */
   readonly attachEndpoints?: ReadonlyArray<{ ref: string; url: string }>;
@@ -82,7 +83,10 @@ export interface BrowserUsePlugin {
    */
   readonly provider: BrowserDriverProvider &
     ScreencastCapableProvider &
-    Pick<import('@keeco/browser-use-playwright').PlaywrightProvider, 'borrowApplicationPage'>;
+    Pick<
+      import('@keeco/browser-use-playwright').PlaywrightProvider,
+      'borrowApplicationPage' | 'nativePresentation' | 'inhibitNative'
+    >;
   /**
    * The routing seam over the local driver (WP11 remote-provider slice):
    * remote-node providers register here under their pairing aliases as their
@@ -125,6 +129,7 @@ export async function defineBrowserUsePlugin(
 ): Promise<BrowserUsePlugin> {
   const { PlaywrightProvider } = await import('@keeco/browser-use-playwright');
   const provider = new PlaywrightProvider({
+    ...(deps.nativeBrowser ? { nativeBrowser: deps.nativeBrowser } : {}),
     launch: {
       rootDir: deps.launchRoot,
       ...(deps.launch?.headless === undefined ? {} : { headless: deps.launch.headless }),

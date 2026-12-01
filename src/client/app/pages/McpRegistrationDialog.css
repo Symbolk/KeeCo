@@ -7,47 +7,13 @@
 .mcp-registration-form {
   gap: var(--keeco-space-5);
 }
-.mcp-transport-field {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.mcp-transport-field legend {
-  margin: 0 0 var(--keeco-space-2);
-  padding: 0;
-}
-.mcp-registration-form > label,
-.mcp-transport-field legend {
+.mcp-registration-form > label {
   font-weight: var(--keeco-weight-medium);
-}
-.mcp-transport-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: var(--keeco-space-2);
-}
-.mcp-transport-choices .keeco-choice-input-compact {
-  border: 1px solid var(--keeco-color-border);
-  padding: var(--keeco-space-3);
-  border-radius: var(--keeco-radius-md);
-}
-.mcp-transport-choices label:has(input:checked) {
-  border-color: var(--keeco-color-primary);
-}
-.mcp-transport-choices label span:has(> svg) {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
 }
 .mcp-registration-form p {
   margin: 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-label);
-}
-.mcp-registration-form p[role='status'] {
-  padding: var(--keeco-space-3);
-  border-radius: var(--keeco-radius-md);
-  background: var(--keeco-color-bg-fill);
 }
 .mcp-registration-actions {
   display: flex;

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { DocumentCellInput } from '@keeco/components/basic';
 import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -18,6 +19,8 @@ import {
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
+import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
@@ -54,12 +57,14 @@ import {
   FileText,
   Italic,
   List,
+  ListTree,
   Bookmark,
   MessageSquarePlus,
   Link2,
   Omega,
   Plus,
   Minus,
+  Hash,
   Sparkles,
   Table2,
   Grid2X2,
@@ -87,7 +92,8 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties
+  type CSSProperties,
+  type ReactNode
 } from 'react';
 import { createPortal } from 'react-dom';
 import { z } from 'zod';
@@ -145,6 +151,7 @@ import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
+import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -210,6 +217,12 @@ const sheetReadingSchema = z.object({
   zoom: z.number().min(25).max(400).optional(),
   // Gridlines are a reading preference; hiding them must not touch the file.
   gridlines: z.boolean().optional(),
+  // Dark sheet chrome is a reading preference; explicit cell fills keep their
+  // own colours, so the saved workbook is never recoloured.
+  dark: z.boolean().optional(),
+  // Smart invert flips only the *rendered* cell fill and ink so a light cell
+  // stays readable on dark chrome; the file keeps its own colours.
+  invert: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -217,6 +230,12 @@ const sheetReadingSchema = z.object({
 const emptySheetReading: z.infer<typeof sheetReadingSchema> = { sheetId: '', sheets: {} };
 const wordReadingSchema = z.object({
   blockId: z.string().max(256),
+  // Page layout is a reading preference; the saved file keeps its own sections.
+  layout: z.enum(['pages', 'continuous', 'web']).optional(),
+  // Hiding comment marks is a reading preference; the annotations stay saved.
+  comments: z.boolean().optional(),
+  // The ruler is a reading aid; showing it never changes the saved page setup.
+  ruler: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -309,8 +328,17 @@ export function OfficeTextEditor({
   onReferenceSelections,
   focusRequest,
   statusActionsContainer,
-  fitWidth = false
-}: Props & { fitWidth?: boolean; statusActionsContainer?: HTMLElement | null }) {
+  fitWidth = false,
+  zoom,
+  onZoom,
+  onFitWidth
+}: Props & {
+  fitWidth?: boolean;
+  statusActionsContainer?: HTMLElement | null;
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  onFitWidth?: () => void;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [reading, setReading] = useOfficeViewState(
@@ -328,7 +356,9 @@ export function OfficeTextEditor({
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -478,6 +508,31 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const commentsVisible = reading.comments !== false;
+  const toggleComments = () =>
+    setReading((current) => ({ ...current, comments: current.comments === false }));
+  const rulerVisible = reading.ruler === true;
+  const toggleRuler = () =>
+    setReading((current) => ({ ...current, ruler: current.ruler !== true }));
+  // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
+  // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
+  const wordLayout = reading.layout ?? 'pages';
+  // The page canvas itself goes fullscreen so the editing surface, not the whole
+  // app, fills the screen. `fullscreenchange` is the authority: the user can leave
+  // with Esc without touching our menu.
+  const [wordFullscreen, setWordFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const toggleWordFullscreen = () => {
+    const target = wordPages.current;
+    if (!target || typeof target.requestFullscreen !== 'function') return;
+    if (document.fullscreenElement === target) void document.exitFullscreen();
+    else void target.requestFullscreen().catch(() => {});
+  };
   const [fittedZoom, setFittedZoom] = useState(1);
   const pageWidthPt = session.document?.result?.inspect?.pageLayout?.widthPt ?? 595.3;
   useLayoutEffect(() => {
@@ -990,6 +1045,31 @@ export function OfficeTextEditor({
     if (pageBreakUnavailable || !selectedBlock) return;
     splitAtSelection(selectedBlock, textRange, selectedText, true);
   };
+  // A section break ends the section after the caret's paragraph; the next
+  // paragraph starts the new one. A section break is a paragraph-level property,
+  // so it cannot fall mid-paragraph — unlike a page break it needs no caret
+  // offset, only the paragraph's current text as a precondition.
+  const sectionBreakUnavailable = pageBreakUnavailable;
+  const insertSectionBreak = (breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage') => {
+    if (sectionBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertSectionBreak',
+            blockId: selectedBlock.blockId,
+            expectedText: selectedText,
+            breakType
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A divider is an empty paragraph with a bottom border, inserted after the
   // current paragraph so it reads as a horizontal line under that text.
   const insertDivider = () => {
@@ -1016,6 +1096,21 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A column break starts the next text column; it only shows in a multi-column
+  // section. The engine inserts it as its own paragraph, so text stays editable.
+  const insertColumnBreak = () => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [{ type: 'insertColumnBreak', afterBlockId: selectedBlock.blockId }]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A table of contents bookmarks every heading and appends one hyperlinked
   // entry per heading. It is a whole-document command, so it needs no selection;
   // it is disabled only while locked or without headings.
@@ -1031,7 +1126,48 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  const tocUnavailable = formatLocked || locked || !active || !session.document || !hasHeadings;
+  // An existing TOC is a run of at least two consecutive paragraphs that are
+  // only internal hyperlinks — the same shape the engine writes and detects.
+  const hasTableOfContents = (() => {
+    let run = 0;
+    for (const block of blocks) {
+      const entry =
+        block.type === 'paragraph' &&
+        !block.table &&
+        block.outlineLevel === undefined &&
+        !/^Heading[1-6]$/i.test(block.style ?? '') &&
+        Boolean(block.runs?.length) &&
+        block.runs!.every((part) => part.link?.startsWith('#'));
+      run = entry ? run + 1 : 0;
+      if (run >= 2) return true;
+    }
+    return false;
+  })();
+  const updateTocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasTableOfContents;
+  const updateToc = () => {
+    if (updateTocUnavailable) return;
+    cancelPainter();
+    void session.run('transact', { commands: [{ type: 'updateTableOfContents' }] });
+  };
+  const updateTocTool = (
+    <TextButton
+      type="text"
+      disabled={updateTocUnavailable}
+      title={
+        updateTocUnavailable
+          ? interfaceCopy('文档中没有可更新的目录')
+          : interfaceCopy('按当前标题重建目录条目，并保持目录位置')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={updateToc}
+    >
+      <ListTree size={15} aria-hidden />
+      {interfaceCopy('更新目录')}
+    </TextButton>
+  );
+  const tocUnavailable =
+    formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
     if (tocUnavailable) return;
     cancelPainter();
@@ -1049,6 +1185,29 @@ export function OfficeTextEditor({
             type: 'insertTableOfContents',
             ...(leadingCover ? { afterBlockId: first.blockId } : { position: 'start' })
           }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A page number is a whole-section command, so it needs no selection; it is
+  // disabled only while locked or without a document.
+  const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
+  const pageNumberStories = session.document?.result?.inspect?.pageStories?.at(-1);
+  const hasPageNumber = (target: 'header' | 'footer') =>
+    pageNumberStories?.[target]?.some((paragraph) =>
+      paragraph.runs.some((run) => 'field' in run)
+    ) ?? false;
+  const togglePageNumber = (target: 'header' | 'footer') => {
+    if (pageNumberUnavailable) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          { type: hasPageNumber(target) ? 'removePageNumber' : 'insertPageNumber', target }
         ]
       })
       .then((saved) => {
@@ -1586,7 +1745,7 @@ export function OfficeTextEditor({
     const text = wordDraftText(block, session.values);
     const draftBlock = wordDraftBlock(block, structuralDraft.staged);
     const style: WordFormat = draftBlock.format ?? {};
-    const noteTargets = (annotations ?? [])
+    const noteTargets = (commentsVisible ? (annotations ?? []) : [])
       .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
       .filter(
         (note, index, notes) =>
@@ -1749,7 +1908,9 @@ export function OfficeTextEditor({
           }}
           className={`office-word-paragraph is-${String(style.style || block.style || 'normal')
             .toLowerCase()
-            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}`}
+            .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}${
+            block.columnBreak ? ' is-column-break' : ''
+          }`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
             borderBottom:
@@ -2490,7 +2651,9 @@ export function OfficeTextEditor({
       disabled={tocUnavailable}
       title={
         tocUnavailable
-          ? interfaceCopy('将段落设为标题样式后即可插入目录')
+          ? hasTableOfContents
+            ? interfaceCopy('文档已有目录，请使用「更新目录」')
+            : interfaceCopy('将段落设为标题样式后即可插入目录')
           : interfaceCopy('为标题生成可点击跳转的文档目录')
       }
       onMouseDown={(event) => event.preventDefault()}
@@ -2500,6 +2663,119 @@ export function OfficeTextEditor({
       {interfaceCopy('文档目录')}
     </TextButton>
   );
+  const pageNumberTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : hasPageNumber('footer')
+            ? interfaceCopy('取消页脚自动页码')
+            : interfaceCopy('在页脚居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => togglePageNumber('footer')}
+    >
+      <Hash size={15} aria-hidden />
+      {hasPageNumber('footer') ? interfaceCopy('取消页脚') : interfaceCopy('设置页脚')}
+    </TextButton>
+  );
+  const pageNumberHeaderTool = (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可插入页码')
+          : hasPageNumber('header')
+            ? interfaceCopy('取消页眉自动页码')
+            : interfaceCopy('在页眉居中插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => togglePageNumber('header')}
+    >
+      <Hash size={15} aria-hidden />
+      {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
+    </TextButton>
+  );
+  const storyTool = (target: 'header' | 'footer') => (
+    <TextButton
+      type="text"
+      disabled={pageNumberUnavailable}
+      title={
+        pageNumberUnavailable
+          ? interfaceCopy('文档就绪后可编辑{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+          : interfaceCopy('追加一行文字到默认{{v0}}', {
+              v0: target === 'header' ? interfaceCopy('页眉') : interfaceCopy('页脚')
+            })
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => {
+        if (!pageNumberUnavailable) setStoryDialog(target);
+      }}
+    >
+      {target === 'header' ? interfaceCopy('插入页眉') : interfaceCopy('插入页脚')}
+    </TextButton>
+  );
+  const headerTool = storyTool('header');
+  const footerTool = storyTool('footer');
+  const columnBreakTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertColumnBreak}
+    >
+      {interfaceCopy('分栏符')}
+    </TextButton>
+  );
+  const sectionBreakTool: Partial<
+    Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>
+  > = {
+    nextPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('nextPage')}
+      >
+        {interfaceCopy('下一页分节符')}
+      </TextButton>
+    ),
+    continuous: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('continuous')}
+      >
+        {interfaceCopy('连续分节符')}
+      </TextButton>
+    ),
+    evenPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('evenPage')}
+      >
+        {interfaceCopy('偶数页分节符')}
+      </TextButton>
+    ),
+    oddPage: (
+      <TextButton
+        type="text"
+        disabled={sectionBreakUnavailable}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => insertSectionBreak('oddPage')}
+      >
+        {interfaceCopy('奇数页分节符')}
+      </TextButton>
+    )
+  };
   const insertTools = (
     <OfficeWordInsertPanel
       items={wordInsertItems({
@@ -2559,8 +2835,14 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         ),
+        columnBreakTool,
+        sectionBreakTool,
         dividerTool,
-        tocTool
+        tocTool,
+        pageNumberTool,
+        pageNumberHeaderTool,
+        headerTool,
+        footerTool
       })}
     />
   );
@@ -2719,7 +3001,7 @@ export function OfficeTextEditor({
         locked={locked}
         dirty={session.dirty}
         commentRequest={commentRequest}
-        annotations={annotations}
+        annotations={commentsVisible ? annotations : []}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
         selectionForTarget={selectionForTarget}
@@ -2733,6 +3015,23 @@ export function OfficeTextEditor({
       <OfficeWordTools
         dividerTool={dividerTool}
         tocTool={tocTool}
+        updateTocTool={updateTocTool}
+        pageNumberTool={pageNumberTool}
+        pageNumberHeaderTool={pageNumberHeaderTool}
+        headerTool={headerTool}
+        footerTool={footerTool}
+        zoom={zoom}
+        onZoom={onZoom}
+        fitWidth={fitWidth}
+        onFitWidth={onFitWidth}
+        fullscreen={wordFullscreen}
+        onToggleFullscreen={toggleWordFullscreen}
+        viewLayout={wordLayout}
+        onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
+        comments={commentsVisible}
+        onToggleComments={toggleComments}
+        ruler={rulerVisible}
+        onToggleRuler={toggleRuler}
         pageBreakTool={
           <TextButton
             type="text"
@@ -2749,6 +3048,8 @@ export function OfficeTextEditor({
             {interfaceCopy('分页符')}
           </TextButton>
         }
+        columnBreakTool={columnBreakTool}
+        sectionBreakTool={sectionBreakTool}
         linkTools={
           <TextButton
             type="text"
@@ -3035,7 +3336,7 @@ export function OfficeTextEditor({
       >
         <div
           ref={wordPages}
-          className="office-word-pages"
+          className={`office-word-pages is-${wordLayout}`}
           onClick={(event) => {
             // A click on an internal #bookmark link jumps to the heading that
             // carries that bookmark, then focuses it for continued editing.
@@ -3067,21 +3368,40 @@ export function OfficeTextEditor({
           }}
           style={fitWidth ? ({ '--office-document-zoom': fittedZoom } as CSSProperties) : undefined}
         >
+          {rulerVisible ? (
+            <OfficeWordRuler
+              widthPt={pageWidthPt}
+              marginLeftPt={session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}
+              marginRightPt={session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}
+            />
+          ) : null}
           {officeWordPages(blocks).map((pageBlocks, pageIndex) => (
             <article
               key={pageIndex}
               className="office-word-paper"
               aria-label={interfaceCopy('文档第 {{v0}} 页', { v0: pageIndex + 1 })}
               style={{
-                width: inspectWordWidth(session),
-                minHeight: `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
+                // Web layout drops the fixed page box so text reflows to the sheet.
+                width: wordLayout === 'web' ? undefined : inspectWordWidth(session),
+                minHeight:
+                  wordLayout === 'web'
+                    ? 0
+                    : `${session.document?.result?.inspect?.pageLayout?.heightPt ?? 841.9}pt`,
                 paddingTop: `${session.document?.result?.inspect?.pageLayout?.marginTopPt ?? 72}pt`,
                 paddingBottom: `${session.document?.result?.inspect?.pageLayout?.marginBottomPt ?? 72}pt`,
                 paddingLeft: `${session.document?.result?.inspect?.pageLayout?.marginLeftPt ?? 90}pt`,
                 paddingRight: `${session.document?.result?.inspect?.pageLayout?.marginRightPt ?? 90}pt`
               }}
             >
-              <span className="office-word-page-number">{pageIndex + 1}</span>
+              <OfficeWordPageStory
+                kind="header"
+                label={interfaceCopy('页眉')}
+                paragraphs={
+                  session.document?.result?.inspect?.pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]
+                    ?.header
+                }
+                pageNumber={pageIndex + 1}
+              />
               {pageBlocks.map((block) => {
                 if (block.type === 'paragraph') return renderParagraph(block);
                 const tableId = block.type === 'table' ? block.blockId : block.table;
@@ -3100,6 +3420,16 @@ export function OfficeTextEditor({
                   />
                 );
               })}
+              <OfficeWordPageStory
+                kind="footer"
+                label={interfaceCopy('页脚')}
+                paragraphs={
+                  session.document?.result?.inspect?.pageStories?.[
+                    pageBlocks.at(-1)?.sectionIndex ?? 0
+                  ]?.footer
+                }
+                pageNumber={pageIndex + 1}
+              />
             </article>
           ))}
         </div>
@@ -3112,6 +3442,14 @@ export function OfficeTextEditor({
             setSettingsDialog(undefined);
             returnToText();
           }}
+        />
+      ) : null}
+      {storyDialog && active ? (
+        <OfficeWordHeaderFooterDialog
+          session={session}
+          target={storyDialog}
+          locked={Boolean(pageNumberUnavailable)}
+          onClose={() => setStoryDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
@@ -3267,6 +3605,25 @@ function inspectWordWidth(session: OfficeSession) {
   return layout ? `${layout.widthPt}pt` : '595.3pt';
 }
 
+/** Smart invert flips a cell's rendered ink or fill only in dark mode, and only
+ * for a colour it can parse; anything else (theme names, empty) passes through. */
+function invertCellColor(color: string | undefined, enabled: boolean): string | undefined {
+  if (!enabled || !color) return color;
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return color;
+  const hex =
+    match[1]!.length === 3
+      ? match[1]!
+          .split('')
+          .map((digit) => `${digit}${digit}`)
+          .join('')
+      : match[1]!;
+  const int = Number.parseInt(hex, 16);
+  const channels = [(int >> 16) & 255, (int >> 8) & 255, int & 255];
+  const inverted = channels.map((value) => 255 - value);
+  return `#${inverted.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+}
+
 function columnName(column: number): string {
   let name = '';
   for (let value = column + 1; value > 0; value = Math.floor((value - 1) / 26))
@@ -3357,16 +3714,16 @@ export function OfficeSheetEditor({
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
   const cellStyles = inspect?.cellStyles ?? [];
   // Rename follows charts, tables, pivots and external links, so it is blocked
-  // per sheet only by protection; delete and duplicate still need those
-  // objects' lifecycle and stay workbook-locked, each with its own reason.
+  // per sheet only by protection. Delete is per sheet too: the objects the
+  // sheet owns, and the charts or pivot caches that name it, state their own
+  // reason, while unrelated objects never lock the tab. Duplicate still needs
+  // the objects' lifecycle and keeps the workbook-level lock.
   const renameLocked = !xlsxCommands?.includes('renameSheet');
-  const deleteLocked =
-    !xlsxCommands?.includes('deleteSheet') || inspect?.sheetStructureEditable === false;
+  const deleteLocked = !xlsxCommands?.includes('deleteSheet');
   // Tab order is independent of the reference checks that guard rename/delete,
   // so it only needs the engine command and an unlocked document.
   const moveLocked = !xlsxCommands?.includes('moveSheet');
   const duplicateLocked = !xlsxCommands?.includes('duplicateSheet');
-  const hideLocked = !xlsxCommands?.includes('setSheetVisibility');
   const tabColorLocked = !xlsxCommands?.includes('setSheetTabColor');
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const { visible: visibleSheets, hidden: hiddenSheets } = officeSheetTabs(sheets);
@@ -3399,6 +3756,12 @@ export function OfficeSheetEditor({
   const gridlines = reading.gridlines !== false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
+  const darkSheet = reading.dark === true;
+  const toggleDarkSheet = () =>
+    setReading((current) => ({ ...current, dark: current.dark !== true }));
+  const smartInvert = darkSheet && reading.invert === true;
+  const toggleSmartInvert = () =>
+    setReading((current) => ({ ...current, invert: current.invert !== true }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -3455,6 +3818,36 @@ export function OfficeSheetEditor({
   const locked = Boolean(
     workbookBusy || inspect?.editable === false || sheet?.editable === false || !sheetWindow.sheet
   );
+  /** Validate the pending worksheet name and submit it. One handler for the
+   * 确定 button and for Enter in the field, so the keyboard path behaves exactly
+   * like the click: same validation feedback, and the same refusal while the
+   * document is locked. */
+  const submitSheetRename = (): void => {
+    if (!renamingSheet || locked) return;
+    const name = renamingSheet.name.trim();
+    if (name === '') {
+      setRenameError(interfaceCopy('工作表名称不能为空'));
+      return;
+    }
+    if (
+      sheets.some(
+        (entry) =>
+          entry.sheetId !== renamingSheet.sheetId && entry.name.toLowerCase() === name.toLowerCase()
+      )
+    ) {
+      setRenameError(interfaceCopy('工作表名称已存在'));
+      return;
+    }
+    const { sheetId } = renamingSheet;
+    if (name === sheets.find((entry) => entry.sheetId === sheetId)?.name) {
+      setRenamingSheet(undefined);
+      setRenameError('');
+      return;
+    }
+    setRenamingSheet(undefined);
+    setRenameError('');
+    void session.run('transact', { commands: [{ type: 'renameSheet', sheetId, name }] });
+  };
   const cellLocked = Boolean(
     (session.busy && session.busy !== 'transact') ||
     session.conflict ||
@@ -4139,12 +4532,16 @@ export function OfficeSheetEditor({
                 key: 'delete',
                 label: interfaceCopy('删除工作表'),
                 danger: true,
-                disabled: locked || deleteLocked || visibleSheets.length <= 1,
+                disabled:
+                  locked ||
+                  deleteLocked ||
+                  item.deleteBlocked === true ||
+                  visibleSheets.length <= 1,
                 title:
                   visibleSheets.length <= 1
                     ? interfaceCopy('删除工作表 · 至少保留一张工作表')
-                    : deleteLocked
-                      ? inspect?.sheetStructureReason
+                    : item.deleteBlocked
+                      ? item.deleteReason
                       : undefined,
                 onClick: () => {
                   if (visibleSheets.length <= 1) return;
@@ -4166,14 +4563,15 @@ export function OfficeSheetEditor({
               onSelection({ sheetId: item.sheetId, label: item.name });
             }}
             type="text"
-            className={item.tabColor ? 'office-sheet-tab-colored' : undefined}
-            style={
-              item.tabColor
-                ? ({ '--office-sheet-tab-color': item.tabColor } as CSSProperties)
-                : undefined
-            }
           >
             {item.name}
+            {(item.tabColor || item.sheetId === sheet.sheetId) && (
+              <span
+                aria-hidden="true"
+                className="office-sheet-tab-indicator"
+                style={item.tabColor ? { backgroundColor: item.tabColor } : undefined}
+              />
+            )}
           </TextButton>
         </Dropdown>
       ))}
@@ -4203,7 +4601,7 @@ export function OfficeSheetEditor({
   );
   return (
     <div
-      className="office-grid-editor office-content-surface"
+      className={`office-grid-editor office-content-surface${darkSheet ? ' is-dark' : ''}`}
       onKeyDownCapture={(event) => {
         if (event.key === 'Escape' && sheetPainter) {
           event.preventDefault();
@@ -4228,6 +4626,10 @@ export function OfficeSheetEditor({
         onZoom={setSheetZoom}
         gridlines={gridlines}
         onToggleGridlines={toggleGridlines}
+        dark={darkSheet}
+        onToggleDark={toggleDarkSheet}
+        invert={smartInvert}
+        onToggleInvert={toggleSmartInvert}
         formatPainterAction={
           <TextButton
             type="text"
@@ -4623,9 +5025,11 @@ export function OfficeSheetEditor({
         </StatusNotice>
       ) : null}
       {sheetWindow.loading ? (
-        <StatusNotice as="p" tone="loading" className="office-grid-status" role="status">
-          {interfaceCopy('正在加载此区域…')}
-        </StatusNotice>
+        <ContentState
+          busy
+          title={interfaceCopy('正在加载此区域…')}
+          className="office-grid-status"
+        />
       ) : null}
       {sheetWindow.error ? (
         <StatusNotice as="div" tone="error" className="office-grid-status" role="alert">
@@ -4816,14 +5220,14 @@ export function OfficeSheetEditor({
                         textDecoration: style.underline ? 'underline' : undefined,
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                        color: style.textColor,
+                        color: invertCellColor(style.textColor, smartInvert),
                         textAlign: style.align as CSSProperties['textAlign']
                       };
                       return (
                         <td
                           key={cell}
                           style={{
-                            backgroundColor: style.fillColor,
+                            backgroundColor: invertCellColor(style.fillColor, smartInvert),
                             verticalAlign:
                               style.vertical === 'center'
                                 ? 'middle'
@@ -5094,6 +5498,7 @@ export function OfficeSheetEditor({
                 }}
               >
                 <TextInput
+                  size="small"
                   aria-label={interfaceCopy('跳转到单元格')}
                   title={interfaceCopy('输入单元格地址或区域，按回车跳转或选择')}
                   value={address}
@@ -5104,6 +5509,7 @@ export function OfficeSheetEditor({
               <MultilineInput
                 aria-label={interfaceCopy('单元格值或公式')}
                 className="office-sheet-formula-value"
+                size="small"
                 autoSize={{ minRows: 1, maxRows: 1 }}
                 value={valueOf(activeCell)}
                 disabled={cellLocked}
@@ -5185,6 +5591,7 @@ export function OfficeSheetEditor({
               onOpenChange={setRangeOpen}
               trigger={(open) => (
                 <TextButton
+                  hoverStyle="highlight"
                   type="text"
                   htmlType="button"
                   ref={rangeTrigger}
@@ -5209,6 +5616,7 @@ export function OfficeSheetEditor({
                     })}
                   </strong>
                   <TextButton
+                    hoverStyle="highlight"
                     htmlType="button"
                     type="text"
                     aria-label={interfaceCopy('关闭范围')}
@@ -5225,6 +5633,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('行步长：50，列步长：20')}
                 </small>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-up"
                   aria-label={interfaceCopy('上一段')}
                   title={interfaceCopy('上一段')}
@@ -5236,6 +5645,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('上一段')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-down"
                   aria-label={interfaceCopy('下一段')}
                   title={interfaceCopy('下一段')}
@@ -5247,6 +5657,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('下一段')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-left"
                   aria-label={interfaceCopy('前一组列')}
                   title={interfaceCopy('前一组列')}
@@ -5258,6 +5669,7 @@ export function OfficeSheetEditor({
                   {interfaceCopy('前一组列')}
                 </TextButton>
                 <TextButton
+                  hoverStyle="highlight"
                   className="office-sheet-range-right"
                   aria-label={interfaceCopy('后一组列')}
                   title={interfaceCopy('后一组列')}
@@ -5295,37 +5707,7 @@ export function OfficeSheetEditor({
               >
                 {interfaceCopy('取消')}
               </TextButton>
-              <TextButton
-                type="text"
-                disabled={locked}
-                onClick={() => {
-                  const name = renamingSheet.name.trim();
-                  if (name === '') {
-                    setRenameError(interfaceCopy('工作表名称不能为空'));
-                    return;
-                  }
-                  if (
-                    sheets.some(
-                      (entry) =>
-                        entry.sheetId !== renamingSheet.sheetId &&
-                        entry.name.toLowerCase() === name.toLowerCase()
-                    )
-                  ) {
-                    setRenameError(interfaceCopy('工作表名称已存在'));
-                    return;
-                  }
-                  if (name === sheets.find((e) => e.sheetId === renamingSheet.sheetId)?.name) {
-                    setRenamingSheet(undefined);
-                    setRenameError('');
-                    return;
-                  }
-                  setRenamingSheet(undefined);
-                  setRenameError('');
-                  void session.run('transact', {
-                    commands: [{ type: 'renameSheet', sheetId: renamingSheet.sheetId, name }]
-                  });
-                }}
-              >
+              <TextButton type="primary" disabled={locked} onClick={submitSheetRename}>
                 {interfaceCopy('确定')}
               </TextButton>
             </>
@@ -5336,6 +5718,17 @@ export function OfficeSheetEditor({
             <TextInput
               aria-label={interfaceCopy('工作表名称')}
               value={renamingSheet.name}
+              onKeyDown={(event) => {
+                if (
+                  event.key === 'Enter' &&
+                  !event.shiftKey &&
+                  !event.altKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  submitSheetRename();
+                }
+              }}
               onChange={(event) => {
                 setRenameError('');
                 setRenamingSheet((current) =>

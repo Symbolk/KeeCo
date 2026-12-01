@@ -14,7 +14,10 @@ import type {
   AttachmentsPort,
   OfficeInvocationContext
 } from '../../packages/plugins/src/modules/office/service/src/service.js';
-import type { ReviewScope } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+import {
+  scopeAuthorizeCommand,
+  type ReviewScope
+} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
 import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
 import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
 import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
@@ -23,6 +26,8 @@ import { deflateRawSync } from 'node:zlib';
 import { parseZip, writeZip } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import type { GenerationState } from '../../packages/plugins/src/modules/office/service/src/generation.js';
+import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
+import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
 const other: DocumentActor = { tenantId: 'tenant', userId: 'mallory' };
@@ -1614,6 +1619,121 @@ describe('Word operations over the Document authority', () => {
 });
 
 describe('sealed human review scopes', () => {
+  test('authorizes soft-break edits within the reviewed PPTX element only', () => {
+    const scope: ReviewScope = {
+      documentId: 'doc-1',
+      version: 1,
+      digest: 'digest-1',
+      format: 'pptx',
+      slideId: 'slide-1',
+      elementId: 'shape-1'
+    };
+    expect(
+      scopeAuthorizeCommand(scope, 'transact', {
+        type: 'setSoftBreak',
+        elementId: 'shape-1'
+      })
+    ).toBe(true);
+    expect(
+      scopeAuthorizeCommand(scope, 'transact', {
+        type: 'setSoftBreak',
+        elementId: 'shape-2'
+      })
+    ).toBe(false);
+  });
+
+  test('saves a native soft break through the Office service transaction', async () => {
+    const context = await createdDeck();
+    const inspected = await inspectView(context);
+    const slide = inspected.metadata.slides[0]!;
+    const elements = slide.elements as {
+      elementId: string;
+      text: string;
+      paragraphs: { paragraphId: string; text: string }[];
+    }[];
+    const element = elements.find((candidate) => candidate.paragraphs?.[0]?.text.length);
+    expect(element).toBeDefined();
+    const paragraph = element!.paragraphs[0]!;
+    const saved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: inspected.version,
+        baseDigest: inspected.digest,
+        commands: [
+          {
+            type: 'setSoftBreak',
+            elementId: element!.elementId,
+            paragraphId: paragraph.paragraphId,
+            offset: 1,
+            expectedText: paragraph.text,
+            action: 'insert'
+          }
+        ]
+      }),
+      'save-soft-break'
+    )) as { version: number };
+    expect(saved.version).toBe(inspected.version + 1);
+
+    const reopened = await inspectView(context);
+    const savedElement = (reopened.metadata.slides[0]!.elements as typeof elements).find(
+      (candidate) => candidate.elementId === element!.elementId
+    )!;
+    const savedParagraph = savedElement.paragraphs[0]!;
+    expect(savedParagraph.text).toContain('\n');
+    const chars = [...savedParagraph.text];
+    const offset = chars.length - 1;
+    const newText = chars.map((char, index) => (index === offset ? `${char}!` : char)).join('');
+    const commands = pptTextCommands(savedElement as unknown as OfficeElement, newText);
+    expect(commands).toMatchObject([
+      {
+        type: 'replaceTextRange',
+        paragraphId: savedParagraph.paragraphId,
+        range: { startScalar: offset + 1, endScalar: offset + 1 },
+        expectedText: '',
+        text: '!'
+      }
+    ]);
+    const edited = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: reopened.version,
+        baseDigest: reopened.digest,
+        commands
+      }),
+      'edit-soft-break-text'
+    )) as { version: number };
+    expect(edited.version).toBe(reopened.version + 1);
+
+    const afterTyping = await inspectView(context);
+    const typingElement = (afterTyping.metadata.slides[0]!.elements as typeof elements).find(
+      (candidate) => candidate.elementId === savedElement.elementId
+    )!;
+    const structuralText = `${typingElement.text}\n新增段落`;
+    const structuralCommands = pptTextCommands(
+      typingElement as unknown as OfficeElement,
+      structuralText
+    );
+    expect(structuralCommands).toMatchObject([
+      { type: 'setTextBody', stylePolicy: 'preserveRuns', expectedText: typingElement.text }
+    ]);
+    const structurallySaved = (await context.service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: context.documentId,
+        baseVersion: afterTyping.version,
+        baseDigest: afterTyping.digest,
+        commands: structuralCommands
+      }),
+      'add-paragraph-after-soft-break'
+    )) as { version: number };
+    expect(structurallySaved.version).toBe(afterTyping.version + 1);
+  });
+
   test('validates compressed imported PPTX selections in the bounded worker before saving', async () => {
     const context = makeService();
     const archive = parseZip(createPresentation('压缩附件'));

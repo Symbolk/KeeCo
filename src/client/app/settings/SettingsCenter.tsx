@@ -1,7 +1,7 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { NavigationIcon } from '@keeco/shared/icons/NavigationIcon';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
-import { Suspense, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   DesktopWindowProvider,
@@ -20,6 +20,7 @@ import {
 import { isMarketAuthoringPath } from '../../shared/menu/marketRoutes';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { MobileSettingsIndex } from '../pages/MobileSettingsIndex';
+import { useWorkspaceSidebar } from '../workspace/WorkspaceSidebarContext';
 
 export function SettingsCenter({ children }: { children: ReactNode }) {
   const location = useLocation();
@@ -37,11 +38,12 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   const nativeMobile = hasMobileNativeCarrier();
   const compact = useCompactViewport();
   const { user } = useAuth();
+  const sidebar = useWorkspaceSidebar('settings');
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const activeId = settingsSectionFor(location.pathname, location.search, location.hash);
   const { scopes } = useManagementScopes(user);
   const groups = translatedSettingsGroups({
-    management: scopes.length > 0,
+    managementScopes: scopes,
     native: nativeMobile,
     local: user?.kind === 'local-owner'
   })
@@ -53,12 +55,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           compact && item.id === activeId
             ? settingsPageTitle(location.pathname, location.search, location.hash)
             : item.label,
-        icon:
-          'navigationIcon' in item ? (
-            <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
-          ) : (
-            <item.Icon size={24} aria-hidden />
-          )
+        icon: <NavigationIcon name={item.navigationIcon} active={item.id === activeId} />
       }))
     }))
     .filter((group) => group.items.length > 0);
@@ -68,6 +65,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
       hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}
+      sidebar={sidebar}
       searchLabel={interfaceCopy('搜索设置')}
       emptyLabel={interfaceCopy('没有匹配的设置项')}
       groups={groups}
@@ -85,15 +83,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           titlebarElement: toolbar
         }}
       >
-        <Suspense
-          fallback={
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在打开…')}
-            </StatusNotice>
-          }
-        >
-          {children}
-        </Suspense>
+        <PageErrorBoundary resetKey={location.key}>{children}</PageErrorBoundary>
       </DesktopWindowProvider>
     </SettingsLayout>
   );

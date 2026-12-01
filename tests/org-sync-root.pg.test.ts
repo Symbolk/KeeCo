@@ -86,6 +86,43 @@ it.each([false, true])(
 );
 
 async function world(platform: boolean) {
+  let onRead: (() => Promise<void>) | undefined;
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(url, init),
+      path = new URL(request.url).pathname;
+    expect(new URL(request.url).origin).toBe('https://open.feishu.cn');
+    requests.push(path);
+    if (path === '/open-apis/auth/v3/tenant_access_token/internal') {
+      expect(await request.json()).toEqual({
+        app_id: 'directory-app',
+        app_secret: 'isolated-directory-secret'
+      });
+      return Response.json({ code: 0, tenant_access_token: 'isolated-directory-token' });
+    }
+    expect(request.headers.get('authorization')).toBe('Bearer isolated-directory-token');
+    if (path === '/open-apis/tenant/v2/tenant/query')
+      return Response.json({ code: 0, data: { tenant: { tenant_key: 'corp-bound' } } });
+    if (path === '/open-apis/contact/v3/departments/0/children') {
+      await onRead?.();
+      return Response.json({
+        code: 0,
+        data: {
+          has_more: false,
+          items: [
+            {
+              open_department_id: 'dept-engineering',
+              name: 'Engineering',
+              parent_department_id: '0'
+            }
+          ]
+        }
+      });
+    }
+    if (path === '/open-apis/contact/v3/users/find_by_department')
+      return Response.json({ code: 0, data: { has_more: false, items: [] } });
+    throw Error('Unexpected provider URL');
+  });
   const masterKey = generateMasterKey();
   const w = await accountWorld(cleanup, 'org_source_root', { secrets: { masterKey } });
   const tenantId = newEntityId(),
@@ -153,43 +190,6 @@ async function world(platform: boolean) {
     payload: { expectedControlVersion: installed.json().controlVersion }
   });
   expect(enabled.statusCode, enabled.body).toBe(200);
-  let onRead: (() => Promise<void>) | undefined;
-  const requests: string[] = [];
-  vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
-    const request = new Request(url, init),
-      path = new URL(request.url).pathname;
-    expect(new URL(request.url).origin).toBe('https://open.feishu.cn');
-    requests.push(path);
-    if (path === '/open-apis/auth/v3/tenant_access_token/internal') {
-      expect(await request.json()).toEqual({
-        app_id: 'directory-app',
-        app_secret: 'isolated-directory-secret'
-      });
-      return Response.json({ code: 0, tenant_access_token: 'isolated-directory-token' });
-    }
-    expect(request.headers.get('authorization')).toBe('Bearer isolated-directory-token');
-    if (path === '/open-apis/tenant/v2/tenant/query')
-      return Response.json({ code: 0, data: { tenant: { tenant_key: 'corp-bound' } } });
-    if (path === '/open-apis/contact/v3/departments/0/children') {
-      await onRead?.();
-      return Response.json({
-        code: 0,
-        data: {
-          has_more: false,
-          items: [
-            {
-              open_department_id: 'dept-engineering',
-              name: 'Engineering',
-              parent_department_id: '0'
-            }
-          ]
-        }
-      });
-    }
-    if (path === '/open-apis/contact/v3/users/find_by_department')
-      return Response.json({ code: 0, data: { has_more: false, items: [] } });
-    throw Error('Unexpected provider URL');
-  });
   const change = () =>
     platform
       ? w.pool.query('UPDATE platform_oauth_settings SET enabled=false WHERE host_id=$1', [hostId])

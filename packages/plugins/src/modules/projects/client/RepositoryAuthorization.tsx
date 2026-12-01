@@ -1,11 +1,12 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
 import './RepositoryAuthorization.css';
-import { Alert, Button, Input, PrimaryActionButton } from '@keeco/components/basic';
+import { Alert, Button, Checkbox, Input, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
+import type { ManagedConnection, RemoteRepositoryPage, RepositoryProvider } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import {
   officialAuthorizeUrl,
@@ -18,13 +19,31 @@ type Status = {
   authorizationEndpoint?: string;
   permissionSummary?: string;
   available: boolean;
-  phase: 'idle' | 'pending' | 'exchanging' | 'ready' | 'saving' | 'connected' | 'failed';
+  mode?: 'github-app' | 'gitee-selection';
+  installationUrl?: string;
+  phase:
+    | 'idle'
+    | 'pending'
+    | 'exchanging'
+    | 'installation'
+    | 'selection'
+    | 'ready'
+    | 'saving'
+    | 'connected'
+    | 'failed';
   connectionId?: string;
   attemptId?: string;
   authorizeUrl?: string;
   connection?: ManagedConnection;
   error?: string;
 };
+const pollingPhases = ['pending', 'exchanging', 'ready', 'saving'];
+function githubInstallationUrl(value: string | undefined) {
+  return value &&
+    /^https:\/\/github\.com\/apps\/[a-z0-9][a-z0-9-]{0,99}\/installations\/new$/.test(value)
+    ? value
+    : undefined;
+}
 const safeUrl = (provider: RepositoryProvider, endpoint: string | undefined, value?: string) => {
   if (isRepositoryProvider(provider)) {
     const official = officialAuthorizeUrl(provider, value);
@@ -75,6 +94,8 @@ export function RepositoryAuthorization({
   const [tokenError, setTokenError] = useState('');
   const [tokenBusy, setTokenBusy] = useState(false);
   const [preferToken, setPreferToken] = useState(false);
+  const [repositoryPage, setRepositoryPage] = useState<RemoteRepositoryPage>();
+  const [selectedRepositories, setSelectedRepositories] = useState<ReadonlySet<string>>(new Set());
   const pending = useRef(false),
     mounted = useRef(false),
     waiting = useRef(false),
@@ -89,7 +110,9 @@ export function RepositoryAuthorization({
       available: next.available,
       title: next.title,
       authorizationEndpoint: next.authorizationEndpoint,
-      permissionSummary: next.permissionSummary
+      permissionSummary: next.permissionSummary,
+      mode: next.mode,
+      installationUrl: next.installationUrl
     };
     if (attempt.current && next.attemptId && attempt.current !== next.attemptId) {
       waiting.current = false;
@@ -145,7 +168,7 @@ export function RepositoryAuthorization({
   const accessToken = token.trim();
   const tokenReady = !disabled && accessToken.length >= 8 && !/\s/.test(accessToken);
   async function submitToken() {
-    if (pending.current || disabled || !tokenReady) return;
+    if (pending.current || disabled || !tokenReady || status?.mode) return;
     pending.current = true;
     setTokenBusy(true);
     setTokenError('');
@@ -175,8 +198,80 @@ export function RepositoryAuthorization({
       callbacks.current.onBusyChange?.(false);
     }
   }
+  async function complete(repositoryIds?: readonly string[]) {
+    let result: { connection: ManagedConnection };
+    try {
+      result = await apiCommand(path, {
+        action: 'complete',
+        attemptId: attempt.current,
+        ...(repositoryIds && { repositoryIds })
+      });
+    } catch (error) {
+      if (mounted.current) await load().catch(() => undefined);
+      throw error;
+    }
+    waiting.current = false;
+    if (mounted.current && !delivered.current) {
+      delivered.current = true;
+      await callbacks.current.onConnected(result.connection);
+    }
+    if (mounted.current) await load();
+  }
+  async function loadRepositories(page: number) {
+    const next = await apiCommand<RemoteRepositoryPage>(path, {
+      action: 'repository-page',
+      attemptId: attempt.current,
+      page
+    });
+    if (!mounted.current) return;
+    setRepositoryPage((previous) =>
+      !previous || page === 1
+        ? next
+        : {
+            ...next,
+            repositories: [
+              ...new Map(
+                [...previous.repositories, ...next.repositories].map((repo) => [
+                  repo.externalId,
+                  repo
+                ])
+              ).values()
+            ]
+          }
+    );
+  }
+  async function checkInstallation() {
+    const result = await apiCommand<{ installed: boolean }>(path, {
+      action: 'check-installation',
+      attemptId: attempt.current
+    });
+    const next = await load();
+    if (!result.installed && next.phase === 'installation')
+      setError(interfaceCopy('请在 GitHub 安装应用并选择至少一个仓库。'));
+  }
+  async function cancel() {
+    await apiCommand(path, { action: 'cancel', attemptId: attempt.current });
+    waiting.current = false;
+    attempt.current = undefined;
+    popup.current?.cancel();
+    await load();
+  }
   useEffect(() => {
-    if (!status || !['pending', 'exchanging', 'ready', 'saving'].includes(status.phase)) return;
+    if (status?.phase !== 'selection') return;
+    waiting.current = true;
+    void run(() => loadRepositories(1));
+  }, [status?.phase]);
+  useEffect(() => {
+    if (status?.phase !== 'installation') return;
+    waiting.current = true;
+    const refocus = () => {
+      if (!pending.current && mounted.current) void run(checkInstallation);
+    };
+    window.addEventListener('focus', refocus);
+    return () => window.removeEventListener('focus', refocus);
+  }, [status?.phase]);
+  useEffect(() => {
+    if (!status || !pollingPhases.includes(status.phase)) return;
     waiting.current = true;
     let polling = false;
     const poll = async () => {
@@ -186,18 +281,7 @@ export function RepositoryAuthorization({
         const next = await load();
         if (!mounted.current) return;
         if (next.phase === 'ready') {
-          await run(async () => {
-            const result = await apiCommand<{ connection: ManagedConnection }>(path, {
-              action: 'complete',
-              attemptId: attempt.current
-            });
-            waiting.current = false;
-            if (mounted.current && !delivered.current) {
-              delivered.current = true;
-              await callbacks.current.onConnected(result.connection);
-            }
-            if (mounted.current) await load();
-          });
+          await run(() => complete());
         } else if (next.phase === 'connected' && next.connection && !delivered.current) {
           waiting.current = false;
           delivered.current = true;
@@ -213,14 +297,26 @@ export function RepositoryAuthorization({
     const timer = window.setInterval(poll, 1500);
     return () => window.clearInterval(timer);
   }, [status?.phase, load, path, disabled]);
-  const waitingForConsent =
-    status && ['pending', 'exchanging', 'ready', 'saving'].includes(status.phase);
+  const waitingForConsent = status && pollingPhases.includes(status.phase);
+  const selecting = status?.phase === 'selection';
+  const installing = status?.phase === 'installation';
+  const installation = githubInstallationUrl(status?.installationUrl);
   const name = status?.title ?? descriptor?.title ?? provider;
   const url = safeUrl(provider, status?.authorizationEndpoint, status?.authorizeUrl);
   const problem = error || status?.error;
   const unavailable = status && !status.available && !waitingForConsent;
   // 令牌表单可见：网页授权不可用时强制展示，或用户在可用时主动切换。
-  const showTokenForm = !waitingForConsent && (unavailable || (status?.available && preferToken));
+  const showTokenForm =
+    !status?.mode && !waitingForConsent && (unavailable || (status?.available && preferToken));
+  const cancelButton = (
+    <Button
+      type="text"
+      disabled={busy || disabled || status?.phase === 'saving'}
+      onClick={() => void run(cancel)}
+    >
+      {interfaceCopy('取消授权')}
+    </Button>
+  );
   const retry = (
     <Button
       variant="outlined"
@@ -229,7 +325,8 @@ export function RepositoryAuthorization({
       loading={busy}
       onClick={() =>
         void run(async () => {
-          await load();
+          if (selecting && !repositoryPage) await loadRepositories(1);
+          else await load();
         })
       }
     >
@@ -239,54 +336,119 @@ export function RepositoryAuthorization({
 
   return (
     <div className="repository-authorization">
-      {!status && !error && (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取授权状态…')}
-        </StatusNotice>
-      )}
+      {!status && !error && <ContentState busy title={interfaceCopy('正在读取授权状态…')} />}
       {status && (
         <>
-          <dl className="repository-authorization-permissions">
-            <div>
-              <dt>
-                <KeyRound size={18} aria-hidden />
-                {interfaceCopy('{{v0}} 授权范围', { v0: name })}
-              </dt>
-              <dd>{status.permissionSummary ?? interfaceCopy('按应用声明请求授权范围。')}</dd>
-            </div>
-            <div>
-              <dt>
-                <ShieldCheck size={18} aria-hidden />
-                {interfaceCopy('KeeCo 使用的权限')}
-              </dt>
-              <dd>
-                {connectionId
-                  ? interfaceCopy('沿用此连接已授权的操作。')
-                  : interfaceCopy('初次连接仅启用仓库和分支读取。')}
-              </dd>
-            </div>
-          </dl>
-          {waitingForConsent ? (
+          {!selecting && !installing && (
+            <dl className="repository-authorization-permissions">
+              <div>
+                <dt>
+                  <KeyRound size={18} aria-hidden />
+                  {interfaceCopy('{{v0}} 授权范围', { v0: name })}
+                </dt>
+                <dd>{status.permissionSummary ?? interfaceCopy('按应用声明请求授权范围。')}</dd>
+              </div>
+              <div>
+                <dt>
+                  <ShieldCheck size={18} aria-hidden />
+                  {interfaceCopy('KeeCo 使用的权限')}
+                </dt>
+                <dd>
+                  {connectionId
+                    ? interfaceCopy('沿用此连接已授权的操作。')
+                    : interfaceCopy('初次连接仅启用仓库和分支读取。')}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {selecting ? (
+            <>
+              {repositoryPage ? (
+                <fieldset
+                  className="repository-authorization-selection"
+                  disabled={busy || disabled}
+                >
+                  <legend>{interfaceCopy('选择要授权的仓库')}</legend>
+                  {repositoryPage.repositories.length ? (
+                    <div className="repository-authorization-repositories">
+                      {repositoryPage.repositories.map((repo) => (
+                        <Checkbox
+                          key={repo.externalId}
+                          checked={selectedRepositories.has(repo.externalId)}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelectedRepositories((previous) => {
+                              const next = new Set(previous);
+                              if (checked) next.add(repo.externalId);
+                              else next.delete(repo.externalId);
+                              return next;
+                            });
+                          }}
+                        >
+                          {repo.fullName}
+                        </Checkbox>
+                      ))}
+                    </div>
+                  ) : (
+                    <p>{interfaceCopy('这个账号没有可选择的仓库。')}</p>
+                  )}
+                  {repositoryPage.hasMore && (
+                    <Button
+                      type="text"
+                      onClick={() => void run(() => loadRepositories(repositoryPage.page + 1))}
+                    >
+                      {interfaceCopy('加载更多仓库')}
+                    </Button>
+                  )}
+                </fieldset>
+              ) : (
+                busy && <ContentState busy title={interfaceCopy('正在读取仓库…')} />
+              )}
+              <div className="repository-authorization-actions">
+                {cancelButton}
+                <PrimaryActionButton
+                  disabled={disabled || !repositoryPage || !selectedRepositories.size}
+                  loading={busy}
+                  onClick={() => void run(() => complete([...selectedRepositories]))}
+                >
+                  {interfaceCopy('保存仓库访问权限')}
+                </PrimaryActionButton>
+              </div>
+            </>
+          ) : installing ? (
+            <>
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('在 GitHub 安装 KeeCo 应用时选择仓库。组织仓库可能需要管理员批准。')}
+              </StatusNotice>
+              <div className="repository-authorization-actions">
+                {cancelButton}
+                <Button
+                  disabled={disabled}
+                  loading={busy}
+                  onClick={() => void run(checkInstallation)}
+                >
+                  {interfaceCopy('检查仓库访问权限')}
+                </Button>
+                {installation && (
+                  <Button
+                    type="primary"
+                    href={installation}
+                    target="_blank"
+                    rel="noreferrer"
+                    icon={<ExternalLink size={16} aria-hidden />}
+                  >
+                    {interfaceCopy('在 GitHub 选择仓库')}
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : waitingForConsent ? (
             <>
               <StatusNotice as="p" tone="info" role="status">
                 {interfaceCopy('等待 {{v0}} 授权', { v0: name })}
               </StatusNotice>
               <div className="repository-authorization-actions">
-                <Button
-                  type="text"
-                  disabled={busy || disabled || status.phase === 'saving'}
-                  onClick={() =>
-                    void run(async () => {
-                      await apiCommand(path, { action: 'cancel', attemptId: attempt.current });
-                      waiting.current = false;
-                      attempt.current = undefined;
-                      popup.current?.cancel();
-                      await load();
-                    })
-                  }
-                >
-                  {interfaceCopy('取消授权')}
-                </Button>
+                {cancelButton}
                 {url && (
                   <Button
                     type="primary"
@@ -304,16 +466,23 @@ export function RepositoryAuthorization({
             status.available &&
             !preferToken && (
               <div className="repository-authorization-actions">
-                <Button
-                  type="text"
-                  disabled={disabled}
-                  onClick={() => {
-                    setTokenError('');
-                    setPreferToken(true);
-                  }}
-                >
-                  {interfaceCopy('改用个人访问令牌')}
-                </Button>
+                {connectionId && installation && (
+                  <Button href={installation} target="_blank" rel="noreferrer">
+                    {interfaceCopy('在 GitHub 选择仓库')}
+                  </Button>
+                )}
+                {!status.mode && (
+                  <Button
+                    type="text"
+                    disabled={disabled}
+                    onClick={() => {
+                      setTokenError('');
+                      setPreferToken(true);
+                    }}
+                  >
+                    {interfaceCopy('改用个人访问令牌')}
+                  </Button>
+                )}
                 <Button
                   type="primary"
                   icon={<ExternalLink size={16} aria-hidden />}
@@ -323,6 +492,8 @@ export function RepositoryAuthorization({
                     void run(async () => {
                       delivered.current = false;
                       attempt.current = undefined;
+                      setRepositoryPage(undefined);
+                      setSelectedRepositories(new Set());
                       popup.current = reserveAuthorizationWindow();
                       try {
                         const result = await apiCommand<{
@@ -383,6 +554,7 @@ export function RepositoryAuthorization({
           title={problem || interfaceCopy('此服务的网页授权尚未启用。')}
           description={
             !problem &&
+            !status?.mode &&
             interfaceCopy(
               '可改用个人访问令牌连接，或请管理员在服务端配置 {{v0}} 网页授权后重试。',
               { v0: name }

@@ -22,14 +22,13 @@ import type {
 import { useSessionPluginCatalog } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { PluginContractFilter, pluginContractSearchText } from '../plugins/catalog';
 import { Ban, ExternalLink, Check, Plus, Info, TriangleAlert, UsersRound, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, type Ref } from 'react';
 import './CollaborationPluginModal.css';
 import { PluginDetailPanel } from './PluginDetailDrawer';
 import './collaborationCatalogList.css';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
-import { executionPluginCatalogItemData } from './pluginPresentation';
+import { executionPluginCatalogItemData, pluginCategoryLabel } from './pluginPresentation';
 
 const pluginCatalogPageSize = 10;
 
@@ -126,12 +125,7 @@ export function PluginCombinationModal({
         >
           <div className="plugin-combination-directory-heading">
             <strong>{interfaceCopy('已安装')}</strong>
-            <Button
-              href="/market/plugins?view=community"
-              target="_blank"
-              rel="noopener noreferrer"
-              type="link"
-            >
+            <Button href="/market/plugins?view=community" type="link">
               {interfaceCopy('社区发现')} <ExternalLink size={14} aria-hidden />
             </Button>
           </div>
@@ -296,7 +290,6 @@ export function PluginCombinationPanel({
       ? (catalog.data?.items.find((item) => item.id === inspecting.id) ?? inspecting)
       : null;
   const [marketSearch, setMarketSearch] = useState('');
-  const [contractFilter, setContractFilter] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [catalogSort, setCatalogSort] = useState<'default' | 'name'>('default');
   const [catalogLayout, setCatalogLayout] = useState<CatalogLayout>('list');
@@ -311,13 +304,12 @@ export function PluginCombinationPanel({
 
   useEffect(() => {
     setVisibleMarketCount(pluginCatalogPageSize);
-  }, [deferredMarketSearch, contractFilter, selectedOnly, catalogSort, scope]);
+  }, [deferredMarketSearch, selectedOnly, catalogSort, scope]);
 
   useEffect(() => {
     if (enabled) return;
     setInspecting(null);
     setMarketSearch('');
-    setContractFilter('');
     setSelectedOnly(false);
     setCatalogSort('default');
     setCatalogLayout('list');
@@ -411,15 +403,8 @@ export function PluginCombinationPanel({
       : [];
   const filteredMarketChoices = choices.filter(({ plugin, active }) => {
     if (selectedOnly && !active) return false;
-    if (contractFilter && plugin.contract !== contractFilter) return false;
     if (!deferredMarketSearch) return true;
-    return [
-      plugin.name,
-      plugin.summary,
-      plugin.providerName,
-      pluginContractSearchText(plugin.contract),
-      ...plugin.abilities.map((ability) => ability.id)
-    ]
+    return [plugin.name, plugin.summary, plugin.providerName, pluginCategoryLabel(plugin)]
       .join(' ')
       .toLocaleLowerCase()
       .includes(deferredMarketSearch);
@@ -520,7 +505,7 @@ export function PluginCombinationPanel({
           <CatalogBrowseControls
             searchInputRef={searchInputRef}
             searchLabel="搜索插件市场"
-            searchPlaceholder={interfaceCopy('搜索插件名称、用途或合同…')}
+            searchPlaceholder={interfaceCopy('搜索插件名称、用途或来源')}
             searchValue={marketSearch}
             onSearchChange={setMarketSearch}
             filterLabel="插件显示范围"
@@ -548,18 +533,13 @@ export function PluginCombinationPanel({
             }
           />
           <div className="plugin-picker-list-toolbar">
-            <PluginContractFilter
-              contracts={catalogItems.map((plugin) => plugin.contract)}
-              value={contractFilter}
-              onChange={setContractFilter}
-            />
             <StatusNotice
               as="span"
               tone="info"
               className="plugin-picker-result-count"
               role="status"
             >
-              {deferredMarketSearch || contractFilter
+              {deferredMarketSearch
                 ? interfaceCopy('找到 {{v0}} 项', { v0: filteredMarketChoices.length })
                 : unavailableSelectedIds.length
                   ? interfaceCopy('{{v0}} 项 · {{v1}} 项待清理', {
@@ -641,7 +621,7 @@ export function PluginCombinationPanel({
             <Empty
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
-                deferredMarketSearch || contractFilter
+                deferredMarketSearch
                   ? '没有找到匹配的插件'
                   : selectedOnly
                     ? '尚未选择插件'

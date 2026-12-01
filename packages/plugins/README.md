@@ -72,7 +72,7 @@ src/composition/
 - `tests/builtin-service-ownership.test.ts`：同一实例、卸载、旧引用、独立模块和晚绑定工具。
 - `tests/published-code-recovery.test.ts`：多层子路径、嵌套编译单元和新旧归档恢复。
 - `tests/boundaries.test.ts`：嵌套 workspace 与中立记忆引擎的边界。
-- `scripts/acceptance/capability-authorizations.mjs --inventory`：独立 TEST 库中的真实 API；逐项对照内置目录，不接受仅台账完整而运行时缺项。
+- `scripts/acceptance/permission-activity-api.mjs --inventory` 查询独立测试库中的实际能力目录。权限许可、历史记录和会话审批默认值通过 `scripts/acceptance/permission-unification-ui.mjs` 验收。
 
 测试数据库必须与日常库分离，临时 schema、附件和 cookie 用后清理。
 
@@ -123,8 +123,25 @@ Data 的业务分派器消费 `DataToolStorage`，只暴露集合、目录同步
 继续保留读取与提交的授权检查。这个内置仓储适配器使用现有共享 SQLite，不能
 作为第三方插件可调用的 SQL 接口；第三方持久化需通过按安装隔离的存储服务。
 
-产品名称、说明、标签及英文翻译由各模块的 `catalog-metadata.json` 维护，
-`composition/catalog-metadata.ts` 只聚合数据。API 只保留宿主基础设施的展示数据。
+产品名称、说明、标签、英文翻译和详情页引用的文档只由各模块的 `keeco.yaml`
+声明。已随包发布的插件读封存清单；由平台直接装载、没有 Bundle 的模块各有一份
+`keeco.yaml`，其中的 `Plugin` 文档以入口的目录键命名，由根文档经
+`spec.contains.plugins` 归属。由平台直接装载、没有自己模块的入口也集中在
+`composition/profiles/keeco.yaml`：核心包的服务、执行核心的运行时服务（文档名
+`harness.core.<服务>`，服务名写成小写连字符形式）和内置工具包。
+`composition/catalog-metadata.ts` 只按 Cordis 入口建立索引，不保存文案；API 代码里
+不再有任何目录文案。KeeCoMem 入口读灵玑众忆自己的 `keeco.yaml`。
+
+详情页需要更长的说明时，在 `metadata.documentation` 里按路径引用包内文件，
+例如 `documentation: [{path: docs/overview.md, title: 功能说明}]`。英文正文放在
+`en/<path>`。引用的文件必须随包发布，宿主只读取清单声明的路径。
+
+会话指令（计划、问答、执行、目标、压缩）的目录文案写在各自模块的 `keeco.yaml` 里。
+命令定义中的一行说明只用于输入框的菜单。已安装的指令按编号、命令词、版本和动作识别，
+文案和实现模块的名称变了也不会让它失效。
+
+LinkeeMem 只维护 `keeco.yaml`。包里不再手写 `plugin.json`，装配时由清单生成；
+已归档的旧版本在目录里显示当前版本的文案，安装和授权仍指向原来的版本。
 
 LinkeeMem 的连接管理必须在激活前支持授权、恢复和端点诊断，因此注册 shipped
 catalog contribution。宿主注入安装操作、撤销授权和凭据编辑器；连接展示、

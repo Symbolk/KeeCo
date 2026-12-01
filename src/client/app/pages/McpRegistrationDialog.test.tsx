@@ -1,12 +1,24 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
+import type { McpRegistrationCredentialDraft } from '@keeco/contracts';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { selectOption } from '../../shared/test/selectOption';
 import { McpRegistrationDialog } from './McpRegistrationDialog';
 vi.mock('../../shared/api/client', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
 vi.mock('./StandardPluginManagement', () => ({
-  StandardPluginManagement: () => <div>授权管理</div>
+  StandardPluginManagement: ({
+    mcpCredentialDraft
+  }: {
+    mcpCredentialDraft?: McpRegistrationCredentialDraft;
+  }) => (
+    <div>
+      授权管理
+      {mcpCredentialDraft && (
+        <output aria-label="当前授权草稿">{JSON.stringify(mcpCredentialDraft)}</output>
+      )}
+    </div>
+  )
 }));
 beforeEach(() => {
   vi.mocked(apiGet).mockReset().mockResolvedValue({ stdioPrograms: [] });
@@ -23,36 +35,40 @@ function show() {
   );
   return onClose;
 }
+function paste(value: unknown) {
+  fireEvent.change(screen.getByLabelText('MCP 配置（JSON）'), {
+    target: { value: JSON.stringify(value) }
+  });
+}
+
+function save() {
+  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
+}
+
 it('preserves MCP drafts after failed saves; retries the same receipt', async () => {
   vi.mocked(apiCommand)
     .mockRejectedValueOnce(new Error('暂时失败'))
     .mockResolvedValueOnce({
-      plugin: {
-        installationId: 'installation',
-        packageId: 'package',
-        packageKey: 'custom-mcp',
-        name: '我的服务',
-        status: 'installed_disabled'
-      }
+      plugins: [
+        {
+          installationId: 'installation',
+          packageId: 'package',
+          packageKey: 'custom-mcp',
+          name: '我的服务',
+          status: 'installed_disabled'
+        }
+      ]
     });
   const close = show();
-  fireEvent.change(screen.getByLabelText('名称'), { target: { value: '我的服务' } });
-  fireEvent.change(screen.getByLabelText('服务地址'), {
-    target: { value: 'https://example.com/mcp' }
-  });
-  expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('我的服务');
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: '保存并配置授权' }).hasAttribute('disabled')).toBe(
-      false
-    )
-  );
-  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
+  const document = { mcpServers: { 我的服务: { url: 'https://example.com/mcp' } } };
+  paste(document);
+  save();
   await screen.findByText('暂时失败');
   expect(close).not.toHaveBeenCalled();
-  expect((screen.getByLabelText('服务地址') as HTMLInputElement).value).toBe(
-    'https://example.com/mcp'
+  expect(screen.getByLabelText<HTMLTextAreaElement>('MCP 配置（JSON）').value).toBe(
+    JSON.stringify(document)
   );
-  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
+  save();
   await screen.findByText('授权管理');
   expect(apiCommand).toHaveBeenCalledTimes(2);
   expect(vi.mocked(apiCommand).mock.calls[1]?.[1]).toEqual(
@@ -74,49 +90,95 @@ it('shows an MCP load error and retries without treating it as an empty catalog'
 });
 
 it('offers the registered stdio programs and keeps argument boundaries through the approval handoff', async () => {
-  vi.mocked(apiGet).mockResolvedValue({ connectors: [], stdioPrograms: ['reports'] });
+  vi.mocked(apiGet).mockResolvedValue({ stdioPrograms: ['reports'] });
   vi.mocked(apiCommand).mockResolvedValue({
-    plugin: {
-      installationId: 'install',
-      packageId: 'package',
-      packageKey: 'package-key',
-      name: '本地报表',
-      status: 'installed_disabled'
-    }
+    plugins: [
+      {
+        installationId: 'install',
+        packageId: 'package',
+        packageKey: 'package-key',
+        name: '本地报表',
+        status: 'installed_disabled'
+      }
+    ]
   });
-  const close = show();
-  fireEvent.click(screen.getByRole('radio', { name: '本机程序（stdio）' }));
-  fireEvent.change(screen.getByLabelText('名称'), { target: { value: '本地报表' } });
-  await selectOption(await screen.findByRole('combobox', { name: '已注册的程序' }), 'reports');
-  const args = screen.getByLabelText('程序参数（JSON 数组）');
-  fireEvent.change(args, { target: { value: '--scope read only' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
-  await screen.findByText('请将参数填写为 JSON 字符串数组。');
+  show();
+  await screen.findByText('reports');
+  paste({ mcpServers: { 本地报表: { command: 'reports', args: '--scope read only' } } });
+  save();
+  await screen.findByText('请输入包含 mcpServers 对象的有效 JSON。');
   expect(apiCommand).not.toHaveBeenCalled();
-  fireEvent.change(args, { target: { value: '["--scope","read only",""]' } });
-  fireEvent.click(screen.getByRole('button', { name: '保存并配置授权' }));
+  const document = {
+    mcpServers: { 本地报表: { command: 'reports', args: ['--scope', 'read only', ''] } }
+  };
+  const server = { ...document.mcpServers.本地报表, env: { API_KEY: 'fixture-only' } };
+  paste({ mcpServers: { 本地报表: server } });
+  save();
   await screen.findByText('授权管理');
-  expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/mcp-registrations', {
-    transport: 'stdio',
-    command: 'reports',
-    args: ['--scope', 'read only', ''],
+  expect(JSON.parse(screen.getByLabelText('当前授权草稿').textContent!)).toEqual({
+    packageId: 'package',
     name: '本地报表',
+    server
+  });
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/mcp-registrations', {
+    ...document,
     idempotencyKey: expect.any(String)
   });
-  expect(close).not.toHaveBeenCalled();
 });
 
-it('explains why a host without registered stdio programs cannot create a local connection', async () => {
+it('only submits the JSON mcpServers format', async () => {
   show();
-  fireEvent.click(screen.getByRole('radio', { name: '本机程序（stdio）' }));
-  expect(await screen.findByText('此宿主尚无可用的已注册程序。')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('名称'), { target: { value: '本地报表' } });
-  expect(screen.getByRole('button', { name: '保存并配置授权' }).hasAttribute('disabled')).toBe(
-    true
+  paste({ name: 'linkeemem', url: 'https://memory.example/mcp', transport: 'streamable-http' });
+  save();
+  await screen.findByText('请输入包含 mcpServers 对象的有效 JSON。');
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('drafts credentials independently for both LinkeeMem connections', async () => {
+  const servers = {
+    linkeemem: { type: 'streamableHttp', url: 'https://memory.example/mcp' },
+    'linkeemem-enterprise': { type: 'streamableHttp', url: 'https://memory.example/work/mcp' }
+  };
+  const names = Object.keys(servers) as (keyof typeof servers)[];
+  vi.mocked(apiCommand).mockResolvedValue({
+    plugins: names.map((name) => ({
+      installationId: name + '-install',
+      packageId: name + '-package',
+      packageKey: name + '-key',
+      name,
+      status: 'installed_disabled'
+    }))
+  });
+  show();
+  paste({
+    mcpServers: Object.fromEntries(
+      names.map((name) => [
+        name,
+        { ...servers[name], headers: { Authorization: 'Bearer fixture-' + name } }
+      ])
+    )
+  });
+  save();
+  const draft = await screen.findByLabelText('当前授权草稿');
+  expect(JSON.parse(draft.textContent!)).toEqual({
+    packageId: 'linkeemem-package',
+    name: 'linkeemem',
+    server: { ...servers.linkeemem, headers: { Authorization: 'Bearer fixture-linkeemem' } }
+  });
+  await selectOption(
+    screen.getByRole('combobox', { name: '选择要授权的 MCP 连接' }),
+    'linkeemem-enterprise'
   );
-});
-
-it('leaves LinkeeMem setup with the installed plugin', () => {
-  show();
-  expect(screen.queryByRole('combobox', { name: '插件' })).toBeNull();
+  expect(JSON.parse(screen.getByLabelText('当前授权草稿').textContent!)).toEqual({
+    packageId: 'linkeemem-enterprise-package',
+    name: 'linkeemem-enterprise',
+    server: {
+      ...servers['linkeemem-enterprise'],
+      headers: { Authorization: 'Bearer fixture-linkeemem-enterprise' }
+    }
+  });
+  expect(apiCommand).toHaveBeenCalledExactlyOnceWith('/api/v1/standard-plugins/mcp-registrations', {
+    mcpServers: servers,
+    idempotencyKey: expect.any(String)
+  });
 });

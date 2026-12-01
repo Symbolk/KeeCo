@@ -1,6 +1,5 @@
 import { permissionControl, type PermissionFacts } from '@keeco/plugins/permission-control';
 import { nativeToolParameters } from './tool-parameters.js';
-import { SYSTEM_PERMISSION_KEY } from '../capability-permissions-core.js';
 import { parseInvocation } from '@keeco/office/portable';
 import { isOfficeMetadataDiscovery } from '../session-internal-tools.js';
 import { operationRisk } from '../operation-risk.js';
@@ -46,8 +45,7 @@ export function createRunToolApprovalPolicyCore(
         | 'recordToolDecision'
         | 'recordDelegation'
         | 'denialReason'
-        | 'officeTaskAllows'
-        | 'matchesTaskGrant'
+        | 'taskCoversOperation'
       >
     >,
   definitionFor?: typeof capabilityDefinition,
@@ -152,9 +150,9 @@ export function createRunToolApprovalPolicyCore(
       };
     // The JSON schema covers structure; run the same domain parser BEFORE
     // creating a declaration or asking a person about an impossible request.
-    if (toolName.startsWith('office.') || toolName === 'session.office') {
+    if (toolName.startsWith('office.') || toolName === 'office.use') {
       const args = input.toolArguments ?? input.arguments;
-      const operation = toolName === 'session.office' ? args.operation : toolName.slice(7);
+      const operation = toolName === 'office.use' ? args.operation : toolName.slice(7);
       try {
         if (typeof operation !== 'string') throw new Error('office: operation is required');
         parseInvocation(operation, JSON.stringify(args.arguments));
@@ -192,7 +190,7 @@ export function createRunToolApprovalPolicyCore(
       });
     let mandatory = !!chosenOperation || waiver === 'confirmation-required';
     let authorization: PermissionFacts['authorization'] = { kind: 'granted' };
-    let coveredConsultation = false;
+    let taskCovered = false;
     let reviewOffer: Awaited<ReturnType<CapabilityPermissions['offer']>> = null;
     if (permissions && definition && run.input.principal) {
       const offer = await permissions.offer(
@@ -249,23 +247,20 @@ export function createRunToolApprovalPolicyCore(
           input.callId
         ))
       ) {
-        authorization = offer.providerEnabled
-          ? { kind: 'denied', reason: 'provider_disabled' }
-          : {
-              kind: 'missing',
-              reason:
-                offer.settingsPolicyKey === SYSTEM_PERMISSION_KEY
-                  ? `尚未授权 KeeCo 使用「${offer.title}」。`
-                  : `「${offer.title}」尚未授权给当前智能体。`
-            };
+        authorization =
+          offer.scope.kind === 'resources' && offer.scope.recipient
+            ? { kind: 'missing', reason: '请确认将本次任务内容交给所选智能体或技能。' }
+            : { kind: 'denied', reason: '当前任务缺少使用此资源的权限。' };
       }
 
-      coveredConsultation =
-        (mode === 'on_demand' || mode === 'on_risk') &&
+      taskCovered =
+        authorization.kind === 'granted' &&
         !mandatory &&
-        offer.scope.kind === 'resources' &&
-        !!offer.scope.recipient &&
-        (await permissions.matchesTaskGrant?.(run, offer)) === true;
+        (await permissions.taskCoversOperation?.(
+          run,
+          offer,
+          input.toolArguments ?? input.arguments
+        )) === true;
       if (authorization.kind === 'granted' && input.callId && !offer.providerEnabled)
         await permissions.recordDelegation?.(
           run,
@@ -300,15 +295,7 @@ export function createRunToolApprovalPolicyCore(
       sessionOwned:
         waiver === 'session-owned' ||
         isOfficeMetadataDiscovery(input.capabilityId ?? '', input.toolArguments ?? input.arguments),
-      taskCoversOperation:
-        coveredConsultation ||
-        (authorization.kind === 'granted' &&
-          (mode === 'on_demand' || mode === 'on_risk') &&
-          !!(await permissions?.officeTaskAllows?.(
-            run,
-            toolName,
-            input.toolArguments ?? input.arguments
-          ))),
+      taskCoversOperation: taskCovered,
       review: async () => {
         const authorityDigest = permissionDigest(
           reviewOffer ?? {
@@ -324,7 +311,12 @@ export function createRunToolApprovalPolicyCore(
             tool: toolName,
             arguments: input.toolArguments ?? input.arguments,
             declaration: definition ?? null,
-            authorization: reviewOffer ?? null,
+            authorization: {
+              status: authorization.kind,
+              executor: reviewOffer?.executorKey ?? null,
+              scope: reviewOffer?.scope ?? null,
+              scopeLabel: reviewOffer?.scopeLabel ?? null
+            },
             // These are declarations, not observations of the command's actual effects.
             unavailableEvidence: ['No dry-run or filesystem diff was collected by this gate.']
           }

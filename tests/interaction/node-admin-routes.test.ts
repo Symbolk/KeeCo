@@ -10,7 +10,7 @@ import {
 } from '../../apps/api/src/interaction-node-admin.js';
 
 /**
- * WP10 node-pairing admin surface (design §14) — the owner-facing HTTP face
+ * WP10 node-pairing admin surface — the owner-facing HTTP face
  * over the PairingAuthority. Route-level truths worth locking:
  *
  *   - every owner-scoped route keys on the session's authoritative accountId

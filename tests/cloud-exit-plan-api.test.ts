@@ -19,7 +19,7 @@ import type { FastifyInstance } from 'fastify';
 
 /**
  * Cloud-exit plan route (interfaces.md §9.5) — WRITTEN, NOT RUN — executed in
- * the unified verification phase (A05). The route layer is tested ahead of the
+ * the unified verification phase. The route layer is tested ahead of the
  * A03 resource-listing deliverable by composing CloudExitService directly over
  * the real SQLite state/handoff stores with a scripted facts port: every
  * blocker the planner can emit is driven through the HTTP surface exactly as
@@ -171,7 +171,7 @@ describe('cloud-exit plan route', () => {
     expect(listed.json().plan.ready).toBe(true);
 
     // The exit-plan face shares the sync transport envelope and its code —
-    // it is the same /api/v1/sync/* family (§9.5).
+    // it is the same /api/v1/sync/* family.
     const refused = await plan({ tenantId: TENANT, protocolVersion: 9 });
     expect(refused.statusCode).toBe(400);
     expect(refused.json().error.code).toBe('sync_version_unsupported');

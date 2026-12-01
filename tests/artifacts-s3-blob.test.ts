@@ -1,3 +1,4 @@
+import { reusedUploadChunks } from './helpers/artifact-upload-chunks.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -27,6 +28,7 @@ class FakeS3 {
   readonly objects = new Map<string, Buffer>();
   readonly uploads = new Map<string, { key: string; parts: Map<number, Buffer> }>();
   readonly abortedUploads: string[] = [];
+  readonly headStatuses = new Map<string, number>();
   copyCount = 0;
   copyResponse?: (res: ServerResponse, copy: () => void) => void;
   completionResponse?: (res: ServerResponse) => void;
@@ -190,7 +192,14 @@ class FakeS3 {
       return;
     }
     if (key !== '' && method === 'HEAD') {
-      res.writeHead(this.objects.has(key) ? 200 : 404).end();
+      const status = this.headStatuses.get(key);
+      if (status !== undefined) {
+        res.writeHead(status).end();
+        return;
+      }
+      const bytes = this.objects.get(key);
+      if (bytes) res.writeHead(200, { 'content-length': String(bytes.length) }).end();
+      else res.writeHead(404).end();
       return;
     }
     if (key !== '' && method === 'DELETE') {
@@ -251,6 +260,8 @@ describe('S3ArtifactBlobStore', () => {
 
     const blobKey = await store.commit('st-small', staged.digestHex);
     expect(blobKey).toBe(blobKeyForDigest(staged.digestHex, 'st-small'));
+    expect(await store.blobInfo(blobKey)).toEqual({ sizeBytes: content.length });
+    expect(await store.blobInfo('objects/absent')).toBeNull();
     expect(fake.objects.has('pfx/staging/st-small.part')).toBe(false);
     expect((await collect(await store.openRead(blobKey))).equals(content)).toBe(true);
     expect(await store.listBlobs()).toEqual([blobKey]);
@@ -276,6 +287,32 @@ describe('S3ArtifactBlobStore', () => {
     expect(fake.objects.get(`pfx/${blobKey}`)?.equals(content)).toBe(true);
     expect(fake.objects.has('pfx/staging/st-multi.part')).toBe(false);
   });
+
+  it.each([
+    { transfer: 'plain PUT', body: 'abcdefgh', chunkSize: 4 },
+    { transfer: 'multipart', body: '0123456789abcdefghijklmnopqrstuvwxyzABCD', chunkSize: 20 }
+  ])(
+    'publishes the verified bytes from a reused input buffer through $transfer',
+    async ({ body, chunkSize }) => {
+      const service = new ArtifactService(new InMemoryArtifactMetaStore(), store);
+      const expected = Buffer.from(body);
+      const digest = 'sha256:' + sha256Hex(expected);
+      const { record } = await service.put({
+        tenantId: 'local',
+        createdBy: 'user-1',
+        name: 'stream.bin',
+        mediaType: 'application/octet-stream',
+        expectedDigest: digest,
+        content: reusedUploadChunks(expected, chunkSize)
+      });
+      try {
+        expect(record).toMatchObject({ status: 'available', digest, sizeBytes: expected.length });
+        expect(await collect((await service.open('local', record.id)).stream)).toEqual(expected);
+      } finally {
+        await service.remove('local', record.id);
+      }
+    }
+  );
 
   it('handles payloads that are an exact multiple of the part size', async () => {
     const content = randomBytes(32); // exactly two parts, no remainder
@@ -307,6 +344,46 @@ describe('S3ArtifactBlobStore', () => {
     expect(await collect(await store.openRead(secondKey))).toEqual(content);
     expect(fake.objects.has('pfx/staging/st-dup-2.part')).toBe(false);
   });
+
+  it.each([503, 200])(
+    'publishes a fresh copy when the candidate HEAD returns %i without Content-Length',
+    async (status) => {
+      const service = new ArtifactService(new InMemoryArtifactMetaStore(), store);
+      const bytes = Buffer.from('probe fallback');
+      const put = () =>
+        service.put({
+          tenantId: 'local',
+          createdBy: 'user',
+          name: 'report',
+          mediaType: 'text/plain',
+          content: chunksOf(bytes)
+        });
+      const { record: original } = await put();
+      const key = `pfx/${original.blobKey}`;
+      fake.headStatuses.set(key, status);
+      try {
+        // An inconclusive probe during maintenance must preserve the published claim.
+        await expect(service.reconcile()).rejects.toThrow(
+          status === 503 ? /503/ : /Content-Length/
+        );
+        expect(await service.get('local', original.id)).toMatchObject({
+          status: 'available',
+          blobKey: original.blobKey
+        });
+
+        const { record: incoming } = await put();
+        expect(incoming.status).toBe('available');
+        expect(incoming.blobKey).not.toBe(original.blobKey);
+        for (const id of [original.id, incoming.id]) {
+          const { stream } = await service.open('local', id);
+          expect(await collect(stream)).toEqual(bytes);
+        }
+      } finally {
+        fake.headStatuses.delete(key);
+        await service.close();
+      }
+    }
+  );
 
   it('aborts the multipart upload when a part fails', async () => {
     fake.failPartNumber = 2;
@@ -518,7 +595,7 @@ describeLive('S3ArtifactBlobStore live round-trip', () => {
     const content = randomBytes(64 * 1024);
     const created: string[] = [];
     try {
-      const staged = await store!.putStaging('live-small', chunksOf(content));
+      const staged = await store!.putStaging('live-small', reusedUploadChunks(content, 8 * 1024));
       const blobKey = await store!.commit('live-small', staged.digestHex);
       created.push(blobKey);
       expect((await collect(await store!.openRead(blobKey))).equals(content)).toBe(true);
@@ -549,13 +626,12 @@ describeLive('S3ArtifactBlobStore live round-trip', () => {
     if (!store) ctx.skip();
     // 12 MiB → two full 5 MiB parts + a 2 MiB final part.
     const content = randomBytes(12 * 1024 * 1024);
-    const chunks: Uint8Array[] = [];
-    for (let offset = 0; offset < content.byteLength; offset += 1024 * 1024) {
-      chunks.push(content.subarray(offset, offset + 1024 * 1024));
-    }
     let blobKey: string | null = null;
     try {
-      const staged = await store!.putStaging('live-multi', chunksOf(...chunks));
+      const staged = await store!.putStaging(
+        'live-multi',
+        reusedUploadChunks(content, 1024 * 1024)
+      );
       expect(staged.digestHex).toBe(sha256Hex(content));
       expect(staged.sizeBytes).toBe(content.byteLength);
       blobKey = await store!.commit('live-multi', staged.digestHex);

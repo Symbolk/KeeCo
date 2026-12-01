@@ -27,12 +27,12 @@ import type { TrustedResourceSpec } from './provider.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 
 /**
- * PostgreSQL InteractionStore (WP03) — the multi-process authority.
+ * PostgreSQL InteractionStore — the multi-process authority.
  *
  * Every mutating method is one transaction. Surface exclusivity, lease CAS
  * and the operation-queue claim take the resource row lock
  * (`SELECT … FOR UPDATE`) first, so two control processes competing for the
- * same surface serialize in the database, never in process memory (§9.2).
+ * same surface serialize in the database, never in process memory.
  */
 export class PgInteractionStore implements InteractionStore {
   constructor(private readonly pool: Pool) {}
@@ -679,7 +679,7 @@ export class PgInteractionStore implements InteractionStore {
       // The dedupe UNIQUE constraint is the FINAL arbiter under real
       // concurrency: both pools can pass the pre-check SELECT above and race
       // the insert. ON CONFLICT DO NOTHING + re-select classifies the loser
-      // as a duplicate (same digest) or a digest-conflict (A10).
+      // as a duplicate (same digest) or a digest-conflict.
       const inserted = await client.query(
         `INSERT INTO interaction_operation_bindings
            (id, authority_domain, node_id, invocation_id, run_id, resource_id,
@@ -1216,5 +1216,13 @@ export class PgInteractionStore implements InteractionStore {
       [input.ownerSubjectId, input.sessionId, input.limit ?? 32]
     );
     return result.rows.map((row) => this.mapResource(row));
+  }
+
+  async listResourceSessions(ownerSubjectId: string, resourceId: string): Promise<string[]> {
+    const result = await this.pool.query(
+      'SELECT session_id FROM interaction_session_resources WHERE owner_account_id=$1 AND resource_id=$2 ORDER BY associated_at DESC',
+      [ownerSubjectId, resourceId]
+    );
+    return result.rows.map((row) => String(row.session_id));
   }
 }

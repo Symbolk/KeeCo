@@ -1,13 +1,58 @@
 import { useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, IconButton } from '@keeco/components/basic';
 import { pluginReferencesSchema, type PluginReference } from '@keeco/contracts';
-import { ChevronLeft, Settings2 } from 'lucide-react';
+import { ChevronLeft, FileText, Settings2 } from 'lucide-react';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MarketDetailBack } from './MarketDetailBack';
 import './PluginDetailLayout.css';
 
 import type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
 export type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
+
+export function PluginDetailSectionHeading({
+  title,
+  actions
+}: {
+  title: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="plugin-section-toolbar">
+      {title && <h2>{title}</h2>}
+      {actions && <div className="plugin-detail-action-group">{actions}</div>}
+    </header>
+  );
+}
+
+export function PluginDetailSectionView({ section }: { section: PluginDetailSection }) {
+  return (
+    <section
+      className="plugin-detail-section"
+      data-kind={section.key}
+      aria-label={typeof section.label === 'string' ? section.label : undefined}
+    >
+      {section.collapsible && section.label && !section.action ? (
+        <Disclosure className="plugin-detail-disclosure">
+          <Disclosure.Summary>
+            <h2>
+              <FileText size={18} aria-hidden />
+              {section.label}
+            </h2>
+          </Disclosure.Summary>
+          <div className="plugin-detail-disclosure-body">{section.children}</div>
+        </Disclosure>
+      ) : (
+        <>
+          {(section.action || (section.key !== 'overview' && section.label)) && (
+            <PluginDetailSectionHeading title={section.label} actions={section.action} />
+          )}
+          {section.children}
+        </>
+      )}
+    </section>
+  );
+}
 
 /** Shared identity and action positions for capability details and settings. */
 export function CapabilityRecordHeader({
@@ -18,6 +63,7 @@ export function CapabilityRecordHeader({
   description,
   status,
   actions,
+  back,
   headingRef,
   compact = false
 }: {
@@ -28,12 +74,14 @@ export function CapabilityRecordHeader({
   description?: string | undefined;
   status?: ReactNode;
   actions?: ReactNode;
+  back?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   compact?: boolean;
 }) {
   const Heading = compact ? 'h2' : 'h1';
   return (
     <header className="plugin-detail-header" data-compact={compact || undefined}>
+      {back}
       <div className="plugin-detail-icon" aria-hidden>
         {icon}
       </div>
@@ -52,7 +100,7 @@ export function CapabilityRecordHeader({
           </div>
         )}
       </div>
-      {actions && <div className="plugin-detail-actions">{actions}</div>}
+      {actions && <div className="plugin-detail-actions plugin-detail-action-group">{actions}</div>}
     </header>
   );
 }
@@ -99,14 +147,20 @@ export function PluginDetailLayout({
   backInlineLabel?: string;
   children?: ReactNode;
 }) {
-  useInterfaceLanguage();
+  const language = useInterfaceLanguage();
   const labels = {
-    plugin: ['插件', '插件详情', '插件详情正文'],
-    skill: ['技能', '技能详情', '技能详情正文'],
-    mcp: ['MCP', 'MCP 服务', 'MCP 服务详情'],
-    agent: ['智能体', '智能体详情', '智能体详情正文']
+    plugin: ['插件详情', '插件详情正文'],
+    skill: ['技能详情', '技能详情正文'],
+    mcp: ['MCP 服务', 'MCP 服务详情'],
+    agent: ['智能体详情', '智能体详情正文']
   } as const;
-  const [kind, detailTitle, bodyTitle] = labels[resourceKind];
+  const [detailTitle, bodyTitle] = labels[resourceKind];
+  const lead =
+    resourceKind === 'plugin' && description && typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter(language, { granularity: 'sentence' }).segment(description).containing(0)
+          ?.segment
+      : undefined;
+  const about = lead ? description?.slice(lead.length).trim() : undefined;
   const links = references && pluginReferencesSchema.safeParse(references).data;
   const [managing, setManaging] = useState(false);
   const [visited, setVisited] = useState(false);
@@ -142,39 +196,35 @@ export function PluginDetailLayout({
     if (element) element.scrollTop = positions.current[managing ? 'management' : 'detail'];
     title.current?.focus({ preventScroll: true });
   }, [managing]);
+  const back = managing ? (
+    <IconButton
+      label={interfaceCopy(detailTitle)}
+      icon={<ChevronLeft size={20} aria-hidden />}
+      onClick={() => switchView(false)}
+    />
+  ) : onBack ? (
+    <MarketDetailBack placement="heading" onBack={onBack} label={backLabel} />
+  ) : null;
   return (
     <div className="plugin-detail-document" ref={root}>
-      {managing ? (
-        <nav className="market-detail-navigation is-inline" aria-label={interfaceCopy('详情导航')}>
-          <Button
-            type="text"
-            aria-label={interfaceCopy(detailTitle)}
-            icon={<ChevronLeft size={16} />}
-            onClick={() => switchView(false)}
-          >
-            {name}
-          </Button>
-        </nav>
-      ) : onBack ? (
-        <MarketDetailBack
-          onBack={onBack}
-          label={backLabel}
-          inlineLabel={backInlineLabel ?? interfaceCopy(kind)}
-        />
-      ) : null}
       <CapabilityRecordHeader
+        back={back ? <div className="plugin-detail-return">{back}</div> : undefined}
         name={name}
         icon={icon}
         titleTags={titleTags}
         publisher={publisher}
-        description={description}
+        description={lead?.trim() || description}
         status={status}
         headingRef={title}
         actions={
           management || actions ? (
             <>
               {management && !managing && (
-                <Button type="text" icon={<Settings2 size={16} />} onClick={() => switchView(true)}>
+                <Button
+                  variant="outlined"
+                  icon={<Settings2 size={16} />}
+                  onClick={() => switchView(true)}
+                >
                   {interfaceCopy('管理')}
                 </Button>
               )}
@@ -192,47 +242,44 @@ export function PluginDetailLayout({
       >
         {showcase}
         {sections.map((section) => (
-          <section
-            className="plugin-detail-section"
-            data-kind={section.key}
-            key={section.key}
-            aria-label={typeof section.label === 'string' ? section.label : undefined}
-          >
-            {section.key !== 'overview' && section.label && <h2>{section.label}</h2>}
-            {section.children}
-          </section>
+          <PluginDetailSectionView key={section.key} section={section} />
         ))}
-        {(facts.length > 0 || !!links?.length) && (
+        {(about || facts.length > 0 || !!links?.length) && (
           <footer
             className="plugin-detail-metadata"
             ref={factsRef}
             tabIndex={factsRef ? -1 : undefined}
           >
-            {(factsHeading || !!links?.length) && <h2>{factsHeading ?? interfaceCopy('关于')}</h2>}
-            <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
-              {facts.map(({ label, value }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value ?? interfaceCopy('未提供')}</dd>
-                </div>
-              ))}
-              {!!links?.length && (
-                <div>
-                  <dt>{interfaceCopy('相关链接')}</dt>
-                  <dd>
-                    <ul className="plugin-detail-references">
-                      {links.map(({ url, label }, index) => (
-                        <li key={index}>
-                          <a href={url} target="_blank" rel="noopener noreferrer">
-                            {label ?? url}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-              )}
-            </dl>
+            {(factsHeading || about || !!links?.length) && (
+              <h2>{factsHeading ?? interfaceCopy('关于')}</h2>
+            )}
+            {about && <p className="plugin-detail-about-description">{about}</p>}
+            {(facts.length > 0 || !!links?.length) && (
+              <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
+                {facts.map(({ label, value }) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value ?? interfaceCopy('未提供')}</dd>
+                  </div>
+                ))}
+                {!!links?.length && (
+                  <div>
+                    <dt>{interfaceCopy('相关链接')}</dt>
+                    <dd>
+                      <ul className="plugin-detail-references">
+                        {links.map(({ url, label }, index) => (
+                          <li key={index}>
+                            <a href={url} target="_blank" rel="noopener noreferrer">
+                              {label ?? url}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
           </footer>
         )}
       </div>

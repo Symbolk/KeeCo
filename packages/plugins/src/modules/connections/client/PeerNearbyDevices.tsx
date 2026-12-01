@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -27,7 +28,7 @@ export function PeerNearbyDevices({
 }: {
   status: PeerConnectionsStatus;
   busy: boolean;
-  onInvite(): void;
+  onInvite?: (() => void) | undefined;
   onJoin(): void;
   onPairUpdated(): void;
 }) {
@@ -133,20 +134,17 @@ export function PeerNearbyDevices({
   };
   const alternatives = (
     <div className="local-peer-actions">
-      <Button type="text" disabled={busy} onClick={onInvite}>
-        {interfaceCopy('让对方扫描此码')}
-      </Button>
-      <Button type="text" disabled={busy} onClick={onJoin}>
-        {interfaceCopy('我有对方的连接码')}
+      {onInvite && (
+        <Button variant="outlined" disabled={busy} onClick={onInvite}>
+          {interfaceCopy('显示连接码')}
+        </Button>
+      )}
+      <Button variant="outlined" disabled={busy} onClick={onJoin}>
+        {interfaceCopy('输入连接码')}
       </Button>
     </div>
   );
-  if (interfaces.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取网络…')}
-      </StatusNotice>
-    );
+  if (interfaces.isPending) return <ContentState busy title={interfaceCopy('正在读取网络…')} />;
   if (interfaces.isError)
     return (
       <Alert
@@ -154,7 +152,7 @@ export function PeerNearbyDevices({
         title={interfaceCopy('附近设备发现不可用，请检查网络')}
         action={
           <Button
-            type="text"
+            variant="outlined"
             loading={interfaces.isFetching}
             onClick={() => void interfaces.refetch()}
           >
@@ -235,11 +233,12 @@ export function PeerNearbyDevices({
                         <>
                           {' · '}
                           <Button
-                            type="text"
+                            variant="outlined"
+                            size="small"
                             disabled={busy || identifying}
                             onClick={() => void updateAddress(claim)}
                           >
-                            {interfaceCopy('地址已变化，可更新')}
+                            {interfaceCopy('更新地址')}
                           </Button>
                         </>
                       )}
@@ -257,9 +256,7 @@ export function PeerNearbyDevices({
           })}
         </ul>
       )}
-      <p className="plugin-action-requirement">
-        {interfaceCopy('此列表仅显示同一网络中的设备，设备身份以连接码确认为准')}
-      </p>
+      <p className="plugin-action-requirement">{interfaceCopy('请用连接码核对设备。')}</p>
       {alternatives}
     </div>
   );

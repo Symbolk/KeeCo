@@ -5,8 +5,9 @@ import {
 } from '@keeco/shared/api';
 import { apiCommand } from '@keeco/shared/api/client';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
-import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
+import { isChatModelCandidate, type LanguageProtocol } from '@keeco/contracts/language-protocol';
 import type { SetupProvider } from '@keeco/contracts/omniroute/setup-providers';
+import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import {
   recommendedModelConfig,
   recommendedModelFields
@@ -83,9 +84,7 @@ export async function saveModelSetup(
         suggested && listed.includes(suggested)
           ? [suggested, ...listed.filter((id) => id !== suggested)]
           : listed;
-      candidates = [...new Set(preferred)]
-        .filter((id) => !/(embed|rerank|whisper|tts|dall-e|image|moderation)/i.test(id))
-        .slice(0, 3);
+      candidates = [...new Set(preferred)].filter(isChatModelCandidate).slice(0, 3);
     } catch {
       if (!preset)
         throw new SetupConnectionError(interfaceCopy('无法读取模型列表，请输入模型名称后重试。'));
@@ -107,10 +106,15 @@ export async function saveModelSetup(
       ? (values.maxOutputTokens ?? metadata?.maxOutputTokens)
       : (metadata?.maxOutputTokens ?? values.maxOutputTokens);
     const model = {
-      providerId,
-      modelId: progress.providerKey,
-      upstreamModelId,
-      name: metadata?.displayName || upstreamModelId,
+      ...providerCatalogModel({
+        providerId,
+        providerKey: progress.providerKey,
+        // First-use verification can move this same draft to the next candidate.
+        modelId: progress.providerKey,
+        upstreamModelId,
+        displayName: metadata?.displayName,
+        protocol: values.protocol
+      }),
       ...recommendedModelFields(
         recommendedModelConfig({
           baseUrl: values.baseUrl,
@@ -119,14 +123,13 @@ export async function saveModelSetup(
         }),
         values.protocol,
         { maxOutputTokens: capacity }
-      ),
-      modelTypes: ['text'],
-      protocol: values.protocol
+      )
     };
-    onStage('验证模型…');
+    onStage('添加模型');
     if (progress.modelId) await selfMaasCatalogApi.update(progress.modelId, model);
     else progress.modelId = (await selfMaasCatalogApi.create(model)).id;
     checkCurrent();
+    onStage('验证模型…');
     const checked = await checkModelReadiness(progress.modelId);
     checkCurrent();
     if (checked.status !== 'available') {

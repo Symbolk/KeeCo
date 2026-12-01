@@ -8,18 +8,30 @@ import {
   type OfficeInvocationContext
 } from '@keeco/office';
 import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
+import { discoverNativeTargetTools } from '@keeco/execution-plane';
 import {
-  COLLABORATION_OFFICE_CAPABILITY,
-  createCollaborationOfficeTarget,
+  OFFICE_USE_CAPABILITY,
+  createOfficeUseTarget,
   type OfficeReleaseReporter
-} from '@keeco/execution-plane';
+} from '@keeco/plugins/documents';
+
+it('discovers the Office tool and its document scope from the plugin target', () => {
+  const target = createOfficeUseTarget({ authorize: async () => [], invoke: vi.fn() });
+  const discovered = discoverNativeTargetTools([target], vi.fn());
+  expect(discovered.ids).toEqual([OFFICE_USE_CAPABILITY]);
+  expect(discovered.documentReferenceTools).toEqual([OFFICE_USE_CAPABILITY]);
+  expect(discovered.definitions.map((definition) => definition.name)).toEqual([
+    OFFICE_USE_CAPABILITY
+  ]);
+  expect(target.canExecute('session.office')).toBe(false);
+});
 
 function command(attemptId = 'attempt-1'): ExecutionCommand {
   return {
     callId: 'call-1',
     attemptId,
     leaseGeneration: 1,
-    capabilityId: COLLABORATION_OFFICE_CAPABILITY,
+    capabilityId: OFFICE_USE_CAPABILITY,
     capabilityVersion: '1.0.0',
     input: {
       operation: 'create',
@@ -42,7 +54,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
         modelSemanticDigest: null,
         agentReleaseId: null,
         tool: {
-          capability: COLLABORATION_OFFICE_CAPABILITY,
+          capability: OFFICE_USE_CAPABILITY,
           capabilityVersion: '1.0.0',
           plugin: null,
           operations: []
@@ -57,7 +69,7 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
       subject: 'user-1',
       grants: []
     },
-    target: { id: 'collaboration-office', kind: 'local-trusted' }
+    target: { id: 'office-use', kind: 'local-trusted' }
   };
 }
 
@@ -77,7 +89,7 @@ describe('Session Cordis Office dispatch gate', () => {
       format: 'docx',
       attachmentId: 'attachment'
     }));
-    const target = createCollaborationOfficeTarget({ authorize: async () => scopes, invoke });
+    const target = createOfficeUseTarget({ authorize: async () => scopes, invoke });
     const request = command();
     request.input['operation'] = 'export';
     request.input['arguments'] = { documentId: 'doc' };
@@ -96,7 +108,7 @@ describe('Session Cordis Office dispatch gate', () => {
   it('preserves resource capacity guidance without relabelling it as an argument error', async () => {
     const message =
       'Office 文件读取需要处理 22020096 字节；本次可处理 18000000 字节。请释放资源后重试；原文件未修改。';
-    const result = await createCollaborationOfficeTarget({
+    const result = await createOfficeUseTarget({
       pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
       invoke: async () => {
         throw new OfficeResourceError(message);
@@ -106,7 +118,7 @@ describe('Session Cordis Office dispatch gate', () => {
   });
   it('refuses an operation outside the sealed selection before invoking Office', async () => {
     const invoke = vi.fn(async () => ({ ok: true }));
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
       invoke
     });
@@ -124,7 +136,7 @@ describe('Session Cordis Office dispatch gate', () => {
   });
   it('preserves text overflow guidance so the model can correct the next request', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool,
       invoke: async () => {
         throw new OfficeServiceError(
@@ -142,7 +154,7 @@ describe('Session Cordis Office dispatch gate', () => {
   });
 
   it('returns actual argument guidance without echoing unknown field values', async () => {
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
       invoke: async (_context, operation, body) => parseInvocation(operation, body)
     });
@@ -181,7 +193,7 @@ describe('Session Cordis Office dispatch gate', () => {
   });
   it('returns command guidance for an invalid request and keeps other failures on their code', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
-    const guided = await createCollaborationOfficeTarget({
+    const guided = await createOfficeUseTarget({
       pool,
       invoke: async () => {
         throw new OfficeServiceError(
@@ -197,7 +209,7 @@ describe('Session Cordis Office dispatch gate', () => {
         message: expect.stringContaining('insertSlide layout must be one of')
       }
     });
-    const internal = await createCollaborationOfficeTarget({
+    const internal = await createOfficeUseTarget({
       pool,
       invoke: async () => {
         throw new Error('postgres://secret');
@@ -208,11 +220,11 @@ describe('Session Cordis Office dispatch gate', () => {
   });
 
   it('describes the exact create and write contract to the collaboration model', () => {
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: {} as Pool,
       invoke: vi.fn()
     });
-    const capability = target.describeCapability(COLLABORATION_OFFICE_CAPABILITY);
+    const capability = target.describeCapability(OFFICE_USE_CAPABILITY);
     expect(capability?.sideEffect).toBe('idempotent');
     for (const operation of ['capabilities', 'inspect', 'render', 'listproposals']) {
       expect(capability?.sideEffectForInput?.({ operation, arguments: {} })).toBe('none');
@@ -280,7 +292,7 @@ describe('Session Cordis Office dispatch gate', () => {
   it('refuses a free Agent run with no active session membership before mounting Office', async () => {
     const query = vi.fn(async () => ({ rowCount: 0 }));
     const invoke = vi.fn();
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: { query } as unknown as Pool,
       invoke
     });
@@ -313,7 +325,7 @@ describe('Session Cordis Office dispatch gate', () => {
         return { documentId: 'office-document', version: 1 };
       }
     );
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: { query } as unknown as Pool,
       invoke
     });
@@ -337,7 +349,7 @@ describe('Session Cordis Office dispatch gate', () => {
   it('rejects an Agent release or plugin-shaped tool fact at the local target', async () => {
     const query = vi.fn();
     const invoke = vi.fn();
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: { query } as unknown as Pool,
       invoke
     });
@@ -374,7 +386,7 @@ describe('Session Cordis Office dispatch gate', () => {
       format: 'code',
       metadata: { kind: 'code', text: 'hello PRIVATE', startCharacter: 0, characterCount: 13 }
     }));
-    const target = createCollaborationOfficeTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
     const write = command();
     write.input['operation'] = 'transact';
     write.input['arguments'] = {
@@ -424,7 +436,7 @@ describe('Session Cordis Office dispatch gate', () => {
         ]
       }
     }));
-    const target = createCollaborationOfficeTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
     const read = command();
     read.input['operation'] = 'inspect';
     read.input['arguments'] = { documentId: 'office-document' };
@@ -496,7 +508,7 @@ describe('Session Cordis Office dispatch gate', () => {
         }
       })
     );
-    const target = createCollaborationOfficeTarget({ pool: { query } as unknown as Pool, invoke });
+    const target = createOfficeUseTarget({ pool: { query } as unknown as Pool, invoke });
     const read = command();
     read.input['operation'] = 'inspect';
     read.input['arguments'] = { documentId: 'office-document' };
@@ -534,7 +546,7 @@ describe('Session Cordis Office dispatch gate', () => {
   });
 
   it('does not leak infrastructure error messages into Collaboration evidence', async () => {
-    const target = createCollaborationOfficeTarget({
+    const target = createOfficeUseTarget({
       pool: {
         query: vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: null }] }))
       } as unknown as Pool,
@@ -552,7 +564,7 @@ describe('Session Cordis Office dispatch gate', () => {
 });
 
 it('returns a bounded write receipt while preserving saved identity, allocated IDs and issues', async () => {
-  const target = createCollaborationOfficeTarget({
+  const target = createOfficeUseTarget({
     authorize: async () => [],
     invoke: async () => ({
       documentId: 'doc',

@@ -73,9 +73,36 @@ const ARGUMENTS_SCHEMA: Record<string, unknown> = {
   required: ['arguments']
 };
 
+/** Reserved operations that surface the server's resource catalog. They are not
+ * MCP tools: `resource.list` reports what the server publishes and
+ * `resource.read` fetches one of those URIs. Both keep the same pin checks and
+ * settlement rules as a tool call. */
+export const MCP_RESOURCE_LIST_OPERATION = 'resource.list';
+export const MCP_RESOURCE_READ_OPERATION = 'resource.read';
+export const MCP_RESOURCE_OPERATIONS = [
+  MCP_RESOURCE_LIST_OPERATION,
+  MCP_RESOURCE_READ_OPERATION
+] as const;
+
+// Escape conflicting tool names injectively, including names already using the
+// escape prefix. Ordinary tool names retain their existing operation names.
+const MCP_TOOL_OPERATION_PREFIX = 'tool:';
+function toolOperationName(name: string): string {
+  return name === MCP_RESOURCE_LIST_OPERATION ||
+    name === MCP_RESOURCE_READ_OPERATION ||
+    name.startsWith(MCP_TOOL_OPERATION_PREFIX)
+    ? `${MCP_TOOL_OPERATION_PREFIX}${name}`
+    : name;
+}
+
 /** Metadata for one durable component. No handler or local ownership is created. */
 export function describeMcpPluginCapability(component: InstalledMcpReadyComponent): ToolCapability {
-  const operations = [...new Set(component.tools.map((tool) => tool.name))].sort();
+  const operations = [
+    ...new Set([
+      ...component.tools.map((tool) => toolOperationName(tool.name)),
+      ...MCP_RESOURCE_OPERATIONS
+    ])
+  ].sort();
   return {
     id: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
     version: '1.0.0',
@@ -87,7 +114,12 @@ export function describeMcpPluginCapability(component: InstalledMcpReadyComponen
         operation: {
           type: 'string',
           enum: operations,
-          description: `Operation to perform; one of the plugin's allowed operations`
+          description:
+            "Operation to perform; one of the plugin's allowed operations. " +
+            '`resource.list` returns the resources and URI templates the server publishes (arguments: {}). ' +
+            '`resource.read` fetches one published resource (arguments: {uri}). ' +
+            'Both refuse when the server does not publish resources. ' +
+            'Server tools named resource.list/resource.read or starting with tool: are exposed with an extra tool: prefix.'
         }
       },
       required: ['arguments', 'operation'],
@@ -199,6 +231,11 @@ async function runMcpOperation(
     refuse('mcp_reserved_argument');
   const args = context.input['arguments'];
   if (!isPlainObject(args)) refuse('mcp_arguments_invalid');
+  const resourceOperation =
+    toolName === MCP_RESOURCE_LIST_OPERATION || toolName === MCP_RESOURCE_READ_OPERATION;
+  const remoteToolName = toolName.startsWith(MCP_TOOL_OPERATION_PREFIX)
+    ? toolName.slice(MCP_TOOL_OPERATION_PREFIX.length)
+    : toolName;
   const candidates = componentsFor(
     options.owner,
     packageKey,
@@ -215,17 +252,72 @@ async function runMcpOperation(
       component.principal.subjectId === invocation.principal.subjectId &&
       component.controlVersion === installation.installationControlVersion &&
       component.packageDigest === installation.packageDigest &&
-      component.tools.some((tool) => tool.name === toolName)
+      (resourceOperation ||
+        component.tools.some((tool) => toolOperationName(tool.name) === toolName))
   );
   if (candidates.length === 0) refuse('mcp_tool_not_bound');
   if (new Set(candidates.map((c) => c.componentId)).size > 1) refuse('mcp_provider_pin_missing');
   const component = candidates[0]!;
+  if (resourceOperation) {
+    try {
+      if (toolName === MCP_RESOURCE_LIST_OPERATION) {
+        // `resource.list` is documented as taking no arguments; refuse anything
+        // else so the runtime matches the advertised `(arguments: {})` contract.
+        if (Object.keys(args).length !== 0) refuse('mcp_resource_arguments_invalid');
+        // The two listings are independent remote calls; run them together so a
+        // slow server does not pay their latencies one after the other.
+        const [resources, templates] = await Promise.all([
+          options.owner.listResources(invocation, component.componentId, signal ?? undefined),
+          options.owner.listResourceTemplates(
+            invocation,
+            component.componentId,
+            signal ?? undefined
+          )
+        ]);
+        return { result: { resources, templates } };
+      }
+      const uri = args['uri'];
+      if (typeof uri !== 'string' || uri.length === 0 || Object.keys(args).length !== 1)
+        refuse('mcp_resource_arguments_invalid');
+      const contents = await options.owner.readResource(
+        invocation,
+        component.componentId,
+        uri,
+        signal ?? undefined
+      );
+      return { result: { contents } };
+    } catch (error) {
+      const code = boundaryCode(error);
+      if (code) refuse(`mcp_${code}`);
+      const platformCode = (error as { code?: unknown } | null)?.code;
+      if (error instanceof Error && typeof platformCode === 'string')
+        refuse(`mcp_platform_${platformCode}`);
+      throw error;
+    }
+  }
   let outcome: McpCallOutcome;
   try {
     outcome = await options.owner.call(
-      invocation,
+      invocation.tool
+        ? {
+            ...invocation,
+            tool: {
+              ...invocation.tool,
+              operations: invocation.tool.operations
+                .filter(
+                  (name) =>
+                    name !== MCP_RESOURCE_LIST_OPERATION && name !== MCP_RESOURCE_READ_OPERATION
+                )
+                .map((name) =>
+                  name.startsWith(MCP_TOOL_OPERATION_PREFIX)
+                    ? name.slice(MCP_TOOL_OPERATION_PREFIX.length)
+                    : name
+                )
+            }
+          }
+        : invocation,
       component.componentId,
-      toolName,
+      remoteToolName,
       args,
       signal ?? undefined
     );
@@ -246,9 +338,10 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
   if (!options.owner) throw new Error('mcp: executor requires the real InstalledMcpOwner');
   if (!options.pluginKey) throw new Error('mcp: executor requires the standard package key');
   const packageKey = options.packageKey ?? options.pluginKey;
+  // A tool call and a resource read are both remote calls whose completion this
+  // process cannot prove, so one operation shape serves both.
   const operationFor = (name: string): PluginOperation => ({
     name,
-    // Every remote tools/call is an external effect whose completion this process cannot prove.
     sideEffect: 'external-unknown',
     handler: (context) => runMcpOperation(options, name, context)
   });
@@ -262,15 +355,19 @@ export function createMcpPluginExecutor(options: McpExecutorOptions): McpExecuto
     // The operation name is logical. The sealed installation, component and
     // principal select its implementation at dispatch, never global name counts.
     get operations(): readonly PluginOperation[] {
-      return [
+      const components = componentsFor(options.owner, packageKey, undefined, options.componentId);
+      // No ready binding, no capability. The resource operations exist while the
+      // component they read from is served — a server can publish resources
+      // without exposing any tool, so the gate is the binding, not `tools.length`.
+      if (components.length === 0) return [];
+      const tools = [
         ...new Set(
-          componentsFor(options.owner, packageKey, undefined, options.componentId).flatMap(
-            (component) => component.tools.map((tool) => tool.name)
+          components.flatMap((component) =>
+            component.tools.map((tool) => toolOperationName(tool.name))
           )
         )
-      ]
-        .sort()
-        .map(operationFor);
+      ].sort();
+      return [...tools.map(operationFor), ...MCP_RESOURCE_OPERATIONS.map(operationFor)];
     }
   };
   return {

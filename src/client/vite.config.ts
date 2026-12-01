@@ -114,8 +114,19 @@ export default defineConfig(() => {
     // Static release assets (avatars, logos, collaboration fixtures) live at
     // the repository public/ root; the served build is emitted to dist/client.
     publicDir: path.join(repoRoot, 'public'),
-    // Prebundle the lazy review renderer before a user opens a working file.
-    optimizeDeps: { include: ['@pierre/diffs', '@pierre/diffs/react'] },
+    // Prebundle dependencies of lazy workspaces before the first navigation.
+    optimizeDeps: {
+      include: [
+        '@pierre/diffs',
+        '@pierre/diffs/react',
+        'fflate',
+        'yaml',
+        'mdast-util-to-string',
+        '@flowgram.ai/free-layout-editor',
+        '@flowgram.ai/form-materials',
+        '@flowgram.ai/free-lines-plugin'
+      ]
+    },
     build: {
       outDir: path.join(repoRoot, 'dist/client'),
       emptyOutDir: true

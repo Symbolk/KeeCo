@@ -17,7 +17,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
   const png =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6xkAAAAASUVORK5CYII=';
   const diagnostics: unknown[] = [];
-  let operation = 'session.model.media',
+  let operation = 'model.media',
     imageModel = '',
     embeddingModel = '',
     images = 0,
@@ -74,7 +74,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         m.role === 'tool' &&
         (m.tool_call_id === 'fixture-operation' ||
           JSON.stringify(m.content).includes(
-            operation === 'session.model.media' ? 'modelContentParts' : '0.25'
+            operation === 'model.media' ? 'modelContentParts' : '0.25'
           ))
     );
     if (diagnostics.length > 12) {
@@ -89,7 +89,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
           ? {
               name: selected.function.name,
               arguments: JSON.stringify(
-                operation === 'session.model.media'
+                operation === 'model.media'
                   ? {
                       model: imageModel,
                       protocol: 'openai.images.generations',
@@ -199,24 +199,15 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       if (name === 'image') imageModel = `media/${name}`;
       if (name === 'embedding') embeddingModel = `media/${name}`;
     }
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
+    expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.media');
+    expect(capabilities.map((c: { id: string }) => c.id)).not.toContain('session.model.embed');
     const selected = capabilities.filter((c: { id: string }) =>
-      ['session.model.media', 'session.model.embed'].includes(c.id)
+      ['model.media', 'model.embed'].includes(c.id)
     );
     expect(selected).toHaveLength(2);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: selected.map(
-        (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-          capability: c.id,
-          revision: c.settingsRevision,
-          definitionDigest: c.definitionDigest
-        })
-      )
-    });
     const ids: string[] = [];
-    for (const op of ['session.model.media', 'session.model.embed']) {
+    for (const op of ['model.media', 'model.embed']) {
       operation = op;
       const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
       const submitted = await call(

@@ -1,15 +1,15 @@
 /**
- * Human control channel (WP06, design §12.2/§9.2) — the node-facing boundary
+ * Human control channel — the node-facing boundary
  * for human input during takeover.
  *
- * Watching is NOT input (A19): this module admits input only from the
+ * Watching is NOT input: this module admits input only from the
  * current CONTROLLER — the lease record is the truth, and the check is a
  * compare-and-swap on the lease's fence. A superseded controller's late
  * input is refused HERE, at the boundary — disabling a UI button is not a
- * control boundary (A26). Coordinate input additionally quotes the frame's
- * transform revision; a rotated/resized capture invalidates it (A27).
+ * control boundary. Coordinate input additionally quotes the frame's
+ * transform revision; a rotated/resized capture invalidates it.
  *
- * Input logging (§12.2): time, action kind and target ref only. Text
+ * Input logging: time, action kind and target ref only. Text
  * payloads and key sequences are never written — a login typed during
  * takeover must not persist its keystrokes anywhere.
  */
@@ -209,7 +209,7 @@ export class ControlChannel {
     return { token };
   }
 
-  /** Privacy-bounded input log (§12.2): no text, no key sequences, ever. */
+  /** Privacy-bounded input log: no text, no key sequences, ever. */
   inputLog(): readonly ControlLogEntry[] {
     return this.log;
   }

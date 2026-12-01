@@ -1,5 +1,4 @@
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import type { CompanionNotificationBatch, CompanionNotificationReceipt } from '@keeco/contracts';
 import type { SystemCalendarPort } from '@keeco/contracts';
 import type { HostNetworkResolver } from '@keeco/contracts';
 import type { AgendaReminderBatch, AgendaReminderReceipt } from '@keeco/contracts';
@@ -33,15 +32,12 @@ export interface HostControlServerOptions {
   noncePath: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
   systemCalendar?: SystemCalendarPort;
-  companionNotificationsAvailable?: () => boolean;
-  syncCompanionNotifications?: (
-    batch: CompanionNotificationBatch
-  ) => Promise<CompanionNotificationReceipt>;
   syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   platform: string;
@@ -183,15 +179,10 @@ export class HostControlServer {
         ...(this.options.chooseProject ? { chooseProject: this.options.chooseProject } : {}),
         ...(this.options.openMeeting ? { openMeeting: this.options.openMeeting } : {}),
         ...(this.options.systemCalendar ? { systemCalendar: this.options.systemCalendar } : {}),
-        ...(this.options.companionNotificationsAvailable
-          ? { companionNotificationsAvailable: this.options.companionNotificationsAvailable }
-          : {}),
-        ...(this.options.syncCompanionNotifications
-          ? { syncCompanionNotifications: this.options.syncCompanionNotifications }
-          : {}),
         ...(this.options.syncAgendaReminders
           ? { syncAgendaReminders: this.options.syncAgendaReminders }
           : {}),
+        ...(this.options.nativeBrowser ? { nativeBrowser: this.options.nativeBrowser } : {}),
         hostInfo: this.options.hostInfo,
         log: this.options.log
       });

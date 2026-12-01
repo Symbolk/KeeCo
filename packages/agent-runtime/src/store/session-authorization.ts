@@ -1,4 +1,3 @@
-import { companionBindingAllowed } from '@keeco/contracts';
 import { discussionReviewGuard } from './discussion-review.js';
 import { authorizeMeetingResearch } from './meeting-research-authorization.js';
 import { releasedRunSql } from './queue-position.js';
@@ -48,14 +47,12 @@ export async function revalidateSessionRun(
     idempotency_key: string;
     input: RunRecord['input'];
     binding: RunRecord['binding'];
-    h2h: boolean;
     enterprise: boolean;
   }>(
     `SELECT id, tenant_id, workspace_id, to_jsonb(r)->>'session_id' AS session_id,
       to_jsonb(r)->>'session_stop_epoch' AS stop_epoch,
       to_jsonb(r)->>'run_role' AS run_role, idempotency_key, input, binding,
-      EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=r.tenant_id AND t.kind IN ('organization','team')) AS enterprise,
-      EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id=r.session_id AND a.source_kind='personal-companion') AS h2h
+      EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=r.tenant_id AND t.kind IN ('organization','team')) AS enterprise
       FROM agent_runs r WHERE id=$1`,
     [runId]
   );
@@ -70,20 +67,6 @@ export async function revalidateSessionRun(
     return denied('session_binding_mismatch');
   // Non-Session business runs keep their existing binding policy.
   if (!run.session_id) return { ok: true };
-  if (run.h2h) {
-    const facts = (
-      await database.query(
-        `SELECT i.authority_ceiling,c.settings,COALESCE(c.execution_revision,c.revision) AS revision,a.source_id AS account_id FROM session_aliases a JOIN session_inputs i ON i.session_id=a.session_id AND i.input_seq=$1 LEFT JOIN companion_settings c ON c.account_id=a.source_id WHERE a.session_id=$2 AND a.source_kind='personal-companion'`,
-        [
-          run.input.sessionContext?.answeringInputSeq ??
-            run.input.sessionContext?.sourceInputSeq ??
-            -1,
-          run.session_id
-        ]
-      )
-    ).rows[0];
-    if (!companionBindingAllowed(run.binding, facts)) return denied('companion_policy_changed');
-  }
   const principal = run.input.principal;
   const context = run.input.sessionContext;
   if (

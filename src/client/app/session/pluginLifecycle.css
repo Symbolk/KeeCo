@@ -1,6 +1,4 @@
-/* A plugin in a session: its tag, its state badge and its facts.
-   The tag shares the plugin reference's look; the badge carries a breathing dot while the
-   plugin stands assembled or is running, a still dot while it waits or failed, none once released. */
+/* Compact plugin records in the timeline and the live capsule's assembly card. */
 .sess-plugin-row {
   display: flex;
   flex-wrap: wrap;
@@ -10,37 +8,43 @@
 }
 .session-plugin-reference.sess-plugin-tag {
   max-width: min(100%, 16rem);
-  padding: 0 var(--keeco-space-2);
-  color: var(--keeco-color-text-body);
-  font-size: var(--keeco-font-content);
   vertical-align: middle;
 }
-.session-plugin-reference.sess-plugin-tag:is(:hover, :focus-visible, [aria-expanded='true']) {
-  background: var(--keeco-color-bg-fill);
+.sess-plugin-trigger.keeco-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--keeco-space-1);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  cursor: pointer;
+}
+.sess-plugin-trigger > .sess-plugin-tag {
+  padding-inline-start: 0;
 }
 .sess-plugin-state {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--keeco-space-1);
   padding: 0 var(--keeco-space-2);
   border-radius: var(--keeco-radius-pill);
   background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-secondary);
+  color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-control);
   white-space: nowrap;
 }
-.sess-plugin-state[data-standing='mounted'] {
+.sess-plugin-state[data-standing='mounted'] .sess-plugin-state-dot {
   color: var(--keeco-color-success);
 }
-.sess-plugin-state[data-standing='running'] {
+.sess-plugin-state[data-standing='running'] .sess-plugin-state-dot {
   color: var(--keeco-color-primary);
 }
-.sess-plugin-state[data-standing='waiting'] {
+.sess-plugin-state[data-standing='waiting'] .sess-plugin-state-dot {
   color: var(--keeco-color-warning);
 }
-.sess-plugin-state[data-standing='failed'] {
+.sess-plugin-state[data-standing='failed'] .sess-plugin-state-dot {
   color: var(--keeco-color-error);
 }
 .sess-plugin-state-dot {
@@ -49,6 +53,7 @@
   width: 6px;
   height: 6px;
   border-radius: var(--keeco-radius-round);
+  color: var(--keeco-color-text-secondary);
   background: currentColor;
 }
 /* The ring around the dot breathes; the dot itself stays still and readable. */
@@ -75,20 +80,6 @@
     transform: scale(2);
     opacity: 0.44;
   }
-}
-
-/* A fact a plugin row states: its version, how many tools it brought, how it was mounted. */
-.sess-plugin-fact {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  padding: 0 var(--keeco-space-2);
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-bg-fill);
-  color: var(--keeco-color-text-tertiary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-control);
-  white-space: nowrap;
 }
 
 /* The plugin that ran a call, named on the call's row. It keeps the row's quiet look and
@@ -123,60 +114,158 @@ a.sess-tool-provider.sess-plugin-source[aria-expanded='true'] {
   margin-inline-start: -6px;
 }
 
-/* Hover details: what the plugin depends on and what it registered. */
+.sess-plugin-dialog {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-block-size: min(60dvh, 22rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--keeco-space-2);
+}
 .sess-plugin-detail {
-  padding: var(--keeco-space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-2);
   overflow-wrap: anywhere;
 }
 .sess-plugin-detail-identity {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--keeco-space-2);
   color: var(--keeco-color-text-heading);
+  line-height: var(--keeco-leading-control);
 }
-.sess-plugin-detail-identity small,
-.sess-plugin-detail-dl dd {
+.sess-plugin-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  margin: 0;
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
-}
-.sess-plugin-detail-status {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-  margin-block-start: var(--keeco-space-2);
+  line-height: var(--keeco-leading-caption);
 }
 .sess-plugin-detail-error {
-  margin: var(--keeco-space-1) 0 0;
+  margin: 0;
   color: var(--keeco-color-error);
   font-size: var(--keeco-font-caption);
 }
-.sess-plugin-detail-dl {
+.sess-plugin-services {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--keeco-space-1) var(--keeco-space-3);
-  margin: var(--keeco-space-2) 0 0;
-  font-size: var(--keeco-font-caption);
-}
-.sess-plugin-detail-dl dt {
-  color: var(--keeco-color-text-tertiary);
-}
-.sess-plugin-detail-dl dd {
+  align-items: start;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
   margin: 0;
+  padding-block-start: var(--keeco-space-2);
+  border-block-start: 1px solid var(--keeco-color-split);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-plugin-services dt {
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-plugin-services dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
 }
 .sess-plugin-dependency {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  align-items: baseline;
+  gap: var(--keeco-space-1);
+  min-inline-size: 0;
 }
-.sess-plugin-dependency + .sess-plugin-dependency {
-  margin-inline-start: var(--keeco-space-2);
+.sess-plugin-dependency svg {
+  flex: none;
+  align-self: start;
+  margin-block-start: 3px;
 }
-.sess-plugin-dependency[data-missing] {
+.sess-plugin-dependency[data-missing] svg {
   color: var(--keeco-color-warning);
 }
 
+.sess-plugin-history-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+}
+.sess-plugin-history-heading h3 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-label);
+}
+.sess-plugin-history-heading > span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.sess-plugin-checkpoints {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin: var(--keeco-space-2) 0 0;
+  padding: 0;
+  padding-inline-start: var(--keeco-space-2);
+  border-inline-start: 1px solid var(--keeco-color-split);
+  list-style: none;
+  font-size: var(--keeco-font-caption);
+}
+.sess-plugin-checkpoints li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  line-height: var(--keeco-leading-caption);
+}
+.sess-plugin-checkpoints li::before {
+  position: absolute;
+  content: '';
+  inset-inline-start: calc(0px - var(--keeco-space-2) - 3px);
+  inset-block-start: calc(var(--keeco-leading-caption) / 2 - 2px);
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-text-secondary);
+}
+.sess-plugin-checkpoints li:last-child::before {
+  background: var(--keeco-color-primary);
+}
+.sess-plugin-checkpoints time,
+.sess-plugin-no-checkpoints {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.sess-plugin-checkpoints time {
+  font-variant-numeric: tabular-nums;
+}
+.sess-plugin-no-checkpoints {
+  margin: 0;
+}
+
+.sess-cordis-stamp {
+  flex: none;
+  padding-inline: var(--keeco-space-1);
+  border: 1px solid color-mix(in srgb, var(--keeco-color-primary) 30%, var(--keeco-color-split));
+  border-radius: var(--keeco-radius-sm);
+  background: color-mix(in srgb, var(--keeco-color-primary) 8%, var(--keeco-color-bg-container));
+  color: color-mix(in srgb, var(--keeco-color-text-body) 70%, var(--keeco-color-primary));
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-caption);
+  white-space: nowrap;
+}
 .sess-status-plugins {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--keeco-space-1);
   margin: 0;
   padding: 0;
@@ -184,18 +273,35 @@ a.sess-tool-provider.sess-plugin-source[aria-expanded='true'] {
 }
 .sess-status-plugin {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: var(--keeco-space-3);
-  padding: var(--keeco-space-2) var(--keeco-space-1);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-2);
   color: var(--keeco-color-text-body);
   font-size: var(--keeco-font-body);
+  text-align: left;
+}
+.sess-status-plugin-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-inline-size: 0;
 }
 .sess-status-plugin-name {
-  min-width: 0;
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.sess-status-plugin-chevron {
+  color: var(--keeco-color-text-secondary);
+}
+.sess-status-plugin[aria-expanded='true'] .sess-status-plugin-chevron {
+  transform: rotate(90deg);
+}
+.sess-status-plugin-detail {
+  padding-block-end: var(--keeco-space-2);
 }
 
 @media (prefers-reduced-motion: reduce) {

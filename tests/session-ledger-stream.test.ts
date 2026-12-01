@@ -13,12 +13,14 @@ import {
   InMemorySessionStore,
   InMemorySessionAdmission,
   SessionService,
-  SessionItemProjection
+  SessionItemProjection,
+  SessionPreviewHub
 } from '@keeco/session';
 import {
   projectLegacySessionModelMessage,
   SessionAdvance,
-  readLegacySessionModelMessage
+  readLegacySessionModelMessage,
+  sessionModelDeltaToPreviewFrame
 } from '@keeco/execution-plane';
 
 it.each(['approved', 'rejected'] as const)(
@@ -176,11 +178,42 @@ it('records the activity a tool declared for itself on its native call and its a
         operations: [],
         activity: 'fileWrite'
       },
-      { capability: 'files.read', capabilityVersion: '1', plugin: null, operations: [] }
+      { capability: 'files.read', capabilityVersion: '1', plugin: null, operations: [] },
+      {
+        capability: 'plugin.sample',
+        capabilityVersion: '1',
+        plugin: null,
+        operations: ['scan', 'refresh'],
+        operationActivities: { scan: 'fileFind', refresh: 'fileWrite' }
+      }
     ],
     nativeCalls: [
       settled('tool:runtime-call', 'files.write', 'notes.md'),
-      settled('tool:runtime-read', 'files.read', 'a.md')
+      settled('tool:runtime-read', 'files.read', 'a.md'),
+      {
+        ...settled('tool:scan', 'model-facing-alias', 'src'),
+        intent: {
+          ...settled('tool:scan', 'model-facing-alias', 'src').intent,
+          executionPin: { capability: 'plugin.sample', operation: 'scan' }
+        }
+      },
+      {
+        ...settled('tool:refresh', 'model-facing-alias', 'src'),
+        intent: {
+          ...settled('tool:refresh', 'model-facing-alias', 'src').intent,
+          executionPin: { capability: 'plugin.sample', operation: 'refresh' },
+          activity: 'resourceRead'
+        },
+        receipt: {
+          outcome: 'succeeded',
+          toolResultVersion: 'native-tool-result-v1',
+          result: {
+            isError: false,
+            value: {},
+            meta: { sessionOutcome: { label: '需核对', tone: 'warning' } }
+          }
+        }
+      }
     ],
     nativeApprovals: [
       {
@@ -215,16 +248,23 @@ it('records the activity a tool declared for itself on its native call and its a
   const payloads = (await store.listItems(scope, sessionId))
     .filter((item) => item.itemId.startsWith('native-call:'))
     .map((item) => item.payload as Record<string, unknown>);
-  expect(payloads).toHaveLength(3);
+  expect(payloads).toHaveLength(5);
   for (const payload of payloads.filter((payload) => payload['tool'] === 'files.write'))
     expect(payload['toolActivity']).toBe('fileWrite');
   // A tool that declared none leaves nothing behind for the host to guess.
   expect(payloads.find((payload) => payload['tool'] === 'files.read')).not.toHaveProperty(
     'toolActivity'
   );
+  expect(payloads.find(({ callId }) => callId === 'tool:scan')).toMatchObject({
+    toolActivity: 'fileFind'
+  });
+  expect(payloads.find(({ callId }) => callId === 'tool:refresh')).toMatchObject({
+    toolActivity: 'resourceRead',
+    toolOutcome: { label: '需核对', tone: 'warning' }
+  });
 });
 
-it('projects bridged tool approval status onto native call items', async () => {
+it('projects permission review only for an admitted native tool call', async () => {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -248,6 +288,26 @@ it('projects bridged tool approval status onto native call items', async () => {
       cancelRun: async () => true
     }
   });
+  const applicationDeclaration = {
+    id: newEntityId(),
+    capability: 'project.shell.run',
+    destination: '本机项目与代码'
+  };
+  const refusedDeclaration = { ...applicationDeclaration, id: newEntityId() };
+  const command = {
+    runId: 'run-native',
+    callId: 'call-native',
+    attemptId: 'attempt-native',
+    providerOrTool: 'project.shell.run',
+    kind: 'tool' as const,
+    intentRecordedAt: '2026-10-12T01:00:00.000Z',
+    intent: {
+      schemaDigest: 'schema',
+      arguments: { script: 'pwd' },
+      sideEffect: 'external-unknown' as const,
+      applicationDeclaration
+    }
+  };
   const advance = new SessionAdvance({
     store,
     admission,
@@ -261,19 +321,19 @@ it('projects bridged tool approval status onto native call items', async () => {
         output: null,
         failure: null,
         nativeCalls: [
+          { ...command, dispatchState: 'in-flight' },
           {
-            runId: 'run-native',
-            callId: 'call-native',
-            attemptId: 'attempt-native',
-            providerOrTool: 'workspace.write',
-            kind: 'tool',
-            dispatchState: 'in-flight',
-            intentRecordedAt: '2026-10-12T01:00:00.000Z',
+            ...command,
+            callId: 'refused',
+            attemptId: 'refused-attempt',
+            dispatchState: 'completed',
+            receiptRecordedAt: '2026-10-12T01:00:03.000Z',
             intent: {
-              schemaDigest: 'schema',
-              arguments: { path: 'notes.md' },
-              sideEffect: 'idempotent'
-            }
+              ...command.intent,
+              applicationDeclaration: refusedDeclaration,
+              notDispatched: true
+            },
+            receipt: { outcome: 'failed', reason: 'permission_denied' }
           }
         ],
         nativeApprovals: [
@@ -292,9 +352,8 @@ it('projects bridged tool approval status onto native call items', async () => {
 
   await advance.refreshActivity(scope, 'session');
   await new SessionItemProjection({ store }).advance(scope, 'session');
-  const item = (await store.listItems(scope, 'session')).find(
-    (candidate) => candidate.itemId === 'native-call:run-native:call-native'
-  );
+  const items = await store.listItems(scope, 'session');
+  const item = items.find((candidate) => candidate.itemId === 'native-call:run-native:call-native');
   expect(item?.payload).toMatchObject({
     approval: {
       status: 'approved',
@@ -302,6 +361,12 @@ it('projects bridged tool approval status onto native call items', async () => {
       decidedBy: 'owner'
     }
   });
+  const refused = items.find((candidate) => candidate.itemId === 'native-call:run-native:refused');
+  const admittedDetail = JSON.parse(String((item?.payload as Record<string, unknown>)['detail']));
+  const refusedDetail = JSON.parse(String((refused?.payload as Record<string, unknown>)['detail']));
+  expect(admittedDetail).toMatchObject({ applicationDeclaration, permissionReview: 'passed' });
+  expect(refusedDetail).toHaveProperty('applicationDeclaration', refusedDeclaration);
+  expect(refusedDetail).not.toHaveProperty('permissionReview');
 });
 
 it('coalesces a slow publication backlog while sharing the answer and tool name', async () => {
@@ -399,7 +464,7 @@ it('coalesces a slow publication backlog while sharing the answer and tool name'
   }
 });
 
-it('preserves actual streamed text and reasoning when a Session dispatch is canceled', async () => {
+it('preserves the answer and public summary received before a Session dispatch is canceled', async () => {
   const ledger = new InMemoryRunStore();
   vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
   const frames: SessionModelDelta[] = [];
@@ -416,6 +481,7 @@ it('preserves actual streamed text and reasoning when a Session dispatch is canc
           id: 'cancel-stream',
           generate: async (request) => {
             request.onDelta?.({ reasoning: '实际推理片段' });
+            request.onDelta?.({ reasoningSummary: '先核对条件。' });
             request.onDelta?.({ text: '收到的正文，' });
             request.onDelta?.({ text: '尚未完成' });
             await new Promise<void>((resolve) => {
@@ -457,24 +523,40 @@ it('preserves actual streamed text and reasoning when a Session dispatch is canc
     result: {
       content: '收到的正文，尚未完成',
       reasoning: '实际推理片段',
+      reasoningSummary: '先核对条件。',
       toolCalls: [],
       partial: true
     }
   });
   expect(readLegacySessionModelMessage(calls[0]!)).toMatchObject({
     text: '收到的正文，尚未完成',
+    reasoningSummary: '先核对条件。',
     status: 'cancelled'
   });
   expect((await ledger.getRun(submitted.run.id))?.status).toBe('canceled');
   await service.quiesce();
 });
 
-it.each(['provider reasoning', '思'.repeat(9000)])(
-  'streams bounded Session content before settlement and projects its exact final identity',
-  async (reasoning) => {
+it.each([64, 9000])(
+  'streams a public Session summary of %i characters, resets it across retries and projects its final identity',
+  async (length) => {
+    const reasoning = 'provider reasoning';
+    const initialSummary = '先核对第一批资料。';
+    const summary = '思'.repeat(length);
     const ledger = new InMemoryRunStore();
     vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
-    const frames: SessionModelDelta[] = [];
+    const frames: ReturnType<typeof sessionModelDeltaToPreviewFrame>[] = [];
+    const hub = new SessionPreviewHub();
+    const unsubscribe = hub.subscribe('session', (frame) => frames.push(frame));
+    const summaries = () => frames.filter((frame) => frame.contentKind === 'reasoning_summary');
+    let retry!: () => void;
+    const retryGate = new Promise<void>((resolve) => {
+      retry = resolve;
+    });
+    let startAnswer!: () => void;
+    const answerGate = new Promise<void>((resolve) => {
+      startAnswer = resolve;
+    });
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => {
       finish = resolve;
@@ -484,7 +566,7 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
       authority: 'test',
       scope: { tenantId: 'tenant', workspaceId: 'workspace' },
       onSessionModelDelta: async (frame) => {
-        frames.push(frame);
+        hub.publish(sessionModelDeltaToPreviewFrame(frame));
       },
       targets: [
         new LocalTrustedTarget(
@@ -492,11 +574,21 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
             id: 'streaming-model',
             generate: async (request) => {
               expect(request.stream).toBe(true);
+              request.onDelta?.({ reasoningSummary: initialSummary });
+              await retryGate;
+              request.onDelta?.({ reset: true });
               request.onDelta?.({ reasoning });
+              request.onDelta?.({ reasoningSummary: summary });
+              await answerGate;
               request.onDelta?.({ text: '第一段' });
               await gate;
               request.onDelta?.({ text: '，第二段' });
-              return { content: '第一段，第二段', reasoning, toolCalls: [] };
+              return {
+                content: '第一段，第二段',
+                reasoning,
+                reasoningSummary: summary,
+                toolCalls: []
+              };
             }
           },
           []
@@ -558,17 +650,43 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
     });
     const dispatched = service.dispatchAll();
     try {
-      await vi.waitFor(() => expect(frames).toHaveLength(1));
-      expect(frames.some((frame) => frame.contentKind === 'reasoning')).toBe(false);
+      await vi.waitFor(() =>
+        expect(summaries().map((frame) => frame.delta)).toEqual([initialSummary])
+      );
+      const first = summaries()[0]!;
+      retry();
+      await vi.waitFor(() =>
+        expect(
+          summaries()
+            .slice(1)
+            .reduce((size, frame) => size + frame.delta.length, 0)
+        ).toBe(length)
+      );
+      const retried = summaries().slice(1);
+      expect(retried.map((frame) => frame.delta).join('')).toBe(summary);
+      expect(retried.every((frame) => frame.streamEpoch !== first.streamEpoch)).toBe(true);
+      expect(retried.every((frame) => frame.itemId === first.itemId)).toBe(true);
+      expect(frames).toContainEqual(
+        expect.objectContaining({
+          streamEpoch: retried[0]!.streamEpoch,
+          chunkIndex: 0,
+          delta: ''
+        })
+      );
+      expect(
+        frames.some((frame) => frame.contentKind === 'reasoning' || frame.delta.includes(reasoning))
+      ).toBe(false);
       expect(frames.every((frame) => frame.delta.length <= 8192)).toBe(true);
-      expect(frames[0]).toMatchObject({
+      expect(frames.filter((frame) => frame.contentKind === 'text' && frame.delta)).toHaveLength(0);
+      expect((await ledger.getRun(submitted.run.id))?.status).not.toBe('succeeded');
+      startAnswer();
+      await vi.waitFor(() => expect(frames.some((frame) => frame.delta === '第一段')).toBe(true));
+      expect(frames.find((frame) => frame.delta === '第一段')).toMatchObject({
         sessionId: 'session',
         runId: submitted.run.id,
-        chunkIndex: 0,
         contentKind: 'text',
         delta: '第一段'
       });
-      expect((await ledger.getRun(submitted.run.id))?.status).not.toBe('succeeded');
       await advance.refreshActivity(scope, 'session');
       await new SessionItemProjection({ store }).advance(scope, 'session');
       expect((await store.listItems(scope, 'session'))[0]?.payload).toMatchObject({
@@ -576,16 +694,26 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
       });
       expect(submitRun).not.toHaveBeenCalled();
     } finally {
+      retry();
+      startAnswer();
       finish();
+      await dispatched;
+      unsubscribe();
     }
-    await dispatched;
     expect(
-      frames.filter((frame) => frame.contentKind === 'text').map((frame) => frame.delta)
+      frames
+        .filter((frame) => frame.contentKind === 'text' && frame.delta)
+        .map((frame) => frame.delta)
     ).toEqual(['第一段', '，第二段']);
-    expect(frames.map((frame) => frame.chunkIndex)).toEqual(frames.map((_, index) => index));
+    expect(frames.slice(1).map((frame) => frame.chunkIndex)).toEqual(
+      frames.slice(1).map((_, index) => index)
+    );
     const call = (await ledger.listCalls(submitted.run.id))[0]!;
-    expect(frames.every((frame) => frame.callId === call.id)).toBe(true);
-    expect(readLegacySessionModelMessage(call)?.text).toBe('第一段，第二段');
+    expect(frames.every((frame) => frame.anchorItemId === `call:${call.id}`)).toBe(true);
+    expect(readLegacySessionModelMessage(call)).toMatchObject({
+      text: '第一段，第二段',
+      reasoningSummary: summary
+    });
     expect(readLegacySessionModelMessage(call)).not.toHaveProperty('reasoning');
     const run = { runId: submitted.run.id, runRole: 'root', sourceInputSeq: 1 };
     await projectLegacySessionModelMessage(store, scope, 'session', run, call);
@@ -596,7 +724,16 @@ it.each(['provider reasoning', '思'.repeat(9000)])(
     expect(items.find((item) => item.kind === 'agent_message')?.itemId).toBe(
       `message:${submitted.run.id}:${call.id}`
     );
+    expect(items.find((item) => item.kind === 'agent_message')?.payload).toMatchObject({
+      reasoningSummaryLength: summary.length
+    });
     expect(JSON.stringify(items)).not.toContain('第一段');
+    expect(JSON.stringify(items)).not.toContain(summary);
+    await advance.advanceSession(scope, 'session');
+    const events = (await store.listEvents(scope, 'session', { afterSeq: 0 })).events;
+    expect(events.find((event) => event.type === 'run.settled')?.payload).toMatchObject({
+      resultItemId: `message:${submitted.run.id}:${call.id}`
+    });
     await service.quiesce();
   }
 );

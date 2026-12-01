@@ -1,14 +1,17 @@
 import { z } from 'zod';
+import { ConnectorInvokeError } from '@keeco/connections';
 
 // Protocol identifiers belong to Feishu; they are never KeeCo entity IDs.
-const token = z
+// Exported so the chat-facing connectors validate inputs with the same strict
+// schemas the domain readers use, instead of failing later on re-parse.
+export const token = z
   .string()
   .min(1)
   .max(100)
   .regex(/^[A-Za-z0-9_-]+$/);
 const minuteToken = token.length(24);
 const whiteboardId = token.min(22).max(27);
-const range = z
+export const range = z
   .string()
   .max(100)
   .regex(/^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$/);
@@ -87,23 +90,70 @@ function operation<S extends z.ZodObject>(
 }
 
 /** A bounded complete traversal: a cap or broken cursor is an error, never a partial result. */
-async function pages<T>(
+const pageLimitError = () =>
+  new ConnectorInvokeError(
+    'feishu_page_limit',
+    '飞书返回的结果超过单次读取上限，请缩小范围或增加过滤条件后重试。'
+  );
+
+async function walkPages<T>(
   request: (cursor: string) => Promise<unknown>,
-  parse: (value: unknown) => { items: T[]; more: boolean; cursor?: string }
+  parse: (value: unknown) => { items: T[]; more: boolean; cursor?: string },
+  maxPages: number,
+  maxItems: number
 ): Promise<T[]> {
   const result: T[] = [],
     seen = new Set<string>();
   let cursor = '';
-  for (let page = 0; page < 50; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const data = parse(await request(cursor));
     result.push(...data.items);
-    if (result.length > 10_000) throw new Error('feishu_page_limit');
+    if (result.length > maxItems) throw pageLimitError();
     if (!data.more) return result;
-    if (!data.cursor || seen.has(data.cursor)) throw new Error('feishu_cursor_invalid');
+    if (!data.cursor || seen.has(data.cursor)) throw pageLimitError();
     seen.add(data.cursor);
     cursor = data.cursor;
   }
-  throw new Error('feishu_page_limit');
+  throw pageLimitError();
+}
+
+async function pages<T>(
+  request: (cursor: string) => Promise<unknown>,
+  parse: (value: unknown) => { items: T[]; more: boolean; cursor?: string }
+): Promise<T[]> {
+  return walkPages(request, parse, 50, 10_000);
+}
+
+/** Standard `{ items, has_more, page_token }` traversal for the chat-facing
+ * connectors: a page or item cap and a broken or looping cursor all throw
+ * `feishu_page_limit` with an actionable message; partial results are never
+ * returned silently. */
+export async function collectPages<T>(
+  transport: FeishuDomainTransport,
+  build: (cursor?: string) => string,
+  item: z.ZodType<T>,
+  options: { maxPages?: number; maxItems?: number; method?: 'GET' | 'POST'; body?: string } = {}
+): Promise<T[]> {
+  const { maxPages = 50, maxItems = 10_000, method = 'GET', body } = options;
+  return walkPages(
+    (cursor) => transport.json(build(cursor || undefined), method, body),
+    (value) => {
+      const data = z
+        .object({
+          items: z.array(item).optional(),
+          has_more: z.boolean().optional(),
+          page_token: z.string().optional()
+        })
+        .parse(value);
+      return {
+        items: data.items ?? [],
+        more: data.has_more ?? false,
+        ...(data.page_token ? { cursor: data.page_token } : {})
+      };
+    },
+    maxPages,
+    maxItems
+  );
 }
 
 const part = encodeURIComponent;

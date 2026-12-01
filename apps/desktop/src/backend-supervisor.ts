@@ -1,4 +1,8 @@
-import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import {
+  readLocalHostStartupStage,
+  type LocalHostProofPurpose,
+  type LocalHostStartupStage
+} from '@keeco/contracts/local-browser-access';
 /**
  * Supervises the managed backend: a separate Node 24 process running the same
  * API entrypoint, never Electron's embedded runtime and never a second Cordis
@@ -37,6 +41,7 @@ export interface BackendSupervisorOptions {
   drainTimeoutMs: number;
   maxRestarts: number;
   onStatus?: (snapshot: BackendSnapshot) => void;
+  onStartupStage?: (stage: LocalHostStartupStage) => void;
   log?: (event: string, detail?: string) => void;
 }
 
@@ -173,6 +178,14 @@ export class BackendSupervisor {
     });
     this.child = child;
     this.startedAt = new Date().toISOString();
+    const onStartupStage = this.options.onStartupStage;
+    if (phase === 'starting' && onStartupStage) {
+      child.on('message', (message: unknown) => {
+        if (this.child !== child || this.phase !== 'starting') return;
+        const stage = readLocalHostStartupStage(message);
+        if (stage) onStartupStage(stage);
+      });
+    }
     child.stdout?.pipe(logStream, { end: false });
     child.stderr?.pipe(logStream, { end: false });
     const parentIpc = (this.options.platform ?? process.platform) === 'win32';
@@ -271,8 +284,12 @@ export class BackendSupervisor {
 
   private async waitUntilReady(timeoutMs: number): Promise<void> {
     const deadline = Date.now() + timeoutMs;
-    let lastCode = 'backend_probe_failed';
-    while (Date.now() < deadline) {
+    let lastCode: string;
+    for (;;) {
+      // A busy startup can delay the host's timers until after the deadline.
+      // Confirm readiness once more before declaring failure: the backend may
+      // have started listening during the final probe or polling interval.
+      const finalProbe = Date.now() >= deadline;
       if (this.child === null) {
         throw new Error(this.lastError?.code ?? 'backend_exited');
       }
@@ -285,7 +302,8 @@ export class BackendSupervisor {
         return;
       }
       lastCode = probe.code;
-      await delay(PROBE_INTERVAL_MS);
+      if (finalProbe) break;
+      await delay(Math.min(PROBE_INTERVAL_MS, Math.max(0, deadline - Date.now())));
     }
     this.lastError = {
       code: 'backend_start_timeout',

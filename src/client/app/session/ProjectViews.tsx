@@ -259,6 +259,7 @@ export function ProjectDetails({
           <h2>{interfaceCopy('项目设置')}</h2>
           <div className="project-detail-settings-actions">
             <TextButton
+              variant="outlined"
               icon={<Pencil size={14} aria-hidden />}
               disabled={busy}
               onClick={editProject}
@@ -267,6 +268,7 @@ export function ProjectDetails({
             </TextButton>
             {project.lifecycle === 'active' ? (
               <ConfirmActionButton
+                variant="outlined"
                 disabled={busy}
                 icon={<Archive size={14} />}
                 confirmTitle={interfaceCopy('归档“{{v0}}”？', { v0: project.name })}
@@ -278,7 +280,11 @@ export function ProjectDetails({
                 {interfaceCopy('归档')}
               </ConfirmActionButton>
             ) : (
-              <TextButton disabled={busy} onClick={() => void save({ lifecycle: 'active' })}>
+              <TextButton
+                variant="outlined"
+                disabled={busy}
+                onClick={() => void save({ lifecycle: 'active' })}
+              >
                 {interfaceCopy('恢复')}
               </TextButton>
             )}
@@ -580,7 +586,7 @@ export function ProjectFiles({
 }
 
 /**
- * Project Highlights (design §3): the project-level projection of the same
+ * Project Highlights: the project-level projection of the same
  * rows — session highlights of the project's sessions plus project-scope
  * marks. Featured (精选) entries pin to the top; organizers curate here.
  */

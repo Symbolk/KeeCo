@@ -42,6 +42,8 @@ export function migratedSettingsHref(search: string): string | undefined {
       return '/market/workflows';
     case 'knowledge':
       return '/knowledge';
+    case 'downloads':
+      return '/settings?section=about';
     case 'account':
       return '/profile';
     case 'model-access':

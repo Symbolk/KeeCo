@@ -1,5 +1,5 @@
 /**
- * Client-side state projection (WP06, design §3.2/§12.3).
+ * Client-side state projection.
  *
  * Form-independent: these are pure functions over facts the server reports.
  * A React adapter, a desktop adapter and a mobile adapter all consume the
@@ -8,7 +8,7 @@
  * only client-kind input is which presentation facts to emphasise, and even
  * those come from the negotiated session, not from sniffing.
  *
- * Reconnect/resync discipline (A27): after a suspension or cursor gap the
+ * Reconnect/resync discipline: after a suspension or cursor gap the
  * projection is recomputed from server truth, queued client inputs are
  * DISCARDED (never auto-replayed), and coordinates quoted against an older
  * transform are invalidated. Suspension affects the controller projection
@@ -18,7 +18,7 @@
 import { z } from 'zod';
 import { revisionSchema } from '@keeco/interaction-contracts';
 
-/** Control mode mirrors the server's lease truth (§9.2). */
+/** Control mode mirrors the server's lease truth. */
 export const controlModeSchema = z.enum(['agent', 'human', 'paused', 'closed']);
 export type ControlMode = z.infer<typeof controlModeSchema>;
 
@@ -118,7 +118,7 @@ export function projectClientState(input: ProjectionInput): ClientResourceState 
 
 /**
  * Suspension (mobile backgrounding, lock screen, network switch) affects the
- * CONTROLLER projection only (A27): the controller stops being authoritative
+ * CONTROLLER projection only: the controller stops being authoritative
  * input source, but the underlying task/resource is untouched — no client
  * action may rebuild or restart it. Returns what the UI should show while
  * suspended and what happens on resume.

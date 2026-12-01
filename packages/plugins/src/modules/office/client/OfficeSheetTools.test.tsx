@@ -171,7 +171,7 @@ it('toggles an auto filter over the selection when the engine supports it', asyn
   vi.unstubAllGlobals();
 });
 
-it('sorts the selection by its first column through setRangeValues', async () => {
+it('sorts the selection by its first column through reorderRangeRows', async () => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -188,7 +188,7 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   );
   const run = vi.fn();
   const session = {
-    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['reorderRangeRows'] }] },
     run
   } as unknown as OfficeSession;
   render(
@@ -217,10 +217,10 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [
       expect.objectContaining({
-        type: 'setRangeValues',
+        type: 'reorderRangeRows',
         sheetId: 's1',
         range: 'A2:A3',
-        values: [['苹果'], ['香蕉']]
+        sourceRows: [3, 2]
       })
     ]
   });
@@ -232,24 +232,17 @@ it.each([
     keepHeader: true,
     label: 'B（数量） 升序',
     range: 'A2:B3',
-    values: [
-      ['香蕉', 1],
-      ['苹果', 3]
-    ]
+    sourceRows: [3, 2]
   },
   {
     keepHeader: false,
     label: 'B 降序',
     range: 'A1:B3',
-    values: [
-      ['苹果', 3],
-      ['香蕉', 1],
-      ['名称', 0]
-    ]
+    sourceRows: [2, 3, 1]
   }
 ])(
   'sorts by a chosen column with keepHeader=$keepHeader',
-  async ({ keepHeader, label, range, values }) => {
+  async ({ keepHeader, label, range, sourceRows }) => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -266,7 +259,7 @@ it.each([
     );
     const run = vi.fn();
     const session = {
-      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+      capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['reorderRangeRows'] }] },
       run
     } as unknown as OfficeSession;
     render(
@@ -302,10 +295,10 @@ it.each([
     expect(run).toHaveBeenCalledWith('transact', {
       commands: [
         expect.objectContaining({
-          type: 'setRangeValues',
+          type: 'reorderRangeRows',
           sheetId: 's1',
           range,
-          values
+          sourceRows
         })
       ]
     });
@@ -1182,7 +1175,9 @@ it('uses unsaved cell drafts when sorting and labeling custom sort columns', asy
     <OfficeSheetTools
       session={
         {
-          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+          capabilities: {
+            formatCapabilities: [{ format: 'xlsx', commands: ['reorderRangeRows'] }]
+          },
           values: {
             'cell:s1:A1': '新标题',
             'cell:s1:A2': '已修改A',
@@ -1218,14 +1213,10 @@ it('uses unsaved cell drafts when sorting and labeling custom sort columns', asy
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [
       {
-        type: 'setRangeValues',
+        type: 'reorderRangeRows',
         sheetId: 's1',
         range: 'A2:B3',
-        values: [
-          ['已修改A', 5],
-          ['项目B', 10]
-        ],
-        parseFormulas: true
+        sourceRows: [2, 3]
       }
     ]
   });

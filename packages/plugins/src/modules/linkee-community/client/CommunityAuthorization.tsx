@@ -95,7 +95,7 @@ export function CommunityAuthorization({
     <div className="community-authorization" data-plugin-view={pluginView || undefined}>
       {firstConnection ? (
         <ConnectAccountRow
-          centered
+          prompt
           hint={<span role="status">{identityStatus}</span>}
           label={authorizeLabel}
           loading={launch.isPending}
@@ -176,7 +176,9 @@ export function CommunityAuthorization({
             </Button>
           )}
           {(phase === 'profile' || phase === 'unavailable') && (
-            <Button onClick={() => void reload()}>{copy('重新核验')}</Button>
+            <Button variant="outlined" onClick={() => void reload()}>
+              {copy('重新核验')}
+            </Button>
           )}
           {(status.account || status.reconnectRequired) && (
             <Button aria-expanded={manage} variant="outlined" onClick={() => setManage(!manage)}>
@@ -212,6 +214,7 @@ export function CommunityAuthorization({
               </Button>
               {(phase === 'active' || phase === 'profile') && !request && (
                 <Button
+                  variant="outlined"
                   onClick={connect}
                   loading={launch.isPending}
                   disabled={!status.credentialStorage}
@@ -219,7 +222,11 @@ export function CommunityAuthorization({
                   {copy('调整授权范围')}
                 </Button>
               )}
-              <Button onClick={() => disconnect.mutate()} loading={disconnect.isPending}>
+              <Button
+                variant="outlined"
+                onClick={() => disconnect.mutate()}
+                loading={disconnect.isPending}
+              >
                 {copy('断开连接')}
               </Button>
             </div>

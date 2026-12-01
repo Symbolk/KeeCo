@@ -21,7 +21,7 @@ const document: PluginDisplayDocument = {
     publisherOrigin: 'first-party',
     distributionSource: 'bundled',
     delivery: 'builtin-static',
-    sceneTags: [],
+    sceneTags: ['Cordis', '运行时'],
     contracts: ['cordis.service']
   },
   release: null,
@@ -69,6 +69,7 @@ it('starts a generic plugin trial without choosing a task; only an explicit exam
   fireEvent.click(screen.getByRole('button', { name: '立即试用' }));
   expect(onTry).toHaveBeenLastCalledWith('');
   const prompt = '读取我已授权的 HTTPS 接口，整理返回的数据。';
+  expect(screen.getByText(prompt).closest('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: `在会话中使用：${prompt}` }));
   expect(onTry).toHaveBeenLastCalledWith(prompt);
   expect(onTry).toHaveBeenCalledTimes(2);
@@ -117,7 +118,7 @@ it('keeps installation, configuration and session admission separate from availa
   expect(screen.queryByText('可用')).toBeNull();
 });
 
-it('keeps Cordis identity and complete instructions in session details and opens the shared configuration guide', () => {
+it('shows user guides while keeping developer files and runtime tags out of session details', () => {
   const display = executionItemToDisplay({
     cordisDocument: document
   } as ExecutionPluginCatalogItemView);
@@ -139,16 +140,45 @@ it('keeps Cordis identity and complete instructions in session details and opens
           title: '配置逻辑与表单',
           content: '# 配置范围\n\n默认保留 300 条，保存后用于后续任务。\n\n[返回说明](README.md)',
           digest: 'sha256:configuration'
+        },
+        {
+          path: 'plugin.json',
+          title: '插件清单',
+          content: '{"internal":true}',
+          digest: 'sha256:manifest'
         }
       ]}
     />
   );
+  expect(screen.queryByText('Cordis')).toBeNull();
+  expect(screen.queryByText('运行时')).toBeNull();
   fireEvent.click(screen.getByText('相关文档'));
-  fireEvent.click(screen.getByRole('button', { name: /配置逻辑与表单/ }));
+  expect(screen.queryByText('插件清单')).toBeNull();
+  expect(screen.queryByText('configuration.md')).toBeNull();
+  const configGuide = screen.getByRole('button', { name: /配置逻辑与表单/ });
+  expect(configGuide.hasAttribute('aria-current')).toBe(false);
+  fireEvent.click(configGuide);
+  expect(configGuide.getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('heading', { name: '配置范围' })).toBeTruthy();
   expect(screen.getByText('默认保留 300 条，保存后用于后续任务。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回说明' }));
   expect(screen.getAllByText('记录事件。').length).toBeGreaterThan(0);
+});
+
+it('puts an icon-only return control in the detail heading', () => {
+  const onBack = vi.fn();
+  render(
+    <MemoryRouter>
+      <PluginProductDetail document={document} onBack={onBack} backLabel="返回插件目录" />
+    </MemoryRouter>
+  );
+  const back = screen.getByRole('button', { name: '返回插件目录' });
+  expect(back.closest('.plugin-detail-header')).toBeTruthy();
+  expect(back.closest('.plugin-detail-return')).toBeTruthy();
+  expect(back.textContent).toBe('');
+  expect(screen.queryByRole('navigation', { name: '详情导航' })).toBeNull();
+  fireEvent.click(back);
+  expect(onBack).toHaveBeenCalledOnce();
 });
 
 it('keeps plugin content and management separate and retains an unsaved management draft across detail and management views', () => {
@@ -163,12 +193,15 @@ it('keeps plugin content and management separate and retains an unsaved manageme
       }
     />
   );
-  expect(screen.getByText('记录事件。')).toBeTruthy();
+  expect(screen.getByText('诊断事件')).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
+  const detailReturn = screen.getByRole('button', { name: '插件详情' });
+  expect(detailReturn.closest('.plugin-detail-header')).toBeTruthy();
+  expect(detailReturn.textContent).toBe('');
   fireEvent.change(screen.getByLabelText('连接草稿'), { target: { value: 'keep-this-draft' } });
-  fireEvent.click(screen.getByRole('button', { name: '插件详情' }));
-  expect(screen.getByText('记录事件。')).toBeTruthy();
+  fireEvent.click(detailReturn);
+  expect(screen.getByText('诊断事件')).toBeTruthy();
   expect(screen.queryByRole('tablist')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   expect(screen.getByDisplayValue('keep-this-draft')).toBeTruthy();

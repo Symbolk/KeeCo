@@ -9,6 +9,7 @@ import {
   type AccountIdentityStorePort,
   type PgDeviceAccess
 } from '@keeco/identity';
+import { sameOrigin } from './management-credentials.js';
 
 const codeInput = z.strictObject({
   code: z
@@ -21,7 +22,7 @@ const secretInput = z.strictObject({ secret: z.string().regex(/^[A-Za-z0-9_-]{32
 const effectiveNow =
   'GREATEST(now(), COALESCE((SELECT floor FROM identity_trust_clock WHERE singleton=1), now()))';
 
-/** Human code locates a request; only the 256-bit host secret can consume it.
+/** The link identifier locates a request. Only the 256-bit host secret can consume it.
  * Approval creates a normal pairing invitation, retaining its atomic consume,
  * credential generation, cancellation and subsequent revocation semantics. */
 export function registerWebDeviceAuthorization(
@@ -50,7 +51,7 @@ export function registerWebDeviceAuthorization(
   const failure = {
     error: {
       code: 'device_authorization_unavailable',
-      message: '授权码不存在、已使用或已过期，请在应用中重新发起。'
+      message: '设备授权请求无效、已使用或已过期，请回到 KeeCo 应用重新发起。'
     }
   };
   app.post('/api/v1/device-access/authorization/start', async (request, reply) => {
@@ -90,8 +91,7 @@ export function registerWebDeviceAuthorization(
   for (const action of ['inspect', 'approve'] as const) {
     app.post(`/api/v1/account/device-authorization/${action}`, async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      if (request.headers.origin !== `${request.protocol}://${request.host}`)
-        return reply.code(403).send();
+      if (!sameOrigin(request)) return reply.code(403).send();
       if (!admit(request, 20)) return reply.code(429).send(failure);
       const principal = await deps.accounts.resolve(deps.readCookie(request) ?? '');
       if (!principal) return reply.code(401).send({ error: { message: '请先登录 KeeCo。' } });

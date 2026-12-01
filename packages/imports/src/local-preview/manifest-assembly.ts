@@ -214,6 +214,9 @@ export function assembleManifestPackage(
       const icon = parseResourceIcon(resource.metadata.icon);
       if (icon && 'path' in icon && !pkg.assets.has(icon.path))
         throw Error('metadata.icon: missing package file ' + icon.path);
+      for (const document of resource.metadata.documentation ?? [])
+        if (!pkg.assets.has(document.path))
+          throw Error('metadata.documentation: missing package file ' + document.path);
       const asset = resourceAsset(resource, pkg);
       parts.set(key, {
         resource,

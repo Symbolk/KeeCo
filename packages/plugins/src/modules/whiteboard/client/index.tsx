@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Context, Service } from '@keeco/cordis';
 import {
@@ -88,13 +89,7 @@ export function WhiteboardSurface(props: WhiteboardEditorProps) {
   const libraryPosition = useRef<WhiteboardLibraryPosition>({ pages: 1, scrollTop: 0 });
   return (
     <WhiteboardBoundary key={props.boardId ?? 'library'}>
-      <Suspense
-        fallback={
-          <StatusNotice as="p" tone="loading" role="status">
-            正在加载白板…
-          </StatusNotice>
-        }
-      >
+      <Suspense fallback={<ContentState busy title={'正在加载白板…'} />}>
         <Editor
           key={props.boardId ?? 'library'}
           {...props}

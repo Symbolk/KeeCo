@@ -1,5 +1,5 @@
 /**
- * R06 (§27) native profile compilation wired into the install/update chain:
+ * R06 native profile compilation wired into the install/update chain:
  * enable mounts the COMPILER's entry list (never a synthetic roster), the
  * sealed configuration revision persists desired/validated/effective
  * distinctly, and configure follows the P07 switch discipline — config-only

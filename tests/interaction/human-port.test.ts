@@ -423,7 +423,7 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
   function runContext(): RunContext {
     return {
       runId: newEntityId(),
-      // The run acts for the SAME user the client port binds (A11): in the
+      // The run acts for the SAME user the client port binds: in the
       // production composition the interaction account IS the acting user, so
       // the pre-open run lease and the human controller are one owner.
       subjectId: ACCOUNT_HUMAN,
@@ -552,7 +552,9 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
         mode: 'replace'
       }
     });
-    expect(refused).toMatchObject({ error: { code: 'resource_busy', recovery: 'retry' } });
+    expect(refused).toMatchObject({
+      error: { code: 'resource_busy', recovery: 'wait_for_browser_handback' }
+    });
     // The refusal was honest: the page never received the text.
     const read = await service.read({ context: runContext(), resourceId });
     if ('error' in read) throw new Error(read.error.message);
@@ -561,7 +563,9 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     // agent's browser.close queues (retry) like input — the browser is NOT
     // pulled from under the human controller (WP07 policy decision).
     const closeRefused = await service.stop({ resourceId, reason: 'agent-close' });
-    expect(closeRefused).toMatchObject({ error: { code: 'resource_busy', recovery: 'retry' } });
+    expect(closeRefused).toMatchObject({
+      error: { code: 'resource_busy', recovery: 'wait_for_browser_handback' }
+    });
   });
 
   it('refuses pointer input that quotes a stale transform revision (A26/A27)', async () => {

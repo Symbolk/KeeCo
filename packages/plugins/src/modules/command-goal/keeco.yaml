@@ -1,0 +1,16 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: command-goal
+  version: 0.1.0
+  title: 目标
+  description: 让智能体围绕一个目标持续工作。以 /goal 开头写下目标，或从扩展菜单选择「目标」，之后它会在多轮之间自己推进，直到报告完成或遇到需要你处理的事情。进度和完成依据在目标面板里查看，那里也可以暂停、继续或停止。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Goal
+      description: Keep the agent working toward one objective. Start a message with /goal or choose Goal from the add menu, and it advances on its own across turns until it reports completion or reaches something that needs you. Follow progress and the evidence of completion in the goals panel, where you can also pause, resume or stop it.
+  tags:
+    zh-CN: [目标, 持续推进]
+    en: [Goals, Long-running]

@@ -538,6 +538,7 @@ describe('CollaborationRunInvocationTrace', () => {
     render(<CollaborationRunInvocationTrace run={value} running={false} />);
     expect(screen.queryByText('提出修改')).toBeNull();
     expect(screen.queryByText('AI 修改提案已生成')).toBeNull();
+    expect(screen.queryByText('含异常记录')).toBeNull();
     expect(screen.queryByText(/版本刷新|服务重试/)).toBeNull();
     expect(screen.queryByText('调用失败')).toBeNull();
     expect(document.querySelectorAll('li.is-failed')).toHaveLength(2);

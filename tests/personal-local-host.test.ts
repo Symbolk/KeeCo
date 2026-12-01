@@ -738,6 +738,7 @@ async function supervisorFor(
   port: number,
   overrides: { nodeBinary?: string; platform?: NodeJS.Platform; drainTimeoutMs?: number } = {}
 ): Promise<BackendSupervisor> {
+  const systemRoot = process.platform === 'win32' ? process.env.SystemRoot : undefined;
   return new BackendSupervisor({
     nodeBinary: overrides.nodeBinary ?? process.execPath,
     ...(overrides.platform ? { platform: overrides.platform } : {}),
@@ -746,6 +747,7 @@ async function supervisorFor(
     cwd: layout.root,
     env: buildBackendEnvironment({
       platform: process.platform,
+      ...(systemRoot !== undefined ? { systemRoot } : {}),
       homeDir: layout.data,
       tmpDir: layout.tmp
     }),
@@ -835,7 +837,11 @@ describe('managed backend supervisor', () => {
     const layout = await createPersonalLocalRoot();
     cleanups.push(layout.cleanup);
     const port = await freePort();
-    const backend = await createFixtureBackend({ root: layout.root, port });
+    const backend = await createFixtureBackend({
+      root: layout.root,
+      port,
+      parentDisconnect: 'close'
+    });
     const supervisor = await supervisorFor(layout, backend.entry, port);
     cleanups.push(() => supervisor.drain().then(() => undefined));
     await supervisor.start();

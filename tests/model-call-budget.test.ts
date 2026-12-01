@@ -56,7 +56,7 @@ describe('explicit host-owned model call budgets', () => {
     'openai.responses',
     'anthropic.messages',
     'gemini.generate_content'
-  ])('maps the explicit output budget and the shared default for %s', async (protocol) => {
+  ])('maps the explicit output budget and honors provider capacity for %s', async (protocol) => {
     const f = await fixture();
     const client = createProviderModelClient({
       protocol,
@@ -84,7 +84,7 @@ describe('explicit host-owned model call budgets', () => {
     for (let turn = 0; turn < 2; turn++) {
       await client.generate(input);
       const ordinary = f.requests.at(-1)!.body;
-      expect(ordinary).toHaveProperty(field, 25_600);
+      expect(ordinary).toHaveProperty(field, protocol === 'anthropic.messages' ? 8192 : 25_600);
     }
   });
   it.each([

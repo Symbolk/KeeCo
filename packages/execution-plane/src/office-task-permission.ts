@@ -4,9 +4,12 @@ import {
   FORMATS,
   formatForDocumentName,
   isOfficeFormat,
+  OFFICE_USE_CAPABILITY,
+  officeToolOperation,
   type OfficeFormat
 } from '@keeco/office/task-policy';
 import { z } from 'zod';
+import type { TaskDraftProof } from '@keeco/contracts';
 import { readSessionTaskLineage, type TaskEvidenceQuery } from './session-task-lineage.js';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime/portable';
 
@@ -77,16 +80,14 @@ export function officeArguments(args: Record<string, unknown>): Record<string, u
     : args;
 }
 export const OFFICE_TASK_ENVELOPES = [
-  'session.office',
+  OFFICE_USE_CAPABILITY,
   'collaboration.office',
   'plugin.keeco-office'
 ] as const;
 export function officeTaskOperation(capability: string, args: Record<string, unknown> = {}) {
-  const operation = capability.startsWith('office.')
-    ? capability.slice(7)
-    : OFFICE_TASK_ENVELOPES.some((id) => id === capability)
-      ? args.operation
-      : '';
+  const operation = OFFICE_TASK_ENVELOPES.some((id) => id === capability)
+    ? args.operation
+    : officeToolOperation(capability, args);
   return DOCUMENT_TASK_OPERATIONS.find((entry) => entry === operation);
 }
 /** Only the trusted tool owner supplies this after execution, before ledger settlement. */
@@ -227,6 +228,104 @@ export class OfficeTaskPermissionEvidence {
       typeof result.documentId === 'string'
       ? result.documentId
       : null;
+  }
+
+  /** Facts for the global permission policy, limited to private direct edits.
+   * The resource owner verifies successful creation, identity and the live head. */
+  async draftProof(
+    run: RunRecord,
+    capability: string,
+    args: Record<string, unknown>,
+    completion?: OfficeTaskCompletion
+  ): Promise<TaskDraftProof | null> {
+    if (!['transact', 'compose'].includes(officeTaskOperation(capability, args) ?? '')) return null;
+    const controls = officeArguments(args);
+    if (
+      typeof controls.documentId !== 'string' ||
+      typeof controls.baseDigest !== 'string' ||
+      !Number.isSafeInteger(controls.baseVersion)
+    )
+      return null;
+    const lineage = await this.lineage(run);
+    // Automatic draft ownership belongs to this exact task execution.
+    if (!lineage.length) return null;
+    const head = await this.documentHead(run, controls.documentId);
+    if (!head) return null;
+    const rows = (
+      await this.query(
+        `SELECT call_id,intent,receipt,dispatch_state FROM agent_call_correlations
+       WHERE run_id=$1 AND kind='tool'`,
+        [run.id]
+      )
+    ).rows;
+    let created: TaskDraftProof['created'] | undefined;
+    const changes: TaskDraftProof['changes'] = [];
+    let completed: TaskDraftProof['completion'];
+    for (const row of rows) {
+      const intent = object(row.intent),
+        pin = object(intent.executionPin);
+      const source = String(pin.capability ?? '');
+      if (
+        intent.notDispatched ||
+        (source !== capability &&
+          !(source.startsWith('office.') && capability.startsWith('office.')))
+      )
+        continue;
+      const outer = {
+        ...object(intent.arguments),
+        ...(typeof pin.operation === 'string' ? { operation: pin.operation } : {})
+      };
+      const operation = officeTaskOperation(source, outer);
+      const input = officeArguments(outer);
+      const receipt = object(row.receipt);
+      const inFlight =
+        completion &&
+        completion.runId === run.id &&
+        completion.capability === capability &&
+        row.dispatch_state === 'in-flight' &&
+        (row.call_id === completion.callId || row.call_id === `tool:${completion.callId}`);
+      if (!inFlight && (row.dispatch_state !== 'completed' || receipt.outcome !== 'succeeded'))
+        continue;
+      const wrapped = object(inFlight ? completion.result : receipt.result);
+      const result = object(wrapped.value ?? wrapped);
+      if (
+        wrapped.isError === true ||
+        result.documentId !== head.documentId ||
+        result.format !== head.format ||
+        typeof result.digest !== 'string' ||
+        !Number.isSafeInteger(result.version)
+      )
+        continue;
+      const revision = {
+        version: Number(result.version),
+        digest: result.digest.replace(/^sha256:/, '')
+      };
+      if (operation === 'create' && !inFlight && revision.version === 1) {
+        if (created && created.digest !== revision.digest) return null;
+        created = revision;
+      } else if (
+        ['transact', 'compose'].includes(operation ?? '') &&
+        input.documentId === head.documentId &&
+        typeof input.baseDigest === 'string' &&
+        Number.isSafeInteger(input.baseVersion)
+      ) {
+        const change = {
+          base: { version: Number(input.baseVersion), digest: input.baseDigest },
+          result: revision
+        };
+        if (inFlight) completed = change;
+        else changes.push(change);
+      }
+    }
+    if (!created || (completion && !completed)) return null;
+    return {
+      resourceId: head.documentId,
+      created,
+      changes,
+      current: { version: head.version, digest: head.digest },
+      requested: { version: Number(controls.baseVersion), digest: controls.baseDigest },
+      ...(completed ? { completion: completed } : {})
+    };
   }
 
   async documentCovered(

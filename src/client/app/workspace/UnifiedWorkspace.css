@@ -37,6 +37,10 @@
   }
 }
 .workspace-rail {
+  --keeco-sidebar-rail-padding: 0;
+  --keeco-sidebar-rail-radius: var(--keeco-radius-md);
+  /* The history column slides behind the rail as it folds. */
+  z-index: 3;
   flex: 0 0 var(--workspace-rail-width);
   width: var(--workspace-rail-width);
   display: flex;
@@ -70,18 +74,19 @@
   scrollbar-width: thin;
 }
 .workspace-rail
-  :is(.workspace-rail-primary, .workspace-rail-utilities)
+  :is(.workspace-rail-primary, .workspace-rail-sidebar-slot, .workspace-rail-utilities)
   > :is(.keeco-sidebar-link--rail, .keeco-sidebar-rail-button.keeco-button) {
   flex: none;
   inline-size: var(--workspace-rail-item-size);
   block-size: var(--workspace-rail-item-size);
   min-height: var(--workspace-rail-item-size);
-  padding: 0;
-  border-radius: var(--keeco-radius-md);
 }
-.workspace-rail-primary > .keeco-sidebar-rail-button[aria-current='page'] {
-  color: var(--keeco-color-primary);
-  background: var(--keeco-color-primary-soft);
+.workspace-rail-sidebar-slot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--workspace-rail-item-size);
+  block-size: var(--workspace-rail-item-size);
 }
 .workspace-rail-utilities {
   margin-top: auto;
@@ -89,8 +94,10 @@
   border-top: 1px solid var(--sess-border);
 }
 .unified-workspace > .sess-history {
-  flex-basis: 260px;
-  width: 260px;
+  /* Same proportion as preferredHistoryWidth, with the unified floor of 260px. */
+  --sess-history-width: clamp(260px, 22vw, 440px);
+  flex-basis: var(--sess-history-width);
+  width: var(--sess-history-width);
   padding: 16px 10px 0;
 }
 .unified-workspace .sess-history-tools {
@@ -117,6 +124,7 @@
   display: none;
 }
 .unified-surface-content {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -158,10 +166,6 @@
   width: 100%;
   min-height: 38px;
   justify-content: flex-start;
-}
-.unified-loading {
-  padding: 24px;
-  color: var(--sess-muted);
 }
 .unified-workspace .app-site-shell-in-window {
   height: 100%;
@@ -406,17 +410,6 @@
   outline-offset: 2px;
 }
 
-.unified-loading {
-  display: grid;
-  place-content: safe center;
-  height: 100%;
-  width: 100%;
-  min-height: 0;
-  margin: 0;
-  box-sizing: border-box;
-  text-align: center;
-}
-
 /* Entry rejection lives outside the workspace shell, so it owns its height. */
 .workspace-entry-state {
   display: flex;
@@ -426,11 +419,7 @@
 
 @media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
   .unified-workspace > .sess-history {
-    --sess-project-label-start: var(--keeco-space-8);
     background: color-mix(in srgb, var(--sess-accent) 3%, var(--sess-surface));
-  }
-  .unified-workspace > .sess-history .sess-companion-session {
-    margin-bottom: var(--keeco-space-1);
   }
   .unified-workspace > .sess-history .sess-history-scroll {
     padding-top: 0;
@@ -452,69 +441,17 @@
     gap: 0;
     padding: 0;
   }
-  .unified-workspace > .sess-history .sess-project-tree-name {
-    min-height: var(--keeco-space-8);
-    gap: var(--keeco-space-2);
-    padding-inline-start: var(--keeco-space-2);
-    font-weight: var(--keeco-weight-medium);
-  }
-  .unified-workspace > .sess-history .sess-project-tree-name > .sess-project-mark {
+  .unified-workspace > .sess-history .sess-project-tree-mark {
     inline-size: var(--keeco-space-4);
-  }
-  .unified-workspace > .sess-history .sess-project-tree-row .sess-project-toggle {
-    position: static;
-    inline-size: var(--keeco-space-6);
-    min-inline-size: var(--keeco-space-6);
-    block-size: var(--keeco-space-8);
-    color: var(--keeco-color-text-secondary);
-    opacity: 1;
-    pointer-events: auto;
   }
   .unified-workspace > .sess-history .sess-project-tree-row .sess-project-hover-actions {
     inset-inline-end: 0;
-  }
-  .unified-workspace
-    > .sess-history
-    .sess-project-tree-row:has(.sess-project-toggle)
-    .sess-project-hover-actions {
-    inset-inline-end: var(--keeco-space-6);
   }
   .unified-workspace > .sess-history .sess-project-children {
     padding-inline: 0;
     margin-block: 0;
   }
-  .unified-workspace > .sess-history .sess-history-entry {
-    min-height: var(--keeco-space-8);
-    padding-block: var(--keeco-space-1);
-  }
-  .unified-workspace > .sess-history .sess-history-entry:not([aria-current='page']) {
-    color: var(--keeco-color-text-secondary);
-  }
-  .unified-workspace > .sess-history .sess-history-entry:is(:hover, :focus-visible) {
-    color: var(--keeco-color-text-body);
-  }
-  .unified-workspace > .sess-history .sess-project-children .sess-history-entry {
-    padding-inline-start: var(--sess-project-label-start);
-  }
-  .unified-workspace
-    > .sess-history
-    .sess-project-children
-    .sess-history-entry
-    > .native-agent-badge {
-    position: absolute;
-    inset-inline-start: var(--keeco-space-2);
-  }
-  .unified-workspace > .sess-history .sess-history-pagination.keeco-button {
-    min-height: var(--keeco-space-8);
-    padding: var(--keeco-space-1) var(--keeco-space-2);
-    color: var(--keeco-color-text-tertiary);
-    font-size: var(--keeco-font-label);
-    font-weight: var(--keeco-weight-regular);
-  }
-  .unified-workspace > .sess-history .sess-history-pagination.keeco-button:not(:disabled):hover {
-    color: var(--keeco-color-text-body);
-  }
   .unified-workspace > .sess-history .sess-project-nav .sess-history-pagination {
-    margin-inline-start: calc(var(--sess-project-label-start) - var(--keeco-space-2));
+    margin-inline-start: calc(var(--keeco-sidebar-entry-indent) - var(--keeco-space-2));
   }
 }

@@ -1,4 +1,4 @@
-import { LoadFailure } from '@keeco/components/basic/LoadFailure';
+import { LoadFailure, LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -15,7 +15,8 @@ import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import {
   CapabilityList,
-  CapabilityListItem
+  CapabilityListItem,
+  CapabilityListSkeleton
 } from '@keeco/components/advanced/market/CapabilityList';
 import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
@@ -102,7 +103,11 @@ export function WorkflowLibraryPage() {
               />
             </div>
             {canEdit && (
-              <Button icon={<Plus size={16} />} onClick={() => change('create', 'workflow')}>
+              <Button
+                type="primary"
+                icon={<Plus size={16} />}
+                onClick={() => change('create', 'workflow')}
+              >
                 {copy('创建工作流')}
               </Button>
             )}
@@ -123,8 +128,14 @@ export function WorkflowLibraryPage() {
           />
         </div>
       </ListToolbar>
-      {catalog.isError && <LoadFailure title={copy('无法读取工作流')} onRetry={catalog.refetch} />}
-      {installs.isError && <LoadFailure title={copy('暂时无法读取安装状态。')} onRetry={installs.refetch} />}
+      <LoadFailureScope>
+        {catalog.isError && (
+          <LoadFailure title={copy('无法读取工作流')} onRetry={catalog.refetch} />
+        )}
+        {installs.isError && (
+          <LoadFailure title={copy('暂时无法读取安装状态。')} onRetry={installs.refetch} />
+        )}
+      </LoadFailureScope>
       {control.isError && (
         <StatusNotice as="p" tone="error" role="alert">
           {copy('工作流操作失败，请刷新后重试。')}
@@ -214,18 +225,12 @@ export function WorkflowLibraryPage() {
           ? !available.length
           : !visible.length && !installed.length) &&
         !catalog.isError &&
-        !installs.isError && (
-        <ContentState
-          busy={catalog.isPending || installs.isPending}
-          title={copy(
-            catalog.isPending || installs.isPending
-              ? '正在读取工作流'
-              : query
-                ? '没有匹配的工作流'
-                : '暂无工作流'
-          )}
-        />
-      )}
+        !installs.isError &&
+        (catalog.isPending || installs.isPending ? (
+          <CapabilityListSkeleton heading label={copy('正在读取工作流')} />
+        ) : (
+          <ContentState title={copy(query ? '没有匹配的工作流' : '暂无工作流')} />
+        ))}
       {canEdit && params.get('create') === 'workflow' && (
         <WorkflowCreateModal
           open

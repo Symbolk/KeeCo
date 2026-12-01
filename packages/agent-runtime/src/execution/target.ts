@@ -24,8 +24,15 @@ export interface ToolCapability {
   };
   /** The activity its owner declares for this tool; recorded on each call. */
   readonly activity?: import('@keeco/contracts').SessionActivity['action'];
+  /** Activity by operation when one capability dispatches multiple operations. */
+  readonly operationActivities?: Readonly<
+    Record<string, import('@keeco/contracts').SessionActivityAction>
+  >;
   readonly id: string;
   readonly version: string;
+  /** The owner enforces the document references sealed on this Session input. */
+  readonly sessionDocumentReferences?: true;
+  readonly sessionRole?: import('@keeco/contracts').SessionToolRole;
   /** Conservative bound used when an input cannot be classified. */
   readonly sideEffect: SideEffect;
   /** Trusted, deterministic classification of one parsed call's actual operation. */
@@ -46,7 +53,7 @@ export function capabilitySideEffect(
 }
 
 /**
- * In-process dispatch runtime facts (E01 round-6): attached by the service at
+ * In-process dispatch runtime facts: attached by the service at
  * dispatch time, never serialized into the ledger command. `signal` aborts
  * when the run is canceled, so long-running executors (model calls, plugin
  * operations) can stop consuming instead of running to completion orphaned.
@@ -70,6 +77,8 @@ export interface ExecutionTarget {
   readonly kind: 'local-trusted' | 'sandbox' | 'remote-device';
   readonly trusted: boolean;
   canExecute(capabilityId: string): boolean;
+  /** Plugin-owned inventory exposed to host discovery. */
+  discoverCapabilities?(): readonly ToolCapability[];
   /** Capability metadata lookup used for side-effect classification; null when unknown. */
   describeCapability(capabilityId: string): ToolCapability | null;
   execute(command: ExecutionCommand, runtime?: ExecutionRuntimeContext): Promise<ExecutionReceipt>;
@@ -131,7 +140,7 @@ export function targetSatisfiesRequirements(
 }
 
 /**
- * The ONE admissible-target selection (E01 round-3): the first target that can
+ * The ONE admissible-target selection: the first target that can
  * execute the capability, satisfies the binding's target requirements, and —
  * for tool capabilities — DECLARES it. Used by intent-time metadata, claim-time
  * selection and (via the app's resolver) submission-time capability facts, so
@@ -220,28 +229,25 @@ export class LocalTrustedTarget implements ExecutionTarget {
   ): Promise<ExecutionReceipt> {
     if (command.capabilityId === MODEL_CAPABILITY_ID) {
       // The invocation context on the call intent is service-written trusted
-      // material (E01): the model client must authorize and meter as the run
+      // material: the model client must authorize and meter as the run
       // principal from it, never as the worker identity.
       const invocation = command.input['invocation'] as InvocationContext | undefined;
-      // Verified skill instructions (E01 round-5): server-assembled on the
+      // Verified skill instructions: server-assembled on the
       // call intent from the sealed binding's pins, passed through verbatim.
       const instructions = command.input['instructions'] as readonly string[] | undefined;
-      let streamedContent = false;
-      let streamedText = false;
-      let streamedReasoning = false;
       const receivedText: string[] = [];
       const receivedReasoning: string[] = [];
+      const receivedSummary: string[] = [];
       const onDelta = runtime?.onModelDelta
         ? (delta: ModelStreamDelta) => {
             if (delta.reset) {
-              streamedContent = streamedText = streamedReasoning = false;
-              receivedText.length = receivedReasoning.length = 0;
+              receivedText.length = 0;
+              receivedReasoning.length = 0;
+              receivedSummary.length = 0;
             }
-            if (delta.text || delta.reasoning) streamedContent = true;
-            if (delta.text) streamedText = true;
-            if (delta.reasoning) streamedReasoning = true;
             if (delta.text) receivedText.push(delta.text);
             if (delta.reasoning) receivedReasoning.push(delta.reasoning);
+            if (delta.reasoningSummary) receivedSummary.push(delta.reasoningSummary);
             runtime.onModelDelta!(delta);
           }
         : undefined;
@@ -264,7 +270,7 @@ export class LocalTrustedTarget implements ExecutionTarget {
           ...(runtime?.beforeModelDispatch ? { beforeDispatch: runtime.beforeModelDispatch } : {}),
           ...(invocation ? { invocation } : {}),
           ...(instructions && instructions.length > 0 ? { instructions } : {}),
-          // Cancellation (E01 round-6): providers already combine this with
+          // Cancellation: providers already combine this with
           // their timeout signals, so a canceled run stops the wire request.
           ...(runtime?.signal ? { signal: runtime.signal } : {}),
           ...(stream && onDelta ? { stream: true, onDelta } : {})
@@ -280,16 +286,21 @@ export class LocalTrustedTarget implements ExecutionTarget {
           // A non-language protocol refuses stream=true before any token.
           // Retry once so that refusal cannot fail a call that never streamed.
           if (
-            !streamedContent &&
+            !receivedText.length &&
+            !receivedReasoning.length &&
+            !receivedSummary.length &&
             isProviderHttpError(error) &&
             error.message.includes('does not support streaming')
           )
             response = await generate(false);
           else throw error;
         }
-        if (!streamedReasoning && response.reasoning)
+        if (!receivedReasoning.length && response.reasoning)
           runtime?.onModelDelta?.({ reasoning: response.reasoning });
-        if (!streamedText && response.content) runtime?.onModelDelta?.({ text: response.content });
+        if (!receivedSummary.length && response.reasoningSummary)
+          runtime?.onModelDelta?.({ reasoningSummary: response.reasoningSummary });
+        if (!receivedText.length && response.content)
+          runtime?.onModelDelta?.({ text: response.content });
         return receipt(command, 'succeeded', {
           output: response as unknown as Record<string, unknown>
         });
@@ -298,11 +309,12 @@ export class LocalTrustedTarget implements ExecutionTarget {
         return receipt(command, canceled ? 'canceled' : 'failed', {
           // These are provider deltas already observed by this dispatch,
           // never a reconstructed answer or an executable partial tool call.
-          ...(receivedText.length || receivedReasoning.length
+          ...(receivedText.length || receivedReasoning.length || receivedSummary.length
             ? {
                 output: {
                   content: receivedText.join(''),
                   reasoning: receivedReasoning.join(''),
+                  ...(receivedSummary.length ? { reasoningSummary: receivedSummary.join('') } : {}),
                   toolCalls: [],
                   partial: true
                 }

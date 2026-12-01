@@ -11,7 +11,7 @@ import { GenuiSurfaces } from '@keeco/genui';
  * resource half — bytes stay in the artifacts/document authorities; only
  * (resource_id, version_ref) relations land here.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { existsSync } from 'node:fs';
@@ -332,7 +332,7 @@ describePg('US09 session resources (PG twin)', () => {
     ).toBe(false);
   });
 
-  it.each(['session.office', 'plugin.keeco-office'])(
+  it.each(['office.use', 'plugin.keeco-office'])(
     'serves authoritative %s filenames and pinned bytes, without disclosing unlinked or foreign versions',
     async (capability) => {
       const pool = await freshSchema('session_resource_files');
@@ -379,9 +379,9 @@ describePg('US09 session resources (PG twin)', () => {
           {
             capability,
             capabilityVersion: '1',
-            operations: capability === 'session.office' ? [] : ['create', 'transact'],
+            operations: capability === 'office.use' ? [] : ['create', 'transact'],
             plugin:
-              capability === 'session.office'
+              capability === 'office.use'
                 ? null
                 : {
                     installationId: 'installed-office',
@@ -428,7 +428,7 @@ describePg('US09 session resources (PG twin)', () => {
       const links = await resources.list(scope, owner, sessionId, {
         relation: 'artifact_delivery'
       });
-      expect(links).toHaveLength(capability === 'session.office' ? 2 : 1);
+      expect(links).toHaveLength(capability === 'office.use' ? 2 : 1);
       expect(links).toContainEqual(
         expect.objectContaining({ sourceRef: 'call:saved', versionRef: 'v1' })
       );

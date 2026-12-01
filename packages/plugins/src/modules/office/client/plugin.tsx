@@ -8,6 +8,10 @@ export function createOfficeUIPlugin(): Plugin.Object {
     name: 'keeco-office-ui',
     inject: ['uiSurfaces', 'slots'],
     apply(ctx) {
+      ctx.slots.register(
+        { name: 'session.extensions', id: 'keeco.office-use' },
+        async () => (await import('./OfficeUse')).OfficeUse
+      );
       for (const key of ['pdf', 'word', 'sheet', 'slides']) {
         ctx.slots.register(
           {

@@ -4,7 +4,7 @@ import type { OutboundSender } from './outbound.js';
 import type { ChannelCapabilities } from './content.js';
 
 /**
- * Channel registry (P15 batch 3), ported from the legacy Go
+ * Channel registry, ported from the legacy Go
  * `messaging/service/channel.go`. The pluggable channel boundary: adding a
  * channel means registering an adapter here — the HTTP surface, inbound
  * service and outbox dispatcher stay untouched. Provider-specific signature

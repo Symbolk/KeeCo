@@ -473,6 +473,7 @@ export function PersonalFilesBrowser({
       }}
       loading={loading || (deliveries.isEnabled && deliveries.isLoading)}
       error={error}
+      errorAction={<ControlButton onClick={refresh}>{interfaceCopy('重试')}</ControlButton>}
       directorySearch={{
         value: keyword,
         change: (value) => {

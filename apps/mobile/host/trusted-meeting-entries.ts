@@ -7,7 +7,7 @@ import {
   createSqliteMeetingStore,
   type MeetingActor
 } from '@keeco/plugins/meeting/portable';
-import { createMeetingTaskPort } from '@keeco/execution-plane/portable';
+import { createMeetingTaskPort } from '@keeco/plugins/meeting/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';

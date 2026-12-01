@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, chromium } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-import { verifyCapabilityModes } from './capability-modes-ui.mjs';
+import { verifySessionPermissionModes } from './session-permission-modes-ui.mjs';
 const root = await mkdtemp(join(tmpdir(), 'keeco-application-'));
 const data = join(root, 'data');
 const evidence = resolve(process.env.APPLICATION_EVIDENCE ?? '.local/application-acceptance');
@@ -160,8 +160,7 @@ try {
       }
     }
   });
-  // Companion windows can be inserted before the main window in Electron's
-  // inventory. Bind visibility and resizing to this exact Playwright Page.
+  // Bind visibility and resizing to the identified main window.
   await mainWindow.evaluate((window) => window.showInactive());
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => report.pageErrors.push(String(error)));
@@ -185,8 +184,6 @@ try {
         '/',
         '/session',
         '/session/agenda',
-        '/session/companion',
-        '/session/heart-to-heart',
         '/profile',
         '/profile/devices',
         '/profile/connections',
@@ -195,9 +192,8 @@ try {
         '/profile/downloads',
         '/profile/token',
         '/profile/billing',
-        '/authorizations',
+        '/permission-control',
         '/settings',
-        '/settings/companion',
         '/settings?section=about',
         '/files',
         '/knowledge',
@@ -457,9 +453,9 @@ try {
     process.argv.includes('--permission-modes') ||
     process.argv.includes('--permission-modes-only')
   ) {
-    await verifyCapabilityModes(web, origin, evidence);
+    await verifySessionPermissionModes(web, origin, evidence);
     report.checks.push(
-      'local-web: allow/deny/ask persisted with monotonic revisions, stale write refused, narrow keyboard control'
+      'local-web: session approval default persists, keyboard opens the picker, full access requires acknowledgement'
     );
   }
   assert.deepEqual(report.runtimeErrors, []);

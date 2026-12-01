@@ -137,7 +137,7 @@ async function lifecycle(world: World) {
       packages.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
     ).toMatchObject([
       {
-        name: '灵玑•织语',
+        name: { 'zh-CN': '灵玑织语', en: 'Linkee AppWeave' },
         i18n: { defaultLocale: 'zh-CN', translations: { en: { name: 'Linkee AppWeave' } } }
       }
     ]);

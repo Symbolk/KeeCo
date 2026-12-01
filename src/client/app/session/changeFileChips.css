@@ -20,11 +20,20 @@
 }
 
 .sess-change-file-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.sess-change-files[data-single] .sess-change-file {
+  flex-shrink: 1;
   min-width: 0;
-  color: var(--keeco-color-text-body);
+}
+
+.sess-change-files[data-single] .sess-change-file-name {
+  max-width: none;
 }
 
 .sess-change-more {

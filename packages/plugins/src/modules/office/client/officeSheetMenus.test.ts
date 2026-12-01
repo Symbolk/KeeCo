@@ -127,7 +127,9 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
   expect(sheetResizeDisabled('autoHeight', true, false, ['setRowHeight'])).toBe(false);
   expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth'])).toBe(true);
-  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(false);
+  expect(sheetResizeDisabled('autoBoth', true, false, ['setColumnWidth', 'setRowHeight'])).toBe(
+    false
+  );
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
 });
@@ -192,6 +194,121 @@ it('toggles gridlines through the view submenu when a handler is supplied', () =
   expect(String(grid.label)).toBe('隐藏网格线');
   grid.onClick!();
   expect(onToggleGridlines).toHaveBeenCalled();
+});
+
+it('toggles the dark sheet palette through the view submenu when a handler is supplied', () => {
+  const onToggleDark = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    { dark: false, onToggleDark }
+  ) as Array<{ key?: string; children?: Array<Item & { label?: unknown }> }>;
+  const theme = view.find((item) => item.key === 'view-theme')!;
+  expect(String(theme.children![0]!.label)).toContain('✓');
+  theme.children![1]!.onClick!();
+  expect(onToggleDark).toHaveBeenCalledTimes(1);
+  // Selecting the already-active light mode is a no-op.
+  theme.children![0]!.onClick!();
+  expect(onToggleDark).toHaveBeenCalledTimes(1);
+});
+
+it('offers smart invert only in dark mode and runs it when clicked', () => {
+  const onToggleInvert = vi.fn();
+  const build = (dark: boolean, invert: boolean) =>
+    officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, undefined, {
+      dark,
+      invert,
+      onToggleDark: vi.fn(),
+      onToggleInvert
+    }) as Array<{ key?: string; children?: Array<Item & { label?: unknown }> }>;
+  const light = build(false, false).find((item) => item.key === 'view-theme')!;
+  const lightInvert = light.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(lightInvert.disabled).toBe(true);
+
+  const dark = build(true, true).find((item) => item.key === 'view-theme')!;
+  const darkInvert = dark.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(darkInvert.disabled).not.toBe(true);
+  expect(String(darkInvert.label)).toContain('✓');
+  darkInvert.onClick!();
+  expect(onToggleInvert).toHaveBeenCalledTimes(1);
+});
+
+it('toggles the filter through the view submenu when a handler is supplied', () => {
+  const onToggle = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: false, onToggle }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).not.toBe(true);
+  expect(String(entry.label)).toBe('筛选');
+  entry.onClick!();
+  expect(onToggle).toHaveBeenCalled();
+});
+
+it('labels the filter entry as 取消筛选 once a filter is applied', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: true, onToggle: vi.fn() }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(String(entry.label)).toBe('取消筛选');
+});
+
+it('keeps the filter entry disabled without an editable selection', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { enabled: false, onToggle: vi.fn(), disabled: true }
+  ) as Array<Item & { key?: string }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).toBe(true);
+});
+
+it('keeps the filter entry as a pending leaf without a handler', () => {
+  const view = officeSheetViewItems('B2') as Array<Item & { key?: string }>;
+  const entry = view.find((item) => item.key === 'view-filter')!;
+  expect(entry.disabled).toBe(true);
+  expect(entry.onClick).toBeUndefined();
 });
 
 it('labels the gridline entry as 显示网格线 once gridlines are hidden', () => {

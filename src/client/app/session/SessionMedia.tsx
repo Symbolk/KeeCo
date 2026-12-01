@@ -1,15 +1,7 @@
+import { LoadingLogo } from '@keeco/components/basic/LoadingLogo';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  ArrowUpRight,
-  Download,
-  Expand,
-  ImageDown,
-  Headphones,
-  Link2,
-  LoaderCircle,
-  Play
-} from 'lucide-react';
+import { ArrowUpRight, Download, Expand, ImageDown, Headphones, Link2, Play } from 'lucide-react';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button, Modal } from '@keeco/components/basic';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
@@ -364,7 +356,7 @@ export function SessionMediaFile({
             shape="circle"
             icon={
               loading ? (
-                <LoaderCircle size={18} aria-hidden />
+                <LoadingLogo size={18} aria-hidden />
               ) : (
                 <Play size={kind === 'video' ? 24 : 18} fill="currentColor" aria-hidden />
               )

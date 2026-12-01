@@ -3,7 +3,7 @@ import { externalTokenSchema, revisionSchema } from './identity.js';
 import { observedTargetSchema } from './observations.js';
 
 /**
- * Semantic action union — plugin-system design §8.4 (WP02).
+ * Semantic action union — plugin-system design §8.4.
  *
  * Actions are what a model or human *means*, not platform events: providers
  * map them to DOM/AX/driver calls according to declared capabilities. The
@@ -12,7 +12,7 @@ import { observedTargetSchema } from './observations.js';
  * strings/arrays are structurally rejected, so authorization context can only
  * arrive through server-built trusted envelopes.
  *
- * Fixed units (§8.4): scroll deltas and pointer/drag coordinates are target
+ * Fixed units: scroll deltas and pointer/drag coordinates are target
  * logical pixels; normalised and physical units are never mixed.
  */
 
@@ -148,6 +148,7 @@ export interface BrowserActivity {
   point?: { x: number; y: number };
 }
 export interface BrowserPageTab {
+  media?: { audio: boolean; video: boolean };
   activity?: BrowserActivity;
   targetRef: string;
   url: string;
@@ -160,6 +161,13 @@ export interface BrowserPageTab {
     defaultValue: string;
     target: z.infer<typeof observedTargetSchema>;
   };
+}
+
+/** Authorized live browser locations, including pages outside the selected conversation. */
+export interface BrowserBackgroundActivity {
+  resourceId: string;
+  sessionIds: string[];
+  pages: BrowserPageTab[];
 }
 
 /** Closed set of action kinds — mirrors the union for capability lists. */

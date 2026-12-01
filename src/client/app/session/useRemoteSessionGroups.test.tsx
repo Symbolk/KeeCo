@@ -31,8 +31,14 @@ function group(label: string): RemoteSessionGroup {
   return { deviceId: label, pairingId: 'pair-1', label, state: 'available', sessions: [] };
 }
 
-function Probe({ refresh = 0 }: { refresh?: number }) {
-  const query = useRemoteSessionGroups(refresh);
+function Probe({
+  refresh = 0,
+  selectedDeviceId
+}: {
+  refresh?: number;
+  selectedDeviceId?: string | undefined;
+}) {
+  const query = useRemoteSessionGroups(refresh, selectedDeviceId);
   return (
     <>
       <output>{query.isPending ? 'pending' : 'ready'}</output>
@@ -44,6 +50,7 @@ function Probe({ refresh = 0 }: { refresh?: number }) {
           </button>
         </div>
       ))}
+      {query.hasOlder && <button onClick={query.loadOlder}>More conversations</button>}
     </>
   );
 }
@@ -53,11 +60,11 @@ beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   apiCommandMock.mockReset();
 });
-function mount(refresh: number) {
+function mount(refresh: number, selectedDeviceId?: string) {
   return render(
     <QueryClientProvider client={qc}>
       <AuthContext.Provider value={authValue}>
-        <Probe refresh={refresh} />
+        <Probe refresh={refresh} selectedDeviceId={selectedDeviceId} />
       </AuthContext.Provider>
     </QueryClientProvider>
   );
@@ -150,6 +157,34 @@ it('does not resurrect a removed device from a late directory result', async () 
     finish(reply([available('a')]));
   });
   expect(screen.queryByText('a:available:ready:a conversation')).toBeNull();
+});
+
+it('loads an older cursor for the selected device and deduplicates its sessions', async () => {
+  const first = { ...available('a'), nextCursor: 'after-a' };
+  const duplicate = first.sessions[0]!;
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply([group('a'), group('b')]));
+    if (!body.cursor)
+      return Promise.resolve(reply([body.deviceId === 'a' ? first : available('b')]));
+    return Promise.resolve(
+      reply([
+        {
+          ...available('a'),
+          sessions: [duplicate, { ...duplicate, id: 'older', title: 'Earlier conversation' }]
+        }
+      ])
+    );
+  });
+  mount(0, 'a');
+  await screen.findByText('a:available:ready:a conversation');
+  expect(apiCommandMock.mock.calls.some(([, body]) => body.cursor)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'More conversations' }));
+  await screen.findByText('a:available:ready:a conversation,Earlier conversation');
+  expect(apiCommandMock.mock.calls.find(([, body]) => body.cursor)?.[1]).toEqual({
+    deviceId: 'a',
+    cursor: 'after-a'
+  });
+  expect(screen.getByText('b:available:ready:b conversation')).toBeTruthy();
 });
 
 it('bounds concurrent device reads and cancels waiting work on unmount', async () => {

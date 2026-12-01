@@ -20,34 +20,26 @@ import {
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { callBuiltinMcp } from './builtin-mcp.js';
 import type { IntentRouterService } from '@keeco/intent-router';
-import { type H2hService } from '@keeco/h2h';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
+import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 
 import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
   planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
   beforeCodingFinish?(run: RunRecord): Promise<void>;
-  meetingTask?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['meetingTask']>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
-  meetingEvidence?: NonNullable<
-    import('@keeco/plugins/sessions').SessionRuntimeHost['meetingEvidence']
+  resourceRunEvidence?: Readonly<
+    Record<string, import('./run-evidence.js').RunEvidenceAuthorizer['authorize']>
   >;
   management?: import('@keeco/plugins/work-management').WorkManagement;
-  h2h?: H2hService;
   intentRouter?: IntentRouterService;
   automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
-  media?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['media']>;
-  embeddings?: (
-    run: RunRecord,
-    model: string,
-    request: import('@keeco/model-gateway').EmbeddingRequest
-  ) => Promise<import('@keeco/model-gateway').EmbeddingResponse>;
   attachments?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['attachments']>;
   remoteDelegation?: NonNullable<
     import('@keeco/plugins/sessions').SessionRuntimeHost['remoteDelegation']
@@ -84,7 +76,6 @@ import { HarnessError } from '@keeco/harness/runtime/types';
 import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
 import { WebSearchError, type WebSearchService } from '@keeco/plugins/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
-import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
 import type { SkillsAdmin } from '@keeco/plugins/skills';
 import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
 import type { MemoryCommands } from '@keeco/plugins/memory';
@@ -184,7 +175,7 @@ export class NativeAgentTools implements ExecutionTarget {
   private sessionOwners: (() => NativeSessionCapabilities | null) | undefined;
   private readonly controllers = new Set<AbortController>();
   private readonly jobs = new Set<Promise<unknown>>();
-  private readonly capabilityRegistrations = new Set<() => void>();
+  private readonly capabilityRegistrations = new Map<() => void, (tool: Tool) => void>();
   private readonly registrationsByTool = new Map<Tool, Set<() => void>>();
   private readonly ownerListeners = new Map<Tool, () => void>();
   private ownerContext: Context | undefined;
@@ -241,10 +232,11 @@ export class NativeAgentTools implements ExecutionTarget {
           historicalResult: (run, input, signal) =>
             this.sessionOwners?.()?.evidence?.readCallResult(run, input, signal) ??
             Promise.resolve(null),
-          meetingEvidence: async (run, evidence, signal) => {
-            const read = this.sessionOwners?.()?.meetingEvidence;
-            if (!read) throw new Error('meeting_evidence_unavailable');
-            await authorizeSessionMeetingReceipt(read, run, evidence, signal);
+          resourceRunEvidence: async (owner, run, evidence, signal) => {
+            const authorizers = this.sessionOwners?.()?.resourceRunEvidence;
+            if (!authorizers || !Object.hasOwn(authorizers, owner))
+              throw new Error('resource_evidence_unavailable');
+            await authorizers[owner]!(run, evidence, signal);
           },
           memoryEvidence: async (run, evidence, signal) => {
             const memory = options.memory?.();
@@ -282,6 +274,7 @@ export class NativeAgentTools implements ExecutionTarget {
   }
 
   private indexTools(): void {
+    for (const tool of this.tools) assertSessionToolNamespace(tool.id);
     const live = new Set(this.tools);
     this.toolIndex.clear();
     for (const tool of this.tools) this.toolIndex.set(tool.id, tool);
@@ -305,13 +298,36 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!tool.lifecycle || this.ownerListeners.has(tool)) continue;
       this.ownerListeners.set(
         tool,
-        tool.lifecycle.onDispose(() => {
-          this.tools = this.tools.filter((entry) => entry !== tool);
-          this.indexTools();
-          for (const retract of [...(this.registrationsByTool.get(tool) ?? [])]) retract();
-          this.registrationsByTool.delete(tool);
-        })
+        tool.lifecycle.onDispose(() => this.removeOwnedTool(tool))
       );
+    }
+  }
+
+  private removeOwnedTool(tool: Tool): void {
+    this.ownerListeners.get(tool)?.();
+    this.ownerListeners.delete(tool);
+    this.tools = this.tools.filter((entry) => entry !== tool);
+    this.indexTools();
+    for (const retract of [...(this.registrationsByTool.get(tool) ?? [])]) retract();
+  }
+
+  registerOwnedContributions(tools: readonly NativeAgentToolContribution[]): void {
+    if (this.closed) throw new Error('native_tool_owner_closed');
+    if (tools.some((tool) => !tool.lifecycle?.active))
+      throw new Error('native_tool_owner_unavailable');
+    for (const tool of tools) assertSessionToolNamespace(tool.id);
+    const next = [...this.tools, ...tools];
+    if (new Set(next.map((tool) => tool.id)).size !== next.length)
+      throw new Error('native_tool_contribution_conflict');
+    this.tools = next;
+    this.indexTools();
+    this.watchOwners(tools);
+    try {
+      for (const register of this.capabilityRegistrations.values())
+        for (const tool of tools) register(tool);
+    } catch (error) {
+      for (const tool of tools) this.removeOwnedTool(tool);
+      throw error;
     }
   }
 
@@ -345,6 +361,7 @@ export class NativeAgentTools implements ExecutionTarget {
   bindContributions(contributions: readonly NativeAgentToolContribution[]): void {
     if (this.closed || this.contributionsBound || this.dispatchStarted)
       throw new Error('native_tool_contributions_already_bound');
+    for (const tool of contributions) assertSessionToolNamespace(tool.id);
     const next = [...this.tools, ...contributions];
     if (new Set(next.map((tool) => tool.id)).size !== next.length)
       throw new Error('native_tool_contribution_conflict');
@@ -413,12 +430,16 @@ export class NativeAgentTools implements ExecutionTarget {
   async liveSessionAssets(run: RunRecord) {
     return this.options.runtimeCatalog ? this.liveCatalog(run) : undefined;
   }
-  private async liveCatalog(run: RunRecord): Promise<SessionCatalogSummary[]> {
+  private async liveCatalog(
+    run: RunRecord,
+    includeWorkspace = true
+  ): Promise<SessionCatalogSummary[]> {
     const binding = run.binding;
     if (
       this.closed ||
       !binding ||
-      (!binding.workspaceSkillDiscovery && !binding.catalogCandidates?.length) ||
+      (!(includeWorkspace && binding.workspaceSkillDiscovery) &&
+        !binding.catalogCandidates?.length) ||
       run.status !== 'running' ||
       run.barrier.active ||
       !run.input.sessionContext ||
@@ -434,7 +455,9 @@ export class NativeAgentTools implements ExecutionTarget {
       return [];
     const [installed, workspace] = await Promise.all([
       this.options.runtimeCatalog?.(binding.principal, binding.model).catch(() => []) ?? [],
-      binding.workspaceSkillDiscovery ? (this.workspaceSkills?.(run).catch(() => []) ?? []) : []
+      includeWorkspace && binding.workspaceSkillDiscovery
+        ? (this.workspaceSkills?.(run).catch(() => []) ?? [])
+        : []
     ]);
     const pins = new Map(
       binding.catalogCandidates?.map((pin) => [JSON.stringify([pin.kind, pin.id]), pin.digest])
@@ -497,8 +520,11 @@ export class NativeAgentTools implements ExecutionTarget {
       const display = capabilityDisplay(tool.id, tool.display, tool.description);
       const capability: ToolCapability = {
         id,
+        ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
+        ...(tool.sessionDocumentReferences ? { sessionDocumentReferences: true } : {}),
         ...(display ? { display } : {}),
         ...(tool.activity ? { activity: tool.activity } : {}),
+        ...(tool.operationActivities ? { operationActivities: tool.operationActivities } : {}),
         version: '1.0.0',
         sideEffect: tool.sideEffect ?? 'none',
         description: tool.description,
@@ -526,7 +552,7 @@ export class NativeAgentTools implements ExecutionTarget {
     for (const remove of this.ownerListeners.values()) remove();
     this.ownerListeners.clear();
     const failures: unknown[] = [];
-    for (const dispose of [...this.capabilityRegistrations]) {
+    for (const dispose of [...this.capabilityRegistrations.keys()]) {
       try {
         dispose();
       } catch (error) {
@@ -557,10 +583,10 @@ export class NativeAgentTools implements ExecutionTarget {
     childWaitOf?: NativeToolBridgeInput['childWaitOf'];
   }): () => void {
     if (this.closed) throw new Error('native_tool_owner_closed');
-    const handles: (() => void)[] = [];
+    const handles = new Set<() => void>();
     const dispose = () => {
       const errors: unknown[] = [];
-      for (const retract of handles.splice(0)) {
+      for (const retract of handles) {
         try {
           retract();
         } catch (error) {
@@ -571,13 +597,13 @@ export class NativeAgentTools implements ExecutionTarget {
       if (errors.length)
         throw new AggregateError(errors, 'native_tool_registration_cleanup_failed');
     };
-    const specs = new Map(this.toolSpecs().map((spec) => [spec.id, spec]));
     try {
-      for (const tool of this.tools) {
+      const register = (tool: Tool) => {
         const definitions = defineNativeToolDefinitions({
           specs: [
             {
-              ...specs.get(tool.id)!,
+              ...this.toolSpec(tool),
+              ...(tool.activity ? { activity: tool.activity } : {}),
               ...(tool.taskReadScope ? { taskReadScope: tool.taskReadScope } : {}),
               ...(tool.streamingRead ? { streamingRead: true } : {})
             }
@@ -632,9 +658,21 @@ export class NativeAgentTools implements ExecutionTarget {
                 ? ['local.paths.search']
                 : [];
             });
-          registerRuntimeCatalog(definitions[0]!, async (runId) => {
+          registerRuntimeCatalog(definitions[0]!, async (runId, onDemand) => {
             const run = await this.options.store.getRun(runId);
-            return run ? this.liveCatalog(run) : [];
+            if (!run) return { catalog: [] };
+            if (!onDemand) return { catalog: await this.liveCatalog(run) };
+            const [catalog, ...products] = await Promise.all([
+              this.liveCatalog(run, false).catch(() => []),
+              ...(['mcp', 'plugin'] as const).map((kind) =>
+                this.searchAssets(run, { kind, source: 'host', limit: 50 }).catch(() => undefined)
+              )
+            ]);
+            return {
+              catalog,
+              products: products.flatMap((result) => result?.items ?? []),
+              query: run.input.prompt
+            };
           });
           registerDiscoveryFilter(definitions[0]!, async (runId, names, catalog) => {
             const run = await this.options.store.getRun(runId);
@@ -658,20 +696,22 @@ export class NativeAgentTools implements ExecutionTarget {
         const release = () => {
           if (!active) return;
           active = false;
+          handles.delete(release);
           entries.delete(release);
           if (!entries.size) this.registrationsByTool.delete(tool);
           retract();
         };
         entries.add(release);
         this.registrationsByTool.set(tool, entries);
-        handles.push(release);
-      }
+        handles.add(release);
+      };
+      for (const tool of this.tools) register(tool);
+      this.capabilityRegistrations.set(dispose, register);
+      return dispose;
     } catch (error) {
       dispose();
       throw error;
     }
-    this.capabilityRegistrations.add(dispose);
-    return dispose;
   }
 
   /**
@@ -683,20 +723,24 @@ export class NativeAgentTools implements ExecutionTarget {
   toolSpecs(): readonly {
     display?: NonNullable<ReturnType<typeof capabilityDisplay>>;
     id: string;
+    sessionRole?: ToolCapability['sessionRole'];
     description: string;
     schema: Record<string, unknown>;
     sideEffect: 'none' | 'idempotent' | 'external-unknown';
   }[] {
-    return (this.closed ? [] : this.tools).map((tool) => {
-      const display = capabilityDisplay(tool.id, tool.display, tool.description);
-      return {
-        id: tool.id,
-        ...(display ? { display } : {}),
-        description: tool.description,
-        schema: this.schemaFor(tool),
-        sideEffect: tool.sideEffect ?? 'none'
-      };
-    });
+    return (this.closed ? [] : this.tools).map((tool) => this.toolSpec(tool));
+  }
+
+  private toolSpec(tool: Tool) {
+    const display = capabilityDisplay(tool.id, tool.display, tool.description);
+    return {
+      id: tool.id,
+      ...(tool.sessionRole ? { sessionRole: tool.sessionRole } : {}),
+      ...(display ? { display } : {}),
+      description: tool.description,
+      schema: this.schemaFor(tool),
+      sideEffect: tool.sideEffect ?? 'none'
+    };
   }
 
   /**
@@ -779,16 +823,6 @@ export class NativeAgentTools implements ExecutionTarget {
       )
         throw new Error(invalid);
     };
-    const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
-    if (
-      h2h &&
-      current.input.sessionContext &&
-      (await h2h.isSession(current.input.sessionContext.sessionId))
-    ) {
-      await h2h.execution.assertTool(current, id);
-      if (id === 'memory.write' && arguments_['scope'] !== 'personal')
-        throw new Error('h2h_personal_memory_only');
-    }
     const controller = new AbortController();
     this.controllers.add(controller);
     const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -872,16 +906,6 @@ export class NativeAgentTools implements ExecutionTarget {
       const { run, call } = await resolveBoundToolCall(this.options.store, command);
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      const h2h = this.sessionOwners?.()?.h2h ?? this.options.session?.()?.h2h;
-      if (
-        h2h &&
-        run.input.sessionContext &&
-        (await h2h.isSession(run.input.sessionContext.sessionId))
-      ) {
-        await h2h.execution.assertTool(run, tool.id);
-        if (tool.id === 'memory.write' && input['scope'] !== 'personal')
-          throw new Error('h2h_personal_memory_only');
-      }
       const output = await withAgentBindingUse(
         run.binding,
         this.options.withBindingCommitGuard,

@@ -21,12 +21,21 @@
       "types": "./dist/modules/index.d.ts",
       "import": "./dist/modules/index.js"
     },
-    "./agents": "./dist/modules/agents/index.js",
+    "./agents": {
+      "keeco-source": "./src/modules/agents/index.ts",
+      "types": "./dist/modules/agents/index.d.ts",
+      "import": "./dist/modules/agents/index.js"
+    },
     "./appweave/icon.svg": {
       "browser": "./src/modules/appweave/icon.svg",
       "import": "./src/modules/appweave/icon.svg"
     },
     "./authoring": "./dist/modules/authoring/index.js",
+    "./authoring/client/creation": {
+      "types": "./src/modules/authoring/client/creation/index.tsx",
+      "browser": "./src/modules/authoring/client/creation/index.tsx",
+      "default": "./src/modules/authoring/client/creation/index.tsx"
+    },
     "./browser": "./dist/modules/browser/index.js",
     "./coding": "./dist/modules/coding/index.js",
     "./command-ask/icon.svg": "./src/modules/command-ask/icon.svg",
@@ -62,10 +71,14 @@
       "browser": "./src/modules/memory/icon.svg",
       "import": "./src/modules/memory/icon.svg"
     },
-    "./memory/plugin.json": "./src/modules/memory/plugin.json",
     "./memory/keeco.yaml": "./src/modules/memory/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
-    "./model-routing": "./dist/modules/model-routing/index.js",
+    "./model-routing": {
+      "types": "./dist/modules/model-routing/entry.d.ts",
+      "keeco-source": "./src/modules/model-routing/entry.ts",
+      "import": "./dist/releases/model-routing/dist/plugin.mjs"
+    },
+    "./model-routing/package.json": "./dist/releases/model-routing/package.json",
     "./permission-control": {
       "types": "./dist/modules/permission-control/index.d.ts",
       "keeco-source": "./src/modules/permission-control/index.ts",
@@ -73,9 +86,26 @@
     },
     "./permission-control/package.json": "./dist/releases/permission-control/package.json",
     "./permission-control/command.svg": "./src/modules/permission-control/command.svg",
-    "./permission-control/client": "./src/modules/permission-control/client/index.tsx",
-    "./permission-control/client/activity": "./src/modules/permission-control/client/PermissionActivity.tsx",
-    "./permission-control/client/options": "./src/modules/permission-control/client/options.ts",
+    "./permission-control/command-definition": {
+      "types": "./src/modules/permission-control/command-definition.ts",
+      "browser": "./src/modules/permission-control/command-definition.ts",
+      "import": "./src/modules/permission-control/command-definition.ts"
+    },
+    "./permission-control/client": {
+      "types": "./src/modules/permission-control/client/index.tsx",
+      "browser": "./src/modules/permission-control/client/index.tsx",
+      "import": "./src/modules/permission-control/client/index.tsx"
+    },
+    "./permission-control/client/activity": {
+      "types": "./src/modules/permission-control/client/PermissionActivity.tsx",
+      "browser": "./src/modules/permission-control/client/PermissionActivity.tsx",
+      "import": "./src/modules/permission-control/client/PermissionActivity.tsx"
+    },
+    "./permission-control/client/options": {
+      "types": "./src/modules/permission-control/client/options.ts",
+      "browser": "./src/modules/permission-control/client/options.ts",
+      "import": "./src/modules/permission-control/client/options.ts"
+    },
     "./permissions": "./dist/compatibility/legacy/permissions.js",
     "./composition/resource-permissions": "./dist/composition/resource-permissions.generated.js",
     "./project-files/tools": {
@@ -83,7 +113,11 @@
       "keeco-source": "./src/modules/project-files/tools.ts",
       "import": "./dist/modules/project-files/tools.js"
     },
-    "./project-files": "./dist/modules/project-files/index.js",
+    "./project-files": {
+      "keeco-source": "./src/modules/project-files/index.ts",
+      "types": "./dist/modules/project-files/index.d.ts",
+      "import": "./dist/modules/project-files/index.js"
+    },
     "./research": "./dist/modules/research/index.js",
     "./session-commands": "./dist/modules/session-commands/index.js",
     "./session-management": "./dist/modules/session-management/index.js",
@@ -165,6 +199,11 @@
       "types": "./src/modules/memory/client/index.tsx",
       "browser": "./src/modules/memory/client/index.tsx",
       "import": "./src/modules/memory/client/index.tsx"
+    },
+    "./model-routing/public": {
+      "types": "./src/modules/model-routing/public.ts",
+      "browser": "./src/modules/model-routing/public.ts",
+      "import": "./dist/modules/model-routing/public.js"
     },
     "./model-routing/client": {
       "types": "./src/modules/model-routing/client/index.tsx",
@@ -1509,11 +1548,6 @@
       "types": "./src/modules/office/client/sessionCall.ts",
       "browser": "./src/modules/office/client/sessionCall.ts",
       "import": "./src/modules/office/client/sessionCall.ts"
-    },
-    "./klein/client/trialPresentation": {
-      "types": "./src/modules/klein/client/trialPresentation.ts",
-      "browser": "./src/modules/klein/client/trialPresentation.ts",
-      "import": "./src/modules/klein/client/trialPresentation.ts"
     },
     "./klein/client": {
       "types": "./src/modules/klein/client/index.tsx",
@@ -3036,7 +3070,9 @@
   "files": [
     "dist",
     "documentation",
+    "src/composition/profiles/keeco.yaml",
     "src/modules/appweave/icon.svg",
+    "src/modules/automation/keeco.yaml",
     "src/modules/command-ask/icon.svg",
     "src/modules/command-compact/icon.svg",
     "src/modules/command-execute/icon.svg",
@@ -3060,7 +3096,6 @@
     "src/modules/meeting-agenda/occurrences.ts",
     "src/modules/memory/client",
     "src/modules/memory/keeco.yaml",
-    "src/modules/memory/plugin.json",
     "src/modules/memory/mcp.json",
     "src/modules/memory/icon.svg",
     "src/modules/memory/skills",
@@ -3068,18 +3103,38 @@
     "src/modules/memory/host/linkeemem-37c1197.tar.gz",
     "src/modules/appweave/runtime",
     "src/modules/appweave/THIRD_PARTY_LICENSES",
+    "src/modules/browser/keeco.yaml",
+    "src/modules/coding/keeco.yaml",
+    "src/modules/command-ask/keeco.yaml",
+    "src/modules/command-compact/keeco.yaml",
+    "src/modules/command-execute/keeco.yaml",
+    "src/modules/command-goal/keeco.yaml",
+    "src/modules/computer/keeco.yaml",
+    "src/modules/connectors/keeco.yaml",
+    "src/modules/credentials/keeco.yaml",
+    "src/modules/external-agents/keeco.yaml",
+    "src/modules/files/keeco.yaml",
+    "src/modules/knowledge/keeco.yaml",
     "src/modules/memory/experience.ts",
     "src/modules/memory/experience-workflow.ts",
     "src/modules/memory/library-content.ts",
     "src/modules/memory/public.ts",
     "src/modules/model-routing/client",
+    "src/modules/model-routing/public.ts",
     "src/modules/office/client",
     "src/modules/agents/client",
     "src/modules/sessions/client",
     "src/modules/connections/client",
     "src/modules/projects/client",
     "src/modules/authoring/client",
+    "src/modules/authoring/keeco.yaml",
+    "src/modules/authoring/icon.svg",
+    "src/modules/authoring/skills",
+    "src/modules/command-plan/keeco.yaml",
+    "src/modules/connections/keeco.yaml",
+    "src/modules/conversion/keeco.yaml",
     "src/modules/data/client",
+    "src/modules/model-routing/keeco.yaml",
     "src/modules/personal-todos/client",
     "src/modules/knowledge/client",
     "src/modules/workflows/client",
@@ -3099,10 +3154,14 @@
     "src/modules/klein/client",
     "src/modules/catalog/client",
     "src/modules/*/catalog-display.json",
-    "src/compatibility/legacy/authorization-window.ts"
+    "src/compatibility/legacy/authorization-window.ts",
+    "src/modules/interactions/keeco.yaml",
+    "src/modules/skills/keeco.yaml",
+    "src/modules/speech/keeco.yaml",
+    "src/modules/websearch/keeco.yaml",
+    "src/modules/workflows/keeco.yaml"
   ],
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1",
     "@keeco/agent-context": "0.1.0",
     "@keeco/agent-platform": "0.1.0",
     "@keeco/agent-runtime": "0.1.0",
@@ -3177,5 +3236,8 @@
     "@keeco/client-ui": "0.1.0",
     "@keeco/repository-hosting": "0.1.0",
     "@keeco/plugin-permissions": "0.1.0"
+  },
+  "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1"
   }
 }

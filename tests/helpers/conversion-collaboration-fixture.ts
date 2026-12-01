@@ -24,7 +24,7 @@ import { ConversionError } from '@keeco/conversion';
  * fixture that still drives the retired transitional authority end to end —
  * the same stance as the six store-seed PG suites, which construct
  * `CollaborationService` directly. Behavior is verbatim from the production
- * adapters (P21e round 2): one purpose-'conversion' collaboration per job,
+ * adapters: one purpose-'conversion' collaboration per job,
  * idempotent outer-run submission (requestKey `conversion-run:<jobId>` — the
  * collaboration authority dedupes replays), cancel via the command matrix,
  * and receipt observation mapped onto the conversion construction signals.

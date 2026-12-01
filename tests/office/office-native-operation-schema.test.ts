@@ -22,6 +22,12 @@ const outline = {
 };
 const tool = (name: string) => tools.find((t) => t.id === `office.${name}`)!;
 
+it('publishes ordinary reads and edits through the standard activity declaration', () => {
+  expect(tool('render').activity).toBe('fileRead');
+  expect(tool('transact').activity).toBe('fileWrite');
+  expect(tool('export').activity).toBe('tool');
+});
+
 it('rejects a mistyped digest as an argument error before authorization or concurrency checks', () => {
   const args = {
     documentId: 'document',

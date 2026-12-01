@@ -56,7 +56,9 @@ export function ProjectConversationStart({
       }
       actions={
         status === 'error' ? (
-          <Button onClick={() => setRevision((value) => value + 1)}>{interfaceCopy('重试')}</Button>
+          <Button type="primary" onClick={() => setRevision((value) => value + 1)}>
+            {interfaceCopy('重试')}
+          </Button>
         ) : undefined
       }
     />

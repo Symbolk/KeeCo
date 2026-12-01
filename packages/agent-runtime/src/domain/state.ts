@@ -92,7 +92,7 @@ export interface RunRecord {
   /** Digest of the accepted request body; equal key with a different digest is a conflict. */
   idempotencyDigest: string;
   /**
-   * Immutable execution binding persisted atomically with the run (E01). Null
+   * Immutable execution binding persisted atomically with the run. Null
    * on rows created before the binding contract: active null-binding runs are
    * refused auto-resumption in authenticated mode (quarantined, still
    * readable); terminal null-binding runs stay readable forever.
@@ -148,7 +148,7 @@ export interface RunRecord {
     history?: AcceptedRunHistory | null;
   };
   output: string | null;
-  failure: { code: string; message: string } | null;
+  failure: { code: string; message: string; retryCount?: number } | null;
   budget: RunBudget;
   usage: {
     callsCreated: number;
@@ -248,7 +248,7 @@ export interface CheckpointRecord {
 }
 
 const RUN_TRANSITIONS: Record<RunStatus, RunStatus[]> = {
-  // pending → failed is the routing refusal (R09.2): a run an entry cannot
+  // pending → failed is the routing refusal: a run an entry cannot
   // legitimately route fails before any dispatch, with an explicit code.
   pending: ['running', 'canceling', 'canceled', 'failed'],
   running: ['canceling', 'succeeded', 'failed'],

@@ -1,5 +1,7 @@
 # KeeCo 资源清单标准 v1alpha1
 
+[标准契约与格式总览](../../README.md) 介绍各层契约、最小组合包和校验流程；本页定义资源清单的规范要求。
+
 **规范标识** `keeco.dev/v1alpha1` · **文件名** `keeco.yaml` · **状态** KeeCo 项目级作者格式，Alpha。本地目录导入和标准插件导入 API 共用解析与装配组件。安装器接受五类资源的组合发行包，也支持 Bundle 1.1 和 Agent Plugins 安装目标。[逐文档 JSON Schema](../../../../packages/imports/src/local-preview/manifest/resource.schema.json) · [现行安装器](../../../../packages/plugin-platform/src/standard-service.ts)
 
 按类型和字段查写法，或复制一份包含七个资源的飞书插件清单，见[作者手册与完整组装示例](authoring.md)。
@@ -16,14 +18,14 @@
 
 ## 为什么采用 KeeCo 清单
 
-| 作者或使用者要解决的问题                                                | KeeCo 的约定                                                                                                     | 飞书与 LinkeeMem 如何体现                                                                                                                |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 一个产品同时交付智能体、技能、MCP、子插件和工作流，用户在哪里管理它们？ | 五类资源使用同一套类型与名称。插件通过 `contains` 声明归属，通过 `uses` 描述实际使用关系。两种关系都可静态读取。 | 飞书会议纪要拥有“提取行动项”技能。其他智能体可以使用该技能，管理和升级仍归原插件。                                                       |
-| 两个来源的成员同名，助手到底调用哪一个？                                | 引用按类型解析，依赖另一个发行包时再加来源与版本范围。宿主将引用绑定到选中的安装与具体修订。                     | `skills.linkeemem` 和 `mcps.linkeemem` 可引用同一发行包里的使用说明和服务。飞书助手不必复制对方的技能或连接配置。                        |
-| 启用插件前，用户怎样看懂日历访问会发生什么？                            | 市场可离线读取公开操作、所需身份、权限、目标和副作用。运行时按当前主体、安装和资源核验授权。                     | 用户可以分别看见读取和修改日程。助手引用日历 MCP 后，仍只能在实际授权的日历和操作范围内调用。                                            |
-| 作者已经有标准技能包或运行正常的 Cordis 装配，要改写多少？              | KeeCo 引用包内原文件和已有发行物。运行模块使用既有装配语义。                                                     | LinkeeMem 通过 Agent Plugins 的 `plugin.json`、`SKILL.md`、`mcp.json` 提供成员。飞书的 `keeco-feishu` 条目仍能生成原生 Cordis `insert`。 |
+| 作者或使用者要解决的问题                                                | KeeCo 的约定                                                                                                     | 飞书与 LinkeeMem 如何体现                                                                                                                                              |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 一个产品同时交付智能体、技能、MCP、子插件和工作流，用户在哪里管理它们？ | 五类资源使用同一套类型与名称。插件通过 `contains` 声明归属，通过 `uses` 描述实际使用关系。两种关系都可静态读取。 | 飞书会议纪要拥有“提取行动项”技能。其他智能体可以使用该技能，管理和升级仍归原插件。                                                                                     |
+| 两个来源的成员同名，助手到底调用哪一个？                                | 引用按类型解析，依赖另一个发行包时再加来源与版本范围。宿主将引用绑定到选中的安装与具体修订。                     | `skills.linkeemem` 和 `mcps.linkeemem` 可引用同一发行包里的使用说明和服务。飞书助手不必复制对方的技能或连接配置。                                                      |
+| 启用插件前，用户怎样看懂日历访问会发生什么？                            | 市场可离线读取公开操作、所需身份、权限、目标和副作用。运行时按当前主体、安装和资源核验授权。                     | 用户可以分别看见读取和修改日程。助手引用日历 MCP 后，仍只能在实际授权的日历和操作范围内调用。                                                                          |
+| 作者已经有标准技能包或运行正常的 Cordis 装配，要改写多少？              | KeeCo 引用包内原文件和已有发行物。运行模块使用既有装配语义。                                                     | LinkeeMem 用 `keeco.yaml` 声明插件，成员正文沿用 `SKILL.md` 和 `mcp.json`，安装用的 `plugin.json` 由清单生成。飞书的 `keeco-feishu` 条目仍能生成原生 Cordis `insert`。 |
 
-Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis patch 直接表达模块插入、覆盖和先后次序。KeeCo 在两者之上定义产品成员、跨包使用与授权契约。作者只交付一个简单技能时可以继续使用原格式。复杂原生补丁或 JSON Schema 可保留在包内的标准文件中，避免为同一事实维护两份声明。[Agent Plugins 标准](https://agent-plugins.org/) · [DSH 原生装配示例](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/sdk-app/cordis.patch.yml) · [LinkeeMem 发行清单](../../../../packages/plugins/src/modules/memory/plugin.json)
+Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis patch 直接表达模块插入、覆盖和先后次序。KeeCo 在两者之上定义产品成员、跨包使用与授权契约。作者只交付一个简单技能时可以继续使用原格式。复杂原生补丁或 JSON Schema 可保留在包内的标准文件中，避免为同一事实维护两份声明。[Agent Plugins 标准](https://agent-plugins.org/) · [DSH 原生装配示例](https://github.com/deepseek-ai/deepseek-harness/blob/2e39e70496aa02986ca6a820c5d497e816b69d7e/packages/bundle/sdk-app/cordis.patch.yml) · [LinkeeMem 资源清单](../../../../packages/plugins/src/modules/memory/keeco.yaml)
 
 ## 文件与版本
 
@@ -31,21 +33,22 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 
 ## 资源文档
 
-| 字段                                      | 约定                                                                                                             |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `apiVersion`                              | 必填。本版本使用 `keeco.dev/v1alpha1`，表示资源所属的 API 组和结构版本。                                         |
-| `kind`                                    | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                           |
-| `metadata.name`                           | 必填。使用 DNS 子域名格式。同一发行包、API 组和命名空间内，相同类型的资源名唯一，版本不参与区分。                |
-| `metadata.version`                        | 根资源可填写整包的 SemVer 发行版本，如 `1.2.0`。其余文档共享这个版本。                                           |
-| `metadata.namespace`                      | 可选。取 1–63 个小写英文字母、数字或短横线，首尾为字母或数字。每份文档独立声明，省略时取 `default`。             |
-| `metadata.title`、`metadata.description`  | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                             |
-| `metadata.developer`、`metadata.source`   | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                     |
-| `metadata.references`                     | 可选。来源与参考资料的有序列表，每项为 HTTP(S) 网址或含 `url`、可选 `label` 的对象。「关于」按声明顺序展示链接。 |
-| `metadata.icon`                           | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                      |
-| `metadata.purpose`、`metadata.section`    | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                           |
-| `metadata.i18n`、`metadata.tags`          | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                             |
-| `metadata.annotations`、`metadata.labels` | 可选字符串映射。旧清单的 `keeco.dev/purpose` 和 `keeco.dev/section` 标签仍可使用，直接字段优先。                 |
-| `spec`                                    | 描述作者交付的内容及所依赖的资源。Plugin 无配置时可省略；文件型资源必须填写 `spec.path`。                        |
+| 字段                                      | 约定                                                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apiVersion`                              | 必填。本版本使用 `keeco.dev/v1alpha1`，表示资源所属的 API 组和结构版本。                                                         |
+| `kind`                                    | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                                           |
+| `metadata.name`                           | 必填。使用 DNS 子域名格式。同一发行包、API 组和命名空间内，相同类型的资源名唯一，版本不参与区分。                                |
+| `metadata.version`                        | 根资源可填写整包的 SemVer 发行版本，如 `1.2.0`。其余文档共享这个版本。                                                           |
+| `metadata.namespace`                      | 可选。取 1–63 个小写英文字母、数字或短横线，首尾为字母或数字。每份文档独立声明，省略时取 `default`。                             |
+| `metadata.title`、`metadata.description`  | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                                             |
+| `metadata.developer`、`metadata.source`   | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                                     |
+| `metadata.references`                     | 可选。来源与参考资料的有序列表，每项为 HTTP(S) 网址或含 `url`、可选 `label` 的对象。「关于」按声明顺序展示链接。                 |
+| `metadata.icon`                           | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                                      |
+| `metadata.documentation`                  | 可选。按路径引用包内 Markdown 或 JSON 文件的有序列表，在详情页呈现正文。每项含 `path` 和可选 `title`；英文正文读取 `en/<path>`。 |
+| `metadata.purpose`、`metadata.section`    | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                                           |
+| `metadata.i18n`、`metadata.tags`          | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                                             |
+| `metadata.annotations`、`metadata.labels` | 可选字符串映射。旧清单的 `keeco.dev/purpose` 和 `keeco.dev/section` 标签仍可使用，直接字段优先。                                 |
+| `spec`                                    | 描述作者交付的内容及所依赖的资源。Plugin 无配置时可省略；文件型资源必须填写 `spec.path`。                                        |
 
 作者提交声明时只填写上表的顶层字段。安装作用域由宿主依据本次安装确定，实体 UID 和观测状态由宿主管理。所有实现文件路径都相对于包根目录，解析后必须仍位于该发行物内。宿主先收集整份清单再解析引用，文档可以按阅读顺序排列。
 
@@ -117,7 +120,7 @@ spec:
       - linkeemem
 ```
 
-以上节选中的本地 Skill 和 Mcp 在完整样本中各有一份平级文档。LinkeeMem 的现有发行物提供同名 Skill 与 MCP，宿主按分组选择。启用助手时，宿主绑定一个满足范围的提供方安装，记录安装 ID、精确版本、发行摘要和目标成员。多个安装均符合时由用户选择。包内重名冲突、未声明的别名与缺失的引用报告到具体字段。缺少兼容的外部安装时，依赖它的成员显示所缺的插件和版本。[提供方清单](../../../../packages/plugins/src/modules/memory/plugin.json) · [飞书完整资源定义](../../../integration/examples/feishu/keeco.yaml)
+以上节选中的本地 Skill 和 Mcp 在完整样本中各有一份平级文档。LinkeeMem 的现有发行物提供同名 Skill 与 MCP，宿主按分组选择。启用助手时，宿主绑定一个满足范围的提供方安装，记录安装 ID、精确版本、发行摘要和目标成员。多个安装均符合时由用户选择。包内重名冲突、未声明的别名与缺失的引用报告到具体字段。缺少兼容的外部安装时，依赖它的成员显示所缺的插件和版本。[提供方清单](../../../../packages/plugins/src/modules/memory/keeco.yaml) · [飞书完整资源定义](../../../integration/examples/feishu/keeco.yaml)
 
 ## 操作、顺序与 Cordis 兼容
 
@@ -196,8 +199,8 @@ npx vitest run --project unit tests/keeco-manifest-assembly.test.ts
 ```sh
 linkeemem_source=$(mktemp -d)
 linkeemem_module=packages/plugins/src/modules/memory
-cp "$linkeemem_module/keeco.yaml" "$linkeemem_module/plugin.json" \
-  "$linkeemem_module/mcp.json" "$linkeemem_module/icon.svg" "$linkeemem_source/"
+cp "$linkeemem_module/keeco.yaml" "$linkeemem_module/mcp.json" "$linkeemem_module/icon.svg" \
+  "$linkeemem_source/"
 cp -R "$linkeemem_module/skills" "$linkeemem_source/"
 ```
 

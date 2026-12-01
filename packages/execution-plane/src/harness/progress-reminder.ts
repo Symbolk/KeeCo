@@ -14,19 +14,26 @@ interface Inference {
   communicated: boolean;
 }
 
-function asksUser(call: CallCorrelationRecord): boolean {
+function asksUser(call: CallCorrelationRecord, humanInputTools: ReadonlySet<string>): boolean {
   const result = call.receipt?.result as
     { toolCalls?: { name?: unknown; arguments?: unknown }[] } | undefined;
   const calls =
     call.receipt?.blocks?.filter((block) => block.type === 'tool-call') ?? result?.toolCalls;
   return (
     Array.isArray(calls) &&
-    calls.some((call) => (call as { name?: unknown }).name === 'session.question')
+    calls.some((call) => {
+      const name = (call as { name?: unknown }).name;
+      return typeof name === 'string' && humanInputTools.has(name);
+    })
   );
 }
 
 /** The run's settled inferences in order. A review of a tool result is not a turn the user follows. */
-function inferences(runId: string, calls: readonly CallCorrelationRecord[]): Inference[] {
+function inferences(
+  runId: string,
+  calls: readonly CallCorrelationRecord[],
+  humanInputTools: ReadonlySet<string>
+): Inference[] {
   return calls
     .filter(
       (call) =>
@@ -46,11 +53,15 @@ function inferences(runId: string, calls: readonly CallCorrelationRecord[]): Inf
       const startedAt = Date.parse(call.intentRecordedAt ?? '');
       const settledAt = Date.parse(call.receiptRecordedAt ?? call.intentRecordedAt ?? '');
       if (!Number.isFinite(startedAt) || !Number.isFinite(settledAt)) return [];
+      const message = readSessionModelMessage(call);
       return [
         {
           startedAt,
           settledAt,
-          communicated: !!readSessionModelMessage(call)?.text.trim() || asksUser(call)
+          communicated:
+            !!message?.text.trim() ||
+            !!message?.reasoningSummary?.trim() ||
+            asksUser(call, humanInputTools)
         }
       ];
     });
@@ -65,9 +76,10 @@ export function nativeProgressReminder(
   runId: string,
   calls: readonly CallCorrelationRecord[],
   now = Date.now(),
-  remindedAt?: number
+  remindedAt?: number,
+  humanInputTools: ReadonlySet<string> = new Set()
 ): string | null {
-  const steps = inferences(runId, calls);
+  const steps = inferences(runId, calls, humanInputTools);
   const heard = steps.findLastIndex((step) => step.communicated);
   const silent = steps.slice(heard + 1);
   if (!silent.length) return null;

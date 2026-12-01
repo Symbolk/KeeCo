@@ -185,7 +185,7 @@ try {
   await page
     .getByRole('textbox', { name: '消息输入', exact: true })
     .fill(
-      '先调用 data.ingest 检查当前聊天的附件，无附件则记录这一事实并继续，不要因此中止。接着必须调用 session.office 的 capabilities 操作（arguments 为 {}）了解文档能力。然后请制作一份可下载的 Word 文档《Conversation 链路验收》。先用 agent.plan 建立三个阶段的执行计划：确认语言、编写并核对、导出交付；执行中及时更新状态。然后必须通过 session.question 询问我正文使用中文还是英文，阻塞等待回答，不要自行选择。收到回答后创建一份 DOCX，优先使用 office.create、office.inspect、office.export 直接工具完成文档操作。内容只使用以下三节原文，不额外编造执行事实：计划与问答：建议先明确任务步骤，遇到不确定的信息向用户提问，再根据回答继续。失败恢复：建议保存已完成的成果，发生中断后检查持久记录，在原成果上继续剩余工作。交付核验：建议核对正文与用户要求，确认文件可读取后提供下载。写入后 inspect 核对内容，再 export 为可下载的 DOCX，最后将计划标记完成并回复。若中途发生连接故障，继续时检查已保存的同一份文档，保留内容，不要重新创建。'
+      '先调用 data.ingest 检查当前聊天的附件，无附件则记录这一事实并继续，不要因此中止。接着必须调用 office.use 的 capabilities 操作（arguments 为 {}）了解文档能力。然后请制作一份可下载的 Word 文档《Conversation 链路验收》。先用 agent.plan 建立三个阶段的执行计划：确认语言、编写并核对、导出交付；执行中及时更新状态。然后必须通过 session.question 询问我正文使用中文还是英文，阻塞等待回答，不要自行选择。收到回答后创建一份 DOCX，优先使用 office.create、office.inspect、office.export 直接工具完成文档操作。内容只使用以下三节原文，不额外编造执行事实：计划与问答：建议先明确任务步骤，遇到不确定的信息向用户提问，再根据回答继续。失败恢复：建议保存已完成的成果，发生中断后检查持久记录，在原成果上继续剩余工作。交付核验：建议核对正文与用户要求，确认文件可读取后提供下载。写入后 inspect 核对内容，再 export 为可下载的 DOCX，最后将计划标记完成并回复。若中途发生连接故障，继续时检查已保存的同一份文档，保留内容，不要重新创建。'
     );
   const submitted = page.waitForResponse(
     (response) =>
@@ -259,9 +259,7 @@ try {
     if (await approval.isVisible()) {
       await approval.scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(evidence, `approval-${report.approvals}.png`) });
-      const allow = approval
-        .getByRole('button', { name: /^(允许本轮任务|允许本任务|仅本次允许)$/ })
-        .last();
+      const allow = approval.getByRole('button', { name: /^(允许本任务|仅本次允许)$/ }).last();
       if ((await allow.count()) && (await allow.isEnabled())) {
         await allow.click();
         report.approvals++;
@@ -279,7 +277,9 @@ try {
       assert(report.injectedRefusals > 0 && !report.recovered, JSON.stringify(run.failure));
       report.failedRunId = runId;
       report.failure = run.failure;
-      await page.getByText('这次回复未完成', { exact: true }).waitFor({ timeout: 30000 });
+      await page.locator('.sess-turn[data-running="true"]').waitFor({ state: 'hidden' });
+      assert.equal(await page.getByText('这次回复未完成', { exact: true }).count(), 0);
+      assert.equal(await page.getByText('你可以直接说「继续」', { exact: false }).count(), 0);
       await page.screenshot({ path: join(evidence, '04-failed.png') });
       injectFailure = false;
       deliveryFaults.arm();
@@ -372,7 +372,7 @@ try {
   assert(
     calls.some(
       (call) =>
-        call.providerOrTool === 'session.office' &&
+        call.providerOrTool === 'office.use' &&
         call.intent?.arguments?.operation === 'capabilities' &&
         call.receipt?.outcome === 'succeeded'
     ),
@@ -413,8 +413,7 @@ try {
   for (const call of calls.filter(
     (call) =>
       (call.providerOrTool === 'office.export' ||
-        (call.providerOrTool === 'session.office' &&
-          call.intent?.arguments?.operation === 'export')) &&
+        (call.providerOrTool === 'office.use' && call.intent?.arguments?.operation === 'export')) &&
       call.receipt?.outcome === 'succeeded'
   ))
     visit(call.receipt.result);

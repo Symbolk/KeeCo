@@ -5,11 +5,11 @@ metadata:
   version: 0.1.0
   icon: icon.svg
   title: 智能体创建
-  description: 在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。
+  description: 在当前会话里创建智能体。说出用途和要求，KeeCo 会整理出智能体的指令、模型和所需能力，缺少的技能会一并创建，然后实际运行测试。你可以保留草稿继续修改，或者确认后发布到自己的个人库。
   i18n:
     en:
       title: Agent creator
-      description: Create agents and supporting skills, test them and confirm publication.
+      description: Create an agent without leaving the conversation. State what it is for and what you need; KeeCo drafts the instructions, model and required capabilities, creates any missing skills, and runs real tests. Keep the draft for further changes, or confirm to publish it to your personal library.
   tags:
     zh-CN:
       - 智能体
@@ -27,11 +27,11 @@ kind: Skill
 metadata:
   name: agent-creator
   title: 智能体创建
-  description: 组合技能与已授权资源，创建、测试智能体并提交发布确认。
+  description: 指导 KeeCo 在会话里创建智能体：澄清需求，组合技能和已授权的资源，运行测试，再提交发布确认。
   i18n:
     en:
       title: Agent creation
-      description: Combine skills and authorized resources to create and test agents, then prepare publication for confirmation.
+      description: 'Guides KeeCo through creating an agent in a conversation: clarify the requirements, combine skills and authorized resources, run tests, then ask for publication confirmation.'
   tags:
     zh-CN:
       - 能力创建

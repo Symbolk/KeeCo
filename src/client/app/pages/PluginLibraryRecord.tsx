@@ -5,8 +5,8 @@ import {
   CapabilityCardGrid,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
-import { DeclaredPluginCapabilities, DeclaredPluginContracts } from './DeclaredPluginCapabilities';
-import { DeclaredOperationGrant, DeclaredPluginConnections } from './DeclaredPluginAccess';
+import { DeclaredPluginCapabilities } from './DeclaredPluginCapabilities';
+import { DeclaredPluginAccessPanel, DeclaredPluginConnections } from './DeclaredPluginAccess';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
@@ -18,11 +18,12 @@ import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
+  PluginDetailSectionView,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -35,6 +36,7 @@ import {
   PluginOperationList
 } from '@keeco/components/advanced/market/PluginAccessPanel';
 import { PluginDocumentation } from './PluginDocumentation';
+import { pluginUsageFiles } from '../plugins/catalog/pluginUsageDocumentation';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
@@ -66,7 +68,7 @@ export function PluginLibraryRecord({
   onInstall,
   onSetEnabled,
   enablement,
-  runtimeModules,
+  builtinEnablement,
   busy
 }: {
   pkg: PluginPackage;
@@ -80,7 +82,7 @@ export function PluginLibraryRecord({
   onInstall: (endpoint?: string) => void;
   onSetEnabled?: (enabled: boolean) => void;
   enablement?: PluginInstallControl;
-  runtimeModules?: ReactNode;
+  builtinEnablement?: ReactNode;
   busy: boolean;
 }) {
   const labels = catalogCopy[category];
@@ -109,9 +111,9 @@ export function PluginLibraryRecord({
     pkg,
     serverIds: servers.map((s) => s.key),
     matchingIds: matching.map((row) => row.installation.id),
-    installed: !!pkg.platformState || installations.length > 0,
+    installed: !!(pkg.platformState || pkg.runtimeControl) || installations.length > 0,
     enabledId: enabled?.installation.id,
-    active: pkg.platformState === 'active' || !!active,
+    active: pkg.runtimeControl?.active ?? (pkg.platformState === 'active' || !!active),
     localOwner: user?.kind === 'local-owner',
     management,
     manageAccounts: accountManagement,
@@ -123,17 +125,14 @@ export function PluginLibraryRecord({
   const accountPage =
     category === 'plugins' &&
     (!!pkg.declaredConnections?.length || !!servicePanel || !!detail.accountLayout);
-  const { hash } = useLocation();
-  const [showDetails, setShowDetails] = useState(accountPage && hash === '#runtime-modules');
+  const [showDetails, setShowDetails] = useState(false);
   const source = localText(pkg.source, language);
   const facts = [
     { label: copy('分类'), value: categoryLabel },
     ...((!accountPage || pkg.localizedTags) && keywords.length
       ? [{ label: copy('标签'), value: keywords.join(' · ') }]
       : []),
-    ...(pkg.publisher
-      ? [{ label: copy(accountPage ? '开发者' : '发布者'), value: pkg.publisher }]
-      : []),
+    ...(pkg.publisher ? [{ label: copy('发布者'), value: pkg.publisher }] : []),
     {
       label: copy('来源'),
       value: (
@@ -165,15 +164,20 @@ export function PluginLibraryRecord({
       {copy('安装插件')}
     </Button>
   );
-  const skills = pluginMembers(pkg, 'skills');
+  const skills = detail.hideSkills ? [] : pluginMembers(pkg, 'skills');
   const agents = pluginMembers(pkg, 'agents');
   const listedServers = servers.filter((s) => !detail.representedServers?.includes(s.key));
   const workflows = pluginMembers(pkg, 'workflows');
-  const components = pkg.components.filter(
-    (c) =>
-      !['agent', 'agent-adapter', 'agent-skill', 'skill', 'mcp-server', 'workflow'].includes(c.kind)
-  );
-  const sections: PluginDetailSection[] = [];
+  const sections: PluginDetailSection[] = [...(detail.leadingSections ?? [])];
+  const exampleSection = examples.length
+    ? {
+        key: 'examples',
+        label: copy('使用示例'),
+        children: (
+          <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
+        )
+      }
+    : undefined;
   const accounts =
     (pkg.onlineConfigurationKey && pkg.configurationTenantId ? (
       <PluginOnlineConfiguration
@@ -208,10 +212,22 @@ export function PluginLibraryRecord({
     !detail.handlesDeclaredAccess && !hasOperationGrants && declaredAccess.length === 0
       ? (pkg.declaredPermissions ?? [])
       : [];
-  const connectionAndAccess = (accounts ||
-    hasOperationGrants ||
-    declaredAccess.length > 0 ||
-    declaredPermissionList.length > 0) && (
+  const permissionOperations = [...declaredAccess, ...declaredPermissionList];
+  const accessTitle = detail.accessTitle ?? copy('操作授权');
+  const access = hasOperationGrants ? (
+    <DeclaredPluginAccessPanel
+      pkg={pkg}
+      installationId={enabled.installation.id}
+      capabilities={protectedTools}
+      readOnlyOperations={permissionOperations}
+      title={accessTitle}
+    />
+  ) : permissionOperations.length > 0 ? (
+    <PluginAccessPanel title={accessTitle} action={copy('查看权限')}>
+      <PluginOperationList operations={permissionOperations} />
+    </PluginAccessPanel>
+  ) : null;
+  const connectionAndAccess = (accounts || access) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -222,28 +238,13 @@ export function PluginLibraryRecord({
       ])}
     >
       {accounts}
-      {(hasOperationGrants || declaredAccess.length > 0 || declaredPermissionList.length > 0) && (
-        <PluginAccessPanel
-          title={detail.accessTitle ?? copy('操作授权')}
-          action={copy(hasOperationGrants ? '管理权限' : '查看权限')}
-        >
-          {declaredAccess.length > 0 && <PluginOperationList operations={declaredAccess} />}
-          {declaredPermissionList.length > 0 && (
-            <PluginOperationList operations={declaredPermissionList} />
-          )}
-          {hasOperationGrants &&
-            protectedTools.map((cap) => (
-              <DeclaredOperationGrant
-                key={enabled.installation.id + pkg.digest + cap.id}
-                pkg={pkg}
-                installationId={enabled.installation.id}
-                capability={cap}
-              />
-            ))}
-        </PluginAccessPanel>
-      )}
+      {access}
     </div>
   );
+  const accessAfterEntry = !management && !accountPage && !!detail.leadingSections?.length;
+  if (accessAfterEntry && connectionAndAccess) {
+    sections.push({ key: 'access', children: connectionAndAccess });
+  }
   const setupNotice = pkg.hostRequirement && (
     <p>{copy('请在具备此插件运行能力的 KeeCo 桌面端启用。')}</p>
   );
@@ -255,7 +256,7 @@ export function PluginLibraryRecord({
       : undefined;
   const statusState = catalogStatus(installations, pkg);
   const status =
-    headerEnablement &&
+    (headerEnablement || (!management && builtinEnablement)) &&
     (statusState === 'active' || statusState === 'installed_disabled') ? null : (
       <PluginCatalogStatus state={statusState} />
     );
@@ -295,6 +296,7 @@ export function PluginLibraryRecord({
       )
     });
   }
+  if (category === 'plugins' && exampleSection) sections.push(exampleSection);
   if (listedServers.length)
     sections.push({
       key: 'mcp-access',
@@ -400,59 +402,32 @@ export function PluginLibraryRecord({
   const featureRows = features.filter(
     (f) => localText(f.name, language) !== name || localText(f.summary, language) !== summary
   );
-  const packageDocs = pkg.documentationFiles?.filter(
-    (file) => !/^(?:en\/)?skills\/[^/]+\//.test(file.path)
+  if (!detail.accountLayout) sections.push(...(detail.sections ?? []));
+  const packageDocs = pluginUsageFiles(pkg.documentationFiles ?? []).filter(
+    (file) =>
+      !/^(?:en\/)?(?:skills|agents|workflows)\//.test(file.path) &&
+      // Older AppWeave releases declared their agent instructions as the product guide.
+      !((pkg.hostKey ?? pkg.builtin) === 'appweave' && file.path === 'guides/appweave.md')
   );
-  if (packageDocs?.length) {
+  if (packageDocs.length) {
     sections.push({
       key: 'documentation',
       label: copy('插件文档'),
+      collapsible: true,
       children: (
-        <PluginDocumentation
-          presentation="reading"
-          files={pkg.documentationFiles!}
-          documentTitle={name}
-        />
+        <PluginDocumentation presentation="reading" files={packageDocs} documentTitle={name} />
       )
     });
-  } else if (
-    !hasPublicActions &&
-    !pkg.contents?.tools.length &&
-    (featureRows.length || (!features.length && components.length))
-  ) {
+  } else if (!hasPublicActions && featureRows.length) {
     sections.push({
       key: 'features',
       label: copy('提供的功能'),
       children: (
         <ul className="plugin-features">
-          {features.length
-            ? featureRows.map((f) => (
-                <li key={f.key}>
-                  <strong>{localText(f.name, language)}</strong>
-                  <p>{localText(f.summary, language)}</p>
-                </li>
-              ))
-            : components.map((c) => (
-                <li key={c.id}>
-                  <strong>{pkg.command ?? c.name}</strong>
-                  <span>{copy(componentLabels[c.kind] ?? '插件组件')}</span>
-                </li>
-              ))}
-        </ul>
-      )
-    });
-  }
-  if (!detail.accountLayout) sections.push(...(detail.sections ?? []));
-  if (pkg.contents?.tools.length && !sections.some((section) => section.key === 'tools')) {
-    const { tools } = pkg.contents;
-    sections.push({
-      key: 'tools',
-      label: copy('内置 MCP 工具（{{count}}）', { count: tools.length }),
-      children: (
-        <ul className="plugin-tool-list">
-          {tools.map((tool) => (
-            <li key={tool}>
-              <code>{tool}</code>
+          {featureRows.map((f) => (
+            <li key={f.key}>
+              <strong>{localText(f.name, language)}</strong>
+              <p>{localText(f.summary, language)}</p>
             </li>
           ))}
         </ul>
@@ -470,24 +445,7 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (examples.length)
-    sections.push({
-      key: 'examples',
-      label: copy('使用示例'),
-      children: <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
-    });
-  if (runtimeModules)
-    sections.push({
-      key: 'runtime-modules',
-      label: copy('运行模块'),
-      children: runtimeModules
-    });
-  if (capabilities.length)
-    sections.push({
-      key: 'public-contracts',
-      label: copy('接口契约（{{count}}）', { count: capabilities.length }),
-      children: <DeclaredPluginContracts pkg={pkg} />
-    });
+  if (category !== 'plugins' && exampleSection) sections.push(exampleSection);
   const primaryKeys = new Set([
     'host-setup',
     'agents',
@@ -498,10 +456,12 @@ export function PluginLibraryRecord({
   ]);
   const primarySections = accountPage ? sections.filter((s) => primaryKeys.has(s.key)) : sections;
   const secondarySections = accountPage ? sections.filter((s) => !primaryKeys.has(s.key)) : [];
+  const hasSupplementarySections = secondarySections.length > 0;
+  const supplementaryTitle = copy('插件详情');
   const detailSections = (
     <Modal
       open
-      title={copy('插件详情')}
+      title={supplementaryTitle}
       overlaySize="standard"
       mobileFullscreen
       footer={null}
@@ -509,21 +469,16 @@ export function PluginLibraryRecord({
         setShowDetails(false);
         requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
       }}
-      afterOpenChange={(open) => {
-        if (open && hash === '#runtime-modules')
-          document.getElementById('runtime-modules')?.focus();
-      }}
     >
-      {secondarySections.map((section) => (
-        <section key={section.key} className="plugin-detail-section">
-          {section.label && <h2>{section.label}</h2>}
-          {section.children}
-        </section>
-      ))}
+      <div className="plugin-detail-supplementary">
+        {secondarySections.map((section) => (
+          <PluginDetailSectionView key={section.key} section={section} />
+        ))}
+      </div>
     </Modal>
   );
   const openDetails = () =>
-    accountPage && secondarySections.length ? setShowDetails(true) : factsRef.current?.focus();
+    hasSupplementarySections ? setShowDetails(true) : factsRef.current?.focus();
   const showMoreActions = accountPage || !!detail.menuLinks?.length;
   const moreActions = (
     <PluginMarketActions
@@ -533,6 +488,7 @@ export function PluginLibraryRecord({
       installations={installations}
       busy={busy}
       onDetail={openDetails}
+      detailLabel={hasSupplementarySections ? supplementaryTitle : copy('关于插件')}
       menuLinks={detail.menuLinks}
     />
   );
@@ -544,7 +500,7 @@ export function PluginLibraryRecord({
           name={name}
           titleTags={
             <>
-              {!accountPage && (
+              {!accountPage && !detail.hideActiveBadges && (
                 <>
                   <CapabilitySourceTag origin={packageOrigin(pkg)} />
                   {status}
@@ -566,6 +522,7 @@ export function PluginLibraryRecord({
           actions={
             installations.length ? (
               <>
+                {builtinEnablement}
                 {headerEnablement && (
                   <PluginEnableSwitch
                     row={headerEnablement}
@@ -593,19 +550,18 @@ export function PluginLibraryRecord({
                       </Button>
                     )}
               </>
-            ) : detail.ownsLifecycle || servicePanel ? (
-              showMoreActions && moreActions
             ) : (
               <>
-                {install}
+                {builtinEnablement}
+                {!builtinEnablement && !detail.ownsLifecycle && !servicePanel && install}
                 {showMoreActions && moreActions}
               </>
             )
           }
           sections={primarySections}
         >
-          {connectionAndAccess}
-          {showDetails && detailSections}
+          {!accessAfterEntry && connectionAndAccess}
+          {showDetails && hasSupplementarySections && detailSections}
           {installControls}
           {detail.body}
           {managedService}
@@ -642,13 +598,18 @@ export function PluginLibraryRecord({
         )}
         actions={
           <>
+            {builtinEnablement}
             <div className="plugin-header-install-slot" ref={setHeaderActions} />
             {category !== 'plugins' && (
               <Button variant="outlined" icon={<BookOpen size={16} />} onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
             )}
-            {!detail.ownsLifecycle && !servicePanel && !installations.length && install}
+            {!builtinEnablement &&
+              !detail.ownsLifecycle &&
+              !servicePanel &&
+              !installations.length &&
+              install}
             {showMoreActions && moreActions}
           </>
         }
@@ -656,19 +617,10 @@ export function PluginLibraryRecord({
         {detail.body}
         {managedService}
         {setupNotice}
-        {showDetails && detailSections}
+        {showDetails && hasSupplementarySections && detailSections}
         {connectionAndAccess}
         {installControls}
       </PluginDetailLayout>
     </div>
   );
 }
-
-const componentLabels: Record<string, string> = {
-  'bundle-host': '宿主扩展',
-  'session-command': '会话指令',
-  'mcp-server': 'MCP 服务',
-  'agent-skill': '技能',
-  skill: '技能',
-  agent: '智能体'
-};

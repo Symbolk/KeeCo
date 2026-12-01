@@ -1,6 +1,9 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { readProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import type { ProjectFileRead, ProjectFileView } from '@keeco/contracts';
+import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
+
+type ReadOptions = { signal: AbortSignal; revision?: ProjectFileRevision };
 
 function isValidNextOffset(
   currentOffset: number,
@@ -15,18 +18,40 @@ function isValidNextOffset(
 }
 
 /** Full-file saves are allowed only after every page has been read at one version. */
-export function readProjectFileContent(projectId: string, path: string): Promise<ProjectFileRead>;
 export function readProjectFileContent(
   projectId: string,
   path: string,
-  baseline: ProjectFileView
+  baseline?: undefined,
+  options?: ReadOptions
+): Promise<ProjectFileRead>;
+export function readProjectFileContent(
+  projectId: string,
+  path: string,
+  baseline: ProjectFileView,
+  options?: ReadOptions
 ): Promise<ProjectFileRead | null>;
 export async function readProjectFileContent(
   projectId: string,
   path: string,
-  baseline?: ProjectFileView
+  baseline?: ProjectFileView,
+  options?: ReadOptions
 ): Promise<ProjectFileRead | null> {
-  const first = await readProjectFile(projectId, path);
+  const { signal, revision } = options ?? {};
+  signal?.throwIfAborted();
+  const first = signal
+    ? await readProjectFile(projectId, path, 0, revision?.version, signal)
+    : await readProjectFile(projectId, path);
+  signal?.throwIfAborted();
+  if (
+    revision &&
+    (first.file.path !== path ||
+      first.file.lifecycle !== 'alive' ||
+      first.file.version !== revision.version ||
+      first.file.digest.replace(/^sha256:/, '') !== revision.digest)
+  )
+    throw new Error(
+      interfaceCopy('无法打开保存时的文件。请检查文件是否已移动、更新或失去访问权限。')
+    );
   // Poll only the first page of an unchanged file; do not reread large files in full.
   if (baseline && first.file.version === baseline.version && first.file.digest === baseline.digest)
     return null;
@@ -36,7 +61,10 @@ export async function readProjectFileContent(
   if (first.offset !== 0 || !isValidNextOffset(0, text.length, offset, first.totalCharacters))
     throw new Error(interfaceCopy('文件分页无效，未启用编辑。'));
   while (offset !== null) {
-    const page = await readProjectFile(projectId, path, offset, first.file.version);
+    const page = signal
+      ? await readProjectFile(projectId, path, offset, first.file.version, signal)
+      : await readProjectFile(projectId, path, offset, first.file.version);
+    signal?.throwIfAborted();
     if (
       page.formatClass !== 'text' ||
       page.file.version !== first.file.version ||

@@ -29,14 +29,19 @@ try {
     `
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {ComponentsProvider, theme} from '@keeco/components/basic';
+import {applyThemeToDocument} from '@keeco/shared/theme';
+import {appSiteStyle,appDarkSiteStyle} from '${client}/app/siteConfig.ts';
 import {setupI18n} from '${client}/shared/i18n.ts'; await setupI18n('zh-CN');
-import {SystemScanDialog} from '${client}/shared/scan/SystemScanDialog.tsx';
+import {SystemScanDialog} from '@keeco/plugins/connections/client/SystemScanDialog';
 import {MobileHomeActions} from '${client}/app/desktop/MobileHomeActions.tsx';
 import '${client}/app/workspace/MobileNavigation.css';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
 import DeviceAuthorizationPage from '@keeco/plugins/connections/client/DeviceAuthorizationPage';
 const view=new URLSearchParams(location.search).get('view');
-createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{view==='cloud'?<AccountConnectionCode/>:view==='enterprise'?<DeviceAuthorizationPage/>:view==='menu'?<div className="mobile-session-home"><header className="home-mobile-header"><span/><h1 className="home-mobile-header-title">KeeCo</h1><MobileHomeActions/></header></div>:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider>);
+const dark=matchMedia('(prefers-color-scheme: dark)').matches;
+applyThemeToDocument(dark?appDarkSiteStyle:appSiteStyle,dark?'dark':'light');
+createRoot(document.getElementById('root')).render(<ComponentsProvider theme={{algorithm:dark?theme.darkAlgorithm:theme.defaultAlgorithm}}><QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{view==='cloud'?<AccountConnectionCode/>:view==='enterprise'?<DeviceAuthorizationPage/>:view==='menu'?<div className="mobile-session-home"><header className="home-mobile-header"><span/><h1 className="home-mobile-header-title">KeeCo</h1><MobileHomeActions/></header></div>:<SystemScanDialog open startCamera={false} onClose={()=>{window.__closed=true}}/>}</QueryClientProvider></ComponentsProvider>);
 `
   );
   const html = `<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:system-ui}*{box-sizing:border-box}</style></head><body><div id="root"></div><script type="module" src="/@fs/${entry}"></script></body></html>`;
@@ -104,6 +109,13 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
         scan: async () => ({ status: 'scanned', value }),
         cancel: () => {}
       };
+      Object.defineProperty(window.navigator, 'clipboard', {
+        value: {
+          writeText: async (text) => {
+            window.__copied = text;
+          }
+        }
+      });
     }, code);
     await context.route('**/*', async (route) => {
       const request = route.request(),
@@ -142,6 +154,13 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
       if (path.includes('/device-access/invitations/')) return ok({ state: 'pending' });
       if (path.endsWith('/enterprise-codes/resolve')) return ok({ organizationName: '示例企业' });
       if (path.endsWith('/enterprise-codes/redeem')) return ok({ status: 'invited' });
+      if (path.includes('/account/device-authorization/'))
+        return ok({
+          accountId: '019f5aa0-1234-7000-8000-123456789abc',
+          displayName: '本人账号',
+          deviceName: '隔离验收设备',
+          expiresAt: '2030-01-01T00:00:00Z'
+        });
       return route.fulfill({
         status: 404,
         contentType: 'application/json',
@@ -155,7 +174,18 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     assert.equal(await page.getByRole('menuitem').count(), 1);
     await page.screenshot({ path: join(output, `menu-${width}.png`) });
     await page.getByRole('menuitem', { name: '扫一扫' }).click();
-    await page.getByText('本人账号', { exact: true }).waitFor();
+    const confirmation = page.getByRole('dialog', { name: '连接账号' });
+    await confirmation.getByText('本人账号', { exact: true }).waitFor();
+    assert.deepEqual(await confirmation.locator('dl dt').allTextContents(), [
+      '账号',
+      '站点',
+      '企业',
+      '有效至'
+    ]);
+    assert.equal(
+      await confirmation.locator('.ant-btn-variant-text, .ant-btn-variant-link').count(),
+      0
+    );
     assert.equal(calls.filter((path) => path.endsWith('/connect')).length, 0);
     await page.getByRole('button', { name: '确认连接', exact: true }).hover();
     await page.screenshot({
@@ -172,13 +202,37 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     await page.getByText('账号已连接', { exact: true }).waitFor();
     assert.equal(calls.filter((path) => path.endsWith('/connect')).length, 1);
     await page.goto(`${origin}/__scan?view=cloud`);
-    await page.getByRole('button', { name: '连接手机或电脑', exact: true }).click();
-    await page.getByText('账号：本人账号', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '扫码连接其他设备', exact: true }).click();
+    const invitation = page.getByRole('dialog', { name: '扫码连接其他设备' });
+    await invitation.getByText('本人账号', { exact: true }).waitFor();
+    await page.waitForFunction(() => {
+      const modal = document.querySelector('.ant-modal');
+      return (
+        modal && window.getComputedStyle(modal).opacity === '1' && modal.querySelector('.keeco-qr')
+      );
+    });
+    assert.deepEqual(await invitation.locator('dl dt').allTextContents(), ['账号', '有效至']);
+    assert.equal(await invitation.locator('ul li').count(), 2);
+    assert.equal(
+      await invitation.locator('.ant-btn-variant-text, .ant-btn-variant-link').count(),
+      0
+    );
+    assert.equal(await page.getByRole('menuitem', { name: '复制连接码' }).count(), 0);
+    const centered = await invitation.locator('.connection-scan-qr').evaluate((container) => {
+      const code = container.querySelector('.keeco-qr').getBoundingClientRect();
+      const row = container.getBoundingClientRect();
+      return Math.abs(code.left + code.width / 2 - row.left - row.width / 2) <= 1;
+    });
+    assert.ok(centered);
     await page.screenshot({
       path: join(output, `cloud-${width}.png`),
       fullPage: true,
       animations: 'disabled'
     });
+    await invitation.getByRole('button', { name: '无法扫码' }).click();
+    await page.getByRole('menuitem', { name: '复制连接码' }).click();
+    await invitation.getByText('已复制', { exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.__copied), code);
     await page.getByRole('button', { name: '撤销连接码', exact: true }).click();
     await page.getByRole('button', { name: '生成连接二维码', exact: true }).waitFor();
     assert.equal(calls.filter((path) => path.endsWith('/invitations/revoke')).length, 1);
@@ -187,13 +241,37 @@ createRoot(document.getElementById('root')).render(<QueryClientProvider client={
     assert.equal(calls.filter((path) => path.endsWith('/redeem')).length, 0);
     await page.getByRole('button', { name: '确认加入企业', exact: true }).click();
     await page.getByText(/加入申请已提交，等待企业审核/).waitFor();
+    await page.goto(`${origin}/__scan?view=enterprise&flow=current`);
+    await page.getByRole('heading', { name: '当前浏览器' }).waitFor();
+    await page.getByText('已登录', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('textbox').count(), 0);
+    await page.goto(`${origin}/__scan?view=enterprise&flow=approval#code=ABCD-1234-EFGH-5678`);
+    const approve = page.getByRole('button', { name: '确认授权此设备', exact: true });
+    await approve.waitFor();
+    assert.equal(new URL(page.url()).hash, '');
+    assert.equal(await page.getByRole('textbox').count(), 0);
+    assert.equal(calls.filter((path) => path.endsWith('/device-authorization/inspect')).length, 1);
+    assert.equal(calls.filter((path) => path.endsWith('/device-authorization/approve')).length, 0);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
+    );
+    await page.screenshot({ path: join(output, `approval-${width}.png`), fullPage: true });
+    await approve.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('heading', { name: '授权已完成' }).waitFor();
+    assert.equal(calls.filter((path) => path.endsWith('/device-authorization/approve')).length, 1);
     report.checks.push({
       width,
       scanPreview: true,
       keyboardConfirm: true,
       explicitJoin: true,
       pendingMembership: true,
+      browserSignIn: true,
+      automaticDevicePreview: true,
       revokeCode: true,
+      outlinedActions: true,
+      centeredQr: true,
       overflow: false
     });
     await context.close();

@@ -380,8 +380,9 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     for (const document of documents) {
       const display = cordisDisplayDocument(document);
       expect(display.schemaVersion).toBe('keeco.plugin.display/v4');
-      const { i18n, ...product } = display.product;
+      const { i18n, references, ...product } = display.product;
       if (i18n) expect(assetI18nSchema.parse(i18n)).toEqual(i18n);
+      if (references) expect(references).toEqual(document.product.references);
       const core = { ...display, schemaVersion: 'tlaic.plugin.display/v1', product };
       expect(legacyPluginDisplaySchema.parse(core)).toEqual(core);
     }

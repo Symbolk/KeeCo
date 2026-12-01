@@ -41,6 +41,7 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  readonly nativeBrowser?: import('@keeco/contracts').NativeBrowserDisplay;
   readonly localFiles?: DesktopLocalFiles;
   acquireCaptureWakeLock?(): Promise<number>;
   releaseCaptureWakeLock?(id: number): Promise<void>;
@@ -63,6 +64,7 @@ export interface HostBridge {
   onUpdate?(listener: (state: DesktopUpdateState) => void): () => void;
   readonly version: 1;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
+  focusWindow?(): Promise<void>;
   onWindowActivity?(
     listener: (state: { visible: boolean; capturing: boolean }) => void
   ): () => void;

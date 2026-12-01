@@ -1,4 +1,5 @@
 import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import type { CatalogPlatformState } from '@keeco/shared/pluginUI/catalogDetail';
 import {
   isLocalSkillPackage,
   tagListForLanguage,
@@ -75,7 +76,11 @@ export type PluginPackage = {
   /** The host's origin decision for this entry. */
   origin?: import('@keeco/contracts').CapabilityOrigin;
   hostKey?: string;
-  platformState?: 'active' | 'failed';
+  platformState?: CatalogPlatformState;
+  runtimeControl?: Pick<
+    import('@keeco/shared/api/runtimePlugins').RuntimePluginView,
+    'key' | 'revision' | 'active' | 'status'
+  >;
   hostRequirement?: 'desktop-host';
   command?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
@@ -265,7 +270,28 @@ export function localText(value: Localized | undefined, language: string) {
         value?.en ??
         '');
 }
+const catalogDisplayNames: Record<string, string> = {
+  'keeco-creation': 'KeeCo 创作',
+  authoring: 'KeeCo 创作',
+  'permission-control': 'KeeCo 权限许可',
+  documents: 'KeeCo Office',
+  office: 'KeeCo Office',
+  'knowledge-subscription': 'KeeCo 内容订阅',
+  'linkee-community': '灵玑社区',
+  klein: '灵玑拓镜',
+  appweave: '灵玑织语',
+  data: '灵玑织数'
+};
+
 export function pluginName(pkg: PluginPackage, language: string) {
+  const host = pkg.hostKey ?? pkg.builtin ?? '';
+  if (host === 'memory') return localText(pkg.name, language) || pkg.packageKey;
+  const catalogName =
+    catalogDisplayNames[host] ??
+    (pkg.packageKey === '@keeco/plugins/authoring' || pkg.packageKey === 'keeco-creation'
+      ? catalogDisplayNames['keeco-creation']
+      : undefined);
+  if (catalogName) return copy(catalogName, {}, language);
   const showcase = linkeeHostProduct(pkg.hostKey ?? pkg.builtin);
   if (showcase) return copy(showcase.name, {}, language);
   const fallback = bundledCatalogDisplay(pkg.builtin)?.fallbackName;

@@ -473,6 +473,15 @@ export class AgentPublicationSource {
     };
   }
 
+  async isPublicationRevoked(itemId: string, versionId: string): Promise<boolean> {
+    const owner = await this.catalog.getSourceOwner(itemId);
+    const mapped = owner && (await this.catalog.getSource(owner, itemId, versionId));
+    if (mapped?.sourceClass !== 'developer-tool' || mapped.sourceIdentity !== identity)
+      return false;
+    const envelope = JSON.parse(mapped.artifact) as { tenantId: string; releaseId: string };
+    return !!(await this.store.getRevocationForRelease(envelope.tenantId, envelope.releaseId));
+  }
+
   /** Same contract is available to later preparation/use consumers. Checks each pinned node. */
   async revalidate(
     _owner: AppStoreOwner,

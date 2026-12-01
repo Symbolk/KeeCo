@@ -1,16 +1,22 @@
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
-import { Alert, Button, Drawer, Input, Modal, Select, Typography } from '@keeco/components/basic';
+import {
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  Input,
+  Modal,
+  Select,
+  Typography
+} from '@keeco/components/basic';
 import { type ProColumns } from '@keeco/components/advanced/ProControls';
 import { Code2, GitBranch, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
 import { useAgents } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
-import {
-  useAgentReleaseCatalog,
-  useTenantAgentGrants
-} from '@keeco/plugins/agents/client/hooks/catalog';
+import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
 import { DataProTable, ListToolbar, ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '@keeco/components';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
@@ -31,7 +37,8 @@ import {
   isPlatformNativeAgent
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentStudioAccess';
 import './AgentGovernancePages.css';
-import { tenantRoute, useAdminRouteQuery } from '../../routing';
+import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
+import { EnterpriseCreatorReviewEntry } from './EnterpriseCreatorReviews';
 
 const { Text } = Typography;
 
@@ -79,24 +86,17 @@ export function agentEditPath(tenantId: string, agentId: string, sourceKind: Age
   return agentStudioPath(tenantId, agentId);
 }
 
-export function AgentIdentityCell({ agent, onOpen }: { agent: Agent; onOpen?: () => void }) {
+export function AgentIdentityCell({ agent, href }: { agent: Agent; href?: string }) {
   const name = assetDisplayView(agent).name.trim() || agent.id;
 
   return (
     <div className="agent-catalog-identity">
-      {onOpen ? (
-        <Button
-          type="text"
-          inline
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpen();
-          }}
-        >
+      {href ? (
+        <Link to={href} className="agent-catalog-name">
           {name}
-        </Button>
+        </Link>
       ) : (
-        <span>{name}</span>
+        <span className="agent-catalog-name">{name}</span>
       )}
       <span className="agent-catalog-meta">{presentCatalogSourceLine(agent)}</span>
     </div>
@@ -105,24 +105,12 @@ export function AgentIdentityCell({ agent, onOpen }: { agent: Agent; onOpen?: ()
 
 export default function AgentCenterPage() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const { tid: tenantId } = useAdminRouteQuery();
 
   const agentsQuery = useAgents();
   const grantsQuery = useTenantAgentGrants();
-  const releases = useAgentReleaseCatalog();
-  const latestReleases = useMemo(() => {
-    const latest = new Map<string, NonNullable<typeof releases.data>[number]>();
-    for (const release of releases.data ?? []) {
-      const previous = latest.get(release.agentId);
-      if (
-        release.status === 'published' &&
-        (!previous || release.publishedAt > previous.publishedAt)
-      )
-        latest.set(release.agentId, release);
-    }
-    return latest;
-  }, [releases.data]);
   const [createOpen, setCreateOpen] = useState(false);
   const [grantAgentId, setGrantAgentId] = useState<string>();
   const [keyword, setKeyword] = useState('');
@@ -146,15 +134,10 @@ export default function AgentCenterPage() {
   function chooseAccessMethod(kind: AgentAccessKind) {
     setCreateOpen(false);
     if (kind === 'native') {
-      navigate(agentStudioPath(tenantId));
+      navigate(rebaseAdminHref(agentStudioPath(tenantId), pathname));
       return;
     }
-    navigate(agentImportStudioPath(tenantId, kind));
-  }
-
-  function openEdit(agent: Agent) {
-    if (!canEditAgentFromLibrary(agent)) return;
-    navigate(agentEditPath(tenantId, agent.id, agent.sourceKind));
+    navigate(rebaseAdminHref(agentImportStudioPath(tenantId, kind), pathname));
   }
 
   const columns: ProColumns<Agent>[] = useMemo(
@@ -167,7 +150,11 @@ export default function AgentCenterPage() {
         render: (_dom, agent) => (
           <AgentIdentityCell
             agent={agent}
-            onOpen={canEditAgentFromLibrary(agent) ? () => openEdit(agent) : undefined}
+            href={
+              canEditAgentFromLibrary(agent)
+                ? rebaseAdminHref(agentEditPath(tenantId, agent.id, agent.sourceKind), pathname)
+                : undefined
+            }
           />
         )
       },
@@ -175,6 +162,7 @@ export default function AgentCenterPage() {
         title: '运行准备',
         key: 'readiness',
         search: false,
+        width: 144,
         render: (_dom, agent) => {
           const inspection = presentAgentInspectionStatus(agent.inspectionStatus);
           const environment = presentAgentEnvironmentStatus(agent.environmentStatus);
@@ -183,7 +171,7 @@ export default function AgentCenterPage() {
           return (
             <div className="agent-catalog-stack">
               <span>{inspection.label}</span>
-              <span>{environmentLabel}</span>
+              <span className="agent-catalog-meta">{environmentLabel}</span>
             </div>
           );
         }
@@ -198,14 +186,14 @@ export default function AgentCenterPage() {
           if (!agent.releaseStatus || agent.releaseStatus === 'not_released') {
             return <span>未发布</span>;
           }
-          if (releases.isLoading || releases.error) {
-            return <Text type="secondary">{releases.error ? '读取失败' : '加载中…'}</Text>;
-          }
-          const current = latestReleases.get(agent.id);
           return (
             <div className="agent-catalog-stack">
               <span>{presentCatalogRelease(agent.releaseStatus)}</span>
-              <span>{current ? formatActivityDateTime(current.publishedAt) : '时间未返回'}</span>
+              {agent.releaseStatus !== 'revoked' && agent.publishedAt && (
+                <span className="agent-catalog-meta">
+                  {formatActivityDateTime(agent.publishedAt)}
+                </span>
+              )}
             </div>
           );
         }
@@ -214,15 +202,17 @@ export default function AgentCenterPage() {
         title: '使用授权',
         key: 'authorization',
         search: false,
-        width: 180,
+        width: 144,
         render: (_dom, agent) => {
           if (grantsQuery.error || grantsQuery.isLoading)
             return <Text type="secondary">{grantsQuery.error ? '读取失败' : '加载中…'}</Text>;
           const auth = presentAgentAuthorization(agent.id, grantsQuery.data);
+          const tone =
+            auth.color === 'success' || auth.color === 'warning' ? auth.color : 'default';
           return (
             <div className="agent-catalog-stack">
-              <span>{auth.label}</span>
-              {auth.detail ? <span>{auth.detail}</span> : null}
+              <Badge status={tone} text={auth.label} />
+              {auth.detail ? <span className="agent-catalog-meta">{auth.detail}</span> : null}
             </div>
           );
         }
@@ -231,42 +221,41 @@ export default function AgentCenterPage() {
         title: '操作',
         key: 'actions',
         valueType: 'option',
-        width: 280,
+        width: 176,
         fixed: 'right',
         disable: true,
         render: (_dom, agent) => {
+          const name = assetDisplayView(agent).name.trim() || agent.id;
           const actions: TableActionItem[] = [
             {
               key: 'grant',
-              label: '使用范围',
+              label: '管理授权',
+              ariaLabel: `管理授权 · ${name}`,
+              variant: 'outlined',
               onClick: () => setGrantAgentId(agent.id)
             },
             {
               key: 'requests',
-              label: '模型请求',
-              onClick: () => navigate(tenantRoute(tenantId, 'traces', { agentId: agent.id }))
+              label: '查看模型请求',
+              onClick: () =>
+                navigate(
+                  rebaseAdminHref(tenantRoute(tenantId, 'traces', { agentId: agent.id }), pathname)
+                )
             }
           ];
           return (
             <TableActionGroup
               className="agent-directory-actions"
               actions={actions}
-              maxVisible={3}
+              maxVisible={1}
+              moreLabel={`更多操作 · ${name}`}
+              size="middle"
             />
           );
         }
       }
     ],
-    [
-      grantsQuery.data,
-      grantsQuery.error,
-      grantsQuery.isLoading,
-      releases.isLoading,
-      releases.error,
-      latestReleases,
-      navigate,
-      tenantId
-    ]
+    [grantsQuery.data, grantsQuery.error, grantsQuery.isLoading, navigate, pathname, tenantId]
   );
 
   return (
@@ -283,11 +272,11 @@ export default function AgentCenterPage() {
         className="agent-directory-toolbar"
         actions={
           <>
+            <EnterpriseCreatorReviewEntry kind="agent" tenantId={tenantId} />
             <Button
               variant="outlined"
-              onClick={() =>
-                void Promise.all([agentsQuery.refetch(), grantsQuery.refetch(), releases.refetch()])
-              }
+              loading={agentsQuery.isFetching || grantsQuery.isFetching}
+              onClick={() => void Promise.all([agentsQuery.refetch(), grantsQuery.refetch()])}
             >
               刷新
             </Button>
@@ -325,6 +314,7 @@ export default function AgentCenterPage() {
           options={[
             { value: 'all', label: '全部发布状态' },
             { value: 'not_released', label: '未发布' },
+            { value: 'revoked', label: '已撤销' },
             { value: 'stable', label: '正式版已发布' },
             { value: 'beta', label: '测试版已发布' },
             { value: 'canary', label: '灰度版已发布' }
@@ -358,7 +348,6 @@ export default function AgentCenterPage() {
           showSizeChanger: false,
           showTotal: (total) => `共 ${total} 个 · 20 个 / 页`
         }}
-
         loadError={
           agentsQuery.error
             ? {

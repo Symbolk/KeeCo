@@ -258,6 +258,7 @@ describe('provider results stay separate', () => {
       baseUrl: 'https://api.example.org/v1',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active',
       hasCredential: true,
       credentialStatus: 'ok',
@@ -266,6 +267,7 @@ describe('provider results stay separate', () => {
     expect(saved.apiKey).toBe('');
     expect(saved).not.toHaveProperty('apiKeyPreview');
     expect(saved.name).toBe('云端主供');
+    expect(saved.spendLimitMicros).toBe(5_000_000);
 
     const retained = providerFormAfterFailedSave({
       providerKey: 'cloud-primary',
@@ -274,6 +276,7 @@ describe('provider results stay separate', () => {
       apiKey: 'sk-live-secret-value',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active'
     });
     expect(retained.apiKey).toBe('');
@@ -282,6 +285,7 @@ describe('provider results stay separate', () => {
       baseUrl: 'https://api.example.org/v1',
       rpmLimit: 600,
       tpmLimit: 120000,
+      spendLimitMicros: 5_000_000,
       status: 'active'
     });
     expect(

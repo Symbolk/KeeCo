@@ -3,14 +3,29 @@ kind: Plugin
 metadata:
   name: permission-control
   version: 0.1.0
-  title: 权限许可
-  description: 查看会话中工具调用的授权记录与执行结果。
+  icon: icon.svg
+  documentation:
+    - path: docs/overview.md
+      title: KeeCo 权限许可说明
+      i18n:
+        en:
+          title: Using Permission control
+  title: KeeCo 权限许可
+  description: 查看会话中的工具调用、审批决定和执行结果，管理生效中的任务授权，为新任务选择默认许可方式。
   purpose: platform
   section: builtin
   i18n:
     en:
-      title: Permission control
-      description: Review tool approvals and execution outcomes from your sessions.
+      title: KeeCo Permissions
+
+      description: Review tool calls, approval decisions, and outcomes in your conversations. Manage active task authorizations and choose the default approval mode for new tasks.
+  tags:
+    zh-CN:
+      - 权限
+      - 审批记录
+    en:
+      - Permissions
+      - Approval history
 spec:
   patches:
     insert:

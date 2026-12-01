@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 
-export async function checkLocalOffice({ host, execute, lastTool, seen, request, check, setting }) {
+export async function checkLocalOffice({ host, execute, lastTool, seen, request, check }) {
   const documents = [];
   for (const format of ['docx', 'xlsx', 'pptx']) {
     let receipt;
     await execute(
       host,
       [
-        { id: 'tools.load', args: { names: ['session.office'] } },
+        { id: 'tools.load', args: { names: ['office.use'] } },
         {
-          id: 'session.office',
+          id: 'office.use',
           args: { operation: 'create', arguments: { format, title: `isolated-${format}` } }
         },
         {
-          id: 'session.office',
+          id: 'office.use',
           args: (body) => {
             receipt = lastTool(body);
             assert.ok(receipt.documentId, JSON.stringify(receipt));
@@ -32,13 +32,13 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     await execute(
       host,
       [
-        { id: 'tools.load', args: { names: ['session.office'] } },
+        { id: 'tools.load', args: { names: ['office.use'] } },
         {
-          id: 'session.office',
+          id: 'office.use',
           args: { operation: 'export', arguments: { documentId: receipt.documentId } }
         },
         {
-          id: 'session.office',
+          id: 'office.use',
           args: (body) => {
             exported = lastTool(body);
             assert.ok(exported.attachmentId, JSON.stringify(exported));
@@ -47,7 +47,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
           }
         },
         {
-          id: 'session.office',
+          id: 'office.use',
           args: (body) => {
             const imported = lastTool(body);
             assert.ok(imported.documentId, JSON.stringify(imported));
@@ -63,15 +63,15 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     assert.equal(roundtrip.digest, receipt.digest);
     assert.ok(roundtrip.metadata);
     documents.push(receipt);
-    check(`session_office_${format}_create_export_import_and_saved_revision_readback`);
+    check(`office_use_${format}_create_export_import_and_saved_revision_readback`);
   }
   const sheet = documents[1];
   await execute(
     host,
     [
-      { id: 'tools.load', args: { names: ['session.office'] } },
+      { id: 'tools.load', args: { names: ['office.use'] } },
       {
-        id: 'session.office',
+        id: 'office.use',
         args: {
           operation: 'transact',
           arguments: {
@@ -83,7 +83,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
         }
       },
       {
-        id: 'session.office',
+        id: 'office.use',
         args: (body) => {
           assert.equal(lastTool(body).version, 2, JSON.stringify(lastTool(body)));
           return {
@@ -96,7 +96,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     '写入工作表并回读保存结果。'
   );
   assert.equal(lastTool(seen.at(-1)).metadata.sheets[0].cells[0].value, '42');
-  check('session_office_transact_and_cell_readback');
+  check('office_use_transact_and_cell_readback');
   const savedSheet = lastTool(seen.at(-1));
   const selection = {
     documentId: sheet.documentId,
@@ -113,7 +113,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
       host,
       [
         {
-          id: 'session.office',
+          id: 'office.use',
           args: {
             operation: 'transact',
             arguments: {
@@ -151,7 +151,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     host,
     [
       {
-        id: 'session.office',
+        id: 'office.use',
         args: {
           operation: 'transact',
           arguments: {
@@ -172,7 +172,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     host,
     [
       {
-        id: 'session.office',
+        id: 'office.use',
         args: {
           operation: 'transact',
           arguments: {
@@ -193,18 +193,19 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
   await execute(
     host,
     [
-      { id: 'tools.load', args: { names: ['session.office'] } },
+      { id: 'tools.load', args: { names: ['office.use'] } },
       {
-        id: 'session.office',
-        args: { operation: 'inspect', arguments: { documentId: sheet.documentId } },
-        before: () => setting(host, 'session.office', false)
+        id: 'office.use',
+        args: { operation: 'inspect', arguments: { documentId: sheet.documentId } }
       }
     ],
-    '验证 Office 授权撤销。'
+    '验证拒绝 Office 读取审批。',
+    undefined,
+    undefined,
+    'office.use'
   );
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
-  await setting(host, 'session.office', true);
-  check('session_office_live_revocation');
+  check('rejected_session_approval_blocks_office_read');
   return async () => {
     for (const doc of documents) {
       const saved = await request(

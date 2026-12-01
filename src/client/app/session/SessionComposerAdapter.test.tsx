@@ -1,4 +1,8 @@
 import { updateUserTaskDefaults } from '../pages/userTaskDefaults';
+import { registerPermissionViews } from '@keeco/plugins/permission-control/client';
+import { setPermissionSlotViews } from '@keeco/shared/pluginUI/permissionControlSlots';
+
+setPermissionSlotViews(registerPermissionViews);
 import { ConfigProvider } from 'antd';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**
@@ -49,6 +53,10 @@ const externalCatalog = vi.hoisted(() => ({
 const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => viewport.compact
+}));
+const mobileMediaPicker = vi.hoisted(() => ({ error: '', busy: false }));
+vi.mock('./useMobileMediaPicker', () => ({
+  useMobileMediaPicker: () => mobileMediaPicker
 }));
 vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
@@ -321,6 +329,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext,
     attachedTop,
     contextControls,
+    usageMeter,
     slotActions,
     extensionActions,
     commands,
@@ -371,6 +380,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
+    usageMeter?: import('react').ReactNode;
     slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
     commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
@@ -453,6 +463,7 @@ vi.mock('@keeco/components/advanced', () => ({
       {inputContext}
       {attachedTop}
       {contextControls}
+      {usageMeter}
       <output data-testid="composer-features">{JSON.stringify(features)}</output>
       {alert ? (
         <p role="alert">
@@ -603,6 +614,7 @@ afterEach(() => {
   runtimeModes.current = undefined;
   modelCatalog.current = [];
   viewport.compact = false;
+  mobileMediaPicker.error = '';
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -1168,6 +1180,7 @@ function renderWithProps(
   session: UseSessionViewResult,
   props: {
     contributions?: readonly import('../../shared/pluginUI/composer').SessionComposerContribution[];
+    workspaceCommandError?: string;
     freshStartKey?: string;
     renderSurface?: import('react').ComponentProps<typeof SessionComposerAdapter>['renderSurface'];
     attachedTop?: import('react').ReactNode;
@@ -1204,6 +1217,7 @@ function renderWithProps(
         <MemoryRouter>
           <SessionComposerAdapter
             contributions={props.contributions}
+            workspaceCommandError={props.workspaceCommandError}
             freshStartKey={props.freshStartKey}
             renderSurface={props.renderSurface}
             attachedTop={props.attachedTop}
@@ -1237,6 +1251,7 @@ function renderWithProps(
             <MemoryRouter>
               <SessionComposerAdapter
                 contributions={next.contributions}
+                workspaceCommandError={next.workspaceCommandError}
                 freshStartKey={next.freshStartKey}
                 renderSurface={next.renderSurface}
                 attachedTop={next.attachedTop}
@@ -1280,7 +1295,7 @@ it('requests bottom-follow only after a successful send, including queued messag
   fireEvent.click(screen.getByText('send'));
   await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
 });
-it('selects and removes visible skills without changing the draft or submitting a hidden preset', async () => {
+it('selects and removes visible skills without changing the draft', async () => {
   skills.current = [sealableSkill];
   const submit = okSubmit();
   renderWithProps(hookWith(submit), { showStart: true });
@@ -1460,6 +1475,16 @@ function runtimeModeCatalog(items: unknown[]) {
 }
 
 describe('unified session composer', () => {
+  it.each([
+    { account: 'Web', local: false, scope: 'new' },
+    { account: 'local owner', local: true, scope: 'new' },
+    { account: 'Web', local: false, scope: 'project:p1' }
+  ] as const)('shows context statistics for a $account draft in $scope', ({ local, scope }) => {
+    auth.local = local;
+    renderWithProps(hookWith(okSubmit()), { scope });
+    expect(screen.getByRole('button', { name: '上下文统计' })).toBeTruthy();
+  });
+
   it('selects a Cordis plugin for default and published Agents through the same session grant', async () => {
     command.mockReset().mockResolvedValue({ entries: [] });
     get.mockResolvedValue({
@@ -1528,7 +1553,7 @@ describe('unified session composer', () => {
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(usageScope) ?? 'null')).toEqual([
         { kind: 'agent', id: 'published-agent', name: '已发布智能体' },
-        { kind: 'plugin', packageKey: 'office', name: 'Office' }
+        { kind: 'plugin', packageKey: 'office' }
       ])
     );
     fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
@@ -1574,9 +1599,9 @@ describe('unified session composer', () => {
     expect(screen.getByText(text)).toBeTruthy();
     const pendingStatus = document.querySelector('.sess-live [role="status"]') as HTMLElement;
     expect(pendingStatus).toBeTruthy();
-    expect(pendingStatus.textContent).toBe('发送中');
-    expect(pendingStatus.classList.contains('status-notice--inline')).toBe(true);
-    expect(pendingStatus.classList.contains('status-notice--loading')).toBe(true);
+    expect(pendingStatus.textContent).toBe('正在创建会话');
+    expect(pendingStatus.classList.contains('sess-live-label')).toBe(true);
+    expect(pendingStatus.parentElement?.getAttribute('aria-busy')).toBe('true');
     expect(pendingStatus.querySelector('.sess-live-dot')).toBeNull();
     expect(document.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
     expect(input.value).toBe('');
@@ -2202,7 +2227,7 @@ describe('unified session composer', () => {
     });
   });
 
-  it('submits only current catalog controls from a restored provider draft', async () => {
+  it('submits current catalog controls and drops a retired preset from a restored draft', async () => {
     modelCatalog.current = [
       {
         modelId: 'model-x',
@@ -2229,6 +2254,7 @@ describe('unified session composer', () => {
         runtimeMode: null,
         executionOptions: {
           approvalMode: 'on_demand',
+          preset: 'code-review',
           thinkingEffort: 'high',
           speedPreference: 'fast',
           modelParameters: {
@@ -2242,6 +2268,7 @@ describe('unified session composer', () => {
     get.mockResolvedValue({ items: [] });
     const submit = okSubmit();
     renderComposer(hookWith(submit));
+    expect(screen.queryByRole('option', { name: '代码审查预设' })).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用当前模型' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
@@ -2249,24 +2276,6 @@ describe('unified session composer', () => {
       approvalMode: 'on_demand',
       modelParameters: { 'reasoning.effort': 'low' }
     });
-  });
-
-  it('selects a native preset without a project and restores the standard preset on removal', async () => {
-    get.mockResolvedValue({ items: [] });
-    const submit = okSubmit();
-    const view = renderWithProps(hookWith(submit), {});
-    fireEvent.click(screen.getByRole('option', { name: '代码审查预设' }));
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '请审查这段代码' } });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-    expect(submit.mock.calls[0]![0].executionOptions?.preset).toBe('code-review');
-    view.unmount();
-    renderComposer(hookWith(submit));
-    fireEvent.click(screen.getByRole('button', { name: '移除能力预设 代码审查预设' }));
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续' } });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[1]![0].executionOptions?.preset).toBe('standard');
   });
 
   it('persists task intent in the shared home composer and submits it independently of model controls', async () => {
@@ -3229,6 +3238,7 @@ it.each([
     if (folder) expect(await screen.findByTitle(folder.path)).toBeTruthy();
     if (offersAccess) expect(await screen.findByText('访问本地文件夹')).toBeTruthy();
     else expect(screen.queryByText('访问本地文件夹')).toBeNull();
+    expect(screen.queryByText('查找技能')).toBeNull();
     expect(screen.queryByText('选择工作文件夹')).toBeNull();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '写一个排序函数' } });
     fireEvent.click(screen.getByText('send'));
@@ -3274,6 +3284,22 @@ it('binds a local folder only after explicit selection and preserves the draft o
   expect(command).toHaveBeenCalledWith(bindingPath, { selectionToken: 'picker-token' });
   expect(screen.queryByText('访问本地文件夹')).toBeNull();
   expect(submit).not.toHaveBeenCalled();
+});
+
+it('places workspace and file picker failures above the project toolbar', () => {
+  mobileMediaPicker.error = '文件选择失败。';
+  const workspaceCommandError = '白板创建失败，请重试。';
+  renderWithProps(hookWith(okSubmit()), {
+    workspaceCommandError,
+    projectContext: { projectId: null, onChange: vi.fn(), onRestore: vi.fn() }
+  });
+
+  const toolbar = screen.getByRole('button', { name: '选择项目' });
+  for (const message of [workspaceCommandError, mobileMediaPicker.error]) {
+    const notice = screen.getByText(message);
+    expect(notice.closest('[role="alert"]')).toBeTruthy();
+    expect(notice.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
 });
 
 it('preserves an existing session project and draft when a waiting panel opens and closes', async () => {

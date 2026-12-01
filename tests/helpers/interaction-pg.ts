@@ -57,7 +57,7 @@ export async function openInteractionPgDatabase(): Promise<InteractionPgDatabase
       // order — 0262's foreign keys reference 0261's tables; 0264's pairing
       // tables reference none of them (node-pairing store, WP10); 0265's
       // session links reference 0261's resources (④-2); 0266's enterprise
-      // attach registry references none of them (WP12 step 1); 0267's
+      // attach registry references none of them; 0267's
       // enterprise device registry likewise (WP12 step 1 设备).
       for (const file of [
         'migrations/0264_interaction_resources.sql',

@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -16,6 +16,11 @@ import { configPath, loadConfig, selectApplicationStorage } from '@keeco/config'
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
 import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-desktop-runtime.js';
+import {
+  assertDevelopmentPortAvailable,
+  stopDevelopmentProcess,
+  spawnDevelopmentProcess as spawn
+} from './dev-process.js';
 
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2),
@@ -58,37 +63,27 @@ if (
     'Desktop development config must be the data root config.yaml (or a symlink to it)'
   );
 }
+// Check before spawning watchers or expensive documentation builds. A failed
+// second launch must not look like a successful build waiting indefinitely.
+if (config.dev?.ui || browserRequested) {
+  await assertDevelopmentPortAvailable(config.dev?.ui?.upstream ?? 'http://127.0.0.1:5173');
+}
 const electronBinary = desktopLocal
   ? await prepareDevDesktopRuntime(createRequire(import.meta.url)('electron') as string)
   : null;
 const children: ChildProcess[] = [];
 const assetWatchers: FSWatcher[] = [];
 let docsRebuild: ReturnType<typeof setTimeout> | undefined;
-let apiKillTimeout: ReturnType<typeof setTimeout> | undefined;
 let stopping = false;
 const stop = (code: number) => {
   if (stopping) return;
   stopping = true;
+  console.log(`[dev] Stopping development services (exit ${code}).`);
   buildGate.dispose();
-  clearTimeout(apiKillTimeout);
   clearTimeout(docsRebuild);
   for (const watcher of assetWatchers) watcher.close();
   process.exitCode = code;
-  killAll('SIGTERM');
-  const force = setTimeout(() => killAll('SIGKILL'), 10000);
-  force.unref();
-};
-// A Windows child spawned through a shell is only the cmd.exe wrapper; kill()
-// would orphan its grandchildren (the actual dev server) and leak the port.
-const killTree = (child: ChildProcess, signal: NodeJS.Signals): void => {
-  if (process.platform === 'win32' && child.pid !== undefined) {
-    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    return;
-  }
-  child.kill(signal);
-};
-const killAll = (signal: NodeJS.Signals): void => {
-  for (const child of children) killTree(child, signal);
+  for (const child of children) stopDevelopmentProcess(child);
 };
 // Windows resolves `npm` to npm.cmd, which Node only spawns through a shell.
 const windowsShell = process.platform === 'win32';
@@ -119,8 +114,7 @@ const buildGate = new DevelopmentBuildGate(() => {
   console.log('[dev] Build complete; restarting API from the current workspace.');
   restartingApi = true;
   const previous = api;
-  previous.kill('SIGTERM');
-  apiKillTimeout = setTimeout(() => previous.kill('SIGKILL'), 10000);
+  stopDevelopmentProcess(previous);
 });
 function startApi() {
   if (stopping || !buildGate.canStart) return;
@@ -134,14 +128,27 @@ function startApi() {
   // ELECTRON_DISABLE_SANDBOX together with ELECTRON_GET_USE_PROXY makes the
   // Electron binary crash with an access violation at startup on Windows, and
   // the sandbox override contradicts the host either way — never pass them on.
+  // ELECTRON_RUN_AS_NODE from Electron-based terminals (VS Code, ZCode) turns
+  // the host into a plain Node process, so it never reaches the host either;
+  // the backend supervisor already strips it for its own child.
   const hostEnv = { ...process.env };
   delete hostEnv.ELECTRON_DISABLE_SANDBOX;
   delete hostEnv.ELECTRON_GET_USE_PROXY;
+  delete hostEnv.ELECTRON_RUN_AS_NODE;
+  // Chromium maps Linux desktop names it does not recognize (Nde, Deepin, …)
+  // to the basic_text safeStorage backend, which the vault rejects as no
+  // keychain and the backend then exits with secret_key_unsupported. Select
+  // the Secret Service explicitly unless the session names a KDE family
+  // desktop, which picks kwallet on its own; without a reachable Secret
+  // Service the request falls back and the vault still fails closed.
+  const linuxKeychainSwitch =
+    process.platform === 'linux' && !/KDE/i.test(hostEnv.XDG_CURRENT_DESKTOP ?? '');
   api = desktopLocal
     ? spawn(
         electronBinary!,
         [
           resolve('apps/desktop'),
+          ...(linuxKeychainSwitch ? ['--password-store=gnome-libsecret'] : []),
           ...(localBrowser ? [browserOpened ? '--dev-browser=resume' : '--dev-browser=open'] : []),
           ...(mode === 'both' ? ['--with-desktop-window'] : []),
           `--user-data-dir=${join(config.personal!.dataRoot!, 'desktop-profile')}`,
@@ -183,7 +190,6 @@ function startApi() {
     children.splice(children.indexOf(child), 1);
     api = undefined;
     if (protectStartup && !keychainUnavailable) buildGate.finishHostStartup(false);
-    clearTimeout(apiKillTimeout);
     if (stopping || keychainUnavailable) return;
     if (restartingApi) {
       restartingApi = false;
@@ -220,8 +226,8 @@ const compiler = spawn(
   { stdio: ['inherit', 'pipe', 'inherit'] }
 );
 children.push(compiler);
-compiler.stdout.pipe(process.stdout);
-createInterface({ input: compiler.stdout }).on('line', (line) => {
+compiler.stdout!.pipe(process.stdout);
+createInterface({ input: compiler.stdout! }).on('line', (line) => {
   if (/Found 0 errors\. Watching for file changes\./.test(line)) apiFailures = 0;
   buildGate.compilerLine(line);
 });

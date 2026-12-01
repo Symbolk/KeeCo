@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
  * dataRoot/
  *   config.yaml          # optional; infrastructure + plugin config, no secrets
  *   data/keeco.sqlite3   # the single SQLite owner database
- *   objects/             # FsBlobStore attachment layout (A03)
+ *   objects/             # FsBlobStore attachment layout
  *   work/  cache/  backups/  logs/
  * ```
  *

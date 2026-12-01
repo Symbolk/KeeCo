@@ -58,3 +58,34 @@ it('shows shapes that stayed on the page after a layout change', () => {
   );
   expect(screen.getByRole('status').textContent).toBe('留在页上：Body 1');
 });
+
+it('opens the outline after the layout control and navigates to a slide', async () => {
+  const onSelectSlide = vi.fn();
+  const slides = [
+    { slideId: 'slide-1', elements: [], layout: 'cover' },
+    { slideId: 'slide-2', elements: [], layout: 'bullets' }
+  ];
+  render(
+    <OfficePptPageActions
+      session={
+        {
+          apply: vi.fn(),
+          document: { result: { inspect: { layouts: ['cover', 'bullets'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={slides[0]}
+      slides={slides}
+      onSelectSlide={onSelectSlide}
+    />
+  );
+  const outline = screen.getByRole('button', { name: '大纲' });
+  const layout = screen.getByRole('combobox', { name: '本页版式' });
+  expect(layout.compareDocumentPosition(outline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: '幻灯片大纲' })).toBeNull();
+  fireEvent.click(outline);
+  const navigation = await screen.findByRole('navigation', { name: '幻灯片大纲' });
+  expect(navigation.querySelector('[aria-current="page"]')?.textContent).toContain('1.');
+  fireEvent.click(screen.getByRole('button', { name: '2. 幻灯片' }));
+  expect(onSelectSlide).toHaveBeenCalledWith(1);
+  expect(outline.getAttribute('aria-expanded')).toBe('false');
+});

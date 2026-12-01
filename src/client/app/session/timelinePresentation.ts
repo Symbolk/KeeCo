@@ -1,7 +1,8 @@
 /** Presentation groups retain the store's order and use settlement facts, never a timer, to finish. */
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
-import type { ConnectionInteractionView } from '@keeco/contracts';
+import type { ConnectionInteractionView, SessionModelRetry } from '@keeco/contracts';
 import { record } from './callPresentation';
+import { savedProjectFile, type SavedProjectFile } from './callFilePresentation';
 import {
   previewText,
   openQuestions,
@@ -16,7 +17,6 @@ import {
   type ConversationNode
 } from '@keeco/session/conversation';
 import { orderedItems } from './sessionReducer';
-export type ReplyFailureKind = 'model' | 'blocked' | 'incomplete';
 export type TimelineEntry =
   | { kind: 'item'; item: SessionItemView; retainedStep?: true; memberArrival?: string }
   | { kind: 'preview'; itemId: string; runId?: string | undefined };
@@ -37,16 +37,13 @@ export interface ProcessEntry {
 /** What a running turn is doing at this moment, latest step first. */
 export type LiveActivity =
   | { kind: 'connection' }
+  | { kind: 'model-retry'; progress: SessionModelRetry }
   | { kind: 'approval'; item: SessionItemView }
   | { kind: 'decision'; item: SessionItemView }
   | { kind: 'question'; item: SessionItemView }
-  /** A tool call whose arguments (often a whole file) are still being written. */
-  | { kind: 'draft'; itemId: string }
-  | { kind: 'call'; item: SessionItemView }
-  | { kind: 'reply'; itemId: string }
-  | { kind: 'continuing' }
+  | { kind: 'tool'; itemId: string }
   | { kind: 'starting' }
-  | { kind: 'thinking' };
+  | { kind: 'running' };
 /**
  * Everything the agent did in answer to one input: one author, one process,
  * one answer. Files and interactive surfaces follow the answer; settlement
@@ -68,9 +65,10 @@ export interface TurnEntry {
   surfaces: TimelineEntry[];
   /** Latest version of each file produced in the turn, then file notices. */
   files: TimelineEntry[];
+  projectFiles?: readonly SavedProjectFile[];
   notices: TimelineEntry[];
-  /** Public work already performed, in recorded order, before the final failure card. */
-  incomplete?: { kind: ReplyFailureKind; steps: TimelineEntry[] };
+  /** Public work already performed, in recorded order, with its settlement. */
+  incomplete?: { notice: SessionItemView; steps: TimelineEntry[] };
   running: boolean;
   /** The active checklist is also retained in its chronological step position. */
   plan?: TimelineEntry;
@@ -78,11 +76,15 @@ export interface TurnEntry {
   live?: LiveActivity;
   /** When the user asked, else the earliest recorded time of the turn, in epoch ms. */
   startedAt?: number;
+  /** The clock of a run that spans more than one visible exchange. */
+  runStartedAt?: number;
   /** The input this turn answers, when its runs recorded one. */
   inputSeq?: number;
   /** Last admitted input in this reply, including answered-question continuations. */
   throughInputSeq?: number;
   runIds?: string[];
+  /** Runs whose total usage is displayed here. */
+  usageRunIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
 
@@ -159,6 +161,20 @@ export function liveRootRunId(state: SessionViewState): string | undefined {
   return typeof id === 'string' ? id : (state.session?.mainRunId ?? undefined);
 }
 
+function recordRunStart(starts: Map<string, number>, runId: string, at: number) {
+  if (Number.isFinite(at)) starts.set(runId, Math.min(starts.get(runId) ?? at, at));
+}
+
+export function runInputStartTimes(inputs: SessionViewState['inputs']): Map<string, number> {
+  const starts = new Map<string, number>();
+  for (const input of inputs) {
+    const runId = record(input.claim)?.claimedByRun;
+    if ((input.kind === 'advance' || input.kind === 'queue') && typeof runId === 'string' && runId)
+      recordRunStart(starts, runId, Date.parse(input.createdAt));
+  }
+  return starts;
+}
+
 export function durationLabel(start: number, end: number): string | undefined {
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined;
   const seconds = Math.round((end - start) / 1000);
@@ -210,6 +226,7 @@ function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefi
     return !!(
       payload?.text ||
       payload?.summary ||
+      (payload?.interrupted === true && payload.reasoningSummary) ||
       payload?.pluginDelivery ||
       payload?.applicationDelivery
     );
@@ -252,14 +269,20 @@ export function assembleSessionConversation(
 export function presentationEntries(
   state: SessionViewState,
   snapshot = assembleSessionConversation(state),
-  failureKinds?: ReadonlyMap<string, ReplyFailureKind>,
+  retainedFailures?: ReadonlySet<string>,
   connectionRequests: readonly ConnectionInteractionView[] = [],
-  ordered?: readonly SessionItemView[]
+  ordered?: readonly SessionItemView[],
+  taskReports?: ReadonlyMap<string, 'delivered' | 'missing'>
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
+  const answeringInputOf = (node: ConversationNode) => {
+    const seq = record(node.item?.payload)?.answeringInputSeq;
+    return typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0 ? seq : undefined;
+  };
   const continuation = new Map<number, string>();
   const operationOfInput = new Map<number, { key: string; background: boolean }>();
+  const receiptsShownByAnswer = new Set<string>();
   for (const input of state.inputs) {
     const runId = record(input.claim)?.claimedByRun;
     if (typeof runId === 'string') inputOfRun.set(runId, input.inputSeq);
@@ -268,8 +291,30 @@ export function presentationEntries(
   }
   for (const node of snapshot.nodes) {
     const p = node.process;
+    // Historical answers retain their original feedback and permalink; the same
+    // dispatch also has a receipt that remains available in the trajectory.
+    if (
+      p.role === 'answer' &&
+      p.visibility !== 'trajectory' &&
+      p.runId &&
+      p.resultItemId &&
+      record(node.item?.payload)?.lastEventType === 'run.settled'
+    ) {
+      const receipt = snapshot.byId.get(p.resultItemId);
+      if (
+        receipt?.process.runId === p.runId &&
+        record(receipt.item?.payload)?.lastEventType === 'agent.message.committed'
+      )
+        receiptsShownByAnswer.add(receipt.key);
+    }
     // Older question records carry the visibility floor, not the input being answered.
-    if (p.runId && p.inputSeq && p.kind !== 'question') inputOfRun.set(p.runId, p.inputSeq);
+    if (p.runId && p.kind === 'plugin') {
+      // A lifecycle snapshot can predate adoption and carry the source visibility floor.
+      const seq = answeringInputOf(node) ?? p.inputSeq;
+      if (seq && !inputOfRun.has(p.runId)) inputOfRun.set(p.runId, seq);
+    } else if (p.runId && p.inputSeq && p.kind !== 'question') {
+      inputOfRun.set(p.runId, p.inputSeq);
+    }
     if (p.inputSeq && p.continuationRunId) continuation.set(p.inputSeq, p.continuationRunId);
     if (p.groupId && p.inputSeq)
       operationOfInput.set(p.inputSeq, { key: p.groupId, background: !!p.background });
@@ -285,13 +330,13 @@ export function presentationEntries(
     const p = node.process;
     if (p.groupId) return `operation:${p.groupId}`;
     const runInput = p.runId ? inputOfRun.get(p.runId) : undefined;
-    const answeringInput = record(node.item?.payload)?.answeringInputSeq;
+    const answeringInput = answeringInputOf(node);
     let seq =
-      p.kind === 'question' && p.runId
-        ? typeof answeringInput === 'number'
-          ? answeringInput
-          : runInput
-        : (p.inputSeq ?? runInput);
+      p.kind === 'plugin'
+        ? (answeringInput ?? runInput ?? p.inputSeq)
+        : p.kind === 'question' && p.runId
+          ? (answeringInput ?? runInput)
+          : (p.inputSeq ?? runInput);
     const seen = new Set<number>();
     while (seq !== undefined && !seen.has(seq)) {
       seen.add(seq);
@@ -329,6 +374,7 @@ export function presentationEntries(
   let exchangeInputSeq: number | undefined;
   let askedAt: number | undefined;
   for (const node of snapshot.nodes) {
+    if (receiptsShownByAnswer.has(node.key)) continue;
     if (node.process.role === 'input') {
       if (node.process.visibility !== 'trajectory') result.push(entryOf(node));
       exchange = node.key;
@@ -382,11 +428,42 @@ export function presentationEntries(
     )
   );
   const questions = new Set(openQuestions(state, ordered).map((item) => item.itemId));
-  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
-    const runIds = [
+  const retriesByRun = new Map<string, SessionModelRetry>();
+  if (state.connection === 'live') {
+    for (const preview of Object.values(state.previews)) {
+      if (!preview.modelRetry?.progress || !preview.runId) continue;
+      const anchor = preview.anchorItemId ? snapshot.byId.get(preview.anchorItemId) : undefined;
+      if (
+        anchor &&
+        anchor.process.status !== 'failed' &&
+        (anchor.process.status === 'unknown' || TERMINAL.includes(anchor.process.status))
+      )
+        continue;
+      retriesByRun.set(preview.runId, preview.modelRetry.progress);
+    }
+  }
+  const latestTurnOfRun = new Map<string, TurnEntry>();
+  const startOfRun = runInputStartTimes(state.inputs);
+  for (const { turn, nodes } of groups.values()) {
+    turn.runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
     ];
-    turn.runIds = runIds;
+    for (const runId of turn.runIds) latestTurnOfRun.set(runId, turn);
+    // A question continuation can include two runs in one exchange. Only the
+    // first run can inherit the time of the exchange's original message.
+    const firstRunId = turn.runIds[0];
+    if (firstRunId && turn.startedAt !== undefined)
+      recordRunStart(startOfRun, firstRunId, turn.startedAt);
+    for (const { process } of nodes)
+      if (process.runId && process.kind !== 'run' && process.startedAt)
+        recordRunStart(startOfRun, process.runId, Date.parse(process.startedAt));
+  }
+  for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
+    const runIds = turn.runIds ?? [];
+    // A steer can cut a visible exchange while the same run is still executing.
+    const ownsRun = (runId: string) => latestTurnOfRun.get(runId) === turn;
+    const ownsActivity = (node: ConversationNode) =>
+      !node.process.runId || ownsRun(node.process.runId);
     const sequences = runIds.flatMap((id) => (inputOfRun.has(id) ? [inputOfRun.get(id)!] : []));
     if (sequences.length) {
       turn.inputSeq = Math.min(...sequences);
@@ -407,9 +484,20 @@ export function presentationEntries(
     const runNodes = runIds.length ? runIds.flatMap((id) => snapshot.byRun.get(id) ?? []) : nodes;
     const controls = runNodes.filter((node) => node.process.kind === 'run');
     const latestControl = controls.at(-1);
+    const settledRuns = new Set(
+      controls.flatMap(({ process }) =>
+        process.runId && TERMINAL.includes(process.status) ? [process.runId] : []
+      )
+    );
+    const isActive = (node: ConversationNode) =>
+      ownsActivity(node) && !settledRuns.has(node.process.runId ?? '');
     // A question continuation shares the visible turn, but its predecessor's
     // result is historical prose, not the current run's final answer.
     const currentRunId = runIds.at(-1);
+    const retry =
+      currentRunId && ownsRun(currentRunId) && !settledRuns.has(currentRunId)
+        ? retriesByRun.get(currentRunId)
+        : undefined;
     const finalIds = new Set(
       controls.flatMap((node) =>
         node.process.runId === currentRunId && node.process.resultItemId
@@ -425,8 +513,15 @@ export function presentationEntries(
         nodes.findLast(
           (node) =>
             node.process.visibility !== 'trajectory' &&
-            node.process.role === 'answer' &&
-            (!currentRunId || node.process.runId === currentRunId)
+            (!currentRunId || node.process.runId === currentRunId) &&
+            (node.process.role === 'answer' ||
+              // A legacy settlement carries the answer until its referenced receipt is loaded.
+              (node.process.kind === 'run' &&
+                node.process.status === 'succeeded' &&
+                node.item?.kind === 'agent_message' &&
+                !!record(node.item.payload)?.text &&
+                !!node.process.resultItemId &&
+                !snapshot.byId.has(node.process.resultItemId)))
         ));
     if (answer) turn.answer = entryOf(answer);
     const steps: TimelineEntry[] = [];
@@ -434,12 +529,14 @@ export function presentationEntries(
       (node) => node.item?.kind === 'plan' && !record(node.item.payload)?.goalId
     );
     const plan = plans.at(-1);
+    const projectFiles = new Map<string, SavedProjectFile>();
     for (const node of nodes) {
       if (node === answer) continue;
       const entry = entryOf(node);
       const item = node.item;
       const p = node.process;
       if (p.kind === 'run') {
+        if (taskReports?.get(node.key) === 'delivered') continue;
         if (background && p.runId !== runIds.at(-1) && ['failed', 'cancelled'].includes(p.status)) {
           steps.push(entry);
           continue;
@@ -452,6 +549,12 @@ export function presentationEntries(
         continue;
       }
       if (p.visibility === 'trajectory') continue;
+      if (retry && p.kind === 'model' && p.runId === currentRunId) continue;
+      if (item?.kind === 'call') {
+        const file = savedProjectFile(item.payload);
+        if (file && file.version >= (projectFiles.get(file.path)?.version ?? 0))
+          projectFiles.set(file.path, file);
+      }
       if (
         item?.kind === 'call' &&
         p.parentItemId &&
@@ -473,17 +576,27 @@ export function presentationEntries(
       }
       steps.push(entry);
     }
+    if (projectFiles.size) turn.projectFiles = [...projectFiles.values()];
     turn.files.sort(
       (a, b) =>
         Number(a.kind === 'item' && a.item.kind === 'resource_notice') -
         Number(b.kind === 'item' && b.item.kind === 'resource_notice')
     );
-    const pendingQuestion = nodes.findLast(
+    // A blocker can still belong to this run even when its action is shown
+    // above the steer. Keep its status with the active exchange.
+    const blockerNodes = runIds.length
+      ? [...runNodes, ...nodes.filter((node) => !node.process.runId)]
+      : nodes;
+    const pendingQuestion = blockerNodes.findLast(
       (node) =>
-        node.item && questions.has(node.key) && record(node.item.payload)?.blocking === 'run'
+        ownsActivity(node) &&
+        node.item &&
+        questions.has(node.key) &&
+        record(node.item.payload)?.blocking === 'run'
     );
-    const waiting = nodes.findLast(
-      (node) => node.process.status === 'waiting' && node.process.kind !== 'question'
+    const waiting = blockerNodes.findLast(
+      (node) =>
+        isActive(node) && node.process.status === 'waiting' && node.process.kind !== 'question'
     );
     const operationSettled =
       runIds.length === 0 && nodes.every((node) => TERMINAL.includes(node.process.status));
@@ -495,18 +608,12 @@ export function presentationEntries(
           : 'succeeded'
       : undefined;
     const settled =
-      runIds.length > 0
-        ? runIds.every((id) =>
-            (snapshot.byRun.get(id) ?? []).some(
-              (node) => node.process.kind === 'run' && TERMINAL.includes(node.process.status)
-            )
-          )
-        : operationSettled;
+      runIds.length > 0 ? runIds.every((id) => settledRuns.has(id)) : operationSettled;
     // An answered blocking question can settle its first run before the next
     // run publishes a step. Keep that same reply active across the hand-off.
     const resuming = nodes
       .flatMap((node) => {
-        if (node.item?.kind !== 'question') return [];
+        if (node.item?.kind !== 'question' || !ownsActivity(node)) return [];
         const pending = pendingAnswers.get(String(record(node.item.payload)?.questionId));
         return pending &&
           pending.questionContinuation?.runId === node.process.runId &&
@@ -517,6 +624,7 @@ export function presentationEntries(
       .at(-1);
     const liveNodes = nodes.filter(
       (node) =>
+        isActive(node) &&
         node.process.observation !== 'unavailable' &&
         (node.process.status === 'running' || node.transient)
     );
@@ -524,23 +632,26 @@ export function presentationEntries(
       !!pendingQuestion ||
       !!resuming ||
       (!settled &&
-        (!!waiting || liveNodes.length > 0 || (!!liveRunId && runIds.includes(liveRunId))));
+        (!!retry ||
+          !!waiting ||
+          liveNodes.length > 0 ||
+          (!!liveRunId && ownsRun(liveRunId) && !settledRuns.has(liveRunId))));
     const failureNotice =
       !turn.running &&
-      failureKinds?.size &&
+      retainedFailures?.size &&
       [...turn.notices, ...(turn.answer ? [turn.answer] : [])].findLast(
         (entry) =>
           entry.kind === 'item' &&
-          failureKinds.has(entry.item.itemId) &&
+          retainedFailures.has(entry.item.itemId) &&
           record(entry.item.payload)?.runId === currentRunId
       );
     if (failureNotice && failureNotice.kind === 'item') {
       // Files and result surfaces already have their own seats. Read call nodes
       // individually so a failed parent cannot hide its successful children.
       turn.incomplete = {
-        kind: failureKinds.get(failureNotice.item.itemId)!,
+        notice: failureNotice.item,
         steps: nodes.flatMap((node): TimelineEntry[] => {
-          if (!node.item || failureKinds.has(node.key)) return [];
+          if (!node.item || retainedFailures.has(node.key)) return [];
           if (
             node !== answer &&
             (node.process.role === 'result' ||
@@ -553,11 +664,16 @@ export function presentationEntries(
         })
       };
       turn.notices = turn.notices.filter(
-        (entry) => entry.kind !== 'item' || !failureKinds.has(entry.item.itemId)
+        (entry) => entry.kind !== 'item' || !retainedFailures.has(entry.item.itemId)
       );
     }
     if (turn.running) {
       const live = liveNodes.at(-1);
+      const activeTool =
+        live &&
+        (live.transient
+          ? state.previews[live.key]?.tool
+          : live.item?.kind === 'call' && live.process.kind !== 'model');
       const waitingConnection = connectionRequests.some(
         (request) =>
           request.runId === currentRunId &&
@@ -569,21 +685,17 @@ export function presentationEntries(
         : waitingConnection
           ? { kind: 'connection' }
           : resuming
-            ? { kind: 'continuing' }
+            ? { kind: 'running' }
             : waiting?.item
               ? {
                   kind: waiting.process.kind === 'decision' ? 'decision' : 'approval',
                   item: waiting.item
                 }
-              : live?.transient
-                ? state.previews[live.key]?.tool
-                  ? { kind: 'draft', itemId: live.key }
-                  : live.process.summary
-                    ? { kind: 'reply', itemId: live.key }
-                    : { kind: 'thinking' }
-                : live?.item?.kind === 'call' && live.process.kind !== 'model'
-                  ? { kind: 'call', item: live.item }
-                  : { kind: 'thinking' };
+              : retry
+                ? { kind: 'model-retry', progress: retry }
+                : activeTool
+                  ? { kind: 'tool', itemId: live.key }
+                  : { kind: 'running' };
     }
     const activeRunId =
       state.session?.mainRunId && runIds.includes(state.session.mainRunId)
@@ -624,6 +736,10 @@ export function presentationEntries(
     }
     if (resuming && Number.isFinite(Date.parse(resuming.createdAt)))
       turn.startedAt = Date.parse(resuming.createdAt);
+    if (turn.running && runIds.length === 1 && currentRunId && !resuming) {
+      const start = startOfRun.get(currentRunId);
+      if (start !== undefined) turn.runStartedAt = start;
+    }
     const elapsed = runIds.reduce((total, id) => {
       const records = snapshot.byRun.get(id) ?? [];
       const from = records.flatMap((node) =>
@@ -657,7 +773,10 @@ export function presentationEntries(
           !!pendingQuestion ||
           !!waiting ||
           steps.some((entry) => entry.kind === 'item' && entry.item.process?.status === 'failed'),
-        outcome: latestControl?.process.status ?? operationOutcome,
+        outcome:
+          latestControl && taskReports?.has(latestControl.key)
+            ? 'blocked'
+            : (latestControl?.process.status ?? operationOutcome),
         duration:
           settled && starts.length
             ? runIds.length > 1
@@ -672,5 +791,16 @@ export function presentationEntries(
         ...(background ? { currentRunId: runIds.at(-1) } : {})
       };
   }
-  return result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
+  const visible = result.filter((entry) => entry.kind !== 'turn' || hasVisibleTurnContent(entry));
+  const accountedRuns = new Set<string>();
+  for (const entry of visible.toReversed()) {
+    if (entry.kind !== 'turn') continue;
+    entry.usageRunIds =
+      entry.runIds?.filter((runId) => {
+        if (accountedRuns.has(runId)) return false;
+        accountedRuns.add(runId);
+        return true;
+      }) ?? [];
+  }
+  return visible;
 }

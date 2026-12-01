@@ -1,6 +1,6 @@
 import { assetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import type { AgentSpec } from '@keeco/plugins/agents';
+import type { AgentSpec, ReleaseChannel } from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -103,6 +103,33 @@ export async function readAgentGrants(pool: Pool, actor: Actor, self: boolean) {
     [actor.tenantId, self, actor.userId]
   );
   return rows.rows.map(({ grant, ...release }) => ({ grant, release: releaseView(release) }));
+}
+
+export async function readAgentPublicationStatuses(
+  pool: Pool,
+  tenantId: string,
+  agentIds: string[]
+) {
+  if (!agentIds.length) return new Map();
+  const { rows } = await pool.query<{
+    agentId: string;
+    releaseStatus: ReleaseChannel | 'revoked';
+    publishedAt: Date;
+  }>(
+    `SELECT DISTINCT ON (r.agent_id) r.agent_id AS "agentId",
+        CASE WHEN ${available} THEN r.channel ELSE 'revoked' END AS "releaseStatus",
+        r.created_at AS "publishedAt"
+      ${releaseJoin}
+      WHERE r.tenant_id=$1 AND r.agent_id=ANY($2::text[]) AND r.audience='store'
+      ORDER BY r.agent_id, ${available} DESC, r.created_at DESC, r.id DESC`,
+    [tenantId, agentIds]
+  );
+  return new Map(
+    rows.map(({ agentId, releaseStatus, publishedAt }) => [
+      agentId,
+      { releaseStatus, publishedAt: publishedAt.toISOString() }
+    ])
+  );
 }
 
 export function registerAgentReleaseGrantRoutes(app: FastifyInstance, pool: Pool, gate: Gate) {

@@ -4,9 +4,11 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
+import { InMemoryNotificationStore, NotificationService } from '@keeco/plugins/notifications';
+import { registerNotificationRoutes } from '../apps/api/src/notifications.js';
 
 /**
  * P15 batch 1 wiring: the notification REST surface behind the session guard
@@ -32,6 +34,40 @@ describe('notification wiring without a database', () => {
         .statusCode
     ).toBe(404);
   });
+});
+
+it('exposes a permanently unavailable browser push contract for old clients', async () => {
+  const app = Fastify();
+  cleanup.push(() => app.close());
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const hasAccountSession = (request: { headers: { [key: string]: unknown } }) =>
+    request.headers['x-test-account'] === actor.userId;
+  registerNotificationRoutes(app, {
+    service: new NotificationService(new InMemoryNotificationStore()),
+    resolveActor: (request) => (hasAccountSession(request) ? actor : null),
+    hasPushAccountSession: hasAccountSession
+  });
+  const headers = { 'x-test-account': actor.userId, origin: 'http://localhost' };
+  const url = '/api/self/v1/notifications/push';
+  expect((await app.inject(url)).statusCode).toBe(401);
+  const status = await app.inject({ url, headers });
+  expect(status.statusCode).toBe(200);
+  expect(status.headers['cache-control']).toBe('private, no-store');
+  expect(status.json()).toEqual({ available: false, publicKey: null, subscriptions: [] });
+
+  for (const action of ['subscribe', 'unsubscribe']) {
+    const post = { method: 'POST' as const, url: `${url}/${action}`, payload: {} };
+    expect(
+      (await app.inject({ ...post, headers: { ...headers, origin: 'https://other.test' } }))
+        .statusCode
+    ).toBe(403);
+    expect((await app.inject({ ...post, headers: { origin: headers.origin } })).statusCode).toBe(
+      401
+    );
+    const unavailable = await app.inject({ ...post, headers });
+    expect(unavailable.statusCode).toBe(503);
+    expect(unavailable.json()).toMatchObject({ error: { code: 'push_unavailable' } });
+  }
 });
 
 const databaseConfig = resolve(
@@ -93,6 +129,23 @@ describePg('notification wiring (PostgreSQL + session identity)', () => {
       (await server.inject({ method: 'POST', url: '/api/self/v1/notifications/read/update?id=x' }))
         .statusCode
     ).toBe(401);
+  });
+
+  it('reports browser push as unavailable on the account routes', async () => {
+    const { server, cookie } = await appWithNotifications();
+    const headers = { cookie: await cookie(), origin: 'http://localhost' };
+    const status = await server.inject({ url: '/api/self/v1/notifications/push', headers });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toEqual({ available: false, publicKey: null, subscriptions: [] });
+
+    const subscribe = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/notifications/push/subscribe',
+      headers,
+      payload: {}
+    });
+    expect(subscribe.statusCode).toBe(503);
+    expect(subscribe.json()).toMatchObject({ error: { code: 'push_unavailable' } });
   });
 
   it('shares account ownership between standard and legacy URLs with minimal read receipts', async () => {

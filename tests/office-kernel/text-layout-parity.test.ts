@@ -108,3 +108,38 @@ test('retains leading spaces and explicit empty visual lines with scalar inserti
   ]);
   expect(lines.map((line) => line.startScalar)).toEqual([0, 4, 5, 7]);
 });
+
+test('renders native soft breaks more tightly than paragraph breaks', () => {
+  const soft = layoutText(
+    [
+      {
+        align: 'left',
+        level: 0,
+        softBreakOffsets: [3],
+        runs: [{ text: '第一行\n第二行', fontSizePt: 18 }]
+      }
+    ],
+    0,
+    0,
+    400,
+    400,
+    't',
+    1
+  ).lines;
+  const paragraphs = layoutText(
+    [
+      { align: 'left', level: 0, runs: [{ text: '第一行', fontSizePt: 18 }] },
+      { align: 'left', level: 0, runs: [{ text: '第二行', fontSizePt: 18 }] }
+    ],
+    0,
+    0,
+    400,
+    400,
+    't',
+    1
+  ).lines;
+  const softGap = soft[1]!.baselineY - soft[0]!.baselineY;
+  const paragraphGap = paragraphs[1]!.baselineY - paragraphs[0]!.baselineY;
+  expect(softGap).toBeLessThan(paragraphGap);
+  expect(softGap / paragraphGap).toBeCloseTo(0.75);
+});

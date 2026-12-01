@@ -1,10 +1,10 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { GoalCalendarDecision } from './GoalCalendarDecision';
 import { GoalCalendarBindings } from './GoalCalendarBindings';
 import { sessionGoalCalendarWatchSchema, type SessionGoalCalendarWatch } from '@keeco/contracts';
 import { useRemoteSession, useSessionApi } from './SessionAccess';
-import { CompanionGoalCloud } from '../settings/CompanionGoalCloud';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -23,9 +23,6 @@ interface GoalPaneProps {
   role: string | null;
   revision: number;
   paused: boolean;
-  companion?: boolean;
-  /** The session only runs goals that carry an explicit budget, such as a companion session. */
-  budgeted?: boolean;
   heading?: boolean;
 }
 
@@ -75,8 +72,6 @@ function GoalPaneContent({
   revision,
   paused,
   userId,
-  companion,
-  budgeted = false,
   heading = true
 }: GoalPaneProps & { userId: string | undefined }) {
   const { controlSessionGoal, createSessionDraft, createSessionGoal, listSessionGoals } =
@@ -84,7 +79,6 @@ function GoalPaneContent({
 
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const fixedBudget = companion === true || budgeted;
   const [goals, setGoals] = useState<SessionGoalView[]>([]);
   const remote = useRemoteSession();
   const [watchAvailable, setWatchAvailable] = useState(false);
@@ -208,19 +202,15 @@ function GoalPaneContent({
 
   const create = async () => {
     const watching = bindings !== null;
-    const withBudget = fixedBudget || watching;
     if (lock.current || !canWrite || paused || (!watching && !objective.trim())) return;
     const watch = sessionGoalCalendarWatchSchema.safeParse(bindings);
-    if (
-      watching &&
-      (!watch.success || !watchAvailable || remote || fixedBudget || role !== 'owner')
-    ) {
+    if (watching && (!watch.success || !watchAvailable || remote || role !== 'owner')) {
       setError('请选择两项不同的会议待办及本机日程。');
       return;
     }
     if (
       !pending.current &&
-      withBudget &&
+      watching &&
       ((!watching && !validLimit(maxWakes, 1000)) ||
         !validLimit(validMinutes, 43200) ||
         !validLimit(intervalMinutes, 1440) ||
@@ -241,7 +231,7 @@ function GoalPaneContent({
         objective: watching ? '跟进会议待办的日程冲突' : objective.trim(),
         ...(watch.success ? { calendarWatch: watch.data } : {}),
         nextWake: new Date().toISOString(),
-        ...(withBudget
+        ...(watching
           ? {
               quota: {
                 maxWakes: watching ? 1 : maxWakes,
@@ -294,14 +284,6 @@ function GoalPaneContent({
       if (active.current === storageKey) setBusy(false);
     }
   };
-  useEffect(() => {
-    if (!companion) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !lock.current)
-        void reload().catch(() => setError('无法刷新目标状态。'));
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [companion, reload]);
 
   const control = async (
     goal: SessionGoalView,
@@ -325,14 +307,11 @@ function GoalPaneContent({
     }
   };
 
-  const naturalForm = !fixedBudget && bindings === null;
+  const naturalForm = bindings === null;
   return (
-    <section
-      className="sess-goal-pane"
-      aria-label={interfaceCopy(fixedBudget ? '目标续行' : '目标')}
-    >
+    <section className="sess-goal-pane" aria-label={interfaceCopy('目标')}>
       <header className="sess-goal-heading">
-        <div>{heading && <h2>{interfaceCopy(fixedBudget ? '持续目标' : '目标')}</h2>}</div>
+        <div>{heading && <h2>{interfaceCopy('目标')}</h2>}</div>
         <ControlButton
           htmlType="button"
           disabled={busy || loading}
@@ -341,18 +320,10 @@ function GoalPaneContent({
           {interfaceCopy('刷新状态')}
         </ControlButton>
       </header>
-      {loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取目标…')}
-        </StatusNotice>
-      ) : null}
+      {loading ? <ContentState busy title={interfaceCopy('正在读取目标…')} /> : null}
       {!loading && !goals.length && !error ? (
         <StatusNotice as="p" tone="neutral" className="sess-goal-empty">
-          {interfaceCopy(
-            fixedBudget
-              ? '还没有持续目标。写下结果要求，再设置续行预算。'
-              : '还没有目标。在输入框发送“/goal 要达成的结果”，或在下方写下目标。'
-          )}
+          {interfaceCopy('还没有目标。在输入框发送“/goal 要达成的结果”，或在下方写下目标。')}
         </StatusNotice>
       ) : null}
       {goals.map((goal) => (
@@ -415,9 +386,6 @@ function GoalPaneContent({
             </StatusNotice>
           )}
           {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
-          {companion && canWrite && (
-            <CompanionGoalCloud goal={goal} sessionId={sessionId} onMoved={() => reload()} />
-          )}
           {goal.quota ? (
             <dl className="sess-goal-limits">
               <div>
@@ -532,14 +500,10 @@ function GoalPaneContent({
           <h2>{interfaceCopy('新目标')}</h2>
           {paused ? (
             <StatusNotice as="p" tone="info" role="status">
-              {interfaceCopy(
-                companion
-                  ? '保存并启用持续推进后可开启目标。'
-                  : '会话已暂停，继续会话后可开启目标。'
-              )}
+              {interfaceCopy('会话已暂停，继续会话后可开启目标。')}
             </StatusNotice>
           ) : null}
-          {watchAvailable && !remote && !fixedBudget && role === 'owner' && (
+          {watchAvailable && !remote && role === 'owner' && (
             <ChoiceInput
               type="checkbox"
               checked={bindings !== null}
@@ -633,12 +597,11 @@ function GoalPaneContent({
             {interfaceCopy(
               bindings !== null
                 ? '宿主运行时按间隔核对。出现冲突时由你选择，最多可委托一次改期，执行前须审批。'
-                : naturalForm
-                  ? '目标会持续推进，直到结果达成并验证。需要你回答或缺少条件时会暂停，处理后自动继续；可随时暂停或停止。'
-                  : '时长包含暂停，到期后不再发起续行；已开始的任务仍可结束。Token 上限用于 KeeCo 管理的模型调用，不包含外部智能体的自有调用。'
+                : '目标会持续推进，直到结果达成并验证。需要你回答或缺少条件时会暂停，处理后自动继续；可随时暂停或停止。'
             )}
           </p>
           <ControlButton
+            type="primary"
             htmlType="submit"
             disabled={
               busy || paused || (bindings === null ? !objective.trim() : bindings.length !== 2)

@@ -9,7 +9,7 @@ import {
 } from '@keeco/document/portable';
 
 /**
- * Human review scopes (P14-5b), ported from runtime/review_scope.go. A scope
+ * Human review scopes, ported from runtime/review_scope.go. A scope
  * is supplied by the trusted host from its sealed user request — never from a
  * model's tool arguments — and can only narrow normal actor access.
  */
@@ -123,6 +123,7 @@ const PPTX_ELEMENT_COMMANDS = new Set([
   'setTextBody',
   'replaceText',
   'replaceTextRange',
+  'setSoftBreak',
   'setTextRangeStyle',
   'setElementStyle',
   'setParagraphProps',
@@ -375,7 +376,9 @@ export function scopeAuthorizeCommand(
     )
       return Boolean(command.cell && xlsxScopeContainsCell(scope, command.sheetId, command.cell));
     if (
-      !['setRangeValues', 'setRangeStyle', 'setTable', 'insertChart'].includes(command.type) ||
+      !['setRangeValues', 'reorderRangeRows', 'setRangeStyle', 'setTable', 'insertChart'].includes(
+        command.type
+      ) ||
       !command.range
     )
       return false;

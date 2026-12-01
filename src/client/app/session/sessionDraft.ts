@@ -13,7 +13,6 @@
 
 import {
   sessionDocumentReferenceSchema,
-  sessionPresetIdSchema,
   sessionPluginSelectionSchema,
   sessionPluginSelectionKey,
   type SessionPluginSelection,
@@ -217,8 +216,7 @@ export function saveSessionDraftAgent(
   }
 }
 
-export type SessionDraftScope =
-  'new' | `session:${string}` | `project:${string}` | `companion:${string}`;
+export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}`;
 
 export function loadMaterialDraft(
   userId: string | undefined,
@@ -517,7 +515,6 @@ export interface SessionCapabilityDraft {
   knowledgeBaseIds: string[];
   plugins: SessionPluginSelection[];
   executionOptions: {
-    preset?: import('@keeco/contracts').SessionPresetId;
     taskMode?: 'ask' | 'plan' | 'execute';
     approvalMode?: 'always_ask' | 'on_demand' | 'on_risk' | 'full_access';
     thinkingEffort?: 'low' | 'standard' | 'high';
@@ -593,8 +590,6 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
   const options = record['executionOptions'];
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;
   const optionRecord = options as Record<string, unknown>;
-  const preset = sessionPresetIdSchema.optional().safeParse(optionRecord['preset']);
-  if (!preset.success) return null;
   if (
     optionRecord['taskMode'] !== undefined &&
     !['ask', 'plan', 'execute'].includes(String(optionRecord['taskMode']))
@@ -661,7 +656,6 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
       ? { goal: true as const }
       : {}),
     executionOptions: {
-      ...(preset.data ? { preset: preset.data } : {}),
       ...(optionRecord['taskMode'] !== undefined
         ? {
             taskMode: optionRecord[

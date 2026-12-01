@@ -2,7 +2,7 @@ export const importSources = ['dsh', 'skill', 'mcp', 'agent-plugins'] as const;
 export type ImportSource = (typeof importSources)[number];
 
 /**
- * Raw ecosystem bundle model (P11 batch 1): the unmodified bytes of one
+ * Raw ecosystem bundle model: the unmodified bytes of one
  * external ecosystem artifact — DSH release document, SKILL.md bundle from an
  * open market, or an MCP server descriptor — plus its market coordinates.
  * Parsers are STATIC: they decode and classify bytes, never execute, fetch,

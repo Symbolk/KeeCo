@@ -1,5 +1,5 @@
 /**
- * Live-lane session state (WP06, design §12.1) — the transport-neutral core
+ * Live-lane session state — the transport-neutral core
  * behind the WSS route.
  *
  * One ViewLaneSession serves ONE client connection for ONE account. It parses
@@ -63,9 +63,15 @@ export interface ViewLaneDeps {
 interface WatchState {
   readonly resourceId: string;
   readonly credit: SubscriberCredit;
+  readonly frames: boolean;
   /** Last use-boundary re-check start; 0 = verify on the first frame. */
   lastVerifiedAt: number;
   verifyInFlight: boolean;
+}
+
+export interface FrameViewerChange {
+  readonly resourceId: string;
+  readonly viewers: number;
 }
 
 /**
@@ -78,6 +84,34 @@ interface WatchState {
 export class FrameHub {
   private readonly rings = new Map<string, FrameRing>();
   private readonly listeners = new Map<string, Set<ViewLaneSession>>();
+  private readonly viewerListeners = new Set<(event: FrameViewerChange) => void>();
+
+  viewerCount(resourceId: string): number {
+    return [...(this.listeners.get(resourceId) ?? [])].filter((session) =>
+      session.wantsFrames(resourceId)
+    ).length;
+  }
+
+  demandChanged(resourceId: string): void {
+    this.emitViewerChange(resourceId, this.viewerCount(resourceId));
+  }
+
+  onViewerChange(listener: (event: FrameViewerChange) => void): () => void {
+    this.viewerListeners.add(listener);
+    return () => {
+      this.viewerListeners.delete(listener);
+    };
+  }
+
+  private emitViewerChange(resourceId: string, viewers: number): void {
+    for (const listener of [...this.viewerListeners]) {
+      try {
+        listener({ resourceId, viewers });
+      } catch {
+        /* isolate viewer-listener errors from lane registration */
+      }
+    }
+  }
 
   /** Ingest one frame from the source; notifies admitted viewers. */
   ingest(resourceId: string, frame: Omit<ScreenFrame, 'frameId'>, pixels?: Uint8Array): number {
@@ -110,14 +144,18 @@ export class FrameHub {
       set = new Set();
       this.listeners.set(resourceId, set);
     }
+    const before = set.size;
     set.add(session);
+    if (set.size !== before) this.emitViewerChange(resourceId, this.viewerCount(resourceId));
   }
 
   unregister(session: ViewLaneSession, resourceId: string): void {
     const set = this.listeners.get(resourceId);
     if (!set) return;
-    set.delete(session);
-    if (set.size === 0) this.listeners.delete(resourceId);
+    const removed = set.delete(session);
+    const remaining = set.size;
+    if (remaining === 0) this.listeners.delete(resourceId);
+    if (removed) this.emitViewerChange(resourceId, this.viewerCount(resourceId));
   }
 }
 
@@ -156,6 +194,7 @@ export class ViewLaneSession {
     const state = this.watches.get(resourceId);
     if (!state) return;
     this.scheduleVerify(resourceId, state);
+    if (!state.frames) return;
     const ring = this.deps.hub.ring(resourceId);
     const frame = ring?.latest() ?? null;
     if (!frame) return;
@@ -181,12 +220,17 @@ export class ViewLaneSession {
     for (const resourceId of [...this.watches.keys()]) this.dropWatch(resourceId);
   }
 
+  wantsFrames(resourceId: string): boolean {
+    return this.watches.get(resourceId)?.frames ?? true;
+  }
+
   watching(): readonly string[] {
     return [...this.watches.keys()];
   }
 
   private async watch(message: WatchRequestMessage): Promise<void> {
     const currentFence = await this.deps.fenceOf(message.resourceId);
+    if (this.disposed) return;
     const admitted = this.deps.gateway.admit({
       ticketRef: message.ticketRef,
       subjectId: this.deps.subjectId,
@@ -205,26 +249,29 @@ export class ViewLaneSession {
       this.deps.sink.send(result);
       return;
     }
-    // Re-watch on the same resource replaces the previous watch state (fresh
-    // subscriber, fresh credit) — the gateway already ruled on the ticket.
-    this.dropWatch(message.resourceId);
+    // Re-watch on the same resource resets watch state and credit in place so
+    // an unchanged viewer stays registered on FrameHub without a 1->0->1 flicker.
+    const previous = this.watches.get(message.resourceId);
+    const alreadyWatching = !!previous;
     const state: WatchState = {
       resourceId: message.resourceId,
       credit: new SubscriberCredit(),
+      frames: message.frames !== false,
       lastVerifiedAt: 0,
       verifyInFlight: false
     };
     this.watches.set(message.resourceId, state);
-    this.deps.hub.register(this, message.resourceId);
+    if (!alreadyWatching) this.deps.hub.register(this, message.resourceId);
+    else if (previous?.frames !== state.frames) this.deps.hub.demandChanged(message.resourceId);
     this.deps.sink.send({
       wireVersion: VIEW_WIRE_VERSION,
       lane: 'watch_result',
       resourceId: message.resourceId,
       admitted: true
     });
-    // Resume (A27): newest frame plus a missed marker, never a replay backlog.
+    // Resume: newest frame plus a missed marker, never a replay backlog.
     const snapshot = this.deps.hub.ring(message.resourceId)?.resume(message.cursor ?? null);
-    if (snapshot) {
+    if (snapshot && state.frames) {
       state.credit.offer(snapshot.frame.frameId);
       this.sendFrame(message.resourceId, snapshot.frame, Math.min(snapshot.missed, MISSED_CAP));
     }
@@ -238,7 +285,7 @@ export class ViewLaneSession {
     // ack() the credit is full again and the lag is invisible.
     const wasLagging = state.credit.lagging();
     state.credit.ack(message.upToFrameId);
-    if (!wasLagging) return;
+    if (!wasLagging || !state.frames) return;
     // Freed from lag: skip straight to the newest frame, marking the gap.
     const frame = this.deps.hub.ring(message.resourceId)?.latest();
     if (!frame) return;

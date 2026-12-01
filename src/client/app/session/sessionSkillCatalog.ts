@@ -25,7 +25,6 @@ export type InstalledSessionSkill = {
   selections?: SessionSkillSelection[];
   /** Every still-usable receipt, including versions older than the catalog head. */
   availableRevisionIds?: string[];
-  versionLabels?: string[];
   /** False for a skill a person cannot name in a message on its own, such as one inside a plugin. */
   userInvocable: boolean;
 };
@@ -62,7 +61,6 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
     if (!pin || !preferred) continue;
     const display = assetDisplayView(entry, language);
     skills.push({
-      versionLabels: entry.versions.map((v) => v.label),
       id: pin.skillId,
       ...(entry.icon ? { icon: entry.icon } : {}),
       name: display.name,
@@ -91,7 +89,7 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
   return {
     skills,
     unavailable:
-      catalog.unavailable.length > 1 || missing === 'imported'
+      catalog.unavailable.length > 1 || missing === 'imported' || missing === 'builtin'
         ? ('partial' as const)
         : (missing ?? null)
   };

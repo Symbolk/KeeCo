@@ -1,5 +1,5 @@
 /**
- * INDEPENDENT A2A peer — official @a2a-js/sdk server sample (P25b round 3).
+ * INDEPENDENT A2A peer — official @a2a-js/sdk server sample.
  *
  * This file deliberately imports NOTHING from KeeCo: only the official
  * SDK and node builtins. It is the "independent对端" of the interop

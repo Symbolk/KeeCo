@@ -7,7 +7,8 @@ import {
   InMemorySessionStore,
   SessionEventReader,
   SessionItemProjection,
-  SessionPreviewHub
+  SessionPreviewHub,
+  pluginLifecycleEvent
 } from '@keeco/session';
 import {
   registerSessionEventRoutes,
@@ -65,6 +66,260 @@ async function fixture(overrides: Partial<SessionEventRouteOptions> = {}, empty 
 }
 
 describe('Session event route read boundaries', () => {
+  it('serves context statistics from authorized projected receipts, including explicit zero cache hits', async () => {
+    const { app, store, scope } = await fixture({}, true);
+    try {
+      await store.appendEvents(
+        scope,
+        'stream-session',
+        ['members', 'owner'].map((audience, i) => ({
+          eventId: `usage:${i}`,
+          type: 'call.updated',
+          itemId: `call:${i}`,
+          audience: audience as 'members' | 'owner',
+          source: { kind: 'run' as const, id: 'r', eventId: `usage:${i}` },
+          actor: { type: 'service' as const, id: 'run-projection' },
+          occurredAt: new Date(),
+          payload: {
+            runId: 'r',
+            callId: String(i),
+            kind: 'model',
+            status: 'succeeded',
+            detail: JSON.stringify({ usage: { promptTokens: 100, cacheReadTokens: i ? 100 : 0 } })
+          }
+        }))
+      );
+      const response = await app.inject('/api/v1/sessions/stream-session/context-statistics');
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.json().cache).toMatchObject({
+        eligibleCalls: 1,
+        reportedCalls: 1,
+        hitRate: 0
+      });
+      expect((await app.inject('/api/v1/sessions/missing/context-statistics')).statusCode).toBe(
+        404
+      );
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('extends a timeline page to a visible question and serves earlier pages from the folded prefix', async () => {
+    const reconcileMessages = vi.fn(async () => {});
+    const refreshActivity = vi.fn(async () => {});
+    const { app, store, scope } = await fixture({ reconcileMessages, refreshActivity }, true);
+    const sessionId = 'stream-session';
+    const row = (
+      itemId: string,
+      type: string,
+      payload: unknown,
+      audience = 'members' as const
+    ) => ({
+      eventId: itemId,
+      type,
+      itemId,
+      payload,
+      audience,
+      actor: { type: 'human' as const, id: 'owner' },
+      source: { kind: 'session' as const, id: sessionId, eventId: itemId },
+      occurredAt: new Date()
+    });
+    const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=2&roundBoundary=1`;
+    try {
+      await store.appendEvents(scope, sessionId, [
+        row('input:old', 'history.user_message', { inputSeq: 1 }),
+        row('reply:old', 'history.agent_message', { inputSeq: 1 }),
+        row('open-question', 'question.asked', { inputSeq: 1 }),
+        row('input:latest', 'history.user_message', { inputSeq: 2 }),
+        ...Array.from({ length: 65 }, (_, i) => row(`step:${i}`, 'call.updated', { inputSeq: 2 })),
+        { ...row('input:private', 'history.user_message', { inputSeq: 2 }), audience: 'owner' },
+        row('reply:latest', 'history.agent_message', { inputSeq: 2 })
+      ]);
+      const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
+      expect(first.statusCode).toBe(200);
+      const initial = first.json();
+      expect(initial.items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'open-question',
+        'input:latest',
+        ...Array.from({ length: 65 }, (_, i) => `step:${i}`),
+        'reply:latest'
+      ]);
+      expect(initial.hasMore).toBe(true);
+      expect(reconcileMessages).toHaveBeenCalledOnce();
+      expect(refreshActivity).toHaveBeenCalledOnce();
+
+      await store.appendEvents(scope, sessionId, [
+        row('new-approval', 'call.updated', {
+          inputSeq: 3,
+          approval: { status: 'pending' }
+        })
+      ]);
+      const older = await app.inject(`${url}&history=1&before=${initial.before}`);
+      expect(older.statusCode).toBe(200);
+      expect(older.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'input:old',
+        'reply:old',
+        'open-question'
+      ]);
+      expect(reconcileMessages).toHaveBeenCalledOnce();
+      expect(refreshActivity).toHaveBeenCalledOnce();
+
+      const live = await app.inject(`/api/v1/sessions/${sessionId}/items?after=${initial.through}`);
+      expect(live.json().items).toMatchObject([
+        { itemId: 'new-approval', payload: { approval: { status: 'pending' } } }
+      ]);
+      expect(refreshActivity).toHaveBeenCalledTimes(2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('returns a round with many folded steps whole within the scan ceiling', async () => {
+    const { app, store, scope } = await fixture();
+    const sessionId = 'stream-session';
+    const now = new Date();
+    const row = (itemId: string, type: string, payload: Record<string, unknown>) => ({
+      eventId: itemId,
+      type,
+      actor: { type: 'human' as const, id: 'owner' },
+      source: { kind: 'session' as const, id: sessionId, eventId: itemId },
+      itemId,
+      payload,
+      occurredAt: now
+    });
+    try {
+      // A single round with 210 folded tool steps — past the old 200 cap but under
+      // the current ceiling. The whole round (question + steps + reply) returns
+      // in one read so the first screen never halves a long round.
+      await store.appendEvents(scope, sessionId, [
+        row('input:latest', 'history.user_message', { inputSeq: 2 }),
+        ...Array.from({ length: 210 }, (_, i) => row(`step:${i}`, 'call.updated', { inputSeq: 2 })),
+        row('reply:latest', 'history.agent_message', { inputSeq: 2 })
+      ]);
+      const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=2&roundBoundary=1`;
+      const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
+      expect(first.statusCode).toBe(200);
+      const initial = first.json();
+      expect(initial.items).toHaveLength(212);
+      expect(initial.truncated).toBe(false);
+      const ids = initial.items.map((item: { itemId: string }) => item.itemId);
+      expect(new Set(ids).size).toBe(ids.length);
+      // The earliest item is the round's question, not a truncated mid-round.
+      expect(ids[0]).toBe('input:latest');
+      expect(ids).toContain('reply:latest');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('flags a round that exceeds the scan ceiling as truncated instead of silently halving it', async () => {
+    const { app, store, scope } = await fixture();
+    const sessionId = 'stream-session';
+    const now = new Date();
+    const row = (itemId: string, type: string, payload: Record<string, unknown>) => ({
+      eventId: itemId,
+      type,
+      actor: { type: 'human' as const, id: 'owner' },
+      source: { kind: 'session' as const, id: sessionId, eventId: itemId },
+      itemId,
+      payload,
+      occurredAt: now
+    });
+    try {
+      // One round of 1005 steps exceeds the 1000 ceiling. The page stops at the
+      // ceiling and reports `truncated` so the caller knows a round was split.
+      await store.appendEvents(scope, sessionId, [
+        row('input:latest', 'history.user_message', { inputSeq: 2 }),
+        ...Array.from({ length: 1005 }, (_, i) =>
+          row(`step:${i}`, 'call.updated', { inputSeq: 2 })
+        ),
+        row('reply:latest', 'history.agent_message', { inputSeq: 2 })
+      ]);
+      const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=2&roundBoundary=1`;
+      const first = await app.inject(`${url}&before=${Number.MAX_SAFE_INTEGER}`);
+      expect(first.statusCode).toBe(200);
+      const initial = first.json();
+      expect(initial.items).toHaveLength(1000);
+      expect(initial.hasMore).toBe(true);
+      expect(initial.truncated).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('includes visible mounted plugins past a batch of private mounts until they are released', async () => {
+    const { app, store, scope } = await fixture({}, true);
+    const sessionId = 'stream-session';
+    const now = new Date();
+    const checkpoint = {
+      revision: 1,
+      state: 'mounted' as const,
+      at: now.toISOString(),
+      pluginId: 'fixture',
+      installationId: 'installed-fixture',
+      controlVersion: 1,
+      dependencies: [],
+      effects: { provided: [], capabilities: 1 }
+    };
+    const mounted = pluginLifecycleEvent('run', checkpoint, '载入插件 Fixture', 1);
+    const privateMounts = Array.from({ length: 64 }, (_, index) => ({
+      ...pluginLifecycleEvent(
+        'run',
+        { ...checkpoint, installationId: `private-${index}` },
+        '载入插件 Private',
+        1
+      ),
+      audience: 'owner' as const
+    }));
+    try {
+      await store.appendEvents(scope, sessionId, [
+        mounted,
+        ...privateMounts,
+        {
+          eventId: 'recent',
+          type: 'input.accepted',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: sessionId, eventId: 'recent' },
+          itemId: 'input:recent',
+          payload: { inputSeq: 2, text: 'A recent message' },
+          occurredAt: now
+        }
+      ]);
+      const url = `/api/v1/sessions/${sessionId}/items?conversation=1&limit=1&before=${Number.MAX_SAFE_INTEGER}`;
+      const initial = await app.inject({ url });
+      expect(initial.statusCode).toBe(200);
+      expect(initial.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        mounted.itemId,
+        'input:recent'
+      ]);
+      await store.appendEvents(scope, sessionId, [
+        pluginLifecycleEvent(
+          'run',
+          { ...checkpoint, revision: 2, state: 'released' },
+          '载入插件 Fixture',
+          1
+        ),
+        {
+          eventId: 'next',
+          type: 'input.accepted',
+          actor: { type: 'human', id: 'owner' },
+          source: { kind: 'session', id: sessionId, eventId: 'next' },
+          itemId: 'input:next',
+          payload: { inputSeq: 3 },
+          occurredAt: now
+        }
+      ]);
+      const released = await app.inject({ url });
+      expect(released.statusCode).toBe(200);
+      expect(released.json().items.map((item: { itemId: string }) => item.itemId)).toEqual([
+        'input:next'
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('starts an empty JSON and SSE tail before event zero and delivers the first rename', async () => {
     const { app, store, scope } = await fixture({ heartbeatMs: 20 }, true);
     const abort = new AbortController();
@@ -111,6 +366,54 @@ describe('Session event route read boundaries', () => {
     } finally {
       abort.abort();
       await reading;
+      await app.close();
+    }
+  });
+
+  it('restores only the latest authorized retry status when opening a live poll', async () => {
+    const visible = sessionRunPreviewVisibility(
+      async (_scope, _sessionId, runId) => runId === 'r1'
+    );
+    const { app, hub } = await fixture({ previewVisible: visible });
+    const retry = (runId: string, chunkIndex: number, attempt: number | null) => ({
+      sessionId: 'stream-session',
+      runId,
+      itemId: `model-retry:${runId}:a1`,
+      anchorItemId: `native-call:${runId}:model`,
+      attemptId: 'a1',
+      streamEpoch: 'a1',
+      chunkIndex,
+      delta: '',
+      modelRetry:
+        attempt === null ? null : { attempt, maxRetries: 10, reason: 'provider_timeout' as const }
+    });
+    const open = () => app.inject('/api/v1/sessions/stream-session/events?from=head&previewSeq=0');
+
+    try {
+      const unsubscribe = hub.subscribe('stream-session', () => {});
+      hub.publish(retry('r1', 0, 1));
+      hub.publish(retry('r1', 1, 2));
+      hub.publish(retry('r2', 0, 1));
+      hub.publish({
+        ...retry('r1', 2, 3),
+        modelRetry: undefined,
+        itemId: 'message:r1:model',
+        delta: 'text'
+      });
+      unsubscribe();
+
+      const resumed: unknown[] = [];
+      const close = hub.subscribe('stream-session', (frame) => resumed.push(frame));
+      expect(resumed).toEqual([retry('r1', 1, 2), retry('r2', 0, 1)]);
+      close();
+
+      expect((await open()).json().previews).toEqual([
+        { seq: expect.any(Number), frame: retry('r1', 1, 2) }
+      ]);
+      hub.publish(retry('r1', 2, null));
+      hub.publish(retry('r1', 0, 1));
+      expect((await open()).json().previews).toEqual([]);
+    } finally {
       await app.close();
     }
   });

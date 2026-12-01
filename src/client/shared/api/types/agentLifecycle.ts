@@ -20,7 +20,7 @@ export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'
   /** Bound independent Workflow id; omitted means unbound. */
   boundWorkflowId?: string;
   /**
-   * Server-side avatar identity (T1): a bundled static asset path or
+   * Server-side avatar identity: a bundled static asset path or
    * `attachment:<id>` on the agent attachment plane. Omitted means the
    * platform default; never a data URL.
    */
@@ -40,7 +40,8 @@ export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'
   /** Runtime package / platform environment readiness for the catalog table. */
   environmentStatus?: 'platform' | 'not_configured' | 'ready' | 'needs_resolution' | 'blocked';
   /** Latest non-revoked release channel, or not_released. */
-  releaseStatus?: 'not_released' | 'stable' | 'beta' | 'canary';
+  releaseStatus?: 'not_released' | 'stable' | 'beta' | 'canary' | 'revoked';
+  publishedAt?: string;
   createdBy?: string;
   updatedBy?: string;
 }
@@ -53,7 +54,7 @@ export interface AgentDraft {
   digest: string;
   version: number;
   /**
-   * Post-save agent projection returned by the unified draft update (T1) so
+   * Post-save agent projection returned by the unified draft update so
    * the studio can reset pending binding/avatar state from the server row.
    */
   agent?: Agent;
@@ -478,6 +479,9 @@ export interface AgentRelease {
   /** T7 lifecycle audience; always present in new responses.
    * Optional only for pre-upgrade servers. */
   audience?: AgentReleaseAudience;
+  revokedAt?: string | null;
+  revocationReasonCode?: string | null;
+  canRevoke?: boolean;
   releaseNotes: string;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints: string[];
@@ -498,6 +502,7 @@ export interface AgentPersonalUseActivation {
 export interface CreateAgentReleaseRequest {
   revisionId: string;
   channel: AgentReleaseChannel;
+  publicationTarget?: 'enterprise';
   releaseNotes: string;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
   rolloutConstraints: string[];

@@ -10,7 +10,7 @@ const failure = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode, todoPublicMessage: message });
 /** Same device authorization and installation/policy commit authorities as other builtins. */
 export function localTodosAuthority(options: {
-  plugin(): LocalPluginAuthority;
+  plugin(): Pick<LocalPluginAuthority, 'resolve' | 'assert' | 'withCommit'>;
   authorization: Pick<AuthorizationPortService, 'authorize'>;
   owner: () => Promise<{
     ownerId: string;
@@ -102,7 +102,13 @@ export function localTodosAuthority(options: {
             principal,
             action: 'application.invoke',
             resource: { type: 'todos', id: ownerId, scope: principal.scope },
-            context: expected.context ?? { operation: capability }
+            // The reminder pump scans every 15s. Mark its bare operation so the
+            // port coalesces repeated allows instead of growing the audit table.
+            context:
+              expected.context ??
+              (expected.kind === 'background'
+                ? { operation: capability, backgroundScan: true }
+                : { operation: capability })
           })
         );
         if (decision.effect !== 'allow') throw failure(403, '待办访问未获授权。');

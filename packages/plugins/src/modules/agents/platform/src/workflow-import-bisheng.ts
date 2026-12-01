@@ -12,7 +12,7 @@ import {
 } from './workflow-import.js';
 
 /**
- * Bisheng flow import adapter (P12c batch 5b). Faithful port of the legacy Go
+ * Bisheng flow import adapter. Faithful port of the legacy Go
  * `integration/source/external/bisheng` package: the pinned export schema is
  * `bisheng.flow/v1`; the unit contract is derived from the scaffold (exactly
  * one declared native value schema), and the only graph that converts directly

@@ -98,6 +98,131 @@ describe('AuthProvider', () => {
     client.clear();
   });
 
+  it('recovers when the native bridge rejects before its first readiness report', async () => {
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    vi.useFakeTimers();
+    const mode = vi
+      .mocked(authApi.getAuthMode)
+      .mockRejectedValueOnce(
+        new ApiError(503, 'Transport failed', { error: { code: 'mobile_native_transport_failed' } })
+      )
+      .mockResolvedValue({ mode: 'local-host' });
+    const owner = {
+      kind: 'local-owner' as const,
+      ownerId: 'owner',
+      deviceId: 'phone',
+      deviceName: 'KeeCo',
+      accountLinks: []
+    };
+    vi.spyOn(authApi, 'localHost').mockResolvedValue(owner);
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue({
+      ...owner,
+      scope: { userId: 'user', tenantId: 'tenant' },
+      productSurface: 'application',
+      roles: [],
+      managementAvailable: false,
+      unavailableFeatures: []
+    });
+    const client = new QueryClient();
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(25));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText('authenticated:')).toBeTruthy();
+      expect(mode).toHaveBeenCalledTimes(2);
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers a retry after a native bootstrap failure and then opens the application', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    const mode = vi.mocked(authApi.getAuthMode).mockResolvedValue({ mode: 'local-host' });
+    const bootstrap = vi
+      .spyOn(authApi, 'localHost')
+      .mockRejectedValue(
+        new ApiError(503, 'Transport failed', { error: { code: 'mobile_native_transport_failed' } })
+      );
+    const owner = {
+      kind: 'local-owner' as const,
+      ownerId: 'owner',
+      deviceId: 'phone',
+      deviceName: 'KeeCo',
+      accountLinks: []
+    };
+    vi.spyOn(authApi, 'meCenter').mockResolvedValue({
+      ...owner,
+      scope: { userId: 'user', tenantId: 'tenant' },
+      productSurface: 'application',
+      roles: [],
+      managementAvailable: false,
+      unavailableFeatures: []
+    });
+    const client = new QueryClient();
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      expect(screen.getByRole('status', { name: '加载中' })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(3100));
+      expect(screen.getByRole('alert').textContent).toContain('本机服务启动失败');
+      expect(mode).toHaveBeenCalledTimes(3);
+      bootstrap.mockResolvedValue(owner);
+      fireEvent.click(screen.getByRole('button', { name: '重试' }));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(screen.getByText('authenticated:')).toBeTruthy();
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops the loading screen when the native host never becomes ready', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
+    const mode = vi
+      .mocked(authApi.getAuthMode)
+      .mockRejectedValue(
+        new ApiError(503, 'Starting', { error: { code: 'mobile_native_runtime_not_ready' } })
+      );
+    const client = new QueryClient();
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <AuthProvider>
+            <AuthStateProbe />
+          </AuthProvider>
+        </QueryClientProvider>
+      );
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(mode).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole('status', { name: '加载中' })).toBeTruthy();
+      expect(screen.queryByText(/none/)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+      const attempts = mode.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(9000));
+      expect(mode).toHaveBeenCalledTimes(attempts);
+    } finally {
+      client.clear();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([0, 500, 502, 503, 504])(
     'retains the current user across a temporary %i failure, but honors later revocation',
     async (status) => {

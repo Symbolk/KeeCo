@@ -26,9 +26,6 @@ import { verifyApprovalCardLayout } from './approval-card-layout.js';
 interface ApiResponse {
   data: { id: string };
   offer?: {
-    canAllowTask: boolean;
-    accountAuthorized: boolean;
-    confirmationRequired?: boolean;
     taskScope?: { title: string; expiresAt: string };
   };
   scopes: { kind: string; id: string }[];
@@ -40,7 +37,7 @@ interface ApiResponse {
   submissionToken: string;
   sessionId: string;
   session: { mainRunId: string | null };
-  approvals: { actionable: boolean; callId: string; capabilityId: string }[];
+  approvals: { actionable: boolean; callId: string; capabilityId: string; requestDigest: string }[];
   items: {
     id: string;
     itemId?: string;
@@ -89,11 +86,11 @@ const expectedPages = pptCapacityScenario ? 31 : taskScopeScenario ? 10 : 4;
 const generationScenario = process.argv.includes('--generation') || taskScopeScenario;
 const presentationScenario = process.argv.includes('--presentation') || generationScenario;
 const approvalOptionsFailureScenario = process.argv.includes('--approval-options-failure');
-const authorizationCenterScenario = process.argv.includes('--authorization-center');
+const approvalRecordsScenario = process.argv.includes('--approval-records');
 const homeApprovalsScenario =
   process.argv.includes('--home-approvals') ||
   approvalOptionsFailureScenario ||
-  authorizationCenterScenario;
+  approvalRecordsScenario;
 const mobileHomeScenario = process.argv.includes('--mobile-home');
 const stopScenario = process.argv.includes('--stop');
 const feedbackScenario = process.argv.includes('--feedback');
@@ -377,7 +374,7 @@ try {
     report.stopApproval = pending;
     assert(provider.calls.length > 0, 'At least one actual gateway model call occurred');
     await page
-      .getByRole('button', { name: /^(仅本次允许|允许本轮任务)$/ })
+      .getByRole('button', { name: /^(仅本次允许|允许本任务)$/ })
       .first()
       .waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -661,20 +658,18 @@ try {
           ) {
             report.approvalCardLayout = await verifyApprovalCardLayout(page, evidence);
           }
+          const callId = encodeURIComponent(approval.callId);
+          const taskAuthorization = `/api/v1/runs/${runId}/approvals/${callId}/task-authorization`;
           let taskGrant = false;
           if (homeApprovalsScenario) {
-            const { offer } = await api(
-              `/api/v1/runs/${runId}/approvals/${approval.callId}/persistent-offer`
-            );
-            taskGrant =
-              !!offer?.canAllowTask && !offer.accountAuthorized && !offer.confirmationRequired;
+            const { offer } = await api(taskAuthorization);
+            taskGrant = !!offer?.taskScope;
             await page.setViewportSize({
               width: [1440, 390, 320][approved.size % 3]!,
               height: 1000
             });
             const testOptions = approvalOptionsFailureScenario && approved.size === 0;
-            const optionsPath = `/api/v1/runs/${runId}/approvals/${approval.callId}/persistent-offer`;
-            const optionsRoute = (url: URL) => url.pathname === optionsPath;
+            const optionsRoute = (url: URL) => url.pathname === taskAuthorization;
             let releaseRead: (() => void) | undefined;
             if (testOptions) {
               const hold = new Promise<void>((resolve) => {
@@ -685,19 +680,21 @@ try {
                 await route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
               });
             }
-            await page.goto(
-              origin + (authorizationCenterScenario ? '/authorizations?view=waiting' : '/')
-            );
-            const homeCard = page.locator('.home-pending-approval').first();
+            await page.goto(origin + '/?homeView=todos');
+            const homeCard = page.locator('.home-attention-approval').first();
             await homeCard.waitFor();
             if (testOptions) {
               try {
                 await homeCard.getByText('正在读取授权选项…', { exact: true }).waitFor();
-                for (const label of ['仅本次允许', '允许本轮任务', '允许并记住此能力'])
-                  assert.equal(
-                    await homeCard.getByRole('button', { name: label, exact: true }).count(),
-                    0
-                  );
+                assert.equal(
+                  await homeCard.getByRole('button', { name: '允许本任务', exact: true }).count(),
+                  0
+                );
+                assert(
+                  await homeCard
+                    .getByRole('button', { name: '仅本次允许', exact: true })
+                    .isEnabled()
+                );
                 assert(
                   await homeCard.getByRole('button', { name: '拒绝', exact: true }).isEnabled()
                 );
@@ -707,11 +704,13 @@ try {
               await homeCard
                 .getByText('授权选项暂时无法读取。', { exact: false })
                 .waitFor({ timeout: 45_000 });
-              for (const label of ['仅本次允许', '允许本轮任务', '允许并记住此能力'])
-                assert.equal(
-                  await homeCard.getByRole('button', { name: label, exact: true }).count(),
-                  0
-                );
+              assert.equal(
+                await homeCard.getByRole('button', { name: '允许本任务', exact: true }).count(),
+                0
+              );
+              assert(
+                await homeCard.getByRole('button', { name: '仅本次允许', exact: true }).isEnabled()
+              );
               await page.screenshot({
                 path: join(evidence, 'approval-options-failed.png'),
                 fullPage: true
@@ -725,26 +724,24 @@ try {
           const officeScopeApproval =
             (taskScopeScenario || wordTaskScopeScenario || allDocumentScopeScenario) &&
             (approval.capabilityId?.startsWith('office.') ||
-              approval.capabilityId === 'session.office');
+              approval.capabilityId === 'office.use');
           if (officeScopeApproval) {
             assert(
               (allDocumentScopeScenario
-                ? ['office.create', 'office.open', 'session.office']
-                : ['office.create', 'session.office']
+                ? ['office.create', 'office.open', 'office.use']
+                : ['office.create', 'office.use']
               ).includes(approval.capabilityId),
               'The first creation scope uses native Office or its operation envelope'
             );
             if (!allDocumentScopeScenario)
               assert.equal(
                 report.approvals.filter(
-                  (entry) => entry.tool.startsWith('office.') || entry.tool === 'session.office'
+                  (entry) => entry.tool.startsWith('office.') || entry.tool === 'office.use'
                 ).length,
                 0,
                 'One Office scope approval at most'
               );
-            const offer = await api(
-              `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}/persistent-offer`
-            );
+            const offer = await api(taskAuthorization);
             assert(offer.offer?.taskScope, 'The server offers a bounded document task scope');
             report[
               allDocumentScopeScenario
@@ -758,13 +755,13 @@ try {
             ? page.getByRole('button', { name: '允许本任务', exact: true })
             : homeApprovalsScenario
               ? page
-                  .locator('.home-pending-approval')
+                  .locator('.home-attention-approval')
                   .getByRole('button', {
-                    name: taskGrant ? '允许本轮任务' : '仅本次允许',
+                    name: taskGrant ? '允许本任务' : '仅本次允许',
                     exact: true
                   })
                   .first()
-              : page.getByRole('button', { name: /^(仅本次允许|允许本轮任务)$/ }).first();
+              : page.getByRole('button', { name: /^(仅本次允许|允许本任务)$/ }).first();
           await button.waitFor({ state: 'visible' });
           if (homeApprovalsScenario || officeScopeApproval) {
             for (const width of [1440, 390, 320]) {
@@ -781,7 +778,7 @@ try {
             }
           }
           assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-          if (approval.capabilityId === 'project.files.write') {
+          if (!homeApprovalsScenario && approval.capabilityId === 'project.files.write') {
             await page.getByRole('button', { name: /写入内容，查看全文/ }).focus();
             await page.locator('.keeco-review-full').waitFor({ state: 'visible' });
             assert((await page.locator('.keeco-review-full').innerText()).length > 0);
@@ -806,24 +803,35 @@ try {
             scoped: true
           });
           if (homeApprovalsScenario) {
-            const card = await page.locator('.home-pending-approval').first().elementHandle();
+            const card = await page.locator('.home-attention-approval').first().elementHandle();
+            const decisionPath = taskGrant
+              ? taskAuthorization
+              : `/api/v1/genui/runs/${runId}/permissions/${callId}`;
             const response: Promise<BrowserResponse> = page.waitForResponse(
               (reply) =>
                 reply.request().method() === 'POST' &&
-                reply.url().includes(approval.callId) &&
-                reply.url().includes(taskGrant ? '/remember' : '/permissions/')
+                new URL(reply.url()).pathname === decisionPath
             );
             await button.focus();
             await page.keyboard.press('Enter');
             const decided = await response;
             assert.equal(decided.status(), 200);
-            if (taskGrant) assert.equal(decided.request().postDataJSON().taskOnly, true);
+            if (taskGrant) {
+              const command = decided.request().postDataJSON();
+              assert.equal(command.requestDigest, approval.requestDigest);
+              assert.match(command.offerDigest, /^[a-f0-9]{64}$/);
+            }
             await page.waitForFunction((element) => !element?.isConnected, card);
-            await page.goto(origin + `/session/${sessionId}`);
             report.homeApprovals = Number(report.homeApprovals ?? 0) + 1;
-            if (authorizationCenterScenario)
-              report.authorizationCenterApprovals =
-                Number(report.authorizationCenterApprovals ?? 0) + 1;
+            if (approvalRecordsScenario) {
+              await page.goto(
+                origin + `/permission-control?session=${encodeURIComponent(sessionId)}`
+              );
+              const records = page.getByRole('tabpanel', { name: '记录' });
+              await records.getByText('已允许', { exact: false }).first().waitFor();
+              report.approvalRecordsVerified = Number(report.approvalRecordsVerified ?? 0) + 1;
+            }
+            await page.goto(origin + `/session/${sessionId}`);
           } else {
             await button.focus();
             await page.keyboard.press('Enter');
@@ -938,7 +946,7 @@ try {
           (call) =>
             call.receipt?.outcome === 'succeeded' &&
             (call.providerOrTool === 'office.' + operation ||
-              (call.providerOrTool === 'session.office' &&
+              (call.providerOrTool === 'office.use' &&
                 call.intent?.arguments.operation === operation))
         );
       assert.equal(
@@ -998,7 +1006,7 @@ try {
             (call) =>
               call.receipt?.outcome === 'succeeded' &&
               (call.providerOrTool === `office.${operation}` ||
-                (call.providerOrTool === 'session.office' &&
+                (call.providerOrTool === 'office.use' &&
                   call.intent?.arguments.operation === operation))
           );
         assert.equal(operationCalls('startgeneration').length, 1, 'One persisted outline');
@@ -1040,7 +1048,7 @@ try {
       const exported = calls.find(
         (call) =>
           (call.providerOrTool === 'office.export' ||
-            (call.providerOrTool === 'session.office' &&
+            (call.providerOrTool === 'office.use' &&
               call.intent?.arguments.operation === 'export')) &&
           call.receipt?.outcome === 'succeeded'
       );
@@ -1155,7 +1163,7 @@ try {
             ) + '\n'
           );
           report.officeApprovalCount = report.approvals.filter(
-            (entry) => entry.tool.startsWith('office.') || entry.tool === 'session.office'
+            (entry) => entry.tool.startsWith('office.') || entry.tool === 'office.use'
           ).length;
           assert.equal(report.officeApprovalCount, 1);
           assert.equal(
@@ -1167,7 +1175,7 @@ try {
             taskCalls.filter(
               (call) =>
                 (call.providerOrTool === 'office.create' ||
-                  (call.providerOrTool === 'session.office' &&
+                  (call.providerOrTool === 'office.use' &&
                     call.intent?.arguments.operation === 'create')) &&
                 call.receipt?.outcome === 'succeeded'
             ).length,
@@ -1188,7 +1196,7 @@ try {
         const metadataCalls = calls.filter(
           (call) =>
             call.providerOrTool === 'office.capabilities' ||
-            (call.providerOrTool === 'session.office' &&
+            (call.providerOrTool === 'office.use' &&
               call.intent?.arguments.operation === 'capabilities')
         );
         assert(

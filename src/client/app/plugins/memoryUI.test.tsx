@@ -1,15 +1,21 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import { createApplicationUI } from './runtime';
 import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
 const api = vi.hoisted(() => vi.fn());
 const registrations = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/shared/api/client', () => ({ apiQuery: api, apiGet: registrations }));
+const commands = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/client', () => ({
+  apiQuery: api,
+  apiGet: registrations,
+  apiCommand: commands
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { kind: 'local-owner', ownerId: 'owner' } })
 }));
@@ -17,6 +23,7 @@ afterEach(() => {
   cleanup();
   api.mockReset();
   registrations.mockReset();
+  commands.mockReset();
 });
 it('memory owns its call, project and preview surfaces and unload cancels an open call record request', async () => {
   const runtime = createApplicationUI({
@@ -39,12 +46,15 @@ it('memory owns its call, project and preview surfaces and unload cancels an ope
         'linkeemem.workspace',
         'memory.calls',
         'memory.preview',
-        'model-routing.settings',
+        'memory.project',
+        'model-routing',
+        'model-routing-records',
         'automation.directory',
-        'automation.preview'
+        'automation.preview',
+        'keeco.automation.tasks'
       ].sort()
     );
-    // The project panel is a typed slot, which the surface snapshot does not list.
+    // The project panel is a typed slot.
     expect(
       runtime.registry.core
         .snapshot()
@@ -88,10 +98,17 @@ it.each(['keeco.memory', 'linkeemem'])(
   async (pluginKey) => {
     const runtime = createApplicationUI();
     const client = new QueryClient();
-    registrations.mockResolvedValue({
-      connections: [
-        { installationId: 'sample', name: '项目资料库', canBrowse: true, status: 'active' }
-      ]
+    let finishRead!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finishRead = resolve;
+    });
+    registrations.mockImplementation(async () => {
+      await pending;
+      return {
+        connections: [
+          { installationId: 'sample', name: '项目资料库', canBrowse: true, status: 'active' }
+        ]
+      };
     });
     try {
       await runtime.ready;
@@ -110,6 +127,9 @@ it.each(['keeco.memory', 'linkeemem'])(
           bindings: [{ pluginKey, version: '0.1.0', active: true, generation: 'sample' }]
         })
       );
+      expect(await screen.findByRole('heading', { name: '全部记忆库' })).toBeTruthy();
+      expect(screen.getByText('正在读取连接配置…')).toBeTruthy();
+      finishRead();
       expect((await screen.findByRole('link', { name: '项目资料库' })).getAttribute('href')).toBe(
         '/memory/personal?library=sample'
       );
@@ -123,3 +143,80 @@ it.each(['keeco.memory', 'linkeemem'])(
     }
   }
 );
+
+it('keeps the library header and tabs usable while the selected tab loads', async () => {
+  const runtime = createApplicationUI({
+    bindings: [{ pluginKey: 'linkeemem', version: '0.1.0', active: true, generation: 'sample' }]
+  });
+  const client = new QueryClient();
+  registrations.mockResolvedValue({
+    connections: [
+      {
+        installationId: 'sample',
+        name: '项目资料库',
+        canBrowse: true,
+        status: 'active',
+        access: {
+          sections: ['graph', 'memories', 'passages'],
+          createExperience: false,
+          saveSkill: false
+        }
+      }
+    ]
+  });
+  let finishLoading!: () => void;
+  const documents = new Promise<void>((resolve) => {
+    finishLoading = resolve;
+  }).then(() => ({ view: 'documents', items: [] }));
+  commands
+    .mockResolvedValueOnce({ view: 'graph', nodes: 0, edges: 0, node_types: {}, relations: {} })
+    .mockReturnValue(documents);
+
+  function LibraryRoute() {
+    const { key } = useLocation();
+    return (
+      <PageErrorBoundary resetKey={key}>
+        <MemoryWorkspaceSurface />
+      </PageErrorBoundary>
+    );
+  }
+
+  try {
+    await runtime.ready;
+    render(
+      <MemoryRouter
+        initialEntries={['/market/plugins?plugin=linkeemem&panel=memory&library=sample']}
+      >
+        <QueryClientProvider client={client}>
+          <UISurfaceProvider value={runtime.registry}>
+            <LibraryRoute />
+          </UISurfaceProvider>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    await screen.findByText('图谱中暂无实体');
+    const title = screen.getByRole('heading', { name: '项目资料库' });
+    const settings = screen.getByRole('button', { name: '连接设置' });
+    const tab = screen.getByRole('tab', { name: '文档' });
+
+    fireEvent.click(tab);
+    expect(screen.getByRole('tab', { name: '文档', selected: true })).toBe(tab);
+    expect(screen.getByRole('heading', { name: '项目资料库' })).toBe(title);
+    expect(screen.getByRole('button', { name: '连接设置' })).toBe(settings);
+    expect(screen.getByRole('textbox', { name: '搜索文档片段' })).toBeTruthy();
+    expect(within(screen.getByRole('tabpanel')).getByRole('status').textContent).toContain(
+      '正在读取内容'
+    );
+
+    fireEvent.keyDown(tab, { key: 'ArrowLeft' });
+    const memories = screen.getByRole('tab', { name: '记忆', selected: true });
+    expect(document.activeElement).toBe(memories);
+    fireEvent.keyDown(memories, { key: 'ArrowRight' });
+    finishLoading();
+    await screen.findByText('库中暂无笔记或上传文档');
+  } finally {
+    cleanup();
+    client.clear();
+    await runtime.dispose();
+  }
+});

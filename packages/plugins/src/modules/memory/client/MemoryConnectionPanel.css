@@ -26,10 +26,6 @@
   min-width: 0;
   color: var(--keeco-color-text-body);
 }
-.memory-endpoint-version {
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-}
 .memory-connection-panel details > p {
   margin: var(--keeco-space-1) 0 0;
   color: var(--keeco-color-text-secondary);
@@ -37,22 +33,6 @@
 }
 .memory-connection-panel .mcp-connection-form {
   margin: 0;
-}
-.memory-connection-panel .plugin-connection-editor fieldset {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--keeco-space-3);
-  padding: 0 0 var(--keeco-space-4);
-}
-.memory-connection-panel fieldset > * {
-  grid-column: 1 / -1;
-}
-.memory-connection-panel fieldset > label:has(+ button) {
-  grid-column: 1;
-}
-.memory-connection-panel fieldset > label + button {
-  grid-column: 2;
-  align-self: end;
 }
 .memory-connection-panel .mcp-connection-actions,
 .memory-connection-footer {

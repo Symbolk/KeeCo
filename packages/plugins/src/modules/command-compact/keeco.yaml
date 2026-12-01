@@ -1,0 +1,16 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: command-compact
+  version: 0.1.0
+  title: 压缩
+  description: 把此前的对话压缩成一份摘要，为长会话腾出上下文空间。以 /compact 开头发送后，由模型总结已经发生的讨论、决定和结果，智能体之后依据这份摘要和最近的对话继续工作。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Compact
+      description: Condense the earlier conversation into a summary to make room in the context of a long session. Send a message starting with /compact and the model summarizes the discussion, decisions and results so far; the agent then continues from that summary together with the most recent messages.
+  tags:
+    zh-CN: [上下文, 压缩]
+    en: [Context, Compaction]

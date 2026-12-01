@@ -11,7 +11,7 @@ import type { NodeRemoteLink } from './remote.js';
  * over a fresh nonce, wait for hello-ok and verify the control plane
  * answered the SAME nonce under the SAME secret and speaks the authority
  * domain this credential was paired for — only then attach the
- * NodeRemoteLink, whose attach report starts reconcile (§14 step 5).
+ * NodeRemoteLink, whose attach report starts reconcile.
  *
  * Reconnect/backoff policy belongs to the embedding node process; this
  * client connects once per call and fails honestly.

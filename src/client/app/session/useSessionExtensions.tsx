@@ -24,11 +24,14 @@ export function useSessionExtensions({
   workspace?: Workspace;
   enabled?: boolean;
 }) {
-  const store = useMemo(() => new SessionContributions(), [scopeKey]);
+  const store = useMemo(
+    () => new SessionContributions({ scopeKey, sessionId }),
+    [scopeKey, sessionId]
+  );
   const entries = useSyncExternalStore(store.subscribe, store.snapshot);
   const ui = useMemo(() => composeSessionUI(enabled ? entries : []), [enabled, entries]);
-  const latest = useRef({ scopeKey, workspace });
-  latest.current = { scopeKey, workspace };
+  const latest = useRef({ scopeKey, sessionId, workspace, enabled });
+  latest.current = { scopeKey, sessionId, workspace, enabled };
   const active = workspace?.active;
   // Stable host operations prevent contribution publication from remounting plugins.
   const surface = useMemo(
@@ -46,11 +49,27 @@ export function useSessionExtensions({
                   : {
                       active,
                       open: (tab) => {
-                        if (latest.current.scopeKey === scopeKey)
+                        if (
+                          latest.current.enabled &&
+                          latest.current.scopeKey === scopeKey &&
+                          latest.current.sessionId === sessionId
+                        )
                           latest.current.workspace?.open(tab);
                       },
+                      attach: (tab, presentation) => {
+                        if (
+                          latest.current.enabled &&
+                          latest.current.scopeKey === scopeKey &&
+                          latest.current.sessionId === sessionId
+                        )
+                          latest.current.workspace?.attach?.(tab, presentation);
+                      },
                       hideIfActive: (key) => {
-                        if (latest.current.scopeKey === scopeKey)
+                        if (
+                          latest.current.enabled &&
+                          latest.current.scopeKey === scopeKey &&
+                          latest.current.sessionId === sessionId
+                        )
                           latest.current.workspace?.hideIfActive(key);
                       }
                     }

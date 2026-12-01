@@ -128,6 +128,7 @@ function SkillContent({ skill }: { skill: TenantSkillView }) {
           <>
             {current && (
               <Button
+                variant="outlined"
                 danger
                 disabled={current.revoked}
                 onClick={() => {

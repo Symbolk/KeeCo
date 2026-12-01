@@ -13,6 +13,7 @@ export interface ProviderFormValues {
   apiKey?: string;
   rpmLimit?: number;
   tpmLimit?: number;
+  spendLimitMicros?: number;
   status?: 'active' | 'disabled';
 }
 
@@ -26,7 +27,8 @@ export interface ProviderConfigFieldsProps {
   requireApiKey?: boolean;
   /**
    * When true, RPM/TPM are optional and `0` means unlimited (admin default).
-   * When false, both are required with min 1.
+   * When false, both are required with min 1. The daily spend cap is always
+   * optional because it limits money rather than connectivity.
    */
   limitsOptional?: boolean;
   providerKeyPlaceholder?: string;
@@ -56,6 +58,7 @@ export function buildProviderMutation(values: ProviderFormValues): {
   apiKey: string;
   rpmLimit: number | null;
   tpmLimit: number | null;
+  spendLimitMicros: number | null;
   status?: ProviderFormValues['status'];
 } {
   return {
@@ -67,6 +70,7 @@ export function buildProviderMutation(values: ProviderFormValues): {
     // clearing an existing limit (omitting the field would preserve it).
     rpmLimit: nonnegativeInteger(values.rpmLimit) || null,
     tpmLimit: nonnegativeInteger(values.tpmLimit) || null,
+    spendLimitMicros: nonnegativeInteger(values.spendLimitMicros) || null,
     ...(values.status ? { status: values.status } : {})
   };
 }
@@ -161,7 +165,7 @@ export function ProviderConfigFields({
         ) : null}
       </FormSection>
 
-      {/* RPM | TPM — two columns, with note below */}
+      {/* RPM | TPM | daily spend cap — three columns, with note below */}
       <FormSection title={interfaceCopy('调用限制')}>
         <Form.Item
           label={interfaceCopy('每分钟请求上限（RPM）')}
@@ -176,6 +180,13 @@ export function ProviderConfigFields({
           rules={limitsOptional ? [] : [{ required: true, message: '请输入 TPM' }]}
         >
           <InputNumber min={limitsOptional ? 0 : 1} precision={0} style={{ width: '100%' }} />
+        </Form.Item>
+        <Form.Item
+          label={interfaceCopy('每日消费上限（微单位）')}
+          name="spendLimitMicros"
+          extra={interfaceCopy('按计价货币的微单位计（1 货币单位 = 1,000,000 微单位）。')}
+        >
+          <InputNumber min={0} precision={0} style={{ width: '100%' }} />
         </Form.Item>
         {limitsOptional ? (
           <FormFull>

@@ -31,12 +31,12 @@ import {
 } from './docx-hyperlinks.js';
 import {
   applyWordBookmark,
-  documentBookmarks,
   validWordBookmarkName,
   wordParagraphBookmarks,
   type WordBookmarkCommand
 } from './docx-bookmarks.js';
 import { applyDocxListLabels, ensureDocxListStyles } from './docx-numbering.js';
+import { activeAlternateBranch, namespaceScopes, MARKUP_COMPAT } from './docx-alternate.js';
 import { wordTableGeometry, type WordCellView } from './docx-tables.js';
 import { WordImageReader } from './docx-images.js';
 import {
@@ -53,6 +53,12 @@ const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relation
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const STYLES_REL = `${WORD_REL}/styles`;
+const FOOTER_REL = `${WORD_REL}/footer`;
+const HEADER_REL = `${WORD_REL}/header`;
+const FOOTER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
+const HEADER_CONTENT_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 
 interface DocxResult {
   document: Uint8Array;
@@ -77,7 +83,8 @@ function nodeText(element: XmlElement): string {
 }
 
 function wordIssues(
-  body: XmlElement
+  body: XmlElement,
+  scopes?: WeakMap<XmlElement, Map<string, string>>
 ): Array<{ code: 'emptySection' | 'raggedTable'; index: number }> {
   const issues: Array<{ code: 'emptySection' | 'raggedTable'; index: number }> = [];
   let section = 1;
@@ -92,7 +99,7 @@ function wordIssues(
   };
   const visit = (node: XmlElement): void => {
     if (node.localName === 'p') {
-      texts.push(wordText(node));
+      texts.push(wordText(node, scopes));
       const props = child(node, 'pPr');
       if (props && child(props, 'sectPr')) flush();
       return;
@@ -123,14 +130,27 @@ function wordIssues(
   return issues;
 }
 
-function wordText(element: XmlElement): string {
+/**
+ * Text of a Word element. `scopes` carries the part's namespace bindings so a
+ * `mc:AlternateContent` can pick the `mc:Choice` whose `Requires` this reader
+ * supports. Editing paths omit it: they only touch paragraphs `editableParagraph`
+ * accepted, which rejects anything outside the `w:` namespace, so a Choice guard
+ * can never apply there.
+ */
+function wordText(element: XmlElement, scopes?: WeakMap<XmlElement, Map<string, string>>): string {
+  if (element.ns === MARKUP_COMPAT && element.localName === 'AlternateContent') {
+    // Without bindings every `Requires`-guarded Choice reads as unsupported, so
+    // the fallback wins — the safe direction for a branch this reader cannot see.
+    const selected = activeAlternateBranch(element, scopes ?? new Map());
+    return selected ? wordText(selected, scopes) : '';
+  }
   if (element.ns === WORD) {
     if (element.localName === 't') return nodeText(element);
     if (element.localName === 'tab') return '\t';
     if (element.localName === 'br' || element.localName === 'cr') return '\n';
   }
   let value = '';
-  for (const node of element.children) if (node.kind === 'element') value += wordText(node);
+  for (const node of element.children) if (node.kind === 'element') value += wordText(node, scopes);
   return value;
 }
 
@@ -541,14 +561,15 @@ function paragraphView(
   paragraph: XmlElement,
   id: string,
   type: 'paragraph' | 'cell',
-  linkTargets = new Map<string, string>()
+  linkTargets = new Map<string, string>(),
+  scopes?: WeakMap<XmlElement, Map<string, string>>
 ): Record<string, unknown> {
-  const text = wordText(paragraph);
+  const text = wordText(paragraph, scopes);
   const props = child(paragraph, 'pPr');
   const style = props ? child(props, 'pStyle') : undefined;
   const runs = wordParagraphRuns(paragraph)
     .map((run) => ({
-      text: wordText(run),
+      text: wordText(run, scopes),
       format: runFormat(run),
       ...(wordRunLink(paragraph, run, linkTargets)
         ? { link: wordRunLink(paragraph, run, linkTargets) }
@@ -560,12 +581,21 @@ function paragraphView(
   const regions = editable ? paragraphRegions(paragraph) : [];
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
+  // A dedicated column-break paragraph holds exactly one `w:br w:type="column"`
+  // and no text; the editor renders it as a marker instead of a blank line. A
+  // paragraph that carries real text alongside a column break is ordinary
+  // content, so it must not take the marker treatment.
+  const hasColumnBreak = wordParagraphRuns(paragraph).some((run) =>
+    directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
+  );
+  const columnBreak = hasColumnBreak && text.replaceAll('\n', '') === '';
   return {
     blockId: id,
     type,
     text,
     style: style ? attribute(style, 'val') : '',
     editable,
+    ...(columnBreak ? { columnBreak: true } : {}),
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
     ...(() => {
       const bookmarks = wordParagraphBookmarks(paragraph, wordText);
@@ -1066,6 +1096,16 @@ interface InsertParagraphCommand {
   leftChars?: number;
 }
 
+/** Start a new text column at this point. Written as a dedicated paragraph
+ * holding a single `<w:br w:type="column"/>`, so the surrounding text stays
+ * editable: a column break inside a text run makes that whole paragraph
+ * non-editable. It only shows once the section has more than one column. */
+interface InsertColumnBreakCommand {
+  type: 'insertColumnBreak';
+  /** Insert after this paragraph; omit to append before the trailing sectPr. */
+  afterBlockId?: string;
+}
+
 /** Build a static table of contents: bookmark every heading and insert one
  * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
  * so a click jumps to the heading. */
@@ -1077,6 +1117,12 @@ interface InsertTableOfContentsCommand {
   position?: 'start';
 }
 
+/** Rebuild the existing static table of contents from the current headings,
+ *  keeping its position. Fails when the document has no TOC yet. */
+interface UpdateTableOfContentsCommand {
+  type: 'updateTableOfContents';
+}
+
 interface SplitParagraphCommand {
   type: 'splitParagraph';
   blockId: string;
@@ -1085,6 +1131,16 @@ interface SplitParagraphCommand {
   expectedText: string;
   pageBreakBefore?: boolean;
   nextStyle?: string;
+}
+
+/** End the current section after `blockId`; the next paragraph starts a new one.
+ * A section break is a paragraph-level property, so it can only fall between
+ * paragraphs, never mid-paragraph like a page break. */
+interface InsertSectionBreakCommand {
+  type: 'insertSectionBreak';
+  blockId: string;
+  expectedText: string;
+  breakType: 'nextPage' | 'continuous' | 'evenPage' | 'oddPage';
 }
 
 type ParagraphRangeCommand = {
@@ -1124,6 +1180,23 @@ interface PageLayoutCommand {
     columns?: number;
   };
 }
+
+type PageStoryCommand =
+  | {
+      type: 'insertPageNumber';
+      /** Default header or footer story; both write a real PAGE field. */
+      target: 'header' | 'footer';
+    }
+  | {
+      type: 'removePageNumber';
+      target: 'header' | 'footer';
+    }
+  | {
+      /** Append one free-text paragraph to the default header/footer story. */
+      type: 'insertHeaderFooter';
+      target: 'header' | 'footer';
+      text: string;
+    };
 
 interface RunStyleFields {
   clearFormatting?: true;
@@ -1175,13 +1248,17 @@ type WordCommand =
   | SegmentTextCommand
   | BulkCommand
   | InsertParagraphCommand
+  | InsertColumnBreakCommand
   | InsertTableOfContentsCommand
+  | UpdateTableOfContentsCommand
   | SplitParagraphCommand
+  | InsertSectionBreakCommand
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
   | SetBookmarkCommand
   | PageLayoutCommand
+  | PageStoryCommand
   | ParagraphStyleCommand
   | RunStyleCommand;
 
@@ -1254,6 +1331,12 @@ const RUN_STYLE_GUIDANCE =
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+
+const COLUMN_BREAK_GUIDANCE =
+  'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
+
+const SECTION_BREAK_GUIDANCE =
+  'DOCX insertSectionBreak ends the current section after blockId; the following paragraph starts the new section: {"type":"insertSectionBreak","blockId":"p2","expectedText":"full paragraph text","breakType":"continuous"}. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (the default, starts on a new page), continuous (same page), evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section. Page layout commands (setPageLayout, including columns) apply to the last section; use a section break to give an earlier part of the document its own layout.';
 
 function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (command['clearFormatting'] !== undefined)
@@ -1385,6 +1468,17 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as InsertParagraphCommand);
       continue;
     }
+    if (command['type'] === 'insertColumnBreak') {
+      if (
+        Object.keys(command).some((key) => !['type', 'afterBlockId'].includes(key)) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId']))
+      )
+        throw new OfficeError('operationInvalid', COLUMN_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertColumnBreakCommand);
+      continue;
+    }
     if (command['type'] === 'insertTableOfContents') {
       if (
         Object.keys(command).some((key) => !['type', 'afterBlockId', 'position'].includes(key)) ||
@@ -1395,6 +1489,15 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word table of contents command is invalid.');
       parsed.push(command as unknown as InsertTableOfContentsCommand);
+      continue;
+    }
+    if (command['type'] === 'updateTableOfContents') {
+      if (Object.keys(command).some((key) => key !== 'type'))
+        throw new OfficeError(
+          'operationInvalid',
+          'Word update table of contents takes no other fields.'
+        );
+      parsed.push(command as unknown as UpdateTableOfContentsCommand);
       continue;
     }
     if (command['type'] === 'deleteParagraphRange' || command['type'] === 'replaceParagraphRange') {
@@ -1497,6 +1600,20 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word splitParagraph requires blockId, start/count scalar range and the full expectedText; optional pageBreakBefore and nextStyle apply to the new paragraph.'
         );
       parsed.push(command as unknown as SplitParagraphCommand);
+      continue;
+    }
+    if (command['type'] === 'insertSectionBreak') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'expectedText', 'breakType'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['expectedText'] !== 'string' ||
+        !validWordText(command['expectedText']) ||
+        !['nextPage', 'continuous', 'evenPage', 'oddPage'].includes(command['breakType'] as string)
+      )
+        throw new OfficeError('operationInvalid', SECTION_BREAK_GUIDANCE);
+      parsed.push(command as unknown as InsertSectionBreakCommand);
       continue;
     }
     if (command['type'] === 'setHyperlink') {
@@ -1602,6 +1719,33 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'insertPageNumber' || command['type'] === 'removePageNumber') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target'].includes(key)) ||
+        (command['target'] !== 'footer' && command['target'] !== 'header')
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word page number requires target "header" or "footer".'
+        );
+      parsed.push(command as unknown as PageStoryCommand);
+      continue;
+    }
+    if (command['type'] === 'insertHeaderFooter') {
+      if (
+        Object.keys(command).some((key) => !['type', 'target', 'text'].includes(key)) ||
+        (command['target'] !== 'footer' && command['target'] !== 'header') ||
+        typeof command['text'] !== 'string' ||
+        command['text'].length < 1 ||
+        command['text'].length > 1024
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word header/footer text requires target "header" or "footer" and 1-1024 characters.'
+        );
+      parsed.push(command as unknown as PageStoryCommand);
       continue;
     }
     if (command['type'] === 'setParagraphStyle' || command['type'] === 'setRunStyle') {
@@ -1926,10 +2070,10 @@ function insertedParagraph(
   const name = (local: string): string => xmlName(prefix, local);
   const styleValue = escapeXmlText(style).replaceAll('"', '&quot;');
   // TOC entries carry the Hyperlink character style so they read as links.
-  const runProps = link ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>` : '';
-  const run = text
-    ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>`
+  const runProps = link
+    ? `<${name('rPr')}><${name('rStyle')} w:val="Hyperlink"/></${name('rPr')}>`
     : '';
+  const run = text ? `<${name('r')}>${runProps}${textParts(text, prefix)}</${name('r')}>` : '';
   // Wrap the run in an internal `#bookmark` hyperlink for TOC entries.
   const content = link
     ? `<${name('hyperlink')} xmlns:wl="${WORD}" wl:anchor="${escapeXmlText(link.replace(/^#/, '')).replaceAll('"', '&quot;')}">${run}</${name('hyperlink')}>`
@@ -1978,28 +2122,100 @@ function insertAt(
   ]);
 }
 
-/** Bookmark every heading and insert a matching table-of-contents entry for it.
- * Each entry is a paragraph of the heading text wrapped in an internal
- * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
- * `_Toc_<n>` and are unique per document; a heading that already carries any
- * bookmark is reused instead of re-bookmarked. */
-function applyTableOfContents(
-  archive: OoxmlPackage,
-  documentPart: Uint8Array,
-  command: InsertTableOfContentsCommand
-): Uint8Array {
+/** Insert a column break as its own paragraph. Keeping it out of the text runs
+ * is what preserves editability: a `w:br w:type="column"` inside a paragraph's
+ * runs marks that whole paragraph as non-editable. */
+function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCommand): Uint8Array {
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
   const ids = paragraphIDs(root, body, documentPart);
   const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
   const afterBlockId = command.afterBlockId ?? '';
-  if (afterBlockId && !named.has(afterBlockId))
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
     throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
-  const styleLevels = styleOutlineLevels(archive);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word column breaks must be inserted in the body, not inside a table.'
+    );
+  const name = (local: string): string => xmlName(body.prefix, local);
+  const id = paragraphIdAllocator(ids)();
+  const markup =
+    `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${name('r')}><${name('br')} w:type="column"/></${name('r')}></${name('p')}>`;
+  return insertAt(documentPart, body, anchor, markup);
+}
 
-  // Every bookmark name already present anywhere in the document, so generated
-  // anchors never collide with existing ones.
+/** One body-level heading that a table of contents lists. */
+interface TocHeading {
+  paragraph: XmlElement;
+  level: number;
+  text: string;
+  blockId: string;
+}
+
+/** Headings and existing entries of a static table of contents. Word lists
+ *  body-level headings only, so text inside table cells never becomes an entry. */
+function tocState(
+  archive: OoxmlPackage,
+  root: XmlElement,
+  body: XmlElement,
+  ids: Map<XmlElement, string>
+): { headings: TocHeading[]; existingRun: XmlElement[] } {
+  const styleLevels = styleOutlineLevels(archive);
+  const bodyParagraphs: XmlElement[] = [];
+  const collectBodyParagraphs = (container: XmlElement): void => {
+    for (const node of container.children) {
+      if (node.kind !== 'element' || node.ns !== WORD) continue;
+      if (node.localName === 'p') bodyParagraphs.push(node);
+      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
+        collectBodyParagraphs(node);
+    }
+  };
+  collectBodyParagraphs(body);
+  const headings: TocHeading[] = [];
+  for (const paragraph of bodyParagraphs) {
+    if (!editableParagraph(paragraph)) continue;
+    const level = paragraphHeadingLevel(paragraph, styleLevels);
+    if (level === undefined) continue;
+    const text = wordText(paragraph).trim();
+    if (!text) continue;
+    const blockId = ids.get(paragraph);
+    if (!blockId) continue;
+    headings.push({ paragraph, level, text, blockId });
+  }
+  const headingSet = new Set(headings.map((heading) => heading.paragraph));
+  // A TOC entry is a whole paragraph that is only an internal hyperlink. One
+  // such paragraph can be ordinary content (a plain link line), so an existing
+  // TOC is a run of at least two in a row — which is how this engine writes it.
+  const isEntry = (paragraph: XmlElement): boolean => {
+    if (headingSet.has(paragraph)) return false;
+    const links = directChildren(paragraph, WORD, 'hyperlink');
+    return (
+      links.length > 0 &&
+      links.every((link) => attr(link, 'anchor', WORD) !== undefined) &&
+      directChildren(paragraph, WORD, 'r').length === 0
+    );
+  };
+  let run: XmlElement[] = [];
+  let existingRun: XmlElement[] = [];
+  for (const paragraph of bodyParagraphs) {
+    run = isEntry(paragraph) ? [...run, paragraph] : [];
+    if (run.length >= 2 && !existingRun.length) existingRun = run;
+  }
+  return { headings, existingRun };
+}
+
+/** Attach a `_Toc_<n>` bookmark to every heading that lacks a usable anchor.
+ * A reused bookmark must be a valid `#name` anchor target, or the entry link
+ * would be unreadable, so only reuse names that pass the link grammar. */
+function tocBookmarkNames(
+  root: XmlElement,
+  documentPart: Uint8Array,
+  headings: TocHeading[]
+): { document: Uint8Array; names: string[] } {
   const usedNames = new Set<string>();
   const usedIds = new Set<number>();
   walkElements(root, (node) => {
@@ -2017,47 +2233,12 @@ function applyTableOfContents(
     nextId += 1;
     return id;
   };
-
-  // Word's table of contents lists body-level headings only; text inside table
-  // cells is never a TOC entry. Walk the body, descend into content controls
-  // (sdt/sdtContent/customXml) but stop at tables so cell headings stay out.
-  const bodyParagraphs: XmlElement[] = [];
-  const collectBodyParagraphs = (container: XmlElement): void => {
-    for (const node of container.children) {
-      if (node.kind !== 'element' || node.ns !== WORD) continue;
-      if (node.localName === 'p') bodyParagraphs.push(node);
-      else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName))
-        collectBodyParagraphs(node);
-    }
-  };
-  collectBodyParagraphs(body);
-  const headings: Array<{ paragraph: XmlElement; level: number; text: string; blockId: string }> =
-    [];
-  for (const paragraph of bodyParagraphs) {
-    if (!editableParagraph(paragraph)) continue;
-    const level = paragraphHeadingLevel(paragraph, styleLevels);
-    if (level === undefined) continue;
-    const text = wordText(paragraph).trim();
-    if (!text) continue;
-    const blockId = ids.get(paragraph);
-    if (!blockId) continue;
-    headings.push({ paragraph, level, text, blockId });
-  }
-  if (!headings.length)
-    throw new OfficeError(
-      'operationInvalid',
-      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
-    );
-
-  // Attach a bookmark to each heading that does not already have a usable one.
-  // A reused bookmark must be a valid `#name` anchor target, or the entry link
-  // would be unreadable, so only reuse names that pass the link grammar.
   let document = documentPart;
-  const bookmarkNames: string[] = [];
+  const names: string[] = [];
   for (const [index, heading] of headings.entries()) {
     const existing = wordParagraphBookmarks(heading.paragraph, wordText)[0]?.name;
     if (existing && validWordLink(`#${existing}`)) {
-      bookmarkNames.push(existing);
+      names.push(existing);
       continue;
     }
     let name = `_Toc_${index + 1}`;
@@ -2080,18 +2261,19 @@ function applyTableOfContents(
         bytes: new TextEncoder().encode(markers)
       }
     ]);
-    bookmarkNames.push(name);
+    names.push(name);
   }
+  return { document, names };
+}
 
-  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
-  const updatedRoot = parseXml(document);
-  const updatedBody = child(updatedRoot, 'body')!;
-  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
-  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
-  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
-  const allocate = paragraphIdAllocator(updatedIds);
-  const prefix = updatedBody.prefix;
-  const entries = headings
+/** One hyperlinked, level-indented entry paragraph per heading. */
+function tocEntriesMarkup(
+  headings: TocHeading[],
+  names: string[],
+  prefix: string,
+  allocate: () => number
+): string {
+  return headings
     .map((heading, index) =>
       insertedParagraph(
         heading.text,
@@ -2099,18 +2281,115 @@ function applyTableOfContents(
         allocate(),
         prefix,
         undefined,
-        `#${bookmarkNames[index]}`,
+        `#${names[index]}`,
         Math.min(heading.level, 8)
       )
     )
     .join('');
+}
+
+/** Bookmark every heading and insert a matching table-of-contents entry for it.
+ * Each entry is a paragraph of the heading text wrapped in an internal
+ * `#bookmark` hyperlink, indented by its heading level. Bookmark names are
+ * `_Toc_<n>` and are unique per document; a heading that already carries any
+ * bookmark is reused instead of re-bookmarked. */
+function applyTableOfContents(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  command: InsertTableOfContentsCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  if (afterBlockId && !named.has(afterBlockId))
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  const { headings, existingRun } = tocState(archive, root, body, ids);
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before inserting a table of contents.'
+    );
+  // A second insertion would append a whole second TOC: the entries carry no
+  // marker of their own, so nothing downstream can tell the two apart. Refuse
+  // instead of silently stacking duplicates the user cannot remove as a unit.
+  if (existingRun.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document already has a table of contents; update it instead of inserting another.'
+    );
+  const { document, names } = tocBookmarkNames(root, documentPart, headings);
+  // Re-read the body once bookmarks shifted byte offsets, then insert the entries.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updatedNamed = new Map([...updatedIds].map(([paragraph, id]) => [id, paragraph]));
+  const updatedAnchor = afterBlockId ? updatedNamed.get(afterBlockId) : undefined;
+  const entries = tocEntriesMarkup(
+    headings,
+    names,
+    updatedBody.prefix,
+    paragraphIdAllocator(updatedIds)
+  );
   // `position: 'start'` inserts the entries before any body content, so a
   // document whose first paragraph is a heading still gets its TOC at the top.
   if (command.position === 'start')
     return applyBytePatches(document, [
-      { start: updatedBody.openEnd, end: updatedBody.openEnd, bytes: new TextEncoder().encode(entries) }
+      {
+        start: updatedBody.openEnd,
+        end: updatedBody.openEnd,
+        bytes: new TextEncoder().encode(entries)
+      }
     ]);
   return insertAt(document, updatedBody, updatedAnchor, entries);
+}
+
+/** Rebuild the existing static table of contents from the current headings.
+ * Heading bookmarks are reused (or added), and the entry paragraphs are
+ * replaced in place, so the TOC keeps its position in the document. */
+function applyUpdateTableOfContents(archive: OoxmlPackage, documentPart: Uint8Array): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const { headings, existingRun } = tocState(archive, root, body, ids);
+  if (!headings.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no headings; set paragraphs to a heading style before updating the table of contents.'
+    );
+  if (!existingRun.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The document has no table of contents to update; insert one first.'
+    );
+  const { document, names } = tocBookmarkNames(root, documentPart, headings);
+  // Bookmark markers shift the entry offsets, so re-read before replacing them.
+  const updatedRoot = parseXml(document);
+  const updatedBody = child(updatedRoot, 'body')!;
+  const updatedIds = paragraphIDs(updatedRoot, updatedBody, document);
+  const updated = tocState(archive, updatedRoot, updatedBody, updatedIds);
+  const run = updated.existingRun;
+  if (!run.length)
+    throw new OfficeError(
+      'operationInvalid',
+      'The table of contents entries could not be located after updating heading bookmarks.'
+    );
+  const entries = tocEntriesMarkup(
+    updated.headings,
+    names,
+    updatedBody.prefix,
+    paragraphIdAllocator(updatedIds)
+  );
+  return applyBytePatches(document, [
+    {
+      start: run[0]!.start,
+      end: run.at(-1)!.end,
+      bytes: new TextEncoder().encode(entries)
+    }
+  ]);
 }
 
 /** Merge only a contiguous plain-text selection, retaining both unselected run fragments.
@@ -2695,16 +2974,466 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const cols = child(section, 'cols');
-    if (cols)
-      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
-    else
+    if (!cols)
       patches.push({
         start: section.closeStart,
         end: section.closeStart,
         bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
       });
+    else {
+      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+      // CT_Cols: `num` counts the columns while each `w:col` pins one column's
+      // width. A themed section ships a single `w:col` sized to the whole text
+      // width; raising `num` to 2 would leave column 1 taking all of it and
+      // column 2 zero-wide, so the two-column command would look like it did
+      // nothing. Drop the explicit widths whenever they no longer match the
+      // requested count and let Word divide the text width evenly.
+      const widths = directChildren(cols, WORD, 'col');
+      if (widths.length !== layout.columns)
+        patches.push(
+          ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
+        );
+    }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** End the section after `command.blockId` and start a new one there.
+ *
+ * Word splits a section by moving the *preceding* section's `sectPr` into the
+ * last paragraph of that section (as the final child of its `pPr`). The next
+ * section retains the original section's ending location. Its `w:type` sets
+ * how it begins, while the copy preserves how the preceding section began. */
+function applySectionBreak(
+  documentPart: Uint8Array,
+  command: InsertSectionBreakCommand
+): Uint8Array {
+  const { body, paragraph } = paragraphById(documentPart, command.blockId);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+  if (wordText(paragraph) !== command.expectedText)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Word section break selection no longer matches its paragraph.'
+    );
+  // A `sectPr` inside a paragraph is only meaningful for a body-level
+  // paragraph. A table cell, content control or text box cannot carry one, so
+  // reject those rather than writing a section Word cannot read.
+  if (parentOf(body, paragraph) !== body)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word section breaks must be applied to a body paragraph, not inside a table, content control or text box.'
+    );
+  const props = child(paragraph, 'pPr');
+  if (props && child(props, 'sectPr'))
+    throw new OfficeError(
+      'operationUnsupported',
+      'Word paragraph already ends a section; choose a later paragraph.'
+    );
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  // A section ends at the first subsequent body paragraph with sectPr, or at
+  // the body's trailing sectPr. Never use the last section for an earlier one.
+  const section =
+    directChildren(body, WORD, 'p')
+      .filter((candidate) => candidate.start > paragraph.start)
+      .map((candidate) => {
+        const properties = child(candidate, 'pPr');
+        return properties ? child(properties, 'sectPr') : undefined;
+      })
+      .find((candidate) => candidate !== undefined) ?? child(body, 'sectPr');
+  // Default geometry mirrors packDocx so a document without a section still
+  // gains a valid one before it is split.
+  const defaultSection =
+    `<${name('pgSz')} w:w="11906" w:h="16838"/>` +
+    `<${name('pgMar')} w:top="1440" w:right="1800" w:bottom="1440" w:left="1800"/>`;
+  // Copy all properties, including the original start type and story references.
+  // Updating the original sectPr below then changes only the new boundary.
+  const preceding = section
+    ? decode(documentPart.subarray(section.start, section.end))
+    : `<${name('sectPr')}>${defaultSection}</${name('sectPr')}>`;
+  // A self-closing `<w:p/>` has no inner content to hold a `pPr`; expand it into
+  // an open/close pair first. Its `openEnd` equals `end`, so appending there
+  // would leave the `pPr` dangling outside the paragraph.
+  const paragraphSelfClosing = documentPart[paragraph.openEnd - 2] === 47;
+  if (paragraphSelfClosing)
+    patches.push({
+      start: paragraph.openEnd - 2,
+      end: paragraph.openEnd,
+      bytes: encode(`><${name('pPr')}>${preceding}</${name('pPr')}></${paragraph.rawName}>`)
+    });
+  // Otherwise `pPr` must be the paragraph's first child, so a new one is opened
+  // right after the paragraph's start tag; `sectPr` is last in CT_PPr. A
+  // self-closing `<w:pPr/>` is expanded before the section is appended.
+  else if (!props)
+    patches.push({
+      start: paragraph.openEnd,
+      end: paragraph.openEnd,
+      bytes: encode(`<${name('pPr')}>${preceding}</${name('pPr')}>`)
+    });
+  else if (documentPart[props.openEnd - 2] === 47)
+    patches.push({
+      start: props.openEnd - 2,
+      end: props.openEnd,
+      bytes: encode(`>${preceding}</${props.rawName}>`)
+    });
+  else patches.push({ start: props.closeStart, end: props.closeStart, bytes: encode(preceding) });
+  // The following section describes how the new section begins. `nextPage` is
+  // the default, so it is written as the absence of a `w:type` child.
+  const typeMarkup =
+    command.breakType === 'nextPage' ? '' : `<${name('type')} w:val="${command.breakType}"/>`;
+  if (section) {
+    const type = child(section, 'type');
+    if (type) {
+      patches.push(
+        ...(typeMarkup
+          ? pageAttributePatches(documentPart, type, { val: command.breakType })
+          : [{ start: type.start, end: type.end, bytes: encode('') }])
+      );
+    } else if (typeMarkup) {
+      // CT_SectPr puts type after story references and note properties, before
+      // page geometry. Expand a self-closing sectPr when necessary.
+      if (documentPart[section.openEnd - 2] === 47)
+        patches.push({
+          start: section.openEnd - 2,
+          end: section.openEnd,
+          bytes: encode(`>${typeMarkup}</${section.rawName}>`)
+        });
+      else {
+        const beforeType = section.children.filter(
+          (node): node is XmlElement =>
+            node.kind === 'element' &&
+            node.ns === WORD &&
+            ['headerReference', 'footerReference', 'footnotePr', 'endnotePr'].includes(
+              node.localName
+            )
+        );
+        const offset = beforeType.at(-1)?.end ?? section.openEnd;
+        patches.push({ start: offset, end: offset, bytes: encode(typeMarkup) });
+      }
+    }
+  } else {
+    patches.push({
+      start: body.closeStart,
+      end: body.closeStart,
+      bytes: encode(`<${name('sectPr')}>${typeMarkup}${defaultSection}</${name('sectPr')}>`)
+    });
+  }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** A standalone header/footer story wrapping the supplied paragraph markup. */
+function storyXml(story: 'header' | 'footer', paragraphXml: string): string {
+  // The story is a standalone part, so it declares its own `w` prefix rather
+  // than inheriting the document's; this keeps it valid even for a document
+  // that uses a default (unprefixed) Word namespace.
+  const n = (local: string): string => `w:${local}`;
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<${n(story === 'footer' ? 'ftr' : 'hdr')} xmlns:w="${WORD}">` +
+    paragraphXml +
+    `</${n(story === 'footer' ? 'ftr' : 'hdr')}>`
+  );
+}
+
+function pageNumberParagraphXml(): string {
+  // Declare the prefix locally so appending to externally authored stories
+  // also works when their Word namespace uses another prefix or a default.
+  return (
+    `<w:p xmlns:w="${WORD}"><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+    '<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+  );
+}
+
+function textParagraphXml(text: string): string {
+  // Single-line free text centered in the story. Runs carry their own `w:`
+  // prefix declaration so appending to externally authored stories works.
+  return (
+    `<w:p xmlns:w="${WORD}"><w:pPr><w:jc w:val="center"/></w:pPr>` +
+    `<w:r><w:t xml:space="preserve">${escapeXmlText(text)}</w:t></w:r></w:p>`
+  );
+}
+
+/** Append one free-text paragraph to the default header or footer story. */
+function applyHeaderFooterText(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  text: string
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: textParagraphXml(text),
+    // Free text always appends (the user may add several header lines).
+    alreadyPresent: () => false
+  });
+}
+
+/** True when the header/footer part already renders an automatic page number. */
+function pageFieldNodes(root: XmlElement): XmlElement[] {
+  const result: XmlElement[] = [];
+  const stack: Array<{ instruction: string; nodes: XmlElement[] }> = [];
+  const isPage = (value: string) => /^\s*PAGE(?:\s|$)/i.test(value);
+  const visit = (node: XmlElement): void => {
+    if (node.ns === WORD && node.localName === 'fldSimple' && isPage(attribute(node, 'instr'))) {
+      result.push(node);
+      return;
+    }
+    if (node.ns === WORD && node.localName === 'fldChar') {
+      const type = attribute(node, 'fldCharType');
+      if (type === 'begin') stack.push({ instruction: '', nodes: [] });
+      for (const field of stack) field.nodes.push(node);
+      if (type === 'end') {
+        const field = stack.pop();
+        if (field && isPage(field.instruction)) result.push(...field.nodes);
+      }
+      return;
+    }
+    if (node.ns === WORD && node.localName === 'rPr') return;
+    if (node.ns === WORD && node.localName === 'instrText') {
+      const field = stack.at(-1);
+      if (field) field.instruction += nodeText(node);
+    }
+    // Record run payloads as whole nodes, preserving their run wrappers and
+    // any text before/after the field, including text in the same run.
+    if (
+      node.ns === WORD &&
+      ['instrText', 't', 'tab', 'br', 'cr', 'drawing', 'pict'].includes(node.localName)
+    ) {
+      for (const field of stack) field.nodes.push(node);
+      return;
+    }
+    for (const item of node.children) if (item.kind === 'element') visit(item);
+  };
+  visit(root);
+  return result.filter(
+    (node, index) =>
+      !result.some(
+        (other, otherIndex) =>
+          otherIndex !== index &&
+          other.start <= node.start &&
+          other.end >= node.end &&
+          (other.start !== node.start || other.end !== node.end || otherIndex < index)
+      )
+  );
+}
+
+function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
+  return pageFieldNodes(parseXml(archive.part(part))).length > 0;
+}
+
+function removeDefaultPageNumber(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer'
+) {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const reference = wordSections(body)
+    .flatMap((section) =>
+      directChildren(section, WORD, `${target}Reference`).filter(
+        (node) => (attribute(node, 'type') || 'default') === 'default'
+      )
+    )
+    .at(-1);
+  const parts: Record<string, Uint8Array> = {};
+  if (!reference) return { document: documentPart, parts };
+  const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
+  if (!part) throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+  const content = archive.part(part);
+  const story = parseXml(content);
+  if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
+    throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+  let nodes = pageFieldNodes(story);
+  const removed = new Set(nodes);
+  const hasOtherContent = (node: XmlElement): boolean => {
+    if (removed.has(node)) return false;
+    if (node.ns !== WORD) return true;
+    if (['pPr', 'rPr'].includes(node.localName)) return false;
+    if (['p', 'r'].includes(node.localName))
+      return node.children.some((item) => item.kind === 'element' && hasOtherContent(item));
+    return true;
+  };
+  walkElements(story, (node) => {
+    if (
+      node.ns === WORD &&
+      node.localName === 'p' &&
+      nodes.some((item) => item.start >= node.start && item.end <= node.end) &&
+      !hasOtherContent(node)
+    ) {
+      nodes = nodes.filter((item) => item.start < node.start || item.end > node.end);
+      nodes.push(node);
+    }
+  });
+  if (nodes.length)
+    parts[part] = applyBytePatches(
+      content,
+      nodes.map((node) => ({
+        start: node.start,
+        end: node.end,
+        bytes: new Uint8Array()
+      }))
+    );
+  return { document: documentPart, parts };
+}
+
+/** Insert a real `PAGE` field into the default header or footer story. Never
+ *  overwrites existing content: append a separate centered paragraph to an
+ *  existing story, or return unchanged when it already has a PAGE field. */
+function applyDefaultPageNumber(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer'
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  return applyStoryParagraph(archive, documentPart, target, {
+    paragraphXml: pageNumberParagraphXml(),
+    // A story that already renders a page number is left untouched.
+    alreadyPresent: (part) => storyHasPageField(archive, part)
+  });
+}
+
+/** Append one paragraph to the default header/footer story, creating the story,
+ *  its sectPr reference, content-type override and relationship when absent.
+ *  Shared shell for page numbers and free-text header/footer content; the caller
+ *  supplies the paragraph markup and an `alreadyPresent` predicate so a repeated
+ *  insert is a no-op. */
+function applyStoryParagraph(
+  archive: OoxmlPackage,
+  documentPart: Uint8Array,
+  target: 'header' | 'footer',
+  insert: { paragraphXml: string; alreadyPresent: (part: string) => boolean }
+): { document: Uint8Array; parts: Record<string, Uint8Array> } {
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const prefix = body.prefix;
+  const name = (local: string): string => xmlName(prefix, local);
+  // Attribute qualifier: a document using the default Word namespace has an
+  // empty prefix, so its attributes must be unqualified as well.
+  const q = prefix ? `${prefix}:` : '';
+  const referenceLocal = target === 'footer' ? 'footerReference' : 'headerReference';
+  const section = child(body, 'sectPr');
+  if (section) {
+    const existing = directChildren(section, WORD, referenceLocal).find(
+      (reference) => (attribute(reference, 'type') || 'default') === 'default'
+    );
+    if (existing) {
+      const id = attr(existing, 'id', WORD_REL) ?? '';
+      const part = relatedWordPart(archive, id);
+      if (!part)
+        throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+      const content = archive.part(part);
+      const story = parseXml(content);
+      if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
+        throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+      if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
+      return {
+        document: documentPart,
+        parts: { [part]: appendXmlChild(content, story, insert.paragraphXml) }
+      };
+    }
+  }
+  const existingRelations = archive.has('word/_rels/document.xml.rels')
+    ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
+    : '';
+  // Part name and relationship id each pick their own free number: a footer and
+  // a header inserted in sequence must not collide on either.
+  let partIndex = 1;
+  while (archive.has(`word/${target}${partIndex}.xml`)) partIndex += 1;
+  let relationIndex = 1;
+  while (existingRelations.includes(`Id="rIdOfficePageNumber${relationIndex}"`)) relationIndex += 1;
+  const partName = `word/${target}${partIndex}.xml`;
+  const relationshipId = `rIdOfficePageNumber${relationIndex}`;
+  // `type` is a Word attribute; `id` is a relationship id, so it uses the `r`
+  // prefix the document root now declares.
+  const storyReference = `<${name(referenceLocal)} ${q}type="default" r:id="${relationshipId}"/>`;
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  // Declare the relationship namespace when the root lacks it; a bare `r:id`
+  // would otherwise resolve to nothing and Word reports a corrupt document.
+  if (!root.attrs.some((item) => item.rawName === 'xmlns:r'))
+    patches.push({
+      start: root.start + 1 + root.rawName.length,
+      end: root.start + 1 + root.rawName.length,
+      bytes: encode(` xmlns:r="${WORD_REL}"`)
+    });
+  if (!section) {
+    // Mirror applyPageLayout's no-section branch: build a section from scratch.
+    const markup =
+      `<${name('sectPr')}>${storyReference}` +
+      `<${name('pgSz')} ${q}w="11906" ${q}h="16838"/>` +
+      `<${name('pgMar')} ${q}top="1440" ${q}right="1800" ${q}bottom="1440" ${q}left="1800"/>` +
+      `</${name('sectPr')}>`;
+    if (documentPart[body.openEnd - 2] === 47) {
+      patches.push({
+        start: body.openEnd - 2,
+        end: body.openEnd,
+        bytes: encode(`>${markup}</${body.rawName}>`)
+      });
+    } else {
+      patches.push({ start: body.closeStart, end: body.closeStart, bytes: encode(markup) });
+    }
+  } else if (documentPart[section.openEnd - 2] === 47) {
+    patches.push({
+      start: section.openEnd - 2,
+      end: section.openEnd,
+      bytes: encode(`>${storyReference}</${section.rawName}>`)
+    });
+  } else {
+    // CT_SectPr groups every header/footer reference before footnotePr and
+    // pgSz, so append right after the last reference (or at the very start).
+    const references = section.children.filter(
+      (node): node is XmlElement =>
+        node.kind === 'element' &&
+        node.ns === WORD &&
+        (node.localName === 'headerReference' || node.localName === 'footerReference')
+    );
+    const offset = references.at(-1)?.end ?? section.openEnd;
+    patches.push({ start: offset, end: offset, bytes: encode(storyReference) });
+  }
+  const updatedDocument =
+    patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+  // Register the part in [Content_Types].xml and the document relationships.
+  const types = parseXml(archive.part('[Content_Types].xml'));
+  if (types.ns !== CONTENT_TYPES || types.localName !== 'Types')
+    throw new OfficeError('packageInvalid', 'Word content types root is invalid.');
+  const hasOverride = directChildren(types, CONTENT_TYPES, 'Override').some(
+    (override) => attr(override, 'PartName') === `/${partName}`
+  );
+  const contentType = target === 'footer' ? FOOTER_CONTENT_TYPE : HEADER_CONTENT_TYPE;
+  const contentTypes = hasOverride
+    ? archive.part('[Content_Types].xml')
+    : appendXmlChild(
+        archive.part('[Content_Types].xml'),
+        types,
+        `<${xmlName(types.prefix, 'Override')} PartName="/${partName}" ContentType="${contentType}"/>`
+      );
+  const relationsPart = archive.has('word/_rels/document.xml.rels')
+    ? archive.part('word/_rels/document.xml.rels')
+    : encode(`<Relationships xmlns="${PACKAGE_REL}"/>`);
+  const relations = parseXml(relationsPart);
+  const hasRelation = directChildren(relations, PACKAGE_REL, 'Relationship').some(
+    (relation) => attr(relation, 'Id') === relationshipId
+  );
+  const relationshipType = target === 'footer' ? FOOTER_REL : HEADER_REL;
+  const updatedRelations = hasRelation
+    ? relationsPart
+    : appendXmlChild(
+        relationsPart,
+        relations,
+        `<${xmlName(relations.prefix, 'Relationship')} Id="${relationshipId}" Type="${relationshipType}" Target="${posix.relative('word', partName)}"/>`
+      );
+  return {
+    document: updatedDocument,
+    parts: {
+      [partName]: encode(storyXml(target, insert.paragraphXml)),
+      '[Content_Types].xml': contentTypes,
+      'word/_rels/document.xml.rels': updatedRelations
+    }
+  };
 }
 
 interface WordProperty {
@@ -3946,7 +4675,91 @@ function sectionView(section: XmlElement): Record<string, unknown> {
   };
 }
 
-function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<string, unknown> {
+/** Read story text and evaluate PAGE at render time instead of using a stale
+ * cached field result (or dropping fields that have no cached result). */
+function pageStoryParagraphs(root: XmlElement): Array<Record<string, unknown>> {
+  const paragraphs: Array<Record<string, unknown>> = [];
+  walkElements(root, (paragraph) => {
+    if (paragraph.ns !== WORD || paragraph.localName !== 'p') return;
+    const runs: Array<{ text: string } | { field: 'page' }> = [];
+    const fields: Array<{ instruction: string; result: boolean }> = [];
+    const isPage = (instruction: string) => /^\s*PAGE(?:\s|$)/i.test(instruction);
+    const visit = (node: XmlElement): void => {
+      if (node.ns === WORD) {
+        if (node.localName === 'fldSimple' && isPage(attribute(node, 'instr'))) {
+          runs.push({ field: 'page' });
+          return;
+        }
+        if (node.localName === 'fldChar') {
+          const type = attribute(node, 'fldCharType');
+          if (type === 'begin') fields.push({ instruction: '', result: false });
+          else if (type === 'separate' || type === 'end') {
+            const field = fields.at(-1);
+            if (field && !field.result && isPage(field.instruction)) runs.push({ field: 'page' });
+            if (field) field.result = true;
+            if (type === 'end') fields.pop();
+          }
+          return;
+        }
+        if (node.localName === 'instrText') {
+          const field = fields.at(-1);
+          if (field && !field.result) field.instruction += nodeText(node);
+          return;
+        }
+        if (['t', 'tab', 'br', 'cr'].includes(node.localName)) {
+          if (!fields.some((field) => isPage(field.instruction))) {
+            runs.push({
+              text: node.localName === 't' ? nodeText(node) : node.localName === 'tab' ? '\t' : '\n'
+            });
+          }
+          return;
+        }
+      }
+      for (const item of node.children) if (item.kind === 'element') visit(item);
+    };
+    visit(paragraph);
+    if (runs.length) {
+      // headerChrome reads the first paragraph of its argument.
+      const chrome = headerChrome({ ...root, children: [paragraph] });
+      paragraphs.push({ ...chrome, runs });
+    }
+  });
+  return paragraphs;
+}
+
+function wordSections(body: XmlElement): XmlElement[] {
+  return body.children.flatMap((node) => {
+    if (node.kind !== 'element' || node.ns !== WORD) return [];
+    if (node.localName === 'sectPr') return [node];
+    const props = node.localName === 'p' ? child(node, 'pPr') : undefined;
+    const section = props ? child(props, 'sectPr') : undefined;
+    return section ? [section] : [];
+  });
+}
+
+function wordPageStories(
+  archive: OoxmlPackage,
+  sections: XmlElement[]
+): Array<Record<string, unknown>> {
+  const inherited: Record<string, Array<Record<string, unknown>>> = {};
+  return sections.map((section) => {
+    for (const kind of ['header', 'footer']) {
+      const reference = directChildren(section, WORD, `${kind}Reference`).find(
+        (node) => (attribute(node, 'type') || 'default') === 'default'
+      );
+      if (!reference) continue;
+      const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
+      inherited[kind] = part ? pageStoryParagraphs(parseXml(archive.part(part))) : [];
+    }
+    return { ...inherited };
+  });
+}
+
+function docxTemplateProfile(
+  archive: OoxmlPackage,
+  body: XmlElement,
+  scopes?: WeakMap<XmlElement, Map<string, string>>
+): Record<string, unknown> {
   const headers: Array<Record<string, unknown>> = [];
   const sections: Array<Record<string, unknown>> = [];
   const seen = new Set<string>();
@@ -3960,7 +4773,10 @@ function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<st
         seen.add(key);
         const part = relatedWordPart(archive, id);
         const parsed = part ? parseXml(archive.part(part)) : undefined;
-        const text = parsed ? wordText(parsed).replace(/\s+/g, ' ').trim() : '';
+        // The header/footer is a separate part with its own namespace declarations.
+        const text = parsed
+          ? wordText(parsed, namespaceScopes(parsed)).replace(/\s+/g, ' ').trim()
+          : '';
         const chrome = parsed ? headerChrome(parsed) : {};
         headers.push({
           kind: childNode.localName === 'headerReference' ? 'header' : 'footer',
@@ -4014,7 +4830,10 @@ function docxTemplateProfile(archive: OoxmlPackage, body: XmlElement): Record<st
     }
     if (cover.length >= 12) break;
     const style = props ? child(props, 'pStyle') : undefined;
-    cover.push({ style: style ? attribute(style, 'val') : '', text: wordText(node).slice(0, 80) });
+    cover.push({
+      style: style ? attribute(style, 'val') : '',
+      text: wordText(node, scopes).slice(0, 80)
+    });
   }
   const tableStyles: Array<Record<string, unknown>> = [];
   const stylesPart = stylePart(archive);
@@ -4057,12 +4876,18 @@ export class DocxFormatEngine {
         'replaceTextRange',
         'replaceAllText',
         'insertParagraph',
+        'insertColumnBreak',
         'splitParagraph',
+        'insertSectionBreak',
         'deleteParagraph',
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
         'insertTableOfContents',
+        'updateTableOfContents',
+        'insertPageNumber',
+        'removePageNumber',
+        'insertHeaderFooter',
         'setPageLayout',
         'setParagraphStyle',
         'setHyperlink',
@@ -4071,6 +4896,69 @@ export class DocxFormatEngine {
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
+        insertColumnBreak: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Insert a column break so following text starts in the next text column. It only changes layout when the section has more than one column (setPageLayout columns). The break is its own paragraph, so surrounding text stays editable.',
+          properties: {
+            type: { const: 'insertColumnBreak' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description:
+                'Insert after this body paragraph; omit to append before the trailing section.'
+            }
+          }
+        },
+        insertSectionBreak: {
+          type: 'object',
+          required: ['type', 'blockId', 'expectedText', 'breakType'],
+          additionalProperties: false,
+          description:
+            'End the current section after blockId; the following paragraph starts the new section. A section break is a paragraph-level property, so it cannot fall mid-paragraph. breakType is nextPage (default), continuous, evenPage or oddPage. expectedText is the full current paragraph text and is checked before any change. The paragraph must be a body paragraph (not inside a table, content control or text box) and must not already end a section.',
+          properties: {
+            type: { const: 'insertSectionBreak' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            expectedText: { type: 'string' },
+            breakType: { type: 'string', enum: ['nextPage', 'continuous', 'evenPage', 'oddPage'] }
+          }
+        },
+        removePageNumber: {
+          type: 'object',
+          required: ['type', 'target'],
+          additionalProperties: false,
+          description:
+            'Remove automatic PAGE fields from the default header or footer while preserving other story content and relationships. Repeated removal is a no-op.',
+          properties: {
+            type: { const: 'removePageNumber' },
+            target: { type: 'string', enum: ['header', 'footer'] }
+          }
+        },
+        insertPageNumber: {
+          type: 'object',
+          required: ['type', 'target'],
+          additionalProperties: false,
+          description:
+            'Insert an automatic PAGE field into a centered header or footer paragraph (target "header" or "footer"). Existing story content is preserved and the page number is appended. A second call on a story that already has a PAGE field is a no-op.',
+          properties: {
+            type: { const: 'insertPageNumber' },
+            target: { type: 'string', enum: ['header', 'footer'] }
+          }
+        },
+        insertHeaderFooter: {
+          type: 'object',
+          required: ['type', 'target', 'text'],
+          additionalProperties: false,
+          description:
+            'Append a centered free-text paragraph to the default header or footer story (target "header" or "footer"). Existing story content is preserved; each call adds a line, so the document keeps the text editable and repeatable.',
+          properties: {
+            type: { const: 'insertHeaderFooter' },
+            target: { type: 'string', enum: ['header', 'footer'] },
+            text: { type: 'string', minLength: 1, maxLength: 1024 }
+          }
+        },
         setPageLayout: {
           type: 'object',
           required: ['type', 'pageLayout'],
@@ -4320,6 +5208,14 @@ export class DocxFormatEngine {
             }
           }
         },
+        updateTableOfContents: {
+          type: 'object',
+          required: ['type'],
+          additionalProperties: false,
+          description:
+            'Rebuild the existing static table of contents from the current headings and keep its position: heading bookmarks are reused or added, and the entry paragraphs are replaced in place. Requires at least one heading and an existing table of contents.',
+          properties: { type: { const: 'updateTableOfContents' } }
+        },
         insertTableOfContents: {
           type: 'object',
           required: ['type'],
@@ -4456,6 +5352,7 @@ export class DocxFormatEngine {
     const body = child(root, 'body');
     if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
     const ids = paragraphIDs(root, body, documentPart);
+    const scopes = namespaceScopes(root);
     const selected = new Set<string>();
     if (blockId !== '') {
       const blocks = this.inspect(content).metadata['blocks'] as Array<Record<string, unknown>>;
@@ -4473,7 +5370,7 @@ export class DocxFormatEngine {
     for (const paragraph of ids.keys()) {
       const id = ids.get(paragraph)!;
       if (blockId !== '' && !selected.has(id)) continue;
-      const value = wordText(paragraph);
+      const value = wordText(paragraph, scopes);
       const boundaries = new Set<number>([0, value.length]);
       for (const segment of new Intl.Segmenter('und', { granularity: 'grapheme' }).segment(value))
         boundaries.add(segment.index);
@@ -4626,6 +5523,29 @@ export class DocxFormatEngine {
         documentPart = applyPageLayout(documentPart, command);
         continue;
       }
+      if (command.type === 'insertSectionBreak') {
+        documentPart = applySectionBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertColumnBreak') {
+        documentPart = applyColumnBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertPageNumber' || command.type === 'removePageNumber') {
+        const updated =
+          command.type === 'removePageNumber'
+            ? removeDefaultPageNumber(archive, documentPart, command.target)
+            : applyDefaultPageNumber(archive, documentPart, command.target);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
+      if (command.type === 'insertHeaderFooter') {
+        const updated = applyHeaderFooterText(archive, documentPart, command.target, command.text);
+        documentPart = updated.document;
+        archive = new OoxmlPackage(archive.replaceParts(updated.parts));
+        continue;
+      }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
         continue;
@@ -4682,6 +5602,10 @@ export class DocxFormatEngine {
         documentPart = applyTableOfContents(archive, documentPart, command);
         continue;
       }
+      if (command.type === 'updateTableOfContents') {
+        documentPart = applyUpdateTableOfContents(archive, documentPart);
+        continue;
+      }
       const root = parseXml(documentPart);
       const body = child(root, 'body');
       if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
@@ -4726,7 +5650,8 @@ export class DocxFormatEngine {
         (command) =>
           (command.type === 'setHyperlink' && command.url) ||
           (command.type === 'insertParagraph' && command.link) ||
-          command.type === 'insertTableOfContents'
+          command.type === 'insertTableOfContents' ||
+          command.type === 'updateTableOfContents'
       )
     )
       styles.push('Hyperlink');
@@ -4833,7 +5758,7 @@ export class DocxFormatEngine {
       if (
         !paragraph ||
         !reader
-          .inspect(paragraph)
+          .inspect(paragraph, namespaceScopes(root))
           .some((image) => image.imageId === selected['imageId'] && image.previewable)
       )
         throw new OfficeError(
@@ -4860,6 +5785,11 @@ export class DocxFormatEngine {
     if (!body) throw new OfficeError('packageInvalid', 'Word document body is missing.');
     const ids = paragraphIDs(root, body, documentPart);
     const imageReader = new WordImageReader(archive);
+    const sections = wordSections(body);
+    const sectionIndex = (node: XmlElement): number => {
+      const index = sections.findIndex((section) => section.end > node.start);
+      return index < 0 ? Math.max(0, sections.length - 1) : index;
+    };
     const linkTargets = wordLinkTargets(archive);
     const blocks: Array<Record<string, unknown>> = [];
     let tables = 0;
@@ -4880,18 +5810,19 @@ export class DocxFormatEngine {
         if (node.localName === 'p') {
           const blockId = ids.get(node)!;
           const images = imageReader
-            .inspect(node)
+            .inspect(node, scopes)
             .map((image) =>
               directChildren(node, WORD, 'hyperlink').length ? { ...image, editable: false } : image
             );
           blocks.push({
-            ...paragraphView(node, blockId, owner ? 'cell' : 'paragraph', linkTargets),
+            ...paragraphView(node, blockId, owner ? 'cell' : 'paragraph', linkTargets, scopes),
+            sectionIndex: sectionIndex(node),
             ...(images.length ? { images } : {}),
             ...(owner ? { table: owner.table, row: owner.cell.row, column: owner.cell.column } : {})
           });
           owner?.cell.children.push({ type: 'paragraph', blockId });
           paragraphs += 1;
-          characters += [...wordText(node)].length;
+          characters += [...wordText(node, scopes)].length;
         } else if (node.localName === 'tbl') {
           tables += 1;
           const blockId = `t${tables}`;
@@ -4899,46 +5830,50 @@ export class DocxFormatEngine {
           owner?.cell.children.push({ type: 'table', blockId });
           for (const { source, cell } of sources)
             appendContent(source, { table: blockId, cell }, depth + 1);
-          blocks.push({ ...view });
+          blocks.push({ ...view, sectionIndex: sectionIndex(node) });
         } else if (['sdt', 'sdtContent', 'customXml'].includes(node.localName)) {
           appendContent(node, owner, depth + 1);
         }
       }
     };
-    appendContent(body);
-    let title = '';
-    if (archive.has('docProps/core.xml')) {
-      const core = parseXml(archive.part('docProps/core.xml'));
-      const name = directChildren(core, DC, 'title')[0];
-      if (name) title = nodeText(name).trim();
-    }
-    const styles = styleViews(archive, blocks);
-    for (const item of [...styles, ...blocks]) {
-      for (const key of ['format', 'textBaseFormat']) {
-        const format = item[key] as Record<string, unknown> | undefined;
-        if (!format) continue;
-        const twips = format['_lineSpacingTwips'];
-        if (typeof twips === 'number') {
-          const size = Number(format['fontSizePt']) || 12;
-          format['lineSpacingPercent'] = (twips / 20 / size) * 100;
+    const scopes = namespaceScopes(root);
+    {
+      appendContent(body);
+      let title = '';
+      if (archive.has('docProps/core.xml')) {
+        const core = parseXml(archive.part('docProps/core.xml'));
+        const name = directChildren(core, DC, 'title')[0];
+        if (name) title = nodeText(name).trim();
+      }
+      const styles = styleViews(archive, blocks);
+      for (const item of [...styles, ...blocks]) {
+        for (const key of ['format', 'textBaseFormat']) {
+          const format = item[key] as Record<string, unknown> | undefined;
+          if (!format) continue;
+          const twips = format['_lineSpacingTwips'];
+          if (typeof twips === 'number') {
+            const size = Number(format['fontSizePt']) || 12;
+            format['lineSpacingPercent'] = (twips / 20 / size) * 100;
+          }
+          delete format['_lineSpacingTwips'];
         }
-        delete format['_lineSpacingTwips'];
       }
+      applyDocxListLabels(archive, blocks);
+      return {
+        document: content,
+        metadata: {
+          kind: 'docx',
+          title,
+          blocks,
+          pageStories: wordPageStories(archive, sections),
+          styles,
+          pageLayout: pageLayout(body),
+          statistics: { paragraphs, tables, characters },
+          issues: wordIssues(body, scopes),
+          styleParts: archive.styleDigests(),
+          templateProfile: docxTemplateProfile(archive, body, scopes)
+        }
+      };
     }
-    applyDocxListLabels(archive, blocks);
-    return {
-      document: content,
-      metadata: {
-        kind: 'docx',
-        title,
-        blocks,
-        styles,
-        pageLayout: pageLayout(body),
-        statistics: { paragraphs, tables, characters },
-        issues: wordIssues(body),
-        styleParts: archive.styleDigests(),
-        templateProfile: docxTemplateProfile(archive, body)
-      }
-    };
   }
 }

@@ -113,7 +113,7 @@ export interface SubmitRunInput extends RunScope {
   prompt: string;
   tools: string[];
   budget: RunBudget;
-  /** Server-resolved execution binding; persisted in the same insert (E01). */
+  /** Server-resolved execution binding; persisted in the same insert. */
   binding: ExecutionBinding | null;
   /**
    * E01 H1: the submitting principal, persisted with the run so history
@@ -155,6 +155,8 @@ export interface CreateCallInput {
   deadlineAt: Date | null;
   /** Records an approvable call as approved by policy instead of pending. */
   approvalWaiver?: ApprovalWaiver | null;
+  /** A tool absent from the sealed run receives a terminal receipt without an attempt. */
+  preDispatchError?: NonNullable<CallRecord['error']>;
   now: Date;
 }
 
@@ -281,7 +283,7 @@ export interface RunStore {
     scope: RunScope,
     binding: ExecutionBinding
   ): Promise<{ runId: string } | null>;
-  /** Exact parent binding, minus session.question, with its actual reserved child budget.
+  /** Exact parent binding without interactive tools, with its actual reserved child budget.
    * Implementations must fence the original binding and reservation at final INSERT. */
   findAcceptedChildBinding?(
     scope: RunScope,
@@ -486,7 +488,7 @@ export interface RunStore {
   /**
    * Atomically claims the next dispatchable outbox entry and opens an attempt.
    * `selectTarget` chooses the execution target for the claimed call inside
-   * the claim transaction (E01): the chosen id is what the attempt row and
+   * the claim transaction: the chosen id is what the attempt row and
    * the command carry, so attempt.targetId always names the real target.
    * Returning null records 'unassigned' — the caller refuses the call with
    * zero execution. Absent selector defaults to the local-trusted target.

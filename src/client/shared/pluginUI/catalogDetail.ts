@@ -8,6 +8,9 @@ import type { ReactNode } from 'react';
 export interface PluginDetailSection {
   key: string;
   label?: ReactNode;
+  action?: ReactNode;
+  /** Supplementary reading can be opened in place below the task controls. */
+  collapsible?: boolean;
   children: ReactNode;
 }
 
@@ -19,13 +22,15 @@ export interface PluginDetailMenuLink {
 }
 
 type Declaration = Extract<PluginDeclaration, { specVersion: '1.1' }>;
+export type CatalogPlatformState = 'active' | 'failed' | 'unavailable' | 'installed_disabled';
 
 /** Read-only catalog and installation facts for a shipped plugin's detail view. */
 export interface CatalogDetailContext {
   pkg: {
     packageKey: string;
     hostKey?: string;
-    platformState?: 'active' | 'failed';
+    platformState?: CatalogPlatformState;
+    runtimeControl?: { active: boolean };
     builtin?: string;
     digest: string;
     hostRequirement?: string;
@@ -50,6 +55,8 @@ export interface CatalogDetailContext {
 }
 
 export interface CatalogDetailContribution {
+  hideActiveBadges?: boolean;
+  hideSkills?: boolean;
   accountLayout?: boolean;
   description?: string;
   accounts?: ReactNode;
@@ -59,6 +66,7 @@ export interface CatalogDetailContribution {
   capabilitiesInDetails?: boolean;
   body?: ReactNode;
   menuLinks?: readonly PluginDetailMenuLink[];
+  leadingSections?: PluginDetailSection[];
   sections?: PluginDetailSection[];
   primarySections?: string[];
   representedServers?: string[];

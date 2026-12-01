@@ -72,12 +72,13 @@ function installCarrier(handler: (call: CarrierCall, key: string) => unknown): {
 
 const describeResult = (
   key: string,
-  capabilities: Record<string, boolean> = READY_CAPABILITIES
+  capabilities: Record<string, boolean> = READY_CAPABILITIES,
+  minor = 4
 ) => ({
   kind: 'result',
-  protocol: { major: 1, minor: 4 },
+  protocol: { major: 1, minor },
   key,
-  result: { protocol: { major: 1, minor: 4 }, capabilities, platformLabel: 'android' }
+  result: { protocol: { major: 1, minor }, capabilities, platformLabel: 'android' }
 });
 
 const ownerView = {
@@ -118,6 +119,20 @@ it('maps meeting creation to the native owner with project and retry identity in
     title: '会议'
   });
   expect(invalid?.status).toBe(400);
+});
+
+it('keeps the first plugin catalog read open while the native host provisions its bundles', async () => {
+  vi.useFakeTimers();
+  installCarrier((call, key) =>
+    call.operation === 'host.describe'
+      ? describeResult(key)
+      : new Promise((resolve) =>
+          setTimeout(() => resolve(resultEnvelope(key, { packages: [] })), 20_000)
+        )
+  );
+  const catalog = handleMobileNativeApiRequest('GET', '/api/v1/standard-plugins/packages');
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect((await catalog)?.status).toBe(200);
 });
 
 beforeEach(() => {
@@ -266,6 +281,40 @@ describe('mobile native transport activation', () => {
     expect(await handleMobileNativeApiRequest('GET', '/assets/app.js')).toBeNull();
   });
 
+  it('leaves file reads unavailable on a v1.22 carrier with account resource support', async () => {
+    const { calls } = installCarrier((_call, key) => describeResult(key, READY_CAPABILITIES, 22));
+    const response = await handleMobileNativeApiRequest('GET', '/api/v1/files');
+    expect((await errorBody(response)).error.code).toBe('mobile_native_unavailable');
+    expect(calls.map((call) => call.operation)).toEqual(['host.describe']);
+  });
+
+  it('uses the native file catalog for directory and entry reads', async () => {
+    const { calls } = installCarrier((call, key) => {
+      if (call.operation === 'host.describe') return describeResult(key, READY_CAPABILITIES, 23);
+      return resultEnvelope(
+        key,
+        call.operation === 'files.list' ? { data: [] } : { id: ownerView.ownerId }
+      );
+    });
+    const listed = await handleMobileNativeApiRequest(
+      'GET',
+      '/api/v1/files?type=attachment&offset=10&query=notes'
+    );
+    expect(await listed?.json()).toEqual({ data: [] });
+    const entry = await handleMobileNativeApiRequest(
+      'GET',
+      `/api/v1/files/entry?kind=attachment&id=${ownerView.ownerId}`
+    );
+    expect(await entry?.json()).toEqual({ id: ownerView.ownerId });
+    expect(calls.filter((call) => call.operation.startsWith('files.'))).toEqual([
+      { operation: 'files.list', payload: { query: 'notes', offset: 10, type: 'attachment' } },
+      { operation: 'files.get', payload: { id: ownerView.ownerId, kind: 'attachment' } }
+    ]);
+    expect((await handleMobileNativeApiRequest('GET', '/api/v1/files?offset=-1'))?.status).toBe(
+      400
+    );
+  });
+
   it('preserves device enumeration and targeted directory reads through the native bridge', async () => {
     const { calls } = installCarrier((call, key) =>
       call.operation === 'host.describe'
@@ -273,7 +322,7 @@ describe('mobile native transport activation', () => {
         : resultEnvelope(key, { groups: [] })
     );
     const deviceId = '019a1234-0000-7000-8000-000000000201';
-    for (const input of [{ devicesOnly: true }, { deviceId }, { deviceId, kee: true }]) {
+    for (const input of [{ devicesOnly: true }, { deviceId }] as const) {
       const response = await handleMobileNativeApiRequest(
         'POST',
         '/api/v1/connectors/devices/lan/sessions-list',
@@ -287,13 +336,18 @@ describe('mobile native transport activation', () => {
       });
     }
     const count = calls.length;
-    const invalid = await handleMobileNativeApiRequest(
-      'POST',
-      '/api/v1/connectors/devices/lan/sessions-list',
-      undefined,
-      { deviceId: 'wrong', accountId: deviceId }
-    );
-    expect(invalid?.status).toBe(503);
+    for (const input of [
+      { deviceId: 'wrong', accountId: deviceId },
+      { deviceId, kee: true }
+    ]) {
+      const invalid = await handleMobileNativeApiRequest(
+        'POST',
+        '/api/v1/connectors/devices/lan/sessions-list',
+        undefined,
+        input
+      );
+      expect(invalid?.status).toBe(503);
+    }
     expect(calls.length).toBe(count);
   });
 
@@ -494,15 +548,18 @@ describe('unbacked paths and carrier misbehavior', () => {
   });
 
   it('a carrier speaking a foreign protocol major is a typed transport failure, not not-ready', async () => {
-    installCarrier((_call, key) => ({
+    const { calls } = installCarrier((_call, key) => ({
       kind: 'result',
       protocol: { major: 2, minor: 0 },
       key,
       result: ownerView
     }));
-    const response = await handleMobileNativeApiRequest('GET', '/api/center/v1/me');
-    expect(response?.status).toBe(503);
-    expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+    for (const path of ['/api/center/v1/me', '/api/public/v1/auth-mode']) {
+      const response = await handleMobileNativeApiRequest('GET', path);
+      expect(response?.status).toBe(503);
+      expect((await errorBody(response)).error.code).toBe('mobile_native_transport_failed');
+    }
+    expect(calls).toHaveLength(1);
   });
 
   it('a carrier that never answers fails typed at the deadline, never hangs', async () => {
@@ -553,6 +610,27 @@ describe('unbacked paths and carrier misbehavior', () => {
     setTimeout(() => controller.abort(), 100);
     await vi.advanceTimersByTimeAsync(150);
     await observed;
+  });
+
+  it('shares a pending handshake without tying it to the first caller’s signal', async () => {
+    let completeHandshake!: () => void;
+    const handshake = new Promise<void>((resolve) => {
+      completeHandshake = resolve;
+    });
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? handshake.then(() => describeResult(key))
+        : resultEnvelope(key, ownerView)
+    );
+    const controller = new AbortController();
+    const cancelled = handleMobileNativeApiRequest('GET', '/api/center/v1/me', controller.signal);
+    const surviving = handleMobileNativeApiRequest('GET', '/api/center/v1/me');
+    const observed = expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await observed;
+    completeHandshake();
+    expect((await surviving)?.status).toBe(200);
+    expect(calls.map((call) => call.operation)).toEqual(['host.describe', 'owner.current']);
   });
 });
 
@@ -1462,6 +1540,29 @@ describe('phase 5d conversation-slice mappings (v1.5 operations)', () => {
 });
 
 describe('mobile native transport account-connection lane (phase 5d enterprise)', () => {
+  it('reads a connected resource catalog through the native authority', async () => {
+    const catalog = { models: [{ id: 'enterprise-model' }], agents: [] };
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key)
+        : resultEnvelope(key, { status: 200, body: catalog })
+    );
+    const response = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/account/resources/catalog',
+      undefined,
+      {
+        connectionId: 'conn-1'
+      }
+    );
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual(catalog);
+    expect(calls.at(-1)).toEqual({
+      operation: 'account.resources',
+      payload: { action: 'catalog', connectionId: 'conn-1', input: {} }
+    });
+  });
+
   const CONNECTION_VIEW = {
     mode: 'local',
     connections: [

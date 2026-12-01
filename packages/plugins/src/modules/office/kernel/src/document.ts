@@ -33,7 +33,8 @@ import {
   type ReplaceAllTextCommand,
   type ReplaceTextCommand,
   type ReplaceTextRangeCommand,
-  type SetTextBodyCommand
+  type SetTextBodyCommand,
+  type SetSoftBreakCommand
 } from './protocol.js';
 import {
   attr,
@@ -1036,7 +1037,15 @@ function applyReplaceTextRange(
   const txBody = findTxBody(root, element);
   const paragraph = directChildren(txBody, NS.drawing, 'p')[paragraphIndex];
   if (!paragraph) throw new OfficeError('targetMissing', 'Paragraph is missing.');
-  const textNodes = elementsByNs(paragraph, NS.drawing, 't');
+  const textNodes: XmlElement[] = [];
+  const collectTextNodes = (node: XmlElement) => {
+    for (const child of node.children) {
+      if (child.kind !== 'element' || child.ns !== NS.drawing) continue;
+      if (child.localName === 'br' || child.localName === 't') textNodes.push(child);
+      else collectTextNodes(child);
+    }
+  };
+  collectTextNodes(paragraph);
   const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
   let cursor = 0;
   let remaining = command.text;
@@ -1066,6 +1075,16 @@ function applyReplaceTextRange(
     started = true;
   }
   for (const node of textNodes) {
+    if (node.localName === 'br') {
+      const breakStart = cursor;
+      cursor += 1;
+      if (command.range.startScalar < cursor && command.range.endScalar > breakStart)
+        throw new OfficeError(
+          'unsupportedFeature',
+          'Text edits cannot replace a native soft break.'
+        );
+      continue;
+    }
     const nodeText = node.children
       .filter((child) => child.kind === 'text')
       .map((child) => (child.kind === 'text' ? child.text : ''))
@@ -1135,6 +1154,106 @@ function applyReplaceTextRange(
       stylePolicy: command.stylePolicy,
       // Undo must always restore the previous text, never trip the guard.
       ...(command.allowOverflow ? { allowOverflow: true } : {})
+    },
+    impact
+  };
+}
+
+function applySetSoftBreak(
+  partBytes: Uint8Array,
+  root: XmlElement,
+  element: ElementModel,
+  command: SetSoftBreakCommand
+): { bytes: Uint8Array; inverse: SetSoftBreakCommand; impact: ImpactReport } {
+  requireShape(element);
+  const paragraphIndex = element.paragraphs.findIndex(
+    (paragraph) => paragraph.paragraphId === command.paragraphId
+  );
+  const paragraphModel = element.paragraphs[paragraphIndex];
+  if (!paragraphModel || paragraphModel.text !== command.expectedText)
+    throw new OfficeError('textPreconditionFailed', 'Paragraph text does not match expectedText.');
+  const paragraphNode = directChildren(findTxBody(root, element), NS.drawing, 'p')[paragraphIndex];
+  if (!paragraphNode) throw new OfficeError('targetMissing', 'Paragraph is missing.');
+  const raw = (node: XmlElement) => utf8Decode(partBytes.subarray(node.start, node.end));
+  const textOfNode = (node: XmlElement) =>
+    node.children.map((child) => (child.kind === 'text' ? child.text : '')).join('');
+  let cursor = 0;
+  let patch: { start: number; end: number; bytes: Uint8Array } | undefined;
+  for (const child of paragraphNode.children) {
+    if (child.kind !== 'element' || child.ns !== NS.drawing) continue;
+    if (child.localName === 'br') {
+      if (command.action === 'remove' && cursor === command.offset) {
+        patch = { start: child.start, end: child.end, bytes: utf8Encode('') };
+        break;
+      }
+      cursor++;
+      continue;
+    }
+    if (child.localName !== 'r') continue;
+    const textNodes = directChildren(child, NS.drawing, 't');
+    const unsupportedRunChildren = child.children.some(
+      (part) =>
+        part.kind === 'element' && part.ns === NS.drawing && !['rPr', 't'].includes(part.localName)
+    );
+    if (command.action === 'insert' && unsupportedRunChildren)
+      throw new OfficeError(
+        'unsupportedFeature',
+        'A soft break cannot be inserted into a compound native text run.'
+      );
+    const runText = textNodes.map(textOfNode).join('');
+    const runEnd = cursor + scalarCount(runText);
+    if (command.action === 'insert' && command.offset >= cursor && command.offset <= runEnd) {
+      const localOffset = command.offset - cursor;
+      const prefixText = scalarSlice(runText, 0, localOffset);
+      const suffixText = scalarSlice(runText, localOffset, scalarCount(runText));
+      const prefix = child.prefix ? `${child.prefix}:` : '';
+      const properties = directChildren(child, NS.drawing, 'rPr')[0];
+      const rPr = properties ? raw(properties) : '';
+      const run = (value: string) =>
+        value
+          ? `<${prefix}r>${rPr}<${prefix}t xml:space="preserve">${escapeKeep(value)}</${prefix}t></${prefix}r>`
+          : '';
+      const breakXml = `<${prefix}br/>`;
+      patch = {
+        start: child.start,
+        end: child.end,
+        bytes: utf8Encode(run(prefixText) + breakXml + run(suffixText))
+      };
+      break;
+    }
+    cursor = runEnd;
+  }
+  if (!patch && command.action === 'insert' && command.offset === cursor) {
+    const prefix = paragraphNode.prefix ? `${paragraphNode.prefix}:` : '';
+    const endProperties = directChildren(paragraphNode, NS.drawing, 'endParaRPr')[0];
+    patch = {
+      start: endProperties?.start ?? paragraphNode.closeStart,
+      end: endProperties?.start ?? paragraphNode.closeStart,
+      bytes: utf8Encode(`<${prefix}br/>`)
+    };
+  }
+  if (!patch) throw new OfficeError('textPreconditionFailed', 'Soft break position is absent.');
+  const impact = emptySet();
+  add(impact.readSet, element.elementId, element.partName);
+  add(impact.writeSet, element.elementId, element.partName);
+  add(impact.impactSet, element.elementId, element.partName);
+  return {
+    bytes: applyBytePatches(partBytes, [patch]),
+    inverse: {
+      ...command,
+      action: command.action === 'insert' ? 'remove' : 'insert',
+      expectedText:
+        command.action === 'insert'
+          ? scalarSlice(command.expectedText, 0, command.offset) +
+            '\n' +
+            scalarSlice(command.expectedText, command.offset, scalarCount(command.expectedText))
+          : scalarSlice(command.expectedText, 0, command.offset) +
+            scalarSlice(
+              command.expectedText,
+              command.offset + 1,
+              scalarCount(command.expectedText)
+            ),
+      offset: command.action === 'insert' ? command.offset : command.offset
     },
     impact
   };
@@ -1236,11 +1355,19 @@ export function applyCommands(
     const beforeModel = model;
     const beforePartMap = new Map(parts);
     let commandInverses: DocumentCommand[] | undefined;
-    if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
+    if (
+      command.type === 'setTextBody' ||
+      command.type === 'replaceTextRange' ||
+      command.type === 'setSoftBreak'
+    ) {
       const { element } = findElement(model, command.elementId);
       // PowerPoint displays overflowing text, so an interactive editor edit
       // may exceed the box (allowOverflow). Agent edits keep the guard.
-      if (!command.allowOverflow) assertTextFits(element, command);
+      if (
+        (command.type === 'setTextBody' || command.type === 'replaceTextRange') &&
+        !command.allowOverflow
+      )
+        assertTextFits(element, command);
       const current = parts.get(element.partName);
       if (!current) {
         throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
@@ -1249,7 +1376,9 @@ export function applyCommands(
       const applied =
         command.type === 'setTextBody'
           ? applySetTextBody(current, root, element, command)
-          : applyReplaceTextRange(current, root, element, command);
+          : command.type === 'setSoftBreak'
+            ? applySetSoftBreak(current, root, element, command)
+            : applyReplaceTextRange(current, root, element, command);
       parts.set(element.partName, applied.bytes);
       inverse.push(applied.inverse);
       impact = mergeImpact(impact, applied.impact);
@@ -1559,6 +1688,47 @@ function assertF1(
   return 'pass';
 }
 
+function retainedSoftBreakCount(element: ElementModel, after: string): number {
+  const before = [...element.text];
+  const next = [...after];
+  const left = [
+    ...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(element.text)
+  ].map((part) => part.segment);
+  const right = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(after)].map(
+    (part) => part.segment
+  );
+  let prefix = 0;
+  let suffix = 0;
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++;
+  while (
+    suffix < left.length - prefix &&
+    suffix < right.length - prefix &&
+    left[left.length - suffix - 1] === right[right.length - suffix - 1]
+  )
+    suffix++;
+  const scalarLength = (value: string) => [...value].length;
+  const changedStart = scalarLength(left.slice(0, prefix).join(''));
+  const changedEnd = before.length - scalarLength(left.slice(left.length - suffix).join(''));
+  const delta = next.length - before.length;
+  const retained = new Set<number>();
+  let paragraphOffset = 0;
+  for (const paragraph of element.paragraphs) {
+    let runOffset = 0;
+    for (const run of paragraph.runs) {
+      const chars = [...run.text];
+      for (let index = 0; index < chars.length; index++) {
+        if (chars[index] !== '\n') continue;
+        const offset = paragraphOffset + runOffset + index;
+        const mapped = offset < changedStart ? offset : offset >= changedEnd ? offset + delta : -1;
+        if (mapped >= 0 && next[mapped] === '\n') retained.add(mapped);
+      }
+      runOffset += chars.length;
+    }
+    paragraphOffset += [...paragraph.text].length + 1;
+  }
+  return retained.size;
+}
+
 function assertF2(
   model: DocumentModel,
   commands: DocumentCommand[],
@@ -1568,13 +1738,36 @@ function assertF2(
 ): FidelityCertificate['f2'] {
   for (const raw of commands) {
     const command = resolveAllocated(raw, allocated);
+    if (command.type === 'setSoftBreak') {
+      const after = findElement(model, command.elementId).element.paragraphs.find(
+        (paragraph) => paragraph.paragraphId === command.paragraphId
+      )?.text;
+      const expected =
+        command.action === 'insert'
+          ? scalarSlice(command.expectedText, 0, command.offset) +
+            '\n' +
+            scalarSlice(command.expectedText, command.offset, scalarCount(command.expectedText))
+          : scalarSlice(command.expectedText, 0, command.offset) +
+            scalarSlice(
+              command.expectedText,
+              command.offset + 1,
+              scalarCount(command.expectedText)
+            );
+      if (after !== expected) return 'fail';
+      continue;
+    }
     if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
       const { element } = findElement(model, command.elementId);
       if (command.type === 'setTextBody') {
         const expected = command.paragraphs
           .map((item) => item.runs.map((run) => run.text).join(''))
           .join('\n');
-        if (element.text !== expected || element.paragraphs.length !== command.paragraphs.length) {
+        const beforeElement = findElement(before, command.elementId).element;
+        const expectedParagraphCount =
+          command.stylePolicy === 'preserveRuns'
+            ? command.paragraphs.length - retainedSoftBreakCount(beforeElement, expected)
+            : command.paragraphs.length;
+        if (element.text !== expected || element.paragraphs.length !== expectedParagraphCount) {
           return 'fail';
         }
         continue;

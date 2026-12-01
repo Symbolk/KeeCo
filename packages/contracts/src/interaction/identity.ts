@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Interaction identity foundation — plugin-system design §3.1/§7.1 (WP02).
+ * Interaction identity foundation — plugin-system design §3.1/§7.1.
  *
  * KeeCo entity IDs (accounts, runs, resources, activations, operations,
  * observations) are canonical lowercase UUID v7 values issued by the backend
@@ -52,11 +52,11 @@ export type ProviderVersion = z.infer<typeof providerVersionSchema>;
 export const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/);
 export type Sha256Hex = z.infer<typeof sha256HexSchema>;
 
-/** The two capability families; form-factor independent (§3.1). */
+/** The two capability families; form-factor independent. */
 export const interactionKindSchema = z.enum(['browser', 'computer']);
 export type InteractionKind = z.infer<typeof interactionKindSchema>;
 
-/** Who controls a resource right now; distinct from connection state (§9.1). */
+/** Who controls a resource right now; distinct from connection state. */
 export const controlModeSchema = z.enum(['agent', 'human', 'paused']);
 export type ControlMode = z.infer<typeof controlModeSchema>;
 

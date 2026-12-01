@@ -109,6 +109,34 @@ describe('Feishu Base reads through the user connection', () => {
     expect(f.send).not.toHaveBeenCalled();
   });
 
+  it('refuses a malformed table id before calling Feishu', async () => {
+    const f = fixture(() => {
+      throw Error('Unexpected endpoint');
+    });
+    await expect(
+      f.invoke('read-base-records', { appToken, tableId: 'tbl x' })
+    ).rejects.toMatchObject({ code: 'feishu_invalid_input' });
+    expect(f.send).not.toHaveBeenCalled();
+  });
+
+  it('reports page overflow instead of returning a partial table listing', async () => {
+    const f = fixture((req) => {
+      const page = new URL(req.url).searchParams.get('page_token') ?? '0';
+      return Response.json({
+        code: 0,
+        data: {
+          items: [{ table_id: `tbl${page}`, name: 'T' }],
+          has_more: true,
+          page_token: String(Number(page) + 1)
+        }
+      });
+    });
+    await expect(f.invoke('table-list', { appToken })).rejects.toMatchObject({
+      code: 'feishu_page_limit'
+    });
+    expect(f.send.mock.calls.length).toBeLessThanOrEqual(50);
+  });
+
   it('maps a missing-scope business code', async () => {
     const f = fixture(() =>
       Response.json({ code: 99991679, msg: 'user did not grant the scope' }, { status: 403 })

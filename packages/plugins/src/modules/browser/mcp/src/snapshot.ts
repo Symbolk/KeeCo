@@ -1,5 +1,5 @@
 /**
- * Parsing helpers for the Playwright MCP provider (WP09).
+ * Parsing helpers for the Playwright MCP provider.
  *
  * browser_snapshot answers with a YAML-ish accessibility tree as TEXT — the
  * provider parses it into the WP02 DOM observation part shape (bounded,

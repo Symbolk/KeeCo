@@ -9,7 +9,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { _newEntityId } from '@keeco/ids';
-import { h2hAllows } from '@keeco/contracts';
 import { buildApp } from '../../apps/api/dist/app.js';
 const schema = 'intent_test_' + randomBytes(8).toString('hex');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-intent-'));
@@ -21,7 +20,7 @@ const report = {
   requests: 0,
   cleaned: false
 };
-let app, pool, activeCase, emitted, closing, cookie, modelId, companion, project;
+let app, pool, activeCase, emitted, closing, cookie, modelId, personalSession, project;
 const token = randomBytes(32).toString('hex');
 const model = createServer((request, response) => {
   void (async () => {
@@ -157,11 +156,6 @@ async function suggest(label, input, source = {}) {
       throw Error(label + ': ' + JSON.stringify(run.failure));
     if (run?.status === 'succeeded') {
       done = true;
-      if (sessionId === companion.sessionId)
-        assert.ok(
-          run.binding.tools.every((t) => h2hAllows(t.capability)),
-          'h2h tool ceiling'
-        );
       break;
     }
   }
@@ -275,7 +269,16 @@ try {
       protocol: 'openai.chat'
     })
   ).data.id;
-  companion = (await request('POST', '/api/v1/personal-companion', {})).companion;
+  const draft = await request('POST', '/api/v1/session-drafts', {});
+  personalSession = {
+    sessionId: (
+      await request('POST', '/api/v1/session-inputs', {
+        submissionToken: draft.submissionToken,
+        kind: 'context',
+        text: '开始'
+      })
+    ).sessionId
+  };
   project = (
     await request('POST', '/api/v1/projects', {
       name: '学习计划',
@@ -283,12 +286,12 @@ try {
       commandKey: 'intent-initial-project'
     })
   ).project;
-  const h2h = await suggest(
-    '交心：建议建立学习项目',
+  const personalSuggestion = await suggest(
+    '个人会话：建议建立学习项目',
     { kind: 'new_project', projectName: '摄影练习', description: '三个月练习' },
-    { sessionId: companion.sessionId }
+    { sessionId: personalSession.sessionId }
   );
-  const endpoint = '/api/v1/intent-suggestions/' + h2h.suggestion.id + '/resolve';
+  const endpoint = '/api/v1/intent-suggestions/' + personalSuggestion.suggestion.id + '/resolve';
   assert.equal(
     (
       await app.inject({
@@ -354,9 +357,9 @@ try {
     summary: '修改后的学习摘要'
   });
   const existing = await suggest(
-    '交心：打开之前的讨论',
+    '个人会话：打开之前的讨论',
     { kind: 'open_session', targetId: desktop.sessionId, summary: '只带入这一句' },
-    { sessionId: companion.sessionId }
+    { sessionId: personalSession.sessionId }
   );
   const resumed = await request(
     'POST',
@@ -367,7 +370,7 @@ try {
   // The saved summary is private to the readable source input, even after resolution.
   await pool.query(
     'UPDATE session_memberships SET history_grant=false,history_from_input_seq=10000 WHERE session_id=$1',
-    [companion.sessionId]
+    [personalSession.sessionId]
   );
   assert.equal(
     (
@@ -381,7 +384,7 @@ try {
   );
   await pool.query(
     'UPDATE session_memberships SET history_grant=true,history_from_input_seq=0 WHERE session_id=$1',
-    [companion.sessionId]
+    [personalSession.sessionId]
   );
   await request('POST', '/api/v1/projects', {
     name: '学习计划',
@@ -454,25 +457,6 @@ try {
     ).statusCode,
     404
   );
-  // Existing broad bindings cannot resume inside H2H after the new ceiling takes effect.
-  const hrun = (
-    await pool.query(
-      'SELECT id,binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
-      [companion.sessionId]
-    )
-  ).rows[0];
-  const { revalidateSessionRun } =
-    await import('../../packages/agent-runtime/dist/store/session-authorization.js');
-  const mutated = {
-    ...hrun.binding,
-    tools: [...hrun.binding.tools, { capability: 'session.office' }]
-  };
-  await pool.query('UPDATE agent_runs SET binding=$2 WHERE id=$1', [hrun.id, mutated]);
-  assert.equal(
-    (await revalidateSessionRun(pool, hrun.id)).reason,
-    'h2h_task_requires_intent_suggestion'
-  );
-  await pool.query('UPDATE agent_runs SET binding=$2 WHERE id=$1', [hrun.id, hrun.binding]);
   report.passed = true;
   if (browser) {
     const archived = (await request('GET', '/api/v1/projects/' + project.id)).project;
@@ -483,9 +467,9 @@ try {
       lifecycle: 'active'
     });
     await suggest(
-      '交心：建议打开新的交流对话',
+      '个人会话：建议打开新的交流对话',
       { kind: 'new_session', summary: '整理摄影练习目标' },
-      { sessionId: companion.sessionId }
+      { sessionId: personalSession.sessionId }
     );
     await suggest(
       '桌面对话：创建阅读计划项目',
@@ -501,7 +485,8 @@ try {
     // Same isolated cookie can be installed via login in the browser.
     console.log(
       JSON.stringify({
-        url: 'http://127.0.0.1:' + app.server.address().port + '/session/' + companion.sessionId,
+        url:
+          'http://127.0.0.1:' + app.server.address().port + '/session/' + personalSession.sessionId,
         email: 'intent-owner@example.test',
         password: 'Intent-isolated-test-123',
         projectSession: inProject.sessionId,

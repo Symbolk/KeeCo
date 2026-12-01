@@ -4,19 +4,20 @@ metadata:
   name: appweave
   version: 1.0.0
   icon: icon.svg
-  title: 织语
-  references:
-    - label: AppWeave
-      url: https://gitee.com/tlaic/appweave
-    - label: 织语 · 项目介绍
-      url: https://tlaic.ac.cn/research/d3917488-adf7-4699-9d23-107e89ecc487
-  description: 从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。
+  documentation:
+    - path: docs/overview.md
+      title: 织语使用指南
+      i18n:
+        en:
+          title: Using AppWeave
+  title: 灵玑织语
+  description: 织语从你授权的网站或数据库里提炼业务模型，并据此开发技能。它可以在当前会话的网站标签页里录制操作并采集页面和接口证据，或者只读地探查数据库结构；随后完成业务概念抽取和实体到表的映射，最后产出可安装为 KeeCo 插件的技能。每一步都有证据可追溯，原始脚本和来源会保留。
   purpose: content
   section: linkee
   i18n:
     en:
-      title: AppWeave
-      description: Model business workflows from authorized websites or database schemas and build skills from evidence.
+      title: Linkee AppWeave
+      description: AppWeave models a business from websites or databases you authorize, then builds skills from that model. It records interactions and captures page and interface evidence in the current website tab, or probes a database schema read-only, then extracts business concepts, maps entities to tables, and produces a skill you can install as a KeeCo plugin. Every step traces back to evidence, and the original scripts and sources are kept.
   tags:
     zh-CN:
       - 灵玑
@@ -26,6 +27,11 @@ metadata:
       - LinkeeOS
       - Skill authoring
       - Business modeling
+  references:
+    - label: AppWeave
+      url: https://gitee.com/tlaic/appweave
+    - label: 织语 · 项目介绍
+      url: https://tlaic.ac.cn/research/d3917488-adf7-4699-9d23-107e89ecc487
 spec:
   patches:
     insert:
@@ -240,3 +246,221 @@ spec:
         appweave:
           resourceType: appweave
           action: appweave.skills.export
+  operationGroups:
+    capture:
+      order: 1
+      title: 采集证据
+      description: 录制网站操作，或者探查和导入数据库结构。
+      metadata:
+        i18n:
+          en:
+            title: Collect evidence
+            description: Record website activity, or probe and import a database schema.
+      operations:
+        - appweave.setup
+        - appweave.capture
+        - appweave.evidence.read
+        - appweave.database.probe
+        - appweave.database.import
+    model:
+      order: 2
+      title: 业务建模
+      description: 从证据里抽取业务概念，建立实体与表的映射。
+      metadata:
+        i18n:
+          en:
+            title: Model the business
+            description: Extract business concepts from the evidence and map entities to tables.
+      operations:
+        - appweave.context.prepare
+        - appweave.semantic.prepare
+        - appweave.skills.prepare
+    tasks:
+      order: 3
+      title: 协作任务
+      description: 查看、读取、提交、收卷或取消织语任务。
+      metadata:
+        i18n:
+          en:
+            title: Collaboration tasks
+            description: List, read, submit, collect or cancel AppWeave tasks.
+      operations:
+        - appweave.tasks.list
+        - appweave.task.inspect
+        - appweave.task.read
+        - appweave.task.write
+        - appweave.task.collect
+        - appweave.task.cancel
+    deliver:
+      order: 4
+      title: 产出技能
+      description: 导出并安装生成的技能。
+      metadata:
+        i18n:
+          en:
+            title: Deliver the skill
+            description: Export and install the resulting skill.
+      operations:
+        - appweave.skills.export
+        - appweave.skills.install
+  publicActions:
+    appweave.setup:
+      order: 1
+      metadata:
+        i18n:
+          zh-CN:
+            title: 准备引擎
+            description: 首次使用时解包随应用分发的织语引擎。
+          en:
+            title: Set up the engine
+            description: Unpack the AppWeave engine shipped with the app the first time it is used.
+    appweave.capture:
+      order: 2
+      metadata:
+        i18n:
+          zh-CN:
+            title: 录制网站证据
+            description: 在已授权的网站标签页里录制操作和网络请求，也可以做有预算的探索。
+          en:
+            title: Record website evidence
+            description: Record interactions and network requests in an authorized website tab, or explore within a budget.
+    appweave.evidence.read:
+      order: 3
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取证据
+            description: 按路径读取一次采集任务里脱敏后的证据。
+          en:
+            title: Read the evidence
+            description: Read redacted evidence from a capture by path.
+    appweave.database.probe:
+      order: 4
+      metadata:
+        i18n:
+          zh-CN:
+            title: 探查数据库
+            description: 只读地探查已授权数据库的结构。
+          en:
+            title: Probe a database
+            description: Probe the structure of an authorized database, read-only.
+    appweave.database.import:
+      order: 5
+      metadata:
+        i18n:
+          zh-CN:
+            title: 导入数据库结构
+            description: 导入已授权数据库的结构和可选的数据画像。
+          en:
+            title: Import a database schema
+            description: Import the structure of an authorized database and an optional data profile.
+    appweave.context.prepare:
+      order: 6
+      metadata:
+        i18n:
+          zh-CN:
+            title: 准备概念抽取
+            description: 从录制证据准备逐页的业务概念抽取任务。
+          en:
+            title: Prepare concept extraction
+            description: Prepare a page-by-page business concept extraction task from recorded evidence.
+    appweave.semantic.prepare:
+      order: 7
+      metadata:
+        i18n:
+          zh-CN:
+            title: 准备语义映射
+            description: 准备实体到表、表到实体的分析任务。
+          en:
+            title: Prepare semantic mapping
+            description: Prepare the analysis that maps entities to tables and tables back to entities.
+    appweave.skills.prepare:
+      order: 8
+      metadata:
+        i18n:
+          zh-CN:
+            title: 准备技能开发
+            description: 根据业务操作和接口证据准备技能开发任务。
+          en:
+            title: Prepare skill development
+            description: Prepare a skill development task from business operations and interface evidence.
+    appweave.tasks.list:
+      order: 9
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看任务
+            description: 查看当前安装里的织语任务及其状态。
+          en:
+            title: List tasks
+            description: List the AppWeave tasks in this installation and their state.
+    appweave.task.inspect:
+      order: 10
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看任务详情
+            description: 查看一个任务的来源、文件清单和摘要。
+          en:
+            title: Inspect a task
+            description: Show a task’s sources, file list and digest.
+    appweave.task.read:
+      order: 11
+      metadata:
+        i18n:
+          zh-CN:
+            title: 读取任务材料
+            description: 按相对路径读取任务里的材料。
+          en:
+            title: Read task material
+            description: Read a file inside a task by relative path.
+    appweave.task.write:
+      order: 12
+      metadata:
+        i18n:
+          zh-CN:
+            title: 提交任务结果
+            description: 把结果写进任务指定的结果文件。
+          en:
+            title: Submit task results
+            description: Write results into the result file a task designates.
+    appweave.task.collect:
+      order: 13
+      metadata:
+        i18n:
+          zh-CN:
+            title: 校验并收卷
+            description: 运行织语的校验和收卷流程，通过后完成任务。
+          en:
+            title: Validate and collect
+            description: Run AppWeave’s validation and collection flow; the task is done only when it passes.
+    appweave.task.cancel:
+      order: 14
+      metadata:
+        i18n:
+          zh-CN:
+            title: 取消任务
+            description: 取消一个等待协作的任务，保留证据和历史。
+          en:
+            title: Cancel a task
+            description: Cancel a task that is waiting for collaboration; evidence and history are kept.
+    appweave.skills.export:
+      order: 15
+      metadata:
+        i18n:
+          zh-CN:
+            title: 导出技能
+            description: 把收卷完成的技能转换成经过校验的 KeeCo 插件包。
+          en:
+            title: Export the skill
+            description: Turn a collected skill into a validated KeeCo plugin package.
+    appweave.skills.install:
+      order: 16
+      metadata:
+        i18n:
+          zh-CN:
+            title: 安装技能
+            description: 把导出的技能安装为 KeeCo 插件。
+          en:
+            title: Install the skill
+            description: Install the exported skill as a KeeCo plugin.

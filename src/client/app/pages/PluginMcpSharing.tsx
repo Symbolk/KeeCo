@@ -175,9 +175,7 @@ export function PluginMcpSharing({
   );
   if (readOnly) {
     if (access.isError)
-      return (
-        <LoadFailure title={copy('无法读取连接配置')} onRetry={access.refetch} />
-      );
+      return <LoadFailure title={copy('无法读取连接配置')} onRetry={access.refetch} />;
     if (!access.data) return null;
     return (
       <section className="mcp-provider-summary">

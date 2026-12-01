@@ -19,8 +19,9 @@ export interface ArtifactMetaStore {
     namespace?: 'artifact' | 'deployment'
   ): Promise<T>;
   listInterrupted(before: Date, limit: number): Promise<ArtifactRecord[]>;
-  /** Internal dedupe only; never an authorization to expose another owner's record. */
-  findLiveBlob(digest: string): Promise<string | null>;
+  /** Internal dedupe only. Returns the first claimed key strictly after the optional
+   * cursor, so callers can skip missing generations without reading another owner's record. */
+  findLiveBlob(digest: string, afterKey?: string): Promise<string | null>;
   /** Insert; (tenant_id, idempotency_key) unique — conflict returns null. */
   insert(record: ArtifactRecord, idempotencyKey: string | null): Promise<ArtifactRecord | null>;
   get(tenantId: string, id: string): Promise<ArtifactRecord | null>;
@@ -59,8 +60,8 @@ export interface ArtifactMetaStore {
     },
     now: Date
   ): Promise<boolean>;
-  /** Count non-deleted rows referencing a blob key (refcount for GC). */
-  countLiveByBlobKey(blobKey: string): Promise<number>;
+  /** Any row still holding this physical key, apart from the row releasing its own claim. */
+  hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean>;
   /** Failed/tombstoned rows still holding a blob key, for cleanup sweeps. */
   listCollectable(limit: number): Promise<ArtifactRecord[]>;
   /**

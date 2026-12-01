@@ -17,8 +17,10 @@ import {
   Radio,
   UnifiedSearchInput
 } from '@keeco/components/basic';
-import { ArrowLeft, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Upload } from 'lucide-react';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
+import { useContentLoading } from '@keeco/components/basic/ContentLoadingBoundary';
 import {
   TemplateGalleryCard,
   templatePrintPages,
@@ -30,8 +32,6 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
-import { useAuth } from '@keeco/shared/auth';
-import { homeRecentScope, recordHomeUsage } from '@keeco/shared/systemAppearance/homeRecentUsage';
 import type { SurfaceProps } from '@keeco/shared/pluginUI';
 import { invokeOffice as callOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
@@ -564,6 +564,7 @@ export function OfficeTemplateLibraryPreview() {
   const [rows, setRows] = useState<TemplateRow[]>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  useContentLoading(!rows && !error);
   useEffect(() => {
     const controller = new AbortController();
     setError('');
@@ -578,42 +579,69 @@ export function OfficeTemplateLibraryPreview() {
   }, [attempt]);
   if (error)
     return (
-      <StatusNotice as="p" tone="error" role="alert">
-        {error}{' '}
-        <Button type="text" onClick={() => setAttempt(attempt + 1)}>
-          {interfaceCopy('重试')}
-        </Button>
+      <StatusNotice
+        tone="error"
+        actions={
+          <Button type="text" onClick={() => setAttempt((current) => current + 1)}>
+            {interfaceCopy('重试')}
+          </Button>
+        }
+      >
+        {error}
       </StatusNotice>
     );
   if (!rows)
     return (
-      <StatusNotice as="p" tone="loading" role="status">
+      <StatusNotice as="span" tone="loading" role="status">
         {interfaceCopy('正在读取')}
       </StatusNotice>
     );
   const examples = (['docx', 'xlsx', 'pptx'] as const).flatMap(
     (format) => rows.find((r) => r.format === format) ?? []
   );
-  if (!examples.length) return <p>{interfaceCopy('没有模板')}</p>;
+  if (!examples.length)
+    return (
+      <p className="office-catalog-template-message" role="status">
+        {interfaceCopy('没有模板')}
+      </p>
+    );
   return (
-    <ul className="plugin-features">
-      {examples.map((row) => (
-        <li key={row.templateId}>
-          <Link
-            to={'/market/templates?' + new URLSearchParams({ id: row.templateId })}
-            state={{ officePluginReturn: location.pathname + location.search }}
-          >
-            {displayName(row)}
-          </Link>
-          <span>{formatLabel(row.format)}</span>
-        </li>
-      ))}
+    <ul className="office-catalog-template-list" role="list">
+      {examples.map((row) => {
+        const name = displayName(row);
+        const thumbnail =
+          row.origin === 'builtin' ? templatePrintPages(row.key, row.digest)[0] : undefined;
+        return (
+          <li key={row.templateId}>
+            <Link
+              className="office-catalog-template-card"
+              to={'/market/templates?' + new URLSearchParams({ id: row.templateId })}
+              state={{ officePluginReturn: location.pathname + location.search }}
+            >
+              <span className="office-catalog-template-cover" data-format={row.format}>
+                {thumbnail ? (
+                  <img alt="" src={thumbnail} loading="lazy" decoding="async" />
+                ) : (
+                  <FileTypeIcon name={name} extension={row.format} size={48} />
+                )}
+              </span>
+              <span className="office-catalog-template-caption">
+                {thumbnail && <FileTypeIcon name={name} extension={row.format} size={24} />}
+                <span className="office-catalog-template-label">
+                  <strong>{name}</strong>
+                  <span>{formatLabel(row.format)}</span>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" focusable="false" />
+              </span>
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}) {
-  const { user } = useAuth();
   const projectId = project?.id;
   const invokeOffice = useMemo<typeof callOffice>(
     () =>
@@ -1160,9 +1188,6 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         createReceipt.current.key
       );
       if (!created.documentId) throw new Error(interfaceCopy('没有返回文档'));
-      recordHomeUsage(homeRecentScope(user), [
-        { kind: 'template', id: row.templateId, name: displayName(row), projectId }
-      ]);
       const file = { documentId: created.documentId, name: displayName(row) };
       window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
       if (project || location.pathname === '/files') {
@@ -1192,7 +1217,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         tone="error"
         title={error}
         actions={
-          <Button onClick={() => setLoadAttempt((value) => value + 1)}>
+          <Button type="primary" onClick={() => setLoadAttempt((value) => value + 1)}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -1319,9 +1344,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           </StatusNotice>
         ) : null}
         {brands === null && !brandError ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取')} />
         ) : null}
         {brands && brands.length > 0 ? (
           <ul className="office-brand-list">
@@ -1562,9 +1585,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         {(selected.format === 'pptx' || selected.kind === 'template') &&
         !printedSlides &&
         !currentPreview ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取预览')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取预览')} />
         ) : null}
         {selected.format === 'pptx' &&
           selected.manifestStatus !== 'pending' &&

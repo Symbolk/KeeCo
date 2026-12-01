@@ -3,7 +3,7 @@
  *
  * Display-only helpers for the cross-entry sync states. They never retry,
  * merge or resolve anything: resolution stays with the resource owner and the
- * frozen synchronization contracts (A03/A01). A failed handoff must remain
+ * frozen synchronization contracts. A failed handoff must remain
  * recoverable and must never be presented as "synced".
  */
 

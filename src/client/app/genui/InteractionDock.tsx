@@ -1,4 +1,5 @@
 import { approvalOptionsKey } from '@keeco/shared/pluginUI/permissionControl';
+import '../plugins/permissionSlots';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,7 @@ import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurf
 
 interface InteractionDockProps {
   presentation?: 'attached' | 'inline';
-  allowPersistentPermission?: boolean;
+  allowTaskPermission?: boolean;
   questions: SessionItemView[];
   approvals: ApprovalRequest[];
   connections?: ConnectionInteractionView[];
@@ -38,7 +39,7 @@ interface InteractionDockProps {
   onAnswer: (answers: { item: SessionItemView; answer: string }[]) => void | Promise<void>;
   onDecideApproval: (
     request: ApprovalRequest,
-    decision: 'approved' | 'rejected' | 'remember' | 'task',
+    decision: 'approved' | 'rejected' | 'task',
     offerDigest?: string
   ) => void | Promise<void>;
 }
@@ -121,7 +122,7 @@ export default function InteractionDock({
   onDecideConnection,
   onAnswer,
   onDecideApproval,
-  allowPersistentPermission = true,
+  allowTaskPermission = true,
   presentation = 'attached'
 }: InteractionDockProps): JSX.Element | null {
   useTranslation();
@@ -220,7 +221,7 @@ export default function InteractionDock({
           owner={{
             scopeKey: approvalKey,
             inline: presentation === 'inline',
-            allowPersistentPermission: allowPersistentPermission && !hasMobileNativeCarrier(),
+            allowTaskPermission: allowTaskPermission && !hasMobileNativeCarrier(),
             request: current.request,
             pager,
             busy: !!pending[approvalKey] || !!submitted[approvalKey],

@@ -75,6 +75,7 @@ it('releases authorized reads and requires current review or consent for effectf
       argumentsDigest: 'c'.repeat(64),
       argumentsJson: '{"path":"src"}',
       reason: 'operation-confirmation',
+      explanation: '自动审查超过 60 秒未完成，请确认本次操作。',
       writerFence: 'fence',
       expiresAt: new Date(Date.now() + 60_000),
       policyRevision: 1,
@@ -102,6 +103,7 @@ it('releases authorized reads and requires current review or consent for effectf
       decidedBy: `policy:mode-change:${owner.userId}`
     });
     expect((await row('policy')).status).toBe('pending');
+    expect((await row('policy')).explanation).toBe(base.explanation);
     expect((await row('policy')).decidedBy).toBeNull();
     expect((await row('explicit')).status).toBe('pending');
     // The review asks, or is unavailable: the earlier ask stands.
@@ -149,6 +151,56 @@ it('releases authorized reads and requires current review or consent for effectf
         decidedBy: toolReviewApprovalPrefix(2, authorityDigest) + decisionId
       }
     });
+    const recovered = { ...base, callId: 'recovered-delegation' };
+    await approvals.recordPendingApproval({ ...recovered, reason: 'delegation-required' });
+    await approvals.recordPendingApproval({ ...recovered, policyRevision: 2 });
+    expect((await row(recovered.callId)).status).toBe('pending');
+    const connector = {
+      ...base,
+      callId: 'recovered-connector',
+      toolName: 'connector.fixture.write'
+    };
+    await approvals.recordPendingApproval({
+      ...connector,
+      reason: 'delegation-required',
+      explanation: '尚未授权给当前智能体。'
+    });
+    await approvals.recordPendingApproval({ ...connector, policyRevision: 1 });
+    expect((await row(connector.callId)).approvalReason).toBe('delegation-required');
+    await approvals.recordPendingApproval({ ...connector, policyRevision: 2 });
+    expect(await row(connector.callId)).toMatchObject({
+      status: 'pending',
+      approvalReason: 'operation-confirmation',
+      explanation: connector.explanation,
+      decidedBy: null
+    });
+    expect(
+      await approvals.recordPendingApproval({
+        ...recovered,
+        policyRevision: 2,
+        reviewedDecision: reviewed
+      })
+    ).toMatchObject({
+      outcome: 'replay',
+      record: {
+        status: 'approved',
+        approvalReason: 'operation-confirmation',
+        decidedBy: toolReviewApprovalPrefix(2, authorityDigest) + decisionId
+      }
+    });
+    await approvals.recordPendingApproval({
+      ...explicit,
+      callId: 'recovered-mandatory',
+      reason: 'mandatory-confirmation'
+    });
+    expect(
+      await approvals.recordPendingApproval({
+        ...base,
+        callId: 'recovered-mandatory',
+        policyRevision: 2,
+        reviewedDecision: reviewed
+      })
+    ).toMatchObject({ outcome: 'resumed', record: { status: 'pending' } });
     // No review answers a mandatory confirmation, and changed arguments still refuse.
     expect(
       await approvals.recordPendingApproval({

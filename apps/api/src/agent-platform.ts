@@ -14,7 +14,7 @@ import {
 } from '@keeco/plugins/agents';
 
 /**
- * Agent authoring REST surface (P12a batch 3). Path/method/body shapes follow
+ * Agent authoring REST surface. Path/method/body shapes follow
  * the legacy frontend contract (`agentLifecycle.ts`): queries are GET with
  * `?agentId=`, mutations are POST (…/update, …/pin). Session-guarded and
  * tenant-scoped — authoring is a member capability, no admin role. Digests
@@ -29,6 +29,10 @@ export interface AgentPlatformActor {
 export interface AgentPlatformRouteOptions {
   modelPins?: DraftModelCatalog;
   service: AgentAuthoringService;
+  publicationStatuses?: (
+    tenantId: string,
+    agentIds: string[]
+  ) => Promise<ReadonlyMap<string, { releaseStatus: string; publishedAt: string }>>;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
   /** Host-resolved identity; never read a principal or ownership claim from the body. */
   creationPrincipalOf?: (request: FastifyRequest) => Principal | null | Promise<Principal | null>;
@@ -153,10 +157,14 @@ export function registerAgentPlatformRoutes(
           }
         : { limit: 200 }
     );
+    const publication = await options.publicationStatuses?.(
+      who.tenantId,
+      agents.map(({ id }) => id)
+    );
     const views = [];
     for (const agent of agents) {
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
-      views.push(toAgentView(agent, draft));
+      views.push({ ...toAgentView(agent, draft), ...publication?.get(agent.id) });
     }
     return views;
   });

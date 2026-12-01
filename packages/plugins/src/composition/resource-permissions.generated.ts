@@ -131,10 +131,13 @@ export const shippedResourcePermissions = {
     'agenda.events.read',
     'agenda.events.update',
     'append-paragraphs',
+    'artifacts',
     'cells-get',
     'create-document',
     'decodeFeishuEvent',
     'delete-event',
+    'detail',
+    'export-source',
     'field-list',
     'get-my-tasks',
     'get-related-tasks',
@@ -253,6 +256,7 @@ export const shippedResourcePermissions = {
   ],
   agenda: ['agenda.events.create', 'agenda.events.read', 'agenda.events.update'],
   meeting: ['meeting.capture', 'meeting.organize', 'meeting.read', 'meeting.research'],
+  'model-routing': ['model.embed', 'model.media'],
   notifications: ['notifications.markRead', 'notifications.read'],
   documents: [
     'documents.create',
@@ -299,4 +303,11 @@ export const shippedResourcePermissions = {
     'whiteboard.read',
     'whiteboard.share'
   ]
+} as const;
+export const shippedSessionToolPermissions = {
+  'meeting.transcript.read': 'meeting.read',
+  'meeting.transcript.wait': 'meeting.read',
+  'meeting.notes.update': 'meeting.organize',
+  'office.use': 'documents.read',
+  'session.attachment.read': 'files.read'
 } as const;

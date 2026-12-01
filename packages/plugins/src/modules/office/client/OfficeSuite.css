@@ -85,6 +85,18 @@
   padding: 18px 16px 28px;
   background: var(--app-canvas, #eef1f5);
 }
+.office-word-pages.is-continuous .office-word-paper {
+  margin-bottom: 0;
+  box-shadow: none;
+}
+.office-word-pages.is-continuous .office-word-paper + .office-word-paper {
+  border-top: 1px dashed var(--app-border-soft, #e3e7ed);
+}
+.office-word-pages.is-web .office-word-paper {
+  max-width: 960px;
+  box-shadow: none;
+  margin-bottom: 0;
+}
 .office-word-paper {
   position: relative;
   box-sizing: border-box;
@@ -96,16 +108,29 @@
   box-shadow: 0 3px 12px #2534490c;
   zoom: var(--office-document-zoom, 1);
 }
-.office-word-page-number {
-  position: absolute;
-  bottom: 24px;
-  left: 0;
-  right: 0;
-  text-align: center;
+.office-word-story [data-word-page-field] {
   font:
-    11px Georgia,
+    10pt Georgia,
     serif;
   color: #939ba8;
+}
+.office-word-story {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding-inline: inherit;
+  font-size: 10pt;
+  line-height: 1.2;
+  white-space: pre-wrap;
+}
+.office-word-story.is-header {
+  top: 24px;
+}
+.office-word-story.is-footer {
+  bottom: 24px;
+}
+.office-word-story p {
+  margin: 0;
 }
 .office-word-paragraph[contenteditable] {
   min-height: 1.25em;
@@ -119,6 +144,18 @@
    the line does not leave a full blank line above it. */
 .office-word-paragraph.is-divider[contenteditable] {
   min-height: 0;
+}
+/* A column break is its own non-editable paragraph. Mark it so it reads as a
+   break, not a stray blank line, and keep it compact. */
+.office-word-paragraph.is-column-break {
+  min-height: 0;
+  position: relative;
+}
+.office-word-paragraph.is-column-break::before {
+  content: '';
+  display: block;
+  border-top: 1px dashed var(--keeco-color-border);
+  margin: 0.35em 0;
 }
 .office-word-editor .office-word-block-tools {
   position: absolute;
@@ -476,14 +513,6 @@
     /* Fill the column; the strip width alone decides the preview size. */
     width: 100%;
   }
-  /* The mode tabs keep one fixed starting inset whatever the dragged width
-     or the reference button's wrap state does to the header row. */
-  .office-slide-filmstrip > .office-slide-navigation {
-    justify-content: flex-start;
-  }
-  .office-slide-filmstrip > .office-slide-navigation .office-ribbon-tabs {
-    margin-inline-start: 2px;
-  }
 }
 
 .office-suite-toolbar.is-presentation {
@@ -638,7 +667,6 @@
 .office-sheet-status-formula :is(input, textarea) {
   height: 26px;
   min-height: 26px;
-  padding-block: 2px;
 }
 .office-sheet-status-tabs-slot {
   display: flex;
@@ -687,9 +715,6 @@
   grid-area: step;
   color: var(--ant-color-text-secondary, var(--keeco-color-text-secondary));
   text-align: center;
-}
-.office-sheet-range-navigation > button:not(:disabled) {
-  color: inherit;
 }
 .office-sheet-range-up {
   grid-area: up;
@@ -781,16 +806,6 @@
   flex: 1;
   min-height: 0;
 }
-.office-slide-navigation.office-context-actions {
-  width: auto;
-  min-height: 32px;
-}
-.office-slide-navigation .office-ribbon-tabs {
-  border: 0;
-  padding: 0;
-  min-height: 0;
-}
-
 /* File actions, editing commands and reading status share one stable row that
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
@@ -1142,24 +1157,15 @@
   position: relative;
   text-decoration: none;
 }
-.office-sheet-tabs > button[role='tab']::after {
-  content: '';
+.office-sheet-tab-indicator {
   position: absolute;
   right: 4px;
   bottom: 2px;
   left: 4px;
   height: 2px;
   border-radius: var(--keeco-radius-sm);
-  background: transparent;
+  background: var(--keeco-color-primary);
   pointer-events: none;
-}
-/* A colored tab shows its color; the active tab keeps the same bar so a colored
-   active tab shows one indicator rather than two stacked lines. */
-.office-sheet-tabs > button[role='tab'].office-sheet-tab-colored::after {
-  background: var(--office-sheet-tab-color);
-}
-.office-sheet-tabs > button[role='tab'][aria-selected='true']::after {
-  background: var(--office-sheet-tab-color, var(--keeco-color-primary));
 }
 
 /* Tab-color menu entries show the swatch beside the name, matching Excel. */
@@ -1177,4 +1183,20 @@
 .office-sheet-tab-color-option .office-sheet-tab-color-check {
   margin-left: auto;
   color: var(--keeco-color-primary);
+}
+
+.office-slide-outline-popover {
+  width: min(360px, calc(100vw - 48px));
+  max-height: min(480px, 60vh);
+  overflow: auto;
+}
+.office-slide-outline-popover ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.office-slide-outline-popover button {
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
 }

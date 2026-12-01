@@ -5,7 +5,7 @@ import { type ModelClient, type ModelGenerateRequest } from '@keeco/agent-protoc
 import type { UsageRecorder, UsageStatus } from '@keeco/usage';
 
 /**
- * Metering wrapper (P09): every settled model call — success, provider
+ * Metering wrapper: every settled model call — success, provider
  * failure, truncation, refusal, cancellation — lands exactly one usage event
  * keyed by the caller-supplied requestId. A cancelled/truncated call keeps
  * the usage it already burned (P04 attaches it to the error), so partial

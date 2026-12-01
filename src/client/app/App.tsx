@@ -1,10 +1,16 @@
 import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
+import { readDesktopConnectionLink } from '@keeco/contracts';
+import { useAuth } from '@keeco/shared/auth';
 import {
   readStoredCustomThemeColor,
   customThemePreferenceChanged,
+  readStoredThemePackageId,
+  themePackagePreferenceChanged,
+  writeStoredThemePackageId,
   writeCustomThemeColor
 } from '@keeco/shared/theme';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { LoadFailureScope } from '@keeco/components/basic/LoadFailure';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/components/advanced/auth/AuthChallenge';
@@ -16,11 +22,9 @@ import {
   createTypographyCssVars,
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
-  defaultThemePackageId,
   isThemeMode,
   normalizeAppearanceFontId,
   normalizeAppearanceFontSizeLevel,
-  normalizeThemeSelectionId,
   resolveAppearanceFontSizePx,
   resolveAppearanceFontStack,
   resolveThemeMode,
@@ -32,7 +36,7 @@ import {
   type ThemeMode,
   type ThemeSelectionId
 } from '@keeco/shared/theme';
-import { BrandLoading } from '@keeco/components/basic';
+import { ContentLoadingBoundary } from '@keeco/components/basic/ContentLoadingBoundary';
 import { useBranding } from '@keeco/shared/branding';
 import {
   App as AntApp,
@@ -40,23 +44,26 @@ import {
   Empty,
   theme as antdTheme
 } from '@keeco/components/basic';
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet, useNavigate } from 'react-router-dom';
 import { readHostBridge } from '../shared/host/hostBridge';
 import { useCompactViewport } from '../shared/hooks/useCompactViewport';
 import { useMobileViewport } from '../shared/hooks/useMobileViewport';
 import ModelSetupGuide from './onboarding/ModelSetupGuide';
+import { NativeBrowserPool } from './session/NativeBrowserPool';
 import SessionCommandCatalog from './session/SessionCommandCatalog';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
-const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
-const LEGACY_THEME_PALETTE_STORAGE_KEY = 'tlaic.app.themePalette';
-const LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY = 'tlaic.app.themePaletteVersion';
 const FONT_ID_STORAGE_KEY = 'tlaic.app.fontId';
 const FONT_SIZE_STORAGE_KEY = 'tlaic.app.fontSize';
+const ConnectionConfirmation = lazy(() =>
+  import('@keeco/plugins/connections/client/ConnectionConfirmation').then((module) => ({
+    default: module.ConnectionConfirmation
+  }))
+);
 const antdLocaleMap = {
   'zh-CN': zhCN,
   'en-US': enUS
@@ -69,22 +76,6 @@ function readStoredThemeMode(): ThemeMode {
     return isThemeMode(value) ? value : 'system';
   } catch {
     return 'system';
-  }
-}
-
-function readStoredThemePackageId(): ThemeSelectionId {
-  if (typeof window === 'undefined') return defaultThemePackageId;
-  try {
-    // Legacy palette preference is ignored; fall back to the platform default
-    // package, which carries the neutral product palette.
-    window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-    window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
-    return (
-      normalizeThemeSelectionId(window.localStorage.getItem(THEME_PACKAGE_STORAGE_KEY)) ??
-      defaultThemePackageId
-    );
-  } catch {
-    return defaultThemePackageId;
   }
 }
 
@@ -139,11 +130,15 @@ function useSystemPrefersDark() {
 /** App 应用根：ConfigProvider + Suspense + Outlet。 */
 export default function AppRoot() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [desktopConnectionOrigin, setDesktopConnectionOrigin] = useState<string>();
   useTodoNotificationNavigation();
   useEffect(
     () =>
       readHostBridge()?.onNavigate?.((path) => {
-        void navigate(path);
+        const origin = readDesktopConnectionLink(path);
+        if (origin) setDesktopConnectionOrigin((current) => current ?? origin);
+        else if (path.startsWith('/') && !path.startsWith('//')) void navigate(path);
       }),
     [navigate]
   );
@@ -160,11 +155,15 @@ export default function AppRoot() {
   const systemPrefersDark = useSystemPrefersDark();
   const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
   const { profile: branding } = useBranding();
-  const themePalette = resolveAppThemePalette(
-    themePackageId,
-    customThemeColor,
-    resolvedThemeMode,
-    branding.themeColor
+  const themePalette = useMemo(
+    () =>
+      resolveAppThemePalette(
+        themePackageId,
+        customThemeColor,
+        resolvedThemeMode,
+        branding.themeColor
+      ),
+    [branding.themeColor, customThemeColor, resolvedThemeMode, themePackageId]
   );
   const currentLanguage = languageOptions.some((option) => option.value === i18n.language)
     ? (i18n.language as LanguageCode)
@@ -174,7 +173,7 @@ export default function AppRoot() {
     const reloadPreference = (event: StorageEvent) => {
       const changed = (key: string) => event.key === null || event.key === key;
       if (changed(THEME_STORAGE_KEY)) setThemeMode(readStoredThemeMode());
-      if (changed(THEME_PACKAGE_STORAGE_KEY)) setThemePackageId(readStoredThemePackageId());
+      if (themePackagePreferenceChanged(event)) setThemePackageId(readStoredThemePackageId());
       if (customThemePreferenceChanged(event)) setCustomThemeColor(readStoredCustomThemeColor());
       if (changed(FONT_ID_STORAGE_KEY)) setFontId(readStoredFontId());
       if (changed(FONT_SIZE_STORAGE_KEY)) setFontSize(readStoredFontSize());
@@ -192,13 +191,7 @@ export default function AppRoot() {
   }, [themeMode]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(THEME_PACKAGE_STORAGE_KEY, themePackageId);
-      window.localStorage.removeItem(LEGACY_THEME_PALETTE_STORAGE_KEY);
-      window.localStorage.removeItem(LEGACY_THEME_PALETTE_VERSION_STORAGE_KEY);
-    } catch {
-      // Storage can be unavailable in private browsing; the live preference still applies.
-    }
+    writeStoredThemePackageId(themePackageId);
   }, [themePackageId]);
 
   useEffect(() => {
@@ -259,6 +252,7 @@ export default function AppRoot() {
           colorPrimary: themePalette.primary,
           colorPrimaryHover: themeCssVars['--keeco-color-primary-hover'],
           colorPrimaryBg: themeCssVars['--keeco-color-primary-soft'],
+          colorPrimaryBgHover: themeCssVars['--keeco-color-primary-soft'],
           colorPrimaryActive: themeCssVars['--keeco-color-primary-active'],
           colorPrimaryBorder: themeCssVars['--keeco-color-primary-border'],
           colorFillTertiary: themeCssVars['--keeco-color-bg-fill'],
@@ -303,14 +297,29 @@ export default function AppRoot() {
               setFontSize
             }}
           >
-            <div className={shellClassName} style={rootStyle}>
+            <div className={`app-root ${shellClassName}`} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
-                <Suspense fallback={<BrandLoading />}>
-                  <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                <LoadFailureScope placement="overlay">
+                  <Suspense fallback={null}>
+                    <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                  </Suspense>
+                </LoadFailureScope>
+                <ContentLoadingBoundary mode="module">
                   <SessionCommandCatalog>
                     <Outlet />
                   </SessionCommandCatalog>
+                </ContentLoadingBoundary>
+                <NativeBrowserPool />
+                <Suspense fallback={null}>
                   <ModelSetupGuide />
+                  {desktopConnectionOrigin && user?.kind === 'local-owner' && (
+                    <ConnectionConfirmation
+                      open
+                      confirmService
+                      connection={{ kind: 'service', origin: desktopConnectionOrigin }}
+                      onClose={() => setDesktopConnectionOrigin(undefined)}
+                    />
+                  )}
                 </Suspense>
               </AuthChallengeProvider>
             </div>

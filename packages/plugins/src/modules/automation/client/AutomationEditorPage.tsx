@@ -1,6 +1,10 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import type { AutomationResourceChoice, AutomationResourceRef } from '@keeco/automation/contracts';
+import {
+  canScheduleOnce,
+  type AutomationResourceChoice,
+  type AutomationResourceRef
+} from '@keeco/automation/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Alert,
@@ -199,7 +203,11 @@ export function AutomationEditorPage({
     if (!prompt.trim()) return setError('请输入任务内容');
     if (
       frequency.kind === 'once' &&
-      (!frequency.runAt || !dayjs(frequency.runAt).isAfter(dayjs()))
+      !canScheduleOnce(
+        frequency.runAt,
+        Date.now(),
+        task?.enabled && task.frequency.kind === 'once' ? task.nextDueAt : null
+      )
     ) {
       return setError('单次执行时间必须晚于当前时间');
     }
@@ -313,7 +321,7 @@ export function AutomationEditorPage({
             ]}
           />
           {projects.isError && (
-            <Button type="link" onClick={() => void projects.refetch()}>
+            <Button variant="outlined" onClick={() => void projects.refetch()}>
               {interfaceCopy('项目列表读取失败，重试')}
             </Button>
           )}

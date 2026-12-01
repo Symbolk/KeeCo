@@ -109,6 +109,7 @@ function isExternalUnknownResult(value: unknown): value is PluginExternalUnknown
 export interface PluginOperation {
   readonly name: string;
   readonly sideEffect: SideEffect;
+  readonly activity?: import('@keeco/contracts').SessionActivityAction;
   handler(
     context: PluginOperationContext
   ): Promise<Record<string, unknown> | PluginExternalUnknownResult>;
@@ -144,7 +145,7 @@ export interface PluginOperationExecutorResolver {
 }
 
 /**
- * Live executor authority (B03): one registry per composition root, consulted
+ * Live executor authority: one registry per composition root, consulted
  * at CALL time — never copied into a target at startup. Registrations carry a
  * monotonic epoch; bindings seal the epoch they were built against, and
  * dispatch resolves the PINNED instance so canExecute, describeCapability and
@@ -207,7 +208,7 @@ export class LiveExecutorRegistry implements PluginOperationExecutorResolver {
    * registration whose epoch covers the seal — the current one when nothing
    * changed, the retired instance when its owner withdrew after the seal.
    * A dropped or never-known epoch is a binding mismatch, never a silent
-   * fall-forward to the newest registration (V36).
+   * fall-forward to the newest registration.
    */
   resolvePinned(pluginKey: string, sealedEpoch: number): PluginOperationExecutor | null {
     const slot = this.slots.get(pluginKey);
@@ -296,7 +297,7 @@ function mergedInputSchema(executor: PluginOperationExecutor): Record<string, un
     }
   };
   const required = [...new Set([...baseRequired, 'operation'])];
-  // Closed surface (E01 round-6): the model supplies operation arguments only;
+  // Closed surface: the model supplies operation arguments only;
   // actor/tenant/installation/generation come from the trusted context.
   return { ...base, properties, required, additionalProperties: false };
 }
@@ -342,7 +343,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
 
   /**
    * The live registry this target resolves through, for binding authorities
-   * that seal the epoch new bindings pin (B03). Null when the target was
+   * that seal the epoch new bindings pin. Null when the target was
    * built without one.
    */
   get executorRegistry(): LiveExecutorRegistry | null {
@@ -383,11 +384,15 @@ export class PluginExecutionTarget implements ExecutionTarget {
     const executor = this.executorFor(capabilityId.slice(PLUGIN_CAPABILITY_PREFIX.length));
     if (!executor) return null;
     const operations = executor.operations.map((operation) => operation.name);
+    const operationActivities = Object.fromEntries(
+      executor.operations.flatMap(({ name, activity }) => (activity ? [[name, activity]] : []))
+    );
     const sideEffect = strongestSideEffect(executor.operations);
     return {
       id: capabilityId,
       version: executor.version,
       sideEffect,
+      ...(Object.keys(operationActivities).length ? { operationActivities } : {}),
       sideEffectForInput(input) {
         const operation = input['operation'];
         return typeof operation === 'string'
@@ -434,7 +439,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
         }
       });
 
-    // --- Trusted context (E01 round-6): the invocation the SERVICE derived
+    // --- Trusted context: the invocation the SERVICE derived
     // from the claimed ledger facts and overlaid onto the input. It is a
     // reserved key, so model arguments can never populate it; a missing or
     // inconsistent one is a refused call, never a degraded one.
@@ -461,7 +466,7 @@ export class PluginExecutionTarget implements ExecutionTarget {
     // epoch executes THAT instance — the current registration only when
     // nothing changed since the seal, the retired instance when its owner
     // withdrew after sealing. A dropped epoch is a mismatch, never a silent
-    // fall-forward to a newer registration (V36).
+    // fall-forward to a newer registration.
     const sealedEpoch = invocation['executorEpoch'];
     if (typeof sealedEpoch === 'number') {
       if (!this.registry || !Number.isInteger(sealedEpoch) || sealedEpoch < 0)

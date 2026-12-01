@@ -552,7 +552,7 @@ describe('V25 — 同层重复注册明确冲突', () => {
 
 // ---------------------------------------------------------------------------
 // V26–V28 — REAL scope semantics: nearest-definition shadowing, scoped
-// event routing, and child-scope disposal (R11 item 7). The absorbed
+// event routing, and child-scope disposal. The absorbed
 // runtime scope primitive IS the scope rule — no substitutes.
 // ---------------------------------------------------------------------------
 
@@ -858,7 +858,7 @@ describe('V32 — 不支持热替换的包升级（restart-required，旧版本�
       await writeFile(join(packageRoot, 'index.js'), 'module.exports = {};\n');
       const resolver = new ModuleResolver({ mode: 'release' });
       // A real on-disk package whose descriptor carries native-addon facts for
-      // THIS platform/ABI: the resolver records restart-required (C03.9).
+      // THIS platform/ABI: the resolver records restart-required.
       await resolver.add(
         {
           name: '@v32/native-addon',

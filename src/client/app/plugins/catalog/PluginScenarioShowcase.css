@@ -1,32 +1,3 @@
-.plugin-scenario-showcase {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  align-items: center;
-  min-height: 300px;
-  padding: var(--keeco-space-8) var(--keeco-space-12);
-  margin-bottom: var(--keeco-space-6);
-  overflow: hidden;
-  border-radius: var(--keeco-radius-lg);
-  background: linear-gradient(
-    125deg,
-    var(--keeco-color-bg-fill) 0%,
-    var(--keeco-color-bg-fill) 56%,
-    var(--keeco-color-bg-fill) 100%
-  );
-  color: var(--keeco-color-text-body);
-}
-.plugin-scenario-showcase::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: -80px -20px;
-  background:
-    radial-gradient(ellipse at 70% 30%, var(--keeco-color-bg-container), transparent 50%),
-    radial-gradient(ellipse at 10% 85%, var(--keeco-color-bg-fill), transparent 65%);
-  transform: rotate(-15deg);
-  pointer-events: none;
-}
 .plugin-scenario-examples {
   display: grid;
   gap: var(--keeco-space-3);
@@ -37,34 +8,29 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.plugin-scenario-product {
-  display: inline-flex;
+
+.plugin-prompt-list {
+  margin: 0;
+  padding: 0 var(--keeco-space-4);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-fill);
+  list-style: none;
+}
+.plugin-prompt-list li {
+  display: flex;
   align-items: center;
-  gap: var(--keeco-space-1);
-  color: var(--keeco-color-primary);
-  font-weight: var(--keeco-weight-strong);
-  margin-right: var(--keeco-space-1);
+  gap: var(--keeco-space-3);
+  min-height: 44px;
+  padding-block: var(--keeco-space-1);
 }
-.plugin-scenario-product .plugin-identity-icon {
-  display: inline-grid;
-  width: 18px;
-  height: 18px;
-  border: 0;
-  background: none;
-  color: inherit;
+.plugin-prompt-list li + li {
+  border-block-start: 1px solid var(--keeco-color-split);
 }
-.plugin-scenario-product svg {
-  width: 15px;
-  height: 15px;
+.plugin-prompt-list li > svg {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
 }
-@media (max-width: 600px) {
-  .plugin-scenario-showcase {
-    min-height: 0;
-    padding: var(--keeco-space-5) var(--keeco-space-3);
-    margin-bottom: var(--keeco-space-6);
-    border-radius: var(--keeco-radius-lg);
-  }
-  .plugin-scenario-examples {
-    gap: var(--keeco-space-3);
-  }
+.plugin-prompt-list li > span {
+  flex: 1;
+  overflow-wrap: anywhere;
 }

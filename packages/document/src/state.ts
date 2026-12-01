@@ -516,7 +516,7 @@ export class DocumentState implements DocumentStore {
   }
 
   /**
-   * Legacy ReadRevisionMetadata (P14 batch 4): exact-version commit evidence
+   * Legacy ReadRevisionMetadata: exact-version commit evidence
    * without content bytes. Deviation: recordedAt comes from the in-process
    * clock since the memory adapter has no database DEFAULT now().
    */

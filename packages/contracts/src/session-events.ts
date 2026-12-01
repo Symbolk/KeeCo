@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sessionProcessSchema } from './session-process.js';
+import { truncateText } from './utf8.js';
 import {
   productSessionIdSchema,
   sessionPolicyRevisionSchema,
@@ -59,6 +60,34 @@ export const sessionEventSchema = z.strictObject({
 });
 export type SessionEvent = z.infer<typeof sessionEventSchema>;
 
+export const sessionModelRetrySchema = z
+  .strictObject({
+    attempt: z.number().int().positive(),
+    maxRetries: z.number().int().positive(),
+    reason: z.enum([
+      'provider_timeout',
+      'provider_unreachable',
+      'provider_stream_interrupted',
+      'provider_rate_limited',
+      'provider_quota_exceeded',
+      'provider_service_unavailable',
+      'connected_model_unavailable'
+    ])
+  })
+  .refine(({ attempt, maxRetries }) => attempt <= maxRetries);
+export type SessionModelRetry = z.infer<typeof sessionModelRetrySchema>;
+
+export const SESSION_PREVIEW_FRAME_BYTES = 16 * 1024;
+
+export function* splitSessionPreviewText(text: string): IterableIterator<string> {
+  // JSON can expand a code unit to six bytes. Leave room for frame metadata.
+  for (let offset = 0; offset < text.length;) {
+    const chunk = truncateText(text.slice(offset), 2048);
+    offset += chunk.length;
+    yield chunk;
+  }
+}
+
 /**
  * Transient preview frame: droppable, deduplicated by
  * item/attempt/epoch/chunkIndex, corrected by the committed item.
@@ -79,6 +108,8 @@ export const sessionPreviewFrameSchema = z.strictObject({
   toolName: z.string().min(1).max(200).optional(),
   /** Producer-owned placement; runtime controls do not become chat drafts. */
   processRole: z.enum(['progress', 'control']).optional(),
+  /** Latest model retry status; null clears the indicator for this dispatch. */
+  modelRetry: sessionModelRetrySchema.nullable().optional(),
   delta: z.string().max(8192)
 });
 export type SessionPreviewFrame = z.infer<typeof sessionPreviewFrameSchema>;

@@ -7,10 +7,14 @@ import { newEntityId } from '@keeco/ids';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
-import { nativeToolDispatchQuery, executionValueDigest, type RunStore } from '@keeco/agent-runtime';
+import {
+  nativeToolDispatchQuery,
+  executionValueDigest,
+  type SqliteRunStore
+} from '@keeco/agent-runtime';
 import type { configSchema } from '@keeco/config';
 type Config = z.infer<typeof configSchema>;
-import type { SqliteDatabase } from '@keeco/storage';
+import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import { SqliteDocumentStore, createDocumentPlugin } from '@keeco/document';
 import {
@@ -58,10 +62,11 @@ import {
 
 /** Local dependencies for the same builtin plugins. No managed-data fallback. */
 export async function mountLocalBuiltinTools(input: {
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   resolveSystemProxy?: import('@keeco/contracts').HostNetworkResolver;
   db: SqliteDatabase;
   context: Context;
-  runs: RunStore;
+  runs: SqliteRunStore;
   permissions: CapabilityPermissions;
   documentAccess: import('@keeco/document').DocumentConsumerGuard;
   projectApplication?: ProjectApplicationGuard;
@@ -257,31 +262,37 @@ export async function mountLocalBuiltinTools(input: {
           if (!(await runs.readNativeToolDispatch(native)))
             throw new Error('project_write_dispatch_invalid');
         };
-        return db.coordinate('agent-run:' + native.runId, () =>
-          db.withCommitGuard(
-            [{ ...nativeToolDispatchQuery(native, true), expectRows: 1 }],
-            async () => {
-              await validate();
-              if (localFolders && (await localFolders.has(actor, projectId)))
-                return workspaceFiles().writeBound(actor, projectId, args, {
-                  native,
-                  sessionId,
-                  validate
-                });
-              if (
-                hasLocalWriteEvidence &&
-                (
-                  await db.query(
-                    'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
-                    [native.runId, native.callId]
-                  )
-                ).rows.length
-              )
-                throw new Error('project_execution_target_changed');
-              return files.write(actor, projectId, args);
-            }
-          )
-        );
+        return db.coordinate('agent-run:' + native.runId, async () => {
+          const run = await runs.getRun(native.runId);
+          const guards: SqliteStatement[] = [
+            { ...nativeToolDispatchQuery(native, true), expectRows: 1 }
+          ];
+          if (run?.input.principal?.peerAccess) {
+            const subjectGuards = await runs.nativeSessionSubjectGuards(run);
+            if (!subjectGuards?.length) throw new Error('peer_session_authorization_revoked');
+            guards.push(...subjectGuards);
+          }
+          return db.withCommitGuard(guards, async () => {
+            await validate();
+            if (localFolders && (await localFolders.has(actor, projectId)))
+              return workspaceFiles().writeBound(actor, projectId, args, {
+                native,
+                sessionId,
+                validate
+              });
+            if (
+              hasLocalWriteEvidence &&
+              (
+                await db.query(
+                  'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
+                  [native.runId, native.callId]
+                )
+              ).rows.length
+            )
+              throw new Error('project_execution_target_changed');
+            return files.write(actor, projectId, args);
+          });
+        });
       },
       target: (actor, id) => workspaceTarget(actor, id)
     },
@@ -585,6 +596,7 @@ export async function mountLocalBuiltinTools(input: {
         nodeId: String(hostRow.id),
         authorityDomain: config.browserUse?.authorityDomain ?? 'personal-local'
       },
+      ...(input.nativeBrowser ? { nativeBrowser: input.nativeBrowser } : {}),
       launch: { headless: config.browserUse?.headless ?? true },
       devServices: config.browserUse?.devServices ?? [],
       capacity: { maxLive: config.browserUse?.maxLiveResourcesPerNode ?? 3 }
@@ -633,6 +645,7 @@ export async function mountLocalBuiltinTools(input: {
     schema: z.fromJSONSchema(spec.schema) as z.ZodObject,
     sideEffect: spec.sideEffect,
     ...(spec.display ? { display: spec.display } : {}),
+    ...(spec.activity ? { activity: spec.activity } : {}),
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
   return {

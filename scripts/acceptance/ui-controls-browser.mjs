@@ -98,7 +98,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from './components/advanced/auth/AuthProvider';
 import { LoginDialog } from './components/advanced/auth/LoginDialog';
 import { SidebarLink, SidebarIconButton, SidebarSectionButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
-import { MoreHorizontal, Folder, Plus, ChevronDown, Search, PanelLeft, GripVertical, SquarePen } from 'lucide-react';
+import { MoreHorizontal, Plus, ChevronDown, Search, PanelLeft, GripVertical, SquarePen } from 'lucide-react';
+import { ProjectMark } from './app/session/ProjectAppearance';
 import './app/session/session.css';
 import './app/session/projects.css';
 import './components/advanced/auth/LoginPage.css';
@@ -106,12 +107,13 @@ import { setupI18n } from './shared/i18n';
 setupI18n('zh-CN');
 function SidebarLoginReview({dark}) {
  const [loginOpen,setLoginOpen]=useState(false),[selected,setSelected]=useState('first');
+ const [expanded, setExpanded] = useState(true);
  return <MemoryRouter><QueryClientProvider client={sidebarReviewQuery}><AuthProvider><Button onClick={()=>setLoginOpen(true)}>登录窗口验收</Button><LoginDialog open={loginOpen} onClose={()=>setLoginOpen(false)} appearance={dark?'dark':'light'}/>
  <div className="sess-root" style={{height:410,maxWidth:650}}><nav className="sess-history" aria-label="侧栏恢复预览" style={{width:280,flexBasis:280}}>
  <div className="sess-history-tools"><SidebarLink kind="shortcut" className="sess-new-session" to="#"><Plus size={15}/>新会话</SidebarLink><SidebarIconButton aria-label="搜索会话"><Search size={16}/></SidebarIconButton><SidebarIconButton aria-label="收起侧栏"><PanelLeft size={16}/></SidebarIconButton></div>
  <div className="sess-project-heading"><h2><SidebarSectionButton>项目 <ChevronDown size={13}/></SidebarSectionButton></h2><SidebarIconButton aria-label="新建项目"><Plus size={16}/></SidebarIconButton></div>
- <div className="sess-project-tree-row" data-selected="true"><SidebarIconButton aria-label="收起项目"><ChevronDown size={13}/></SidebarIconButton><SidebarLink kind="project" className="sess-project-tree-name" to="#"><Folder size={15}/><span>智能体创建</span></SidebarLink><div className="sess-project-hover-actions"><SidebarIconButton aria-label="排序"><GripVertical size={14}/></SidebarIconButton><SidebarLink kind="icon" to="#" aria-label="项目新会话"><SquarePen size={14}/></SidebarLink><SidebarIconButton aria-label="项目更多"><MoreHorizontal size={15}/></SidebarIconButton></div></div>
- <div className="sess-project-children">{['Agent行业发展报告','Agent行业追踪助手','很长的会话名称应该保留省略并留出更多操作空间'].map((title,index)=><SidebarRow key={title} className="sess-history-row"><SidebarLink className="sess-history-entry" to="#" aria-current={selected===String(index)?'page':undefined} onClick={()=>setSelected(String(index))}><span>{title}</span></SidebarLink><SidebarIconButton reveal aria-label={title+'的更多操作'}><MoreHorizontal size={15}/></SidebarIconButton></SidebarRow>)}</div>
+ <div className="sess-project-tree-row" data-selected="true"><button type="button" className="sess-project-tree-name" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}><span className="sess-project-tree-mark"><ProjectMark size={15} state={expanded?'expanded':'collapsed'}/></span><span>智能体创建</span></button><div className="sess-project-hover-actions"><SidebarIconButton aria-label="排序"><GripVertical size={14}/></SidebarIconButton><SidebarLink kind="icon" to="#" aria-label="项目新会话"><SquarePen size={14}/></SidebarLink><SidebarIconButton aria-label="项目更多"><MoreHorizontal size={15}/></SidebarIconButton></div></div>
+ {expanded && <div className="sess-project-children">{['Agent行业发展报告','Agent行业追踪助手','很长的会话名称应该保留省略并留出更多操作空间'].map((title,index)=><SidebarRow key={title} className="sess-history-row"><SidebarLink className="sess-history-entry" to="#" aria-current={selected===String(index)?'page':undefined} onClick={()=>setSelected(String(index))}><span>{title}</span></SidebarLink><SidebarIconButton reveal aria-label={title+'的更多操作'}><MoreHorizontal size={15}/></SidebarIconButton></SidebarRow>)}</div>}
  <div className="sess-project-heading"><h2><SidebarSectionButton>未归入项目 <ChevronDown size={13}/></SidebarSectionButton></h2></div><section className="sess-history-group"><h2>近 7 天</h2><SidebarRow><SidebarLink to="#"><span>未命名会话</span></SidebarLink><SidebarIconButton reveal aria-label="未命名会话的更多操作"><MoreHorizontal size={15}/></SidebarIconButton></SidebarRow></section>
  </nav></div></AuthProvider></QueryClientProvider></MemoryRouter>;
 }

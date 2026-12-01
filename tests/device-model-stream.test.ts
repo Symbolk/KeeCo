@@ -30,6 +30,7 @@ const options = () => ({
 it('preserves unicode text, reasoning, tools and reset while requiring a final result', async () => {
   const o = options();
   const deltas = [
+    { reasoningSummary: '先核对条件' },
     { reasoning: '分析资料' },
     { text: '结果' },
     { toolCall: { index: 0, id: 'call', name: 'read', arguments: '{}' } },
@@ -46,13 +47,67 @@ it('preserves unicode text, reasoning, tools and reset while requiring a final r
     )
   ).toEqual(result);
   expect(o.onDelta.mock.calls.map((call) => call[0])).toEqual(deltas);
-  expect(o.onProgress).toHaveBeenCalledTimes(3);
+  expect(o.onProgress).toHaveBeenCalledTimes(4);
+});
+
+it('returns the authorized final result if the connection drops after delivery', async () => {
+  const result = { response: { content: '答复', toolCalls: [] } };
+  const final = { type: 'result', data: result };
+  const o = options();
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(`${JSON.stringify(final)}\n`));
+      o.assertCurrent.mockImplementation(async () => controller.error(new TypeError('closed')));
+    }
+  });
+  await expect(
+    readDeviceModelResponse(
+      new Response(body, { headers: { 'content-type': 'application/x-ndjson' } }),
+      o
+    )
+  ).resolves.toEqual(result);
 });
 
 it('rejects a truncated stream instead of returning partial output', async () => {
   await expect(
     readDeviceModelResponse(response([{ type: 'delta', delta: { text: 'partial' } }]), options())
   ).rejects.toThrow('provider_stream_interrupted');
+});
+
+it('classifies a reader failure before the result as an interruption with unknown remote outcome', async () => {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.error(new TypeError('closed'));
+    }
+  });
+  await expect(
+    readDeviceModelResponse(
+      new Response(body, { headers: { 'content-type': 'application/x-ndjson' } }),
+      options()
+    )
+  ).rejects.toSatisfy(
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === 'provider_stream_interrupted' &&
+      !('code' in error)
+  );
+});
+
+it('requires an explicit terminal error envelope before marking model unavailability for retry', async () => {
+  await expect(
+    readDeviceModelResponse(Response.json({}, { status: 502 }), options())
+  ).rejects.toSatisfy(
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message === 'connected_model_unavailable' &&
+      !('code' in error)
+  );
+  await expect(
+    readDeviceModelResponse(
+      Response.json({ error: { code: 'connected_model_unavailable' } }, { status: 502 }),
+      options()
+    )
+  ).rejects.toHaveProperty('code', 'connected_model_unavailable');
 });
 
 it.each([

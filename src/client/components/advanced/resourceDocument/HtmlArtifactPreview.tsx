@@ -1,6 +1,6 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 // HTML is opened only from an authorized, pinned file revision, never from prose.
 const POLICY =
@@ -37,7 +37,8 @@ export function HtmlArtifactFrame({
   useEffect(() => {
     setRuntimeError('');
   }, [source]);
-  useEffect(() => {
+  // The renderer sends readiness once, so listen before the browser can deliver it.
+  useLayoutEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
       if (event.data?.type === 'keeco-html-ready') {

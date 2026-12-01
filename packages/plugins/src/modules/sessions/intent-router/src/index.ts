@@ -86,8 +86,7 @@ export class IntentRouterService extends Service {
         AND (o.principal_type<>'human' OR o.principal_id<>$3)) AS shared
        FROM sessions s JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
        WHERE s.id=$1 AND s.tenant_id=$2 AND s.lifecycle='open'
-       AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active' AND m.role IN ('owner','editor')
-       AND NOT EXISTS(SELECT 1 FROM session_aliases a WHERE a.session_id=s.id AND a.source_kind='personal-companion')`,
+       AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active' AND m.role IN ('owner','editor')`,
       [id, actor.tenantId, actor.userId]
     );
     const row = r.rows[0];

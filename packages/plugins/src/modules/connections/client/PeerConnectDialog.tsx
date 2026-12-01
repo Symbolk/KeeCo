@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ScanLine, MonitorSmartphone } from 'lucide-react';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -7,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { needsPairSync, syncPeerPair, refreshPeerDirectories } from './peerConnectionFlow';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { AccountConnectionDialog } from './ConnectionScanDialog';
 import {
   readPeerConnectionReference,
   type PeerConnectionsStatus,
@@ -28,6 +30,7 @@ import {
   copyTextToClipboard
 } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 
@@ -42,12 +45,14 @@ interface InvitationPreview {
 
 export function PeerConnectDialog({
   remoteAvailable,
+  clientOnly = hasMobileNativeCarrier(),
   name,
   onClose,
   onChanged,
   initialCode
 }: {
   remoteAvailable: boolean;
+  clientOnly?: boolean | undefined;
   name: string;
   onClose(): void;
   onChanged(): void;
@@ -55,7 +60,9 @@ export function PeerConnectDialog({
 }) {
   const client = useQueryClient();
   const [authorizing, setAuthorizing] = useState(false);
-  const [tab, setTab] = useState(initialCode || nativeCodeScanner() ? 'join' : 'invite');
+  const [tab, setTab] = useState(
+    clientOnly || initialCode || nativeCodeScanner() ? 'join' : 'invite'
+  );
   const offeredInvitation = useRef(false);
   const [remote, setRemote] = useState(false);
   const [label, setLabel] = useState(name);
@@ -76,6 +83,7 @@ export function PeerConnectDialog({
   }
   const remoteReference = reference?.relay ? reference : undefined;
   const [preview, setPreview] = useState<InvitationPreview>();
+  const serviceOrigin = preview?.service?.baseUrl ?? remoteReference?.endpoint;
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -131,6 +139,7 @@ export function PeerConnectDialog({
     []
   );
   const [now, setNow] = useState(Date.now());
+  const inviteExpired = Boolean(invitation && Date.parse(invitation.expiresAt) <= now);
   useEffect(() => {
     if (!initialCode) return;
     let active = true;
@@ -147,10 +156,44 @@ export function PeerConnectDialog({
       active = false;
     };
   }, [initialCode]);
+  const activeDeadlineMs = Math.max(
+    Number.isFinite(invitation ? Date.parse(invitation.expiresAt) : NaN)
+      ? Date.parse(invitation!.expiresAt)
+      : Number.NEGATIVE_INFINITY,
+    Number.isFinite(preview ? Date.parse(preview.expiresAt) : NaN)
+      ? Date.parse(preview!.expiresAt)
+      : Number.NEGATIVE_INFINITY
+  );
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (!Number.isFinite(activeDeadlineMs)) return;
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (initialNow >= activeDeadlineMs) return;
+    let timer: number | undefined;
+    const syncAndArm = () => {
+      const current = Date.now();
+      setNow(current);
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+      if (current >= activeDeadlineMs || document.visibilityState === 'hidden') return;
+      timer = window.setInterval(() => {
+        const tick = Date.now();
+        setNow(tick);
+        if (tick >= activeDeadlineMs && timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+        }
+      }, 1000);
+    };
+    syncAndArm();
+    document.addEventListener('visibilitychange', syncAndArm);
+    return () => {
+      document.removeEventListener('visibilitychange', syncAndArm);
+      if (timer !== undefined) window.clearInterval(timer);
+    };
+  }, [activeDeadlineMs]);
   const services = useQuery({
     queryKey: ['peer-network-services'],
     enabled: remoteAvailable && (remote || Boolean(preview?.remote || remoteReference)),
@@ -214,7 +257,7 @@ export function PeerConnectDialog({
           type="error"
           title={interfaceCopy('连接服务暂时无法加载')}
           action={
-            <Button type="text" onClick={() => void services.refetch()}>
+            <Button variant="outlined" onClick={() => void services.refetch()}>
               {interfaceCopy('重试')}
             </Button>
           }
@@ -232,14 +275,12 @@ export function PeerConnectDialog({
           />
         </label>
       ) : services.isPending ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取连接服务…')}
-        </StatusNotice>
+        <ContentState busy title={interfaceCopy('正在读取连接服务…')} />
       ) : null}
       {!services.isPending && !services.isError && !matching.length && (
         <StatusNotice as="p" tone="neutral">
           {interfaceCopy('尚未连接双方都能使用的服务。')}{' '}
-          <Button type="text" onClick={() => setAuthorizing(true)}>
+          <Button variant="outlined" onClick={() => setAuthorizing(true)}>
             {interfaceCopy('连接服务')}
           </Button>
         </StatusNotice>
@@ -261,6 +302,11 @@ export function PeerConnectDialog({
       </label>
     </>
   );
+  const finishServiceConnection = () => {
+    setAuthorizing(false);
+    void services.refetch();
+    onChanged();
+  };
   return (
     <>
       <Modal
@@ -279,7 +325,7 @@ export function PeerConnectDialog({
         }}
       >
         <div className="local-peer-form local-peer-connect-form">
-          {!pairingId && requests.length === 0 && (
+          {!clientOnly && !pairingId && requests.length === 0 && (
             <Tabs
               activeKey={tab}
               onChange={(key) => {
@@ -311,7 +357,7 @@ export function PeerConnectDialog({
               title={syncError || interfaceCopy('连接状态读取失败')}
               action={
                 <Button
-                  type="text"
+                  variant="outlined"
                   loading={progress.isFetching}
                   onClick={() => void progress.refetch()}
                 >
@@ -327,9 +373,15 @@ export function PeerConnectDialog({
                   key={pair.id}
                   pair={pair}
                   busy={busy}
-                  onDecide={(approve) =>
+                  clientOnly={clientOnly}
+                  ownerSessionAccessAvailable={progress.data?.ownerSessionAccessAvailable}
+                  onDecide={(approve, useOwnerSessions) =>
                     void work(async () => {
-                      await command('decide', { pairingId: pair.id, approve });
+                      await command('decide', {
+                        pairingId: pair.id,
+                        approve,
+                        ...(useOwnerSessions ? { useOwnerSessions } : {})
+                      });
                       setPairingId(pair.id);
                       await progress.refetch();
                     })
@@ -337,9 +389,7 @@ export function PeerConnectDialog({
                 />
               ))}
               {pairingId && !activePair && !progress.isError && (
-                <StatusNotice as="p" tone="loading" role="status">
-                  {interfaceCopy('正在读取连接状态…')}
-                </StatusNotice>
+                <ContentState busy title={interfaceCopy('正在读取连接状态…')} />
               )}
               {activePair && (
                 <div className="local-peer-connect-result">
@@ -357,6 +407,7 @@ export function PeerConnectDialog({
                   )}
                   {activePair.state === 'pending' && activePair.direction === 'outgoing' && (
                     <Button
+                      variant="outlined"
                       disabled={busy}
                       onClick={() =>
                         void work(async () => {
@@ -401,11 +452,15 @@ export function PeerConnectDialog({
                 }
               }
               busy={busy}
-              onInvite={() => {
-                setTab('invite');
-                setError('');
-                setNotice('');
-              }}
+              onInvite={
+                clientOnly
+                  ? undefined
+                  : () => {
+                      setTab('invite');
+                      setError('');
+                      setNotice('');
+                    }
+              }
               onJoin={() => {
                 setTab('join');
                 setError('');
@@ -417,8 +472,8 @@ export function PeerConnectDialog({
             invitation ? (
               <>
                 <p>{label}</p>
-                <p>{interfaceCopy('在另一台设备上打开“连接设备”，扫描或输入此连接码。')}</p>
-                {Date.parse(invitation.expiresAt) > now ? (
+                <p>{interfaceCopy('在另一台设备上扫码或输入连接码。')}</p>
+                {!inviteExpired ? (
                   <QRCode value={invitation.qrCode ?? `keeco-peer:${invitation.code}`} />
                 ) : (
                   <StatusNotice as="p" tone="warning" role="status">
@@ -429,15 +484,15 @@ export function PeerConnectDialog({
                   {interfaceCopy('有效期至')}{' '}
                   {new Date(invitation.expiresAt).toLocaleTimeString(interfaceLocale())}
                 </p>
-                {Date.parse(invitation.expiresAt) > now && (
+                {!inviteExpired && (
                   <StatusNotice as="p" tone="loading" role="status">
                     {interfaceCopy('等待另一台设备连接…')}
                   </StatusNotice>
                 )}
                 <div className="local-peer-actions">
                   <Button
-                    type="text"
-                    disabled={busy || Date.parse(invitation.expiresAt) <= now}
+                    variant="outlined"
+                    disabled={busy || inviteExpired}
                     onClick={() =>
                       void work(async () => {
                         if (!(await copyTextToClipboard(invitation.qrCode ?? invitation.code)))
@@ -449,19 +504,18 @@ export function PeerConnectDialog({
                     {interfaceCopy('复制连接码')}
                   </Button>
                   <Button
-                    type="text"
+                    variant="outlined"
+                    danger={!inviteExpired}
                     disabled={busy}
                     onClick={() =>
                       void work(async () => {
                         await command('cancel-invite');
                         setInvitation(undefined);
-                        if (Date.parse(invitation.expiresAt) <= now) await createInvitation();
+                        if (inviteExpired) await createInvitation();
                       })
                     }
                   >
-                    {interfaceCopy(
-                      Date.parse(invitation.expiresAt) <= now ? '重新生成' : '作废连接码'
-                    )}
+                    {interfaceCopy(inviteExpired ? '重新生成' : '撤销连接码')}
                   </Button>
                 </div>
               </>
@@ -568,7 +622,7 @@ export function PeerConnectDialog({
                     <MonitorSmartphone size={24} aria-hidden />
                     <strong>{preview.label}</strong>
                   </div>
-                  <p>{interfaceCopy('连接后仍需对方确认，并单独允许访问内容。')}</p>
+                  <p>{interfaceCopy('请在对方设备上确认连接。')}</p>
                   {Date.parse(preview.expiresAt) <= now && (
                     <StatusNotice as="p" tone="warning" role="status">
                       {interfaceCopy('连接码已过期，请获取新的连接码')}
@@ -624,7 +678,7 @@ export function PeerConnectDialog({
               )}
               {preview && (
                 <Button
-                  type="text"
+                  variant="outlined"
                   disabled={busy}
                   onClick={() => {
                     previewVersion.current += 1;
@@ -642,7 +696,7 @@ export function PeerConnectDialog({
             <div className="local-peer-connection-options">
               {tab === 'invite' && invitation && remoteAvailable && !remote && (
                 <Button
-                  type="text"
+                  variant="outlined"
                   disabled={busy}
                   onClick={() =>
                     void work(async () => {
@@ -656,7 +710,7 @@ export function PeerConnectDialog({
                 </Button>
               )}
               <Button
-                type="text"
+                variant="outlined"
                 disabled={busy}
                 onClick={() => {
                   setTab('nearby');
@@ -669,18 +723,22 @@ export function PeerConnectDialog({
           )}
         </div>
       </Modal>
-      {authorizing && (
-        <LocalDeviceAuthorization
-          open
-          initialOrigin={preview?.service?.baseUrl ?? remoteReference?.endpoint ?? ''}
-          onClose={() => setAuthorizing(false)}
-          onConnected={() => {
-            setAuthorizing(false);
-            void services.refetch();
-            onChanged();
-          }}
-        />
-      )}
+      {authorizing &&
+        (serviceOrigin ? (
+          <LocalDeviceAuthorization
+            open
+            initialOrigin={serviceOrigin}
+            onClose={() => setAuthorizing(false)}
+            onConnected={finishServiceConnection}
+          />
+        ) : (
+          <AccountConnectionDialog
+            open
+            title={interfaceCopy('连接服务')}
+            onClose={() => setAuthorizing(false)}
+            onAccountConnected={finishServiceConnection}
+          />
+        ))}
     </>
   );
 }

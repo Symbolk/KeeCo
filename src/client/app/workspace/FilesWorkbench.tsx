@@ -1,5 +1,5 @@
 import { FileCatalogClipboardProvider } from './FileCatalogClipboard';
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
@@ -178,9 +178,7 @@ export function FilesWorkbench({
           </FilePreviewFailure>
         )}
         {active && !checked && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取文件…')}
-          </StatusNotice>
+          <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
         )}
         {verified.has(tab.key) && (
           <div className="material-file-reader" hidden={active && (!checked || failed)}>

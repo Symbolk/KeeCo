@@ -5,21 +5,29 @@ metadata:
   name: claude-code
   version: 0.1.0
   title: Claude Code
+  description: 把本机安装的 Claude Code 接到 KeeCo。Claude Code 擅长理解代码库、开发功能和排查问题。在会话里输入 @claude 并选择它作为执行者，可以把一段明确的任务交给它在独立的任务目录里执行，结果带回当前会话。安装检测、登录和模型配置在「设置 → 本地智能体」里完成；没有安装或没有授权时，它不会出现在可选的执行者里。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      title: Claude Code
+      description: Connects Claude Code on this computer to KeeCo. Claude Code is built for understanding a codebase, developing features and diagnosing problems. Type @claude in a conversation and choose it as the executor to hand a clearly stated task to Claude Code, which runs it in an isolated task directory and returns the result to the conversation. Installation, sign-in and model setup are handled in Settings → Local agents; until it is installed and authorized it does not appear among the executors you can choose.
+  tags:
+    zh-CN:
+      - 本地智能体
+      - 编程
+    en:
+      - Local agents
+      - Coding
   references:
     - label: Claude Code · GitHub
       url: https://github.com/anthropics/claude-code
-  description: 理解代码库、开发功能与排查问题
   icon: icon.svg
   source: https://code.claude.com/docs/en/setup
-  section: builtin
   annotations:
     keeco.dev/mention-aliases: claude claude-code
     keeco.dev/catalog-order: '2'
     keeco.dev/connection-protocol: Claude Code structured print
-  i18n:
-    en:
-      title: Claude Code
-      description: Explore codebases, develop features and diagnose problems.
 spec:
   patches:
     insert:

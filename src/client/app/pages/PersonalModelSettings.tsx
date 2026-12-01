@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice, type NoticeTone } from '@keeco/components/basic/StatusNotice';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
@@ -8,12 +9,8 @@ import {
   ProviderKeyField,
   ProviderMark
 } from '@keeco/components/advanced/ProviderConnectionFields';
-import {
-  canSelectForChat,
-  catalogCapabilityLabels,
-  modelTypeLabel,
-  serviceState
-} from '@keeco/shared/modelConfiguration';
+import { canSelectForChat, modelTypeLabel, serviceState } from '@keeco/shared/modelConfiguration';
+import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
 import { ModelUsageLine } from './ModelUsageLine';
 import { TranscriptionCheck } from './TranscriptionCheck';
 import { SelfModelDialog } from './SelfModelDialog';
@@ -31,7 +28,6 @@ import {
   ListItemButton,
   Modal,
   Select,
-  Spin,
   Switch,
   Tooltip,
   UnifiedSearchInput
@@ -120,7 +116,7 @@ export function PersonalModelSettings({
           model.displayName,
           model.upstreamModelName,
           model.upstreamModelId,
-          ...catalogCapabilityLabels({ ...model, baseUrl: service.baseUrl })
+          ...reportedModelCapabilityLabels(model)
         ])
     ].some((value) => value?.toLowerCase().includes(search.trim().toLowerCase()))
   );
@@ -302,7 +298,7 @@ export function PersonalModelSettings({
               }
             />
           ) : models.isPending ? (
-            <Spin />
+            <ContentState busy title={interfaceCopy('读取中')} />
           ) : (
             <ul className="personal-model-list">
               {providerModels.map((model) => {
@@ -311,6 +307,7 @@ export function PersonalModelSettings({
                     ? { tone: 'loading', text: interfaceCopy('测试中…') }
                     : notices[model.id];
                 const disabled = model.status === 'disabled';
+                const capabilities = reportedModelCapabilityLabels(model);
                 return (
                   <li
                     key={model.id}
@@ -322,14 +319,13 @@ export function PersonalModelSettings({
                         {model.displayName || model.upstreamModelName || model.upstreamModelId}
                       </strong>
                       <small>{(model.modelTypes ?? []).map(modelTypeLabel).join(' / ')}</small>
-                      <span className="personal-model-feature-list">
-                        {catalogCapabilityLabels(
-                          { ...model, baseUrl: selected.baseUrl },
-                          false
-                        ).map((label) => (
-                          <span key={label}>{label}</span>
-                        ))}
-                      </span>
+                      {capabilities.length > 0 && (
+                        <span className="personal-model-feature-list">
+                          {capabilities.map((label) => (
+                            <span key={label}>{label}</span>
+                          ))}
+                        </span>
+                      )}
                       {usage.isSuccess && (
                         <ModelUsageLine
                           row={usage.data.byModel?.find((row) => row.id === model.id)}
@@ -537,7 +533,7 @@ export function PersonalModelSettings({
                       }
                     />
                   ) : providers.isPending ? (
-                    <Spin />
+                    <ContentState busy title={interfaceCopy('读取中')} />
                   ) : (
                     <ul className="personal-model-list personal-provider-cards">
                       {filteredServices.map((service) => (
@@ -796,7 +792,7 @@ function AuthorizedModelSources({
         const content = (
           <>
             {pending ? (
-              <Spin />
+              <ContentState busy title={interfaceCopy('读取中')} />
             ) : (
               <ul className="personal-model-list">
                 {rows.map((model) => {
@@ -804,11 +800,12 @@ function AuthorizedModelSources({
                   const id = model.modelId.startsWith('connected/')
                     ? model.modelId
                     : model.modelCatalogId || model.id || model.modelId;
+                  const capabilities = reportedModelCapabilityLabels(model);
                   const info = (
                     <span className="personal-model-row-copy">
                       <strong>{name}</strong>
                       {model.providerName && <span>{model.providerName}</span>}
-                      <small>{catalogCapabilityLabels(model).join(' · ')}</small>
+                      {capabilities.length > 0 && <small>{capabilities.join(' · ')}</small>}
                       {usage && <ModelUsageLine row={usage.find((row) => row.id === id)} />}
                     </span>
                   );

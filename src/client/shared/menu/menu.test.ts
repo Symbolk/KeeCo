@@ -5,7 +5,12 @@ import {
   normalizeManagementPathname,
   resolveManagementRoute
 } from './resolve';
-import { firstAccessiblePage, visibleApplicationsForScope, visiblePages } from './visibility';
+import {
+  firstAccessiblePage,
+  visibleApplicationsForScope,
+  visibleManagementApplications,
+  visiblePages
+} from './visibility';
 import { searchMenuGroups } from './search';
 import { restoredManagementCapabilities } from './restoredCapabilities';
 import {
@@ -36,13 +41,8 @@ it.each(['web', 'desktop'])(
         )
       ).toBe(false);
       expect(
-        visiblePages(application, { ...access, localOwner: true }).find(
-          (page) => page.id === 'downloads'
-        )?.path
-      ).toBe('/profile/downloads');
-      expect(application.pages.some((page) => ['delegations', 'exit'].includes(page.id))).toBe(
-        false
-      );
+        application.pages.some((page) => ['delegations', 'exit', 'downloads'].includes(page.id))
+      ).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -80,15 +80,14 @@ describe('application use surface', () => {
 describe('complete management menu registry', () => {
   it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
-    expect(countRegistryPages()).toBe(48);
+    expect(countRegistryPages()).toBe(47);
     expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
       'overview',
       'token',
       'billing',
       'model-access',
       'api-keys',
-      'devices',
-      'downloads'
+      'devices'
     ]);
     expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
       'memory'
@@ -264,6 +263,20 @@ describe('permission aggregation', () => {
     expect(visiblePages(models, context(['model_admin'])).map(({ id }) => id)).not.toContain(
       'gateway-security'
     );
+  });
+
+  it('hides organization administration when the management scope is not an organization', () => {
+    const grants = (kind: 'personal' | 'team' | 'organization') =>
+      visibleManagementApplications({
+        signedIn: true,
+        roles: tenantAdminRoles,
+        managementEnabled: true,
+        managementScopes: [{ tenantId: 'tenant-0001', roles: tenantAdminRoles, kind }]
+      }).map(({ id }) => id);
+    expect(grants('personal')).not.toContain('tenant.organization');
+    expect(grants('team')).not.toContain('tenant.organization');
+    expect(grants('organization')).toContain('tenant.organization');
+    expect(grants('personal')).toContain('tenant.overview');
   });
 
   it('hides tenant applications without a tenant context', () => {

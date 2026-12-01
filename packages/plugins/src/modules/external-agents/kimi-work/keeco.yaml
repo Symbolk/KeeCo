@@ -5,17 +5,25 @@ metadata:
   name: kimi-work
   version: 0.1.0
   title: Kimi Work
-  description: 查看本机 Kimi Work 项目与会话
-  icon: icon.svg
-  source: https://www.kimi.com/products/kimi-work
+  description: 把本机安装的 Kimi Work 接到 KeeCo，读取它的项目列表和会话历史。可以在智能体详情里按项目浏览 Kimi Work 的记录，支持续聊的会话可以选择在 KeeCo 里继续。这个插件不向 Kimi Work 委托任务。
+  purpose: agents
   section: builtin
-  annotations:
-    keeco.dev/mention-aliases: kimiwork kimi-work kimi办公
-    keeco.dev/catalog-order: '10'
   i18n:
     en:
       title: Kimi Work
-      description: View local Kimi Work projects and session history.
+      description: Connects the Kimi Work app installed on this computer to KeeCo and reads its project list and session history. Browse Kimi Work records by project from the agent details; sessions that support continuing can be resumed inside KeeCo. This plugin does not delegate tasks to Kimi Work.
+  tags:
+    zh-CN:
+      - 本地智能体
+      - 会话历史
+    en:
+      - Local agents
+      - Session history
+  icon: icon.svg
+  source: https://www.kimi.com/products/kimi-work
+  annotations:
+    keeco.dev/mention-aliases: kimiwork kimi-work kimi办公
+    keeco.dev/catalog-order: '10'
 spec:
   patches:
     insert:

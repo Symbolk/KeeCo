@@ -183,7 +183,7 @@ export function TodoDetail({
                 <section className="keeco-todo-section">
                   <header>
                     <h3>子待办</h3>
-                    <Button disabled={!canEdit} onClick={onEdit}>
+                    <Button variant="outlined" disabled={!canEdit} onClick={onEdit}>
                       ＋ 添加
                     </Button>
                     <span className="keeco-todo-meta">
@@ -212,7 +212,7 @@ export function TodoDetail({
                 <section className="keeco-todo-section">
                   <header>
                     <h3>关联内容</h3>
-                    <Button disabled={!canEdit} onClick={onEdit}>
+                    <Button variant="outlined" disabled={!canEdit} onClick={onEdit}>
                       ＋ 添加
                     </Button>
                   </header>

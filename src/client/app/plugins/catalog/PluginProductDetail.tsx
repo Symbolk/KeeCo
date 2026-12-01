@@ -110,6 +110,7 @@ export function PluginProductDetail({
   const detail = catalogProductDisplay(product);
   const authoring = authoringIdentity(product);
   const examples = pluginScenarios(product);
+  const usage = product.publisherOrigin === 'third-party' ? product.documentation : undefined;
   const actions = document.actions.filter(
     (action) =>
       action.code !== 'view' &&
@@ -139,11 +140,16 @@ export function PluginProductDetail({
       backLabel={backLabel}
       references={product.references}
       facts={[
-        ...(product.sceneTags.length
-          ? [{ label: interfaceCopy('分类'), value: product.sceneTags.join('、') }]
+        ...(product.sceneTags.some(isUserTag)
+          ? [
+              {
+                label: interfaceCopy('分类'),
+                value: product.sceneTags.filter(isUserTag).join('、')
+              }
+            ]
           : []),
         ...(product.publisher
-          ? [{ label: interfaceCopy('开发者'), value: product.publisher }]
+          ? [{ label: interfaceCopy('发布者'), value: product.publisher }]
           : []),
         ...(release?.version &&
         /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(release.version)
@@ -158,7 +164,7 @@ export function PluginProductDetail({
         <>
           {lifecycleActions}
           {onTry && examples[0] && (
-            <Button color="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
+            <Button type="primary" icon={<MessageCircle size={16} />} onClick={() => onTry('')}>
               {interfaceCopy('立即试用')}
             </Button>
           )}
@@ -166,7 +172,10 @@ export function PluginProductDetail({
             <div key={action.code}>
               <Button
                 autoInsertSpace={false}
-                type={action.code === 'install' || action.code === 'import' ? 'primary' : 'text'}
+                {...(action.code === 'install' || action.code === 'import'
+                  ? { type: 'primary' as const }
+                  : { variant: 'outlined' as const })}
+                danger={action.code === 'uninstall'}
                 disabled={!action.executable || pendingAction}
                 loading={pendingAction && action.code === 'install'}
                 onClick={() => onAction?.(action.code)}
@@ -188,12 +197,11 @@ export function PluginProductDetail({
             label: interfaceCopy('介绍'),
             children:
               documentationFiles?.length ||
-              (product.documentation?.trim() &&
-                product.documentation.trim() !== product.summary?.trim()) ? (
+              (usage?.trim() && usage.trim() !== product.summary?.trim()) ? (
                 <PluginDocumentation
                   key={`${product.sourceNamespace}:${product.packageKey}:${release?.releaseDigest ?? 'current'}`}
                   files={documentationFiles ?? []}
-                  markdown={product.documentation}
+                  markdown={usage}
                   documentTitle={product.name}
                   presentation="reading"
                 />
@@ -206,14 +214,7 @@ export function PluginProductDetail({
             children: (
               <>
                 <PluginBundledContents features={detail.features} />
-                {capabilityContent ??
-                  (product.distributionSource !== 'bundled' && product.contracts.length > 0 ? (
-                    <ul>
-                      {product.contracts.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  ) : null)}
+                {capabilityContent}
                 {release?.permissionSummary.length ? (
                   <ul>
                     {release.permissionSummary.map((item) => (
@@ -244,4 +245,8 @@ export function PluginProductDetail({
       {children}
     </PluginDetailLayout>
   );
+}
+
+function isUserTag(tag: string) {
+  return !['Cordis', '运行时', '原生插件'].includes(tag);
 }

@@ -1,4 +1,5 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { providerCatalogModel } from '@keeco/contracts/provider-catalog-model';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { catalogOperations } from '@keeco/shared/modelConfiguration';
@@ -27,20 +28,19 @@ import {
 } from '@keeco/components/basic';
 import { ChevronDown, Plus, RefreshCw } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { reportedModelCapabilityLabels } from '@keeco/shared/composerModelCapabilities';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { LANGUAGE_PROTOCOL_OPTIONS } from '@keeco/shared/modelConfiguration';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { omniRouteProviderModelIds } from '@keeco/contracts/omniroute/model-declarations';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import {
-  recommendedModelFields,
-  recommendedModelConfig
-} from '@keeco/shared/selfModelRecommendation';
 import {
   selfMaasProvidersApi,
   type SelfMaasCatalogView,
   type SelfMaasProviderView
 } from '@keeco/shared/api';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import { ApiError } from '@keeco/shared/api/errors';
 import type { DiscoveredProviderModel } from '@keeco/shared/api/types';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import {
@@ -213,6 +213,8 @@ export function ModelSetupWizard({
       form.setFieldValue('apiKey', '');
       const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       if (!mounted.current) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.selfMaas.models });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfModels });
       const models = [
         ...new Map(
           result.data.filter((model) => model.id.trim()).map((model) => [model.id, model])
@@ -269,6 +271,8 @@ export function ModelSetupWizard({
       if (!providerId) return;
       const result = await selfMaasProvidersApi.discoverModels(providerId, values.protocol);
       if (!mounted.current) return;
+      void qc.invalidateQueries({ queryKey: queryKeys.selfMaas.models });
+      void qc.invalidateQueries({ queryKey: queryKeys.selfModels });
       const models = [
         ...new Map(
           result.data.filter((model) => model.id.trim()).map((model) => [model.id, model])
@@ -307,26 +311,32 @@ export function ModelSetupWizard({
     if (saving.current || !canConfigure || !providerChosen) return;
     saving.current = true;
     const beforeSave = progress.savedProvider;
+    let currentStage = '';
+    const reportStage = (nextStage: string) => {
+      currentStage = nextStage;
+      setStage(nextStage);
+    };
     setBusy(true);
     setError('');
     try {
       if (catalogOnly) {
-        setStage('保存连接…');
+        reportStage('保存连接…');
         const providerId = await saveModelSetupConnection(values, progress);
         const selected = catalogOperations.find((item) => item.protocol === operation);
         if (selected) {
+          reportStage('添加模型');
           const name = values.upstreamModelId.trim();
-          await selfMaasCatalogApi.create({
-            providerId,
-            modelId: progress.providerKey,
-            upstreamModelId: name,
-            name,
-            protocol: selected.protocol,
-            modelTypes: [selected.type],
-            modelFeatures:
-              selected.protocol === 'dashscope.asr.realtime' ? ['realtime-transcription'] : []
-          });
+          await selfMaasCatalogApi.create(
+            providerCatalogModel({
+              providerId,
+              providerKey: progress.providerKey,
+              upstreamModelId: name,
+              protocol: selected.protocol,
+              type: selected.type
+            })
+          );
         } else if (panel) {
+          reportStage('添加模型');
           const savedByUpstream = new Map(
             (existingModels ?? []).map((model) => [model.upstreamModelId, model])
           );
@@ -339,24 +349,18 @@ export function ModelSetupWizard({
               continue;
             }
             if (registeredModels.current.has(upstreamModelId)) continue;
-            setStage('添加模型…');
             const metadata = discoveredModels.find((model) => model.id === upstreamModelId);
-            await selfMaasCatalogApi.create({
-              providerId,
-              modelId: `model-${createClientCorrelationToken().slice('client:'.length)}`,
-              upstreamModelId,
-              name: metadata?.displayName || upstreamModelId,
-              protocol: values.protocol,
-              modelTypes: ['text'],
-              ...recommendedModelFields(
-                recommendedModelConfig({
-                  baseUrl: values.baseUrl,
-                  upstreamModelId,
-                  discovered: metadata
-                }),
-                values.protocol
-              )
-            });
+            await selfMaasCatalogApi.create(
+              providerCatalogModel({
+                providerId,
+                providerKey: progress.providerKey,
+                upstreamModelId,
+                displayName: metadata?.displayName,
+                protocol: values.protocol,
+                contextLength: metadata?.contextLength,
+                maxOutputTokens: metadata?.maxOutputTokens
+              })
+            );
             registeredModels.current.add(upstreamModelId);
           }
           for (const saved of existingModels ?? []) {
@@ -370,12 +374,11 @@ export function ModelSetupWizard({
           panel
             ? {
                 ...values,
-                upstreamModelId:
-                  values.upstreamModelId.trim() || [...enabledModels][0] || values.upstreamModelId
+                upstreamModelId: values.upstreamModelId?.trim() || [...enabledModels][0] || ''
               }
             : values,
           progress,
-          setStage,
+          reportStage,
           () => mounted.current,
           preset,
           discoveredModels
@@ -392,12 +395,20 @@ export function ModelSetupWizard({
         setSavedConnection(progress.savedProvider);
         form.setFieldValue('apiKey', '');
       }
-      if (mounted.current)
-        setError(
-          cause instanceof SetupConnectionError
-            ? cause.message
-            : interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。')
-        );
+      if (mounted.current) {
+        if (cause instanceof SetupConnectionError) setError(cause.message);
+        else if (cause instanceof ApiError) {
+          const detail = cause.status
+            ? interfaceCopy('{{message}}（HTTP {{status}}）', {
+                message: cause.message,
+                status: cause.status
+              })
+            : cause.message;
+          setError(`${interfaceCopy(currentStage)} ${detail}`.trim());
+        } else {
+          setError(interfaceCopy('配置未完成，请检查连接信息后重试。已保存的连接会在重试时复用。'));
+        }
+      }
     } finally {
       saving.current = false;
       if (mounted.current) setBusy(false);
@@ -595,11 +606,24 @@ export function ModelSetupWizard({
               {
                 validator: (_, value: string) => {
                   if (!value?.trim()) return Promise.resolve();
-                  if (/^https?:\/\//i.test(value.trim()) && isProviderEndpoint(value))
-                    return Promise.resolve();
-                  return Promise.reject(
-                    new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
-                  );
+                  const trimmed = value.trim();
+                  if (!/^https?:\/\//i.test(trimmed) || !isProviderEndpoint(trimmed))
+                    return Promise.reject(
+                      new Error(interfaceCopy('请填写 HTTP(S) 地址，不含密钥、查询参数或片段'))
+                    );
+                  // Saving strips trailing slashes, so judge the same normalized
+                  // path here; otherwise `…/chat/completions/` would slip past and
+                  // only surface later as an opaque discovery failure.
+                  const path = new URL(trimmed).pathname.replace(/\/+$/, '');
+                  if (/\/(chat\/completions|messages|responses|models)$/i.test(path))
+                    return Promise.reject(
+                      new Error(
+                        interfaceCopy(
+                          '请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径'
+                        )
+                      )
+                    );
+                  return Promise.resolve();
                 }
               }
             ]}
@@ -720,10 +744,7 @@ export function ModelSetupWizard({
                 )}
                 {modelRows.map((id) => {
                   const discovered = discoveredModels.find((model) => model.id === id);
-                  const tags = [
-                    ...(discovered?.vision ? [interfaceCopy('视觉')] : []),
-                    ...(discovered?.reasoning ? [interfaceCopy('推理')] : [])
-                  ];
+                  const tags = discovered ? reportedModelCapabilityLabels(discovered) : [];
                   return (
                     <li key={id}>
                       <span className="provider-model-name">{id}</span>
@@ -866,7 +887,11 @@ export function ModelSetupWizard({
               <Input />
             </Form.Item>
           )}
-          {error && <Alert type="error" showIcon role="alert" title={error} />}
+          {error && (
+            <div className="model-setup-error">
+              <Alert type="error" showIcon role="alert" title={error} />
+            </div>
+          )}
           <div className="model-setup-actions">
             {leadingAction}
             {!catalogOnly && (

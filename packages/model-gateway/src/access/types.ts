@@ -16,7 +16,7 @@ export type GatewayKeyPurpose = 'general' | 'coding_agent';
 export type GatewayAppKind = 'api_key' | 'coding_agent';
 
 /**
- * Hash-scheme authority (P01c). The SAME `v2:` prefix means DIFFERENT
+ * Hash-scheme authority. The SAME `v2:` prefix means DIFFERENT
  * algorithms in the legacy database and here, so the prefix alone can never
  * select the verifier:
  *
@@ -60,7 +60,7 @@ export interface GatewayApiKeyRecord {
   /** Overlap window deadline for rotated keys; active until it passes. */
   readonly rotationDueAt?: string | null;
   /**
-   * The replacement this row was rotated to (plan §5): set on the OLD key by
+   * The replacement this row was rotated to: set on the OLD key by
    * the governed rotate, in the same transaction that mints the replacement.
    * A long run's held credential may ONLY hand over to this exact successor,
    * after the non-expansion check — never to an arbitrary new key.

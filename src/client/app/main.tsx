@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { McpManagementContentContext } from '@keeco/shared/pluginUI/catalogManagement';
 import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
 import { ApplicationUIProvider } from './plugins/runtime';
+import './plugins/permissionSlots';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';

@@ -199,7 +199,7 @@ export interface AgentContextAssemblyRequest {
   /** Authoritative transcript from the run ledger. Implementations must not mutate it. */
   transcript: readonly DriverTranscriptEntry[];
   /**
-   * Verified skill instructions for the run's sealed pins (E01 round-5),
+   * Verified skill instructions for the run's sealed pins,
    * loaded by the run service through the binding authority — the composer
    * shapes them, it never invents or fetches content itself.
    */

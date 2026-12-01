@@ -2,7 +2,11 @@ import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
 import { applyProviderPatch, applyModelPatch, applyRoutePatch } from './record-patches.js';
 import type { ModelSourceChange } from './source-types.js';
-import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import {
+  assetLocalization,
+  type AssetLocalization,
+  type ProviderModelCapability
+} from '@keeco/contracts';
 import { resolveDefaultModelIdentifier } from '../default-model.js';
 // Deep import into the PURE protocol registry (not the adapter barrel): the
 // barrel pulls the provider factories and node:timers, which would break the
@@ -20,10 +24,11 @@ import type {
   ModelPreferenceRecord,
   ModelRecord,
   ProtocolCheckRecord,
+  ProviderCapabilitySnapshot,
   ProviderRecord,
   RouteRecord
 } from './types.js';
-import { CatalogError } from './types.js';
+import { CatalogError, providerDiscoveryProtocol } from './types.js';
 import { modelPricingView } from './pricing-view.js';
 import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
 
@@ -147,6 +152,7 @@ export interface ModelView extends AssetLocalization {
   readonly modelVendor: string | null;
   readonly modelTypes: readonly string[];
   readonly modelFeatures: readonly string[];
+  readonly providerCapabilities?: readonly ProviderModelCapability[];
   readonly protocolCapabilities: unknown;
   readonly webSearchEnabled: boolean;
   readonly contextLength: number | null;
@@ -156,6 +162,13 @@ export interface ModelView extends AssetLocalization {
   readonly status: string;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+interface CatalogProviderView {
+  readonly configured: boolean;
+  readonly providerName: string | undefined;
+  readonly catalogProviderId: string | undefined;
+  readonly snapshots: readonly ProviderCapabilitySnapshot[];
 }
 
 export interface RouteView {
@@ -372,10 +385,20 @@ export class ModelCatalogService {
   async discoverModels(
     actor: CatalogActor,
     providerId: string,
-    protocol?: LanguageProtocol
+    protocol?: LanguageProtocol,
+    onPage?: (size: number) => void
   ): Promise<DiscoveredModel[]> {
     const provider = await this.mustSeeProvider(actor, providerId);
-    return this.probe.discoverModels(provider, protocol);
+    const models = await this.probe.discoverModels(provider, protocol, onPage);
+    await this.store.saveProviderCapabilities?.(provider, {
+      protocol: providerDiscoveryProtocol(provider, protocol),
+      models: Object.fromEntries(
+        models.flatMap(({ upstreamModelId, providerCapabilities }) =>
+          providerCapabilities?.length ? [[upstreamModelId, providerCapabilities] as const] : []
+        )
+      )
+    });
+    return models;
   }
 
   async checkProtocol(
@@ -494,17 +517,23 @@ export class ModelCatalogService {
       ...(options.status !== undefined ? { status: options.status } : {}),
       ...(options.page !== undefined ? { page: options.page } : {})
     });
+    const providerViews = new Map<string, Promise<CatalogProviderView>>();
     return Promise.all(
-      rows.map(async (row) => ({
-        ...this.modelView(row),
-        nativeProtocols: [
-          ...new Set(
-            (await this.store.listRoutes(row.tenantId, row.id))
-              .filter((route) => route.status === 'enabled')
-              .map((route) => route.protocol)
-          )
-        ]
-      }))
+      rows.map(async (row) => {
+        const routes = (await this.store.listRoutes(row.tenantId, row.id)).filter(
+          (route) => route.status === 'enabled'
+        );
+        const { snapshots } = await this.catalogProvider(
+          row.tenantId,
+          row.providerId,
+          providerViews
+        );
+        return {
+          ...this.modelView(row),
+          ...this.providerCapabilityView(row, routes, snapshots),
+          nativeProtocols: [...new Set(routes.map((route) => route.protocol))]
+        };
+      })
     );
   }
 
@@ -608,8 +637,8 @@ export class ModelCatalogService {
 
   /**
    * Self-facing view filter: 'authoring' shows the user's own models;
-   * 'execution' shows every enabled model this user is authorized to run
-   * (platform models plus own/granted private ones). 'full' is both.
+   * 'execution' requires an enabled, authorized model with a live provider route
+   * for the requested operation. 'full' shows all authorized catalog entries.
    */
   async listModelsForUser(
     actor: CatalogActor,
@@ -627,68 +656,109 @@ export class ModelCatalogService {
     const rows = (
       await Promise.all(tenants.map((tenantId) => this.store.listModels(tenantId, {})))
     ).flat();
-    const keep = async (row: ModelRecord): Promise<boolean> => {
-      if (view === 'authoring')
-        return subjects.some(
-          (subject) => subject.tenantId === row.tenantId && subject.userId === row.ownerUserId
+    const visible: ModelView[] = [];
+    const providerViews = new Map<string, Promise<CatalogProviderView>>();
+    for (const row of rows) {
+      if (view === 'execution' && row.status !== 'enabled') continue;
+      const isOwned = subjects.some(
+        (subject) => subject.tenantId === row.tenantId && subject.userId === row.ownerUserId
+      );
+      if (view === 'authoring' ? !isOwned : !(await this.policy.canUse(principal, row))) continue;
+
+      let routes = (await this.store.listRoutes(row.tenantId, row.id)).filter(
+        (route) => route.status === 'enabled'
+      );
+      if (view === 'execution') {
+        // A provider can be deleted while its model and route records remain in the catalog.
+        const connectedRoutes = await Promise.all(
+          routes.map(async (route) => {
+            const provider = await this.catalogProvider(
+              row.tenantId,
+              route.providerId,
+              providerViews
+            );
+            return provider.configured ? route : null;
+          })
         );
-      if (view === 'full') return this.policy.canUse(principal, row);
-      if (row.status !== 'enabled') return false;
-      if (operation !== 'all') {
-        const routes = await this.store.listRoutes(row.tenantId, row.id);
+        routes = connectedRoutes.filter((route) => route !== null);
         if (
           !routes.some(
             (route) =>
-              route.status === 'enabled' &&
+              operation === 'all' ||
               (operation === 'embedding'
                 ? route.protocol === 'openai.embeddings'
                 : lookupProtocol(route.protocol)?.modelClient)
           )
         )
-          return false;
+          continue;
       }
-      return this.policy.canUse(principal, row);
-    };
-    const visible: ModelView[] = [];
-    const providerViews = new Map<string, { providerName?: string; catalogProviderId?: string }>();
-    for (const row of rows) {
-      if (await keep(row)) {
-        const routes = await this.store.listRoutes(row.tenantId, row.id);
-        const nativeProtocols = [
-          ...new Set(
-            routes
-              .filter((route) => route.status === 'enabled' && lookupProtocol(route.protocol))
-              .map((route) => route.protocol)
-          )
-        ];
-        const enterpriseProvided = (await this.policy.isEnterpriseResource?.(row)) === true;
-        const providerKey = JSON.stringify([row.tenantId, row.providerId]);
-        if (!providerViews.has(providerKey)) {
-          const provider = await this.store.getProvider(row.tenantId, row.providerId);
-          const preset = matchSetupProvider(provider?.baseUrl);
-          providerViews.set(providerKey, {
-            ...(provider ? { providerName: provider.name } : {}),
-            ...(preset ? { catalogProviderId: preset.id } : {})
-          });
-        }
-        visible.push({
-          ...this.modelView(row),
-          ...providerViews.get(providerKey),
-          enterpriseProvided,
-          modelAccessSource: enterpriseProvided
-            ? 'enterprise'
-            : subjects.some(
-                  (subject) =>
-                    subject.tenantId === row.tenantId && subject.userId === row.ownerUserId
-                )
-              ? 'self-connected'
-              : 'account-authorized',
-          modelOrigin: enterpriseProvided ? 'cloud-enterprise' : this.policy.personalModelOrigin,
-          nativeProtocols
-        });
-      }
+      const nativeProtocols = [
+        ...new Set(
+          routes.filter((route) => lookupProtocol(route.protocol)).map((route) => route.protocol)
+        )
+      ];
+      const enterpriseProvided = (await this.policy.isEnterpriseResource?.(row)) === true;
+      const { providerName, catalogProviderId, snapshots } = await this.catalogProvider(
+        row.tenantId,
+        row.providerId,
+        providerViews
+      );
+      visible.push({
+        ...this.modelView(row),
+        ...(providerName ? { providerName } : {}),
+        ...(catalogProviderId ? { catalogProviderId } : {}),
+        ...this.providerCapabilityView(row, routes, snapshots),
+        enterpriseProvided,
+        modelAccessSource: enterpriseProvided
+          ? 'enterprise'
+          : isOwned
+            ? 'self-connected'
+            : 'account-authorized',
+        modelOrigin: enterpriseProvided ? 'cloud-enterprise' : this.policy.personalModelOrigin,
+        nativeProtocols
+      });
     }
     return visible;
+  }
+
+  private catalogProvider(
+    tenantId: string,
+    providerId: string,
+    cache: Map<string, Promise<CatalogProviderView>>
+  ): Promise<CatalogProviderView> {
+    const key = JSON.stringify([tenantId, providerId]);
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const value = this.store.getProvider(tenantId, providerId).then(async (provider) => ({
+      configured: provider?.status === 'active' && Boolean(provider.credentialRef),
+      providerName: provider?.name,
+      catalogProviderId: matchSetupProvider(provider?.baseUrl)?.id,
+      snapshots: provider ? ((await this.store.listProviderCapabilities?.(provider)) ?? []) : []
+    }));
+    cache.set(key, value);
+    return value;
+  }
+
+  private providerCapabilityView(
+    row: ModelRecord,
+    routes: readonly RouteRecord[],
+    snapshots: readonly ProviderCapabilitySnapshot[]
+  ) {
+    const capabilities = new Set<ProviderModelCapability>();
+    for (const snapshot of snapshots) {
+      if (
+        Object.hasOwn(snapshot.models, row.upstreamModelId) &&
+        routes.some(
+          (route) =>
+            route.status === 'enabled' &&
+            route.protocol === snapshot.protocol &&
+            route.providerId === row.providerId &&
+            route.upstreamModelId === row.upstreamModelId
+        )
+      )
+        snapshot.models[row.upstreamModelId]?.forEach((capability) => capabilities.add(capability));
+    }
+    return capabilities.size ? { providerCapabilities: [...capabilities] } : {};
   }
 
   async updateModel(actor: CatalogActor, id: string, input: ModelUpdateInput): Promise<ModelView> {

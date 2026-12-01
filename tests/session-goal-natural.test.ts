@@ -72,7 +72,7 @@ const PROPOSAL = {
   reason: '涉及网关、会话与前端三处'
 };
 
-async function fixture(options: { companion?: boolean } = {}) {
+async function fixture() {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -102,16 +102,7 @@ async function fixture(options: { companion?: boolean } = {}) {
     store,
     goals: store,
     sessions: service,
-    now: () => clock.now,
-    ...(options.companion
-      ? {
-          capturePolicy: async () => ({
-            accountId: actor.id,
-            revision: 1,
-            continuous: true as const
-          })
-        }
-      : {})
+    now: () => clock.now
   });
   const send = async (text: string, body: Partial<Body> = {}) => {
     const { submissionToken } = await service.createDraft(scope.tenantId, actor);
@@ -347,19 +338,6 @@ describe('a natural goal', () => {
     });
     expect(await f.store.listGoals(f.scope, sessionId)).toEqual([]);
     expect(await f.events(sessionId, 'goal.created')).toEqual([]);
-  });
-
-  it('is refused in a companion session, where a goal needs a budget', async () => {
-    const f = await fixture({ companion: true });
-    const { sessionId } = await f.turn('先看一眼项目');
-    expect(await f.engine.refuseLaunch(f.scope, f.actor, sessionId)).toBe(
-      '分身会话的目标需要明确的续行配额，请改用带预算的目标。'
-    );
-    await expect(f.launch(OBJECTIVE, { sessionId })).rejects.toMatchObject({
-      code: 'goal_authorization_required',
-      message: '分身会话的目标需要明确的续行配额。'
-    });
-    expect(await f.store.listGoals(f.scope, sessionId)).toEqual([]);
   });
 
   it('ends the previous goal of the same person, and a retried launch finds the same one', async () => {

@@ -1,7 +1,6 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ArtifactService,
@@ -19,7 +18,6 @@ import { SqliteRunStore } from '@keeco/agent-runtime';
 import { SqliteBudgetReservations } from '@keeco/quota';
 import { SqliteSessionStore } from '@keeco/session/portable';
 import { SqliteDatabase } from '@keeco/storage';
-import { registerKeeSync } from '../apps/api/src/kee/sync.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: Array<() => Promise<unknown>> = [];
@@ -109,20 +107,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       authorizeRun: async () => false
     });
     await migratePluginResources(db);
-    const app = Fastify();
-    cleanups.push(() => app.close());
-    await registerKeeSync(
-      app,
-      db,
-      {} as Parameters<typeof registerKeeSync>[2],
-      {} as Parameters<typeof registerKeeSync>[3],
-      {
-        current: async () => null,
-        memory: {} as Parameters<typeof registerKeeSync>[4]['memory'],
-        cloud: {} as Parameters<typeof registerKeeSync>[4]['cloud'],
-        canRead: async () => false
-      }
-    );
 
     const meta = new SqliteArtifactMetaStore(db);
     await meta.initialize();
@@ -152,19 +136,10 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     ).toBe(2);
     expect(
       Number(
-        (
-          await db.query(
-            "SELECT version FROM keeco_schema_versions WHERE domain='kee-session-sync'"
-          )
-        ).rows[0]?.['version']
-      )
-    ).toBe(4);
-    expect(
-      Number(
         (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='agent-runtime'"))
           .rows[0]?.['version']
       )
-    ).toBe(6);
+    ).toBe(7);
     expect(
       Number(
         (
@@ -222,15 +197,6 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
         ['j1', 'plugin.json']
       )
     ).toContain('plugin_resource_external_uploads_job_path_idx');
-
-    // Exact SQL from registerKeeSync tick() including ORDER BY rowid
-    const keeSyncPlan = await explainDetails(
-      db,
-      `SELECT id FROM kee_sync_subscriptions WHERE owner_id=? AND status<>'stopped' ORDER BY rowid`,
-      ['o1']
-    );
-    expect(keeSyncPlan).toContain('kee_sync_subscriptions_owner_status_idx');
-    expect(keeSyncPlan).not.toContain('TEMP B-TREE');
 
     const runQueries = vi.spyOn(db, 'query');
     expect(await runs.listActiveRunIds(10)).toEqual([]);
@@ -320,7 +286,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const migrate = db.migrate.bind(db);
     const migration = vi.spyOn(db, 'migrate').mockImplementation((domain, version, statements) => {
       // Use the real migration declarations to build a v5 database.
-      if (domain === 'agent-runtime' && version === 6) return Promise.resolve();
+      if (domain === 'agent-runtime' && version > 5) return Promise.resolve();
       return migrate(domain, version, statements);
     });
     try {
@@ -335,8 +301,8 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const upgrades = vi.spyOn(db, 'migrate');
     const stores = await Promise.all([SqliteRunStore.open(db), SqliteRunStore.open(db)]);
     expect(await Promise.all(stores.map((store) => store.listActiveRunIds(10)))).toEqual([[], []]);
-    expect((await version()).rows).toEqual([{ version: 6 }]);
-    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 6]);
+    expect((await version()).rows).toEqual([{ version: 7 }]);
+    expect(upgrades.mock.calls.map(([, version]) => version)).toEqual([5, 6, 7, 7]);
   });
 
   it('uses partial expression indexes in production automation queries', async () => {
@@ -345,7 +311,7 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
     const store = await SqliteAutomationStore.open(db, { now: () => now });
     expect(
       (await db.query("SELECT version FROM keeco_schema_versions WHERE domain='automation'")).rows
-    ).toEqual([{ version: 2 }]);
+    ).toEqual([{ version: 3 }]);
 
     const queries = vi.spyOn(db, 'query');
     const actor = { tenantId: newEntityId(), userId: newEntityId() };
@@ -402,6 +368,34 @@ describe('Phase 2 storage & scheduler forward-only SQLite and PG indexes', () =>
       expect(plan).toContain(index);
       expect(plan).not.toContain('TEMP B-TREE');
     }
+
+    queries.mockClear();
+    expect(await store.listRuns(actor)).toHaveLength(1);
+    expect(await store.listRuns(actor, task.id)).toHaveLength(1);
+    expect(await store.listRuns(actor, undefined, 1, work!.run.id)).toHaveLength(1);
+    const listRunsCalls = [...queries.mock.calls];
+    const ownerRunsPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE tenant_id=? AND owner_user_id=? AND json_valid(facts)'
+    );
+    expect(ownerRunsPlan).toContain('automation_runs_owner_created_idx');
+    expect(ownerRunsPlan).not.toContain('TEMP B-TREE');
+    const taskRunsPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE tenant_id=? AND owner_user_id=? AND task_id=? AND json_valid(facts)'
+    );
+    expect(taskRunsPlan).toContain('automation_runs_task_created_idx');
+    expect(taskRunsPlan).not.toContain('TEMP B-TREE');
+    const byIdRunPlan = await explainCaptured(
+      db,
+      listRunsCalls,
+      'WHERE id=? AND tenant_id=? AND owner_user_id=?'
+    );
+    expect(byIdRunPlan).toContain(
+      'SEARCH automation_runs USING INDEX sqlite_autoindex_automation_runs_1 (id=?)'
+    );
 
     for (const query of calls.filter(([sql]) => sql.includes('FROM automation_runs WHERE id=?'))) {
       expect(await explainDetails(db, ...query)).toContain(

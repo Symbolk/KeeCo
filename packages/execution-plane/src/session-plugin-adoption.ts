@@ -11,6 +11,7 @@ export interface BoundPluginAdoption {
   installationControlVersion: number;
   packageVersion: string;
   operations: readonly string[];
+  catalogKind?: 'mcp';
   /** The plugin's public identity when the binding carried one. */
   product?: SessionPluginProduct;
 }
@@ -19,18 +20,24 @@ export function boundPluginAdoption(
   tool: BoundTool,
   composition: readonly BoundSessionPlugin[]
 ): BoundPluginAdoption | undefined {
+  const key = tool.sessionPlugin && sessionPluginSelectionKey(tool.sessionPlugin);
+  const entry = key
+    ? composition.find((row) => sessionPluginSelectionKey(row.selection) === key)
+    : undefined;
+  const product = entry?.sessionPluginProduct ?? tool.sessionPluginProduct;
+  const name = entry?.sessionPluginProduct?.name || tool.sessionPluginProduct?.name;
   if (tool.plugin) {
-    return { ...tool.plugin, name: tool.plugin.packageKey, operations: tool.operations };
+    return {
+      ...tool.plugin,
+      name: name || tool.plugin.packageKey,
+      operations: tool.operations,
+      ...(tool.plugin.provider?.protocol === 'mcp' ? { catalogKind: 'mcp' as const } : {}),
+      ...(product ? { product } : {})
+    };
   }
   if (!tool.component || !tool.cordis || !tool.sessionPlugin) return;
-  const key = sessionPluginSelectionKey(tool.sessionPlugin);
-  const entry = composition.find((row) => sessionPluginSelectionKey(row.selection) === key);
-  const product = entry?.sessionPluginProduct ?? tool.sessionPluginProduct;
   return {
-    name:
-      entry?.sessionPluginProduct?.name ||
-      tool.sessionPluginProduct?.name ||
-      tool.cordis.packageKey,
+    name: name || tool.cordis.packageKey,
     packageKey: tool.component.packageKey,
     installationId: tool.component.installationId,
     installationControlVersion: tool.component.controlVersion,

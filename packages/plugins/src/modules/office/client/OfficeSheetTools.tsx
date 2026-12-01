@@ -82,6 +82,10 @@ export function OfficeSheetTools({
   onZoom,
   gridlines,
   onToggleGridlines,
+  dark,
+  onToggleDark,
+  invert,
+  onToggleInvert,
   cellStyleAction,
   formatPainterAction,
   findAction
@@ -102,6 +106,12 @@ export function OfficeSheetTools({
   onZoom?: (zoom: number) => void;
   gridlines?: boolean;
   onToggleGridlines?: () => void;
+  /** Whether the sheet chrome uses a dark palette; explicit cell fills stay. */
+  dark?: boolean;
+  onToggleDark?: () => void;
+  /** Whether cell fills/ink are inverted in dark mode; the file keeps its colours. */
+  invert?: boolean;
+  onToggleInvert?: () => void;
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
   findAction?: ReactNode;
@@ -410,7 +420,7 @@ export function OfficeSheetTools({
     !selected ||
     sortUnloaded ||
     selected.top === selected.bottom ||
-    !commands.includes('setRangeValues');
+    !commands.includes('reorderRangeRows');
   const sortDisabled =
     sortOptionDisabled || Boolean(sortHasHeader && selected && selected.bottom - selected.top < 2);
   const sort = (descending: boolean, sortColumn = 0) => {
@@ -528,14 +538,14 @@ export function OfficeSheetTools({
       run: () => execute({ type: 'unmergeCells' }, unmergeRanges)
     },
     {
-      command: 'setRangeValues',
+      command: 'reorderRangeRows',
       sort: true as const,
       label: interfaceCopy('按选区首列升序排序'),
       icon: ArrowDownAZ,
       run: () => sort(false)
     },
     {
-      command: 'setRangeValues',
+      command: 'reorderRangeRows',
       sort: true as const,
       label: interfaceCopy('按选区首列降序排序'),
       icon: ArrowUpAZ,
@@ -807,7 +817,7 @@ export function OfficeSheetTools({
                   selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom },
-                  { gridlines, onToggleGridlines },
+                  { gridlines, onToggleGridlines, dark, onToggleDark, invert, onToggleInvert },
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),
@@ -847,7 +857,8 @@ export function OfficeSheetTools({
                         onToggle: hideRows,
                         disabled: hideRowsDisabled
                       }
-                    : undefined
+                    : undefined,
+                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled }
                 )
               }
             ]

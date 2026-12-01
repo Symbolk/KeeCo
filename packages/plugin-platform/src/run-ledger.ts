@@ -7,15 +7,15 @@
  * replayable receipt payload, `external-unknown` when a prior attempt
  * crashed unsettled, `refused` by policy, `superseded` for a proven unsent
  * input replaced atomically by a new-input successor. Recovery consumes recorded
- * receipts instead of re-calling providers (V58).
+ * receipts instead of re-calling providers.
  *
  * Writer ownership is a fenced lease in `agent_session_mappings` evaluated
  * with the database clock in ONE atomic statement: a row with a live lease
  * belongs to its current writer and refuses; an absent, released, or expired
- * lease adopts the fresh per-hold fence (C10.10, R04.5) — two racing
+ * lease adopts the fresh per-hold fence — two racing
  * processes can never both claim. Receipt writes verify the fence again, so
  * a stale process's late results cannot advance a session the new owner
- * already holds (R04.6).
+ * already holds.
  *
  * P05: run inputs are three-state — recorded (identity + inputSeq under the
  * run row lock, same-inputId replays compared, divergent ones refused),
@@ -78,7 +78,7 @@ export interface PgRunLedgerOptions {
  * settle: an unsettled dispatch intent (`in-flight` / `external-unknown`)
  * makes the terminal state unknowable, and `writer-lost` means the settling
  * holder's fence no longer owns the run — the new holder settles it.
- * `run-not-running` (P11/V94) means the run row is already terminal —
+ * `run-not-running` means the run row is already terminal —
  * typically a user cancel that settled the row directly — so there is
  * nothing left to settle and the holder must converge and release instead
  * of retrying.
@@ -881,7 +881,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
     });
   }
 
-  /** Existing intents/receipts (with payload) for recovery (C10.6, R04.3). */
+  /** Existing intents/receipts (with payload) for recovery. */
   async loadCorrelations(
     runId: string,
     callIds?: readonly string[]
@@ -958,7 +958,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':run-dispatch-fair',0))"
       );
       // Serialize against claimDispatch/loadRunForUpdate/settlement — all
-      // take this row lock, so "check then act" windows collapse (F02.2).
+      // take this row lock, so "check then act" windows collapse.
       const run = await client.query<{
         status: string;
         composition_publication_id: string | null;
@@ -1078,7 +1078,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         [record.runId, claimRow.fence, JSON.stringify(cancelledStreamedReadReceipt())]
       );
       // The dead holder's unsettled intents are unknowable, not retryable:
-      // demote them so settlement blocks (F02.6) until reconciled.
+      // demote them so settlement blocks until reconciled.
       await client.query(
         `UPDATE agent_call_correlations SET dispatch_state='external-unknown'
          WHERE run_id = $1 AND dispatch_state='in-flight'
@@ -1109,7 +1109,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
   }
 
   /**
-   * The conditional-upsert writer claim (R04.5) as one statement, so the
+   * The conditional-upsert writer claim as one statement, so the
    * pool-level claimWriter and the transactional claimQueuedRun share the
    * exact same atomic semantics. One statement with the database clock:
    * INSERT for a fresh row, or steal only when the current lease is
@@ -1606,7 +1606,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
     }
   }
 
-  /** Read one run's inputs in inputSeq order (P05), with all three states. */
+  /** Read one run's inputs in inputSeq order, with all three states. */
   async loadRunInputs(runId: string): Promise<readonly RunInputRecord[]> {
     const rows = await this.pool.query<RunInputRow>(
       `SELECT input_id, input_seq, role, content, delivery_boundary, session_event_seq, accepted_at, processed_at, processed_event_seq, legacy_processed_at, delivered_at, created_at
@@ -1635,7 +1635,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
   }
 
   /**
-   * Envelope validation before any accept write (P05): the event must be a
+   * Envelope validation before any accept write: the event must be a
    * `user/message` at exactly `expectedSessionEventCount` whose user source
    * carries THIS input's durable inputId. A malformed envelope is a caller
    * bug (not an operational refusal), so it fails as a plain invariant error.
@@ -1713,6 +1713,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       readonly output: string | null;
       readonly failureCode?: string;
       readonly failureMessage?: string;
+      readonly failureRetryCount?: number;
       readonly forceFailure?: boolean;
       readonly abandonUnresolved?: boolean;
       readonly writerFence?: string;
@@ -1808,7 +1809,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
           }
         | undefined;
       // No durable receipts at all → the loop never produced a settled
-      // external result; idle quiescence is NOT success (R01.4, R04.8).
+      // external result; idle quiescence is NOT success.
       const finalization = last.rows[0] ? readNativeFinalization(last.rows[0]) : null;
       const failed =
         fallback.forceFailure === true ||
@@ -1840,7 +1841,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
                   fallback.failureMessage ??
                   (finalization?.status === 'blocked' ? finalization.summary : undefined) ??
                   receipt?.reason ??
-                  'Execution ended without a successful receipt'
+                  'Execution ended without a successful receipt',
+                ...(fallback.failureRetryCount === undefined
+                  ? {}
+                  : { retryCount: fallback.failureRetryCount })
               })
             ]
           : [runId, output]

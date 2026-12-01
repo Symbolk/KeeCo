@@ -5,6 +5,7 @@ import {
 import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
+import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
 /**
@@ -26,6 +27,7 @@ import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { taskModeAllowsTool } from './task-mode.js';
 import {
   capabilityPresentation,
+  UNDECLARED_CAPABILITY_DESCRIPTION,
   capabilityLocalization,
   capabilityDisplay
 } from '../capability-presentation.js';
@@ -46,10 +48,12 @@ import type { SqliteDatabase } from '@keeco/storage';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
+  readonly sessionRole?: ToolDefinition['sessionRole'];
   /** Only set by the owner of a non-interactive, read-only native implementation. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
+  readonly activity?: NonNullable<ToolDefinition['activity']>;
   readonly id: string;
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
@@ -150,6 +154,29 @@ export function createSqliteLedgerNativeRunResolver(
   };
 }
 
+/** Discover and project the inventory that trusted plugin owners publish. */
+export function discoverNativeTargetTools(
+  targets: readonly (ExecutionTarget | null | undefined)[],
+  runFor: NativeRunResolver
+) {
+  const discovered = targets.flatMap((target) =>
+    target?.trusted
+      ? (target.discoverCapabilities?.() ?? []).map((capability) => ({ target, capability }))
+      : []
+  );
+  const ids = discovered.map(({ capability }) => capability.id);
+  if (new Set(ids).size !== ids.length) throw new Error('discovered_tool_capability_conflict');
+  return {
+    ids,
+    documentReferenceTools: discovered
+      .filter(({ capability }) => capability.sessionDocumentReferences)
+      .map(({ capability }) => capability.id),
+    definitions: discovered.flatMap(({ target, capability }) =>
+      defineNativeTargetToolDefinitions({ target, capabilityId: capability.id, runFor })
+    )
+  };
+}
+
 /** Native projection of an existing trusted target, retaining its authority. */
 export function defineNativeTargetToolDefinitions(input: {
   target: ExecutionTarget;
@@ -163,7 +190,9 @@ export function defineNativeTargetToolDefinitions(input: {
     specs: [
       {
         id: capability.id,
+        ...(capability.sessionRole ? { sessionRole: capability.sessionRole } : {}),
         ...(capability.display ? { display: capability.display } : {}),
+        ...(capability.activity ? { activity: capability.activity } : {}),
         description: capability.description ?? capability.id,
         schema: capability.inputSchema,
         sideEffect: capability.sideEffect
@@ -268,7 +297,8 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
       !bound ||
       !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
         sideEffect: definition.sideEffect ?? 'external-unknown',
-        executionPin: pin
+        executionPin: pin,
+        sessionRole: definition.sessionRole
       })
     )
       return [];
@@ -276,6 +306,9 @@ function discoveryCatalog(agent: Agent, run: RunRecord) {
       {
         id: schema.name,
         capabilityId: pin.capability,
+        ...(bound.plugin?.provider?.protocol === 'mcp' && pin.operation !== undefined
+          ? { operation: pin.operation }
+          : {}),
         description: schema.description,
         inputSchema:
           pin.operation === undefined
@@ -295,13 +328,18 @@ export function defineNativeToolDefinitions(
   input: NativeToolBridgeInput
 ): readonly ToolDefinition[] {
   return input.specs.map((spec) => {
+    assertSessionToolNamespace(spec.id);
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
+    if (name !== spec.id) assertSessionToolNamespace(name);
     const copy = capabilityPresentation(spec.id, spec.display);
     const display = capabilityDisplay(spec.id, spec.display, spec.description);
     const localized = capabilityLocalization(spec.id, spec.display, spec.description);
     const definition: ToolDefinition = {
       name,
+      ...(spec.sessionRole ? { sessionRole: spec.sessionRole } : {}),
+      ...(spec.sessionRole === 'humanInput' ? { initiallyVisible: true as const } : {}),
       ...(display ? { display } : {}),
+      ...(spec.activity ? { activity: spec.activity } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
       ...(spec.taskReadScope && spec.sideEffect === 'none'
@@ -312,6 +350,9 @@ export function defineNativeToolDefinitions(
         : {}),
       // Discovery searches this same registry description. Include the owned
       // product vocabulary so Chinese queries can find English-described tools.
+      // An operation without declared copy falls back to its own id and one
+      // generic sentence shared by every such operation: neither tells the model
+      // or the search anything, and both are resent with every loaded definition.
       description: describeToolForModel(
         [
           ...new Set(
@@ -322,7 +363,9 @@ export function defineNativeToolDefinitions(
                 localizedAssetField(localized, 'description', language)
               ]),
               ...(copy.title === '扩展工具' ? [] : [copy.title, copy.description])
-            ].filter(Boolean)
+            ].filter(
+              (text) => text && text !== spec.id && text !== UNDECLARED_CAPABILITY_DESCRIPTION
+            )
           )
         ].join('\n'),
         spec.display
@@ -335,55 +378,78 @@ export function defineNativeToolDefinitions(
           ...ownedToolMediaBlocks(value)
         ]
       },
-      ...(['office.listthemes', 'office.listtemplates', 'session.office'].includes(spec.id)
-        ? ({
-            projectContent(exec, result) {
-              const operation =
-                spec.id === 'session.office'
-                  ? (exec.arguments as Record<string, unknown>)?.operation
-                  : spec.id.slice('office.'.length);
-              if (result.isError || !['listthemes', 'listtemplates'].includes(String(operation)))
-                return;
-              const value = result.value;
-              if (
-                !value ||
-                typeof value !== 'object' ||
-                !('templates' in value) ||
-                !Array.isArray(value.templates)
-              )
-                return;
-              const rows = value.templates;
-              // The canonical ledger retains every row and its versioned manifest.
-              // Only the model view is bounded. Details are read from the same
-              // authorized receipt using the provider call ID (also after replay).
-              const templates = [];
-              let rowCharacters = 0;
-              for (const row of rows.slice(0, 20)) {
-                if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
-                const { templateId, revisionId, key, name, format, kind, origin } = row;
-                const entry = { templateId, revisionId, key, name, format, kind, origin };
-                rowCharacters += JSON.stringify(entry).length + 1;
-                if (rowCharacters > 3200) break;
-                templates.push(entry);
-              }
-              return [
-                {
-                  type: 'text',
-                  text: JSON.stringify({
-                    templates,
-                    totalTemplates: rows.length,
-                    readback: {
-                      tool: 'agent.result',
-                      arguments: { callId: exec.callId, part: 'result', maxCharacters: 768 }
-                    },
-                    detail:
-                      'Full authorized rows, manifests and remaining entries are available from this receipt. Use nextOffset to continue.'
-                  })
-                }
-              ];
-            }
-          } satisfies Pick<ToolDefinition, 'projectContent'>)
-        : {}),
+      projectContent(exec, result) {
+        // Protocol tool-use IDs are not reliably exposed as text by every model.
+        // Give work receipts their exact readback locator without changing the
+        // canonical value. The native ledger persists this projection for replay;
+        // reading it still passes the original source's current authorization.
+        if (
+          result.isError ||
+          spec.sessionRole === 'humanInput' ||
+          [
+            'tools.load',
+            'catalog.search',
+            'agent.plan',
+            'agent.finish',
+            'agent.result',
+            'session.evidence.read'
+          ].includes(spec.id)
+        )
+          return;
+        const receiptContent: ContentBlock[] = [
+          ...result.content,
+          {
+            type: 'text',
+            text: 'Receipt callId: ' + JSON.stringify(exec.callId)
+          }
+        ];
+        const operation =
+          spec.id === 'office.use'
+            ? (exec.arguments as Record<string, unknown>)?.operation
+            : spec.id.slice('office.'.length);
+        if (
+          !['office.listthemes', 'office.listtemplates', 'office.use'].includes(spec.id) ||
+          !['listthemes', 'listtemplates'].includes(String(operation))
+        )
+          return receiptContent;
+        const value = result.value;
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          !('templates' in value) ||
+          !Array.isArray(value.templates)
+        )
+          return receiptContent;
+        const rows = value.templates;
+        // The canonical ledger retains every row and its versioned manifest.
+        // Only the model view is bounded. Details are read from the same
+        // authorized receipt using the provider call ID (also after replay).
+        const templates = [];
+        let rowCharacters = 0;
+        for (const row of rows.slice(0, 20)) {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+          const { templateId, revisionId, key, name, format, kind, origin } = row;
+          const entry = { templateId, revisionId, key, name, format, kind, origin };
+          rowCharacters += JSON.stringify(entry).length + 1;
+          if (rowCharacters > 3200) break;
+          templates.push(entry);
+        }
+        return [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              templates,
+              totalTemplates: rows.length,
+              readback: {
+                tool: 'agent.result',
+                arguments: { callId: exec.callId, part: 'result', maxCharacters: 768 }
+              },
+              detail:
+                'Full authorized rows, manifests and remaining entries are available from this receipt. Use nextOffset to continue.'
+            })
+          }
+        ];
+      },
       // Conservative concurrency: only the registry's explicit classifier
       // may admit overlap; undeclared stays exclusive (C07.11).
       async execute(args: unknown, exec) {
@@ -420,9 +486,14 @@ export function defineNativeToolDefinitions(
           });
           if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
             return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
-          // Only this trusted first-party capability controls the loop. A
-          // plugin returning the same JSON fields cannot end a user's turn.
-          if (spec.id === 'session.question' && result['awaitingHuman'] === true)
+          // A receipt can pause the loop only when the tool's binding allows it.
+          if (
+            spec.sessionRole === 'humanInput' &&
+            run.binding?.tools.some(
+              (tool) => tool.capability === spec.id && tool.sessionRole === spec.sessionRole
+            ) &&
+            result['awaitingHuman'] === true
+          )
             exec.concludeTurn();
           if (
             spec.id === 'agent.finish' &&

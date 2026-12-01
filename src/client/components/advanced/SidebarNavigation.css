@@ -26,11 +26,6 @@
   background: color-mix(in srgb, var(--ant-color-primary) 12%, transparent);
   font-weight: 500;
 }
-.keeco-sidebar-link--project {
-  flex: 1;
-  min-height: 36px;
-  font-size: var(--keeco-font-body);
-}
 .keeco-sidebar-link--shortcut {
   min-height: 34px;
   padding: 0 8px;
@@ -75,6 +70,43 @@
   font-weight: 500;
   color: var(--ant-color-text-secondary);
 }
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .keeco-sidebar-navigation--compact {
+    --keeco-sidebar-entry-indent: var(--keeco-space-8);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry {
+    min-height: var(--keeco-space-8);
+    padding-block: var(--keeco-space-1);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry:not([aria-current='page']) {
+    color: var(--keeco-color-text-secondary);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry:is(:hover, :focus-visible) {
+    color: var(--keeco-color-text-body);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-link--entry.keeco-sidebar-link--nested {
+    padding-inline-start: var(--keeco-sidebar-entry-indent);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button.keeco-button.ant-btn {
+    --ant-btn-border-width: 0;
+    min-height: var(--keeco-space-8);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--disclosure.keeco-button.ant-btn {
+    gap: var(--keeco-space-2);
+    padding-inline-start: var(--keeco-space-2);
+    font-weight: var(--keeco-weight-medium);
+  }
+  .keeco-sidebar-navigation--compact .keeco-sidebar-item-button--pagination.keeco-button.ant-btn {
+    padding: var(--keeco-space-1) var(--keeco-space-2);
+    color: var(--keeco-color-text-tertiary);
+    font-size: var(--keeco-font-label);
+    font-weight: var(--keeco-weight-regular);
+  }
+  .keeco-sidebar-navigation--compact
+    .keeco-sidebar-item-button--pagination.keeco-button.ant-btn:not(:disabled):hover {
+    color: var(--keeco-color-text-body);
+  }
+}
 .keeco-sidebar-row {
   display: flex;
   align-items: center;
@@ -114,7 +146,6 @@
     min-height: 40px;
   }
   .keeco-sidebar-link--entry,
-  .keeco-sidebar-link--project,
   .keeco-sidebar-link--shortcut {
     min-height: 44px;
   }
@@ -136,14 +167,14 @@
   gap: var(--keeco-space-1);
   height: auto;
   min-height: var(--keeco-space-12);
-  padding: var(--keeco-space-1);
+  padding: var(--keeco-sidebar-rail-padding, var(--keeco-space-1));
   border: 0;
   /* antd Button hover/popover-open states re-declare the border shorthand with
      higher specificity than the reset above, which grew rail buttons by 2px the
      moment a hover popover opened. Zero the width those states consume instead
      of racing specificity. */
   --ant-btn-border-width: 0;
-  border-radius: var(--keeco-radius-sm);
+  border-radius: var(--keeco-sidebar-rail-radius, var(--keeco-radius-sm));
   font-size: var(--keeco-font-caption);
   line-height: var(--keeco-leading-caption);
   font-weight: var(--keeco-weight-regular);
@@ -244,7 +275,7 @@
 .keeco-sidebar-menu-button > svg {
   flex: 0 0 24px;
 }
-.keeco-sidebar-rail-button.keeco-button.ant-btn[aria-expanded='true'] {
+.keeco-sidebar-rail-button.keeco-button.ant-btn[aria-haspopup][aria-expanded='true'] {
   color: var(--keeco-color-primary);
   background: var(--keeco-color-primary-soft);
 }

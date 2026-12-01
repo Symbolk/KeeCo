@@ -358,7 +358,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       );
       await call(h, 'POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
     }
-    const caps = (await call(a, 'GET', '/api/v1/account/capability-authorizations')).capabilities;
+    const caps = (await call(a, 'GET', '/api/v1/account/permission-activity')).capabilities;
     const allowed = caps.filter((c: { id: string }) =>
       [
         'tools.load',
@@ -370,19 +370,6 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     );
     expect(allowed).toHaveLength(5);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
-    // Original Session-internal capabilities are admitted by their own live Session authority.
-    const configurable = allowed.filter((c: { defaultAllowed: boolean }) => !c.defaultAllowed);
-    if (configurable.length)
-      await call(a, 'POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: configurable.map(
-          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          })
-        )
-      });
     const draft = await call(a, 'POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       a,

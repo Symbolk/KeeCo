@@ -13,9 +13,9 @@ import {
   useMeetingSessionContribution
 } from './index';
 
-function NewSessionExtension() {
+function NewSessionExtension(owner: SessionExtensionOwner) {
   const composer = useMeetingComposerContribution();
-  useSessionContribution({ key: 'keeco.meeting', composer });
+  useSessionContribution(owner, { key: 'keeco.meeting', composer });
   return null;
 }
 function MeetingSessionExtension({ scopeKey, sessionId, workspace }: SessionExtensionOwner) {
@@ -35,9 +35,13 @@ function MeetingSessionExtension({ scopeKey, sessionId, workspace }: SessionExte
         <MeetingAgendaHandoff sessionId={sessionId} subjectId={subjectId} meeting={meeting} />
       ) : undefined
   });
-  useSessionContribution(contribution);
+  useSessionContribution({ scopeKey, sessionId }, contribution);
   return null;
 }
 export function MeetingExtension(owner: SessionExtensionOwner) {
-  return owner.sessionId ? <MeetingSessionExtension {...owner} /> : <NewSessionExtension />;
+  return owner.sessionId ? (
+    <MeetingSessionExtension {...owner} />
+  ) : (
+    <NewSessionExtension {...owner} />
+  );
 }

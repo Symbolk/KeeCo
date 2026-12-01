@@ -1,11 +1,11 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ConnectionQRCode } from '@keeco/plugins/connections/client/ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
+import { Copy, ScanLine } from 'lucide-react';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import '@keeco/plugins/connections/client/ConnectionScanDialog.css';
 
 type Issued = {
@@ -13,10 +13,10 @@ type Issued = {
   qrCode?: string;
   invitationId: string;
   expiresAt: string;
-  accountId: string;
   displayName: string;
 };
 export function AccountConnectionCode() {
+  const locale = useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,6 +24,7 @@ export function AccountConnectionCode() {
   const [now, setNow] = useState(Date.now());
   const [state, setState] = useState('pending');
   const [statusError, setStatusError] = useState(false);
+  const [copied, setCopied] = useState(false);
   const pending = useRef(false);
   useEffect(() => {
     if (!open) return;
@@ -90,26 +91,55 @@ export function AccountConnectionCode() {
       );
       setState('pending');
       setStatusError(false);
+      setCopied(false);
       setNow(Date.now());
     });
   const expired = issued && (Date.parse(issued.expiresAt) <= now || state === 'expired');
   const retired = state === 'used' || state === 'revoked';
+  const active = expired || retired ? null : issued;
   return (
     <>
       <Button
-        type="text"
+        variant="outlined"
+        icon={<ScanLine size={16} />}
         onClick={() => {
           setOpen(true);
           void generate();
         }}
       >
-        {interfaceCopy('连接手机或电脑')}
+        {interfaceCopy('扫码连接其他设备')}
       </Button>
       <Modal
-        title={interfaceCopy('连接手机或电脑')}
+        title={interfaceCopy('扫码连接其他设备')}
         open={open}
-        overlaySize="standard"
-        footer={null}
+        overlaySize="compact"
+        footer={
+          active ? (
+            <>
+              <Button
+                variant="outlined"
+                icon={<Copy size={16} aria-hidden="true" />}
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    if (!(await copyTextToClipboard(active.qrCode ?? active.authorizationCode)))
+                      throw new Error('复制失败，请重试。');
+                    setCopied(true);
+                  })
+                }
+              >
+                {interfaceCopy('复制连接码')}
+              </Button>
+              <Button variant="outlined" danger loading={busy} onClick={() => void run(revoke)}>
+                {interfaceCopy('撤销连接码')}
+              </Button>
+            </>
+          ) : busy ? null : (
+            <Button type="primary" onClick={() => void generate()}>
+              {interfaceCopy('生成连接二维码')}
+            </Button>
+          )
+        }
         onCancel={() => {
           if (!busy)
             void run(async () => {
@@ -119,65 +149,62 @@ export function AccountConnectionCode() {
         }}
       >
         <div className="connection-scan-form">
-          {error && <Alert type="error" title={error} />}
+          {error && <Alert type="error" title={interfaceCopy(error)} />}
+          {active && (
+            <div className="connection-scan-qr">
+              <ConnectionQRCode value={active.qrCode ?? active.authorizationCode} size={224} />
+            </div>
+          )}
           {issued ? (
             <>
-              <p>
-                {interfaceCopy('账号：')}
-                {issued.displayName}
-              </p>
-              <Disclosure>
-                <Disclosure.Summary>{interfaceCopy('账号详情')}</Disclosure.Summary>
-                <p>{issued.accountId}</p>
-              </Disclosure>
-              <p>{interfaceCopy('仅供你自己的设备连接；扫码后可使用该账号已有的企业资源。')}</p>
-              {retired ? (
+              <dl className="connection-scan-facts">
+                <dt>{interfaceCopy('账号')}</dt>
+                <dd>{issued.displayName}</dd>
+                {active && (
+                  <>
+                    <dt>{interfaceCopy('有效至')}</dt>
+                    <dd>
+                      <time dateTime={active.expiresAt}>
+                        {new Date(active.expiresAt).toLocaleTimeString(locale, {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hourCycle: 'h23'
+                        })}
+                      </time>
+                    </dd>
+                  </>
+                )}
+              </dl>
+              {active ? (
+                <div className="connection-scan-notes">
+                  <p>{interfaceCopy('在另一台设备上扫码或输入连接码。')}</p>
+                  <p>{interfaceCopy('此设备将用你的账号访问有权限的会话和企业资源。')}</p>
+                </div>
+              ) : retired ? (
                 <StatusNotice as="p" tone={state === 'used' ? 'info' : 'warning'} role="status">
-                  {interfaceCopy(
-                    state === 'used' ? '连接码已使用，请在设备上查看连接结果。' : '连接码已撤销'
-                  )}
+                  {interfaceCopy(state === 'used' ? '连接码已使用' : '连接码已撤销')}
                 </StatusNotice>
-              ) : expired ? (
+              ) : (
                 <StatusNotice as="p" tone="warning" role="status">
                   {interfaceCopy('连接码已过期')}
                 </StatusNotice>
-              ) : (
-                <ConnectionQRCode value={issued.qrCode ?? issued.authorizationCode} />
               )}
               {statusError && (
                 <StatusNotice as="p" tone="warning" role="status">
-                  {interfaceCopy('暂时无法核验连接码状态，正在重试。')}
+                  {interfaceCopy('正在重试读取连接码状态…')}
                 </StatusNotice>
               )}
-              <p>
-                {interfaceCopy('有效至')} {new Date(issued.expiresAt).toLocaleTimeString()}
-              </p>
-              <Button
-                type="text"
-                disabled={!!expired || retired || busy}
-                onClick={() =>
-                  void run(async () => {
-                    if (!(await copyTextToClipboard(issued.qrCode ?? issued.authorizationCode)))
-                      throw new Error('复制失败，请重试。');
-                  })
-                }
-              >
-                {interfaceCopy('复制连接码')}
-              </Button>
-              <Button type="text" loading={busy} onClick={() => void run(revoke)}>
-                {interfaceCopy('撤销连接码')}
-              </Button>
+              {active && copied && (
+                <StatusNotice as="p" tone="success" role="status">
+                  {interfaceCopy('已复制')}
+                </StatusNotice>
+              )}
             </>
           ) : busy ? (
             <StatusNotice as="p" tone="loading" role="status">
               {interfaceCopy('正在生成二维码…')}
             </StatusNotice>
           ) : null}
-          {(!issued || expired || retired) && !busy && (
-            <Button type="primary" loading={busy} onClick={() => void generate()}>
-              {interfaceCopy('生成连接二维码')}
-            </Button>
-          )}
         </div>
       </Modal>
     </>

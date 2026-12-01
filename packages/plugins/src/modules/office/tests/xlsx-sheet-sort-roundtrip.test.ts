@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { OoxmlPackage } from '../service/src/ooxml-package';
+import { scopesAuthorize } from '../service/src/review-scope';
 import { XlsxFormatEngine } from '../service/src/xlsx-format';
 import { sheetColumnName, sheetSortValues } from '../client/officeSheetEditing';
 
@@ -66,6 +68,94 @@ describe('sheet sort over a real workbook', () => {
     expect(sorted).toBeTruthy();
     apply([sorted!.command]);
     expect(columnA(inspect())).toEqual(['名称', null, '橙子', '苹果', '香蕉']);
+  });
+
+  it('moves literal equals text, formulas and typed values without reinterpreting them', () => {
+    const { sheetId, inspect, apply } = workbookWithBlankRow();
+    apply([
+      {
+        type: 'setRangeValues',
+        sheetId,
+        range: 'A2:D3',
+        values: [
+          [2, '=1+2', '1.00', true],
+          [1, null, 1, false]
+        ]
+      },
+      { type: 'setCellFormula', sheetId, cell: 'B3', formula: '1+2' }
+    ]);
+    const before = inspect();
+    const cells = new Map(before.cells.map((cell) => [cell.cell, cell]));
+    const sorted = sheetSortValues(cells, sheetId, 'A2:D3', false, false, 0, 'A2:D3');
+    apply([sorted!.command]);
+    const after = new Map(inspect().cells.map((cell) => [cell.cell, cell]));
+    expect(after.get('B3')).toMatchObject({ value: '=1+2', formula: '', valueType: 'inlineStr' });
+    expect(after.get('B2')).toMatchObject({ value: '3', formula: '1+2' });
+    expect(after.get('C3')).toMatchObject({ value: '1.00', valueType: 'inlineStr' });
+    expect(after.get('C2')).toMatchObject({ value: '1', valueType: 'n' });
+    expect(after.get('D3')).toMatchObject({ rawValue: '1', valueType: 'b' });
+    expect(after.get('D2')).toMatchObject({ rawValue: '0', valueType: 'b' });
+  });
+
+  it.each([[2, 2], [1, 2], [3], [2, 3.5]].map((sourceRows) => ({ sourceRows })))(
+    'refuses an invalid source row list $sourceRows',
+    ({ sourceRows }) => {
+      const { sheetId, inspect, apply } = workbookWithBlankRow();
+      const before = inspect();
+      expect(() =>
+        apply([{ type: 'reorderRangeRows', sheetId, range: 'A2:B3', sourceRows }])
+      ).toThrow(/permutation/);
+      expect(inspect().cells).toEqual(before.cells);
+    }
+  );
+
+  it('refuses to move part of a merged cell', () => {
+    const { sheetId, inspect, apply } = workbookWithBlankRow();
+    apply([{ type: 'mergeCells', sheetId, range: 'B2:C2' }]);
+    const before = inspect();
+    expect(() =>
+      apply([{ type: 'reorderRangeRows', sheetId, range: 'A2:B3', sourceRows: [3, 2] }])
+    ).toThrow(/merged cell/);
+    expect(inspect().cells).toEqual(before.cells);
+  });
+
+  it('only authorizes a reorder within the reviewed selection', () => {
+    const scope = {
+      documentId: 'doc',
+      version: 1,
+      digest: 'abc',
+      format: 'xlsx',
+      sheetId: 's1',
+      range: 'B2:D4'
+    };
+    const reorder = { type: 'reorderRangeRows', sheetId: 's1', range: 'B2:C3', sourceRows: [3, 2] };
+    expect(scopesAuthorize([scope], 'doc', 'transact', [reorder])).toBe(true);
+    expect(scopesAuthorize([scope], 'doc', 'transact', [{ ...reorder, range: 'A2:C3' }])).toBe(
+      false
+    );
+  });
+
+  it('resolves implicit cell addresses and preserves rich text and destination styles', () => {
+    const engine = new XlsxFormatEngine();
+    const { document } = engine.create('sort') as { document: Uint8Array };
+    const pack = new OoxmlPackage(document);
+    const part = 'xl/worksheets/sheet1.xml';
+    const sheetData =
+      '<sheetData><row><c><v>2</v></c><c t="inlineStr"><is><r><rPr><b/></rPr><t>bold</t></r></is></c></row><row><c><v>1</v></c><c s="0"><v>12.3400</v></c></row></sheetData>';
+    const xml = new TextDecoder()
+      .decode(pack.part(part))
+      .replace(/<sheetData>[\s\S]*?<\/sheetData>/, sheetData);
+    const apply = (sheet: string) =>
+      engine.apply(pack.replace(part, new TextEncoder().encode(sheet)), [
+        { type: 'reorderRangeRows', sheetId: 's1', range: 'A1:B2', sourceRows: [2, 1] }
+      ]);
+    const sorted = new TextDecoder().decode(new OoxmlPackage(apply(xml).document).part(part));
+    expect(sorted).toMatch(/<c r="B1"><v>12\.3400<\/v><\/c>/);
+    expect(sorted).toContain('<r><rPr><b/></rPr><t>bold</t></r>');
+    expect(sorted).toMatch(/<c [^>]*r="B2"[^>]*s="0"[^>]*><is>/);
+    expect(() => apply(xml.replace('<row>', '<row xml:space="preserve">'))).toThrow(
+      /row-local XML context/
+    );
   });
 
   it('still refuses a selection that reaches past the loaded window', () => {

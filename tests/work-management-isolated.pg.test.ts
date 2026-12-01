@@ -160,7 +160,7 @@ suite('project/session management through real permissions and MCP in an isolate
       };
       const catalog = (
         await api.app.inject({
-          url: '/api/v1/account/capability-authorizations',
+          url: '/api/v1/account/permission-activity',
           headers: { cookie: owner.cookie }
         })
       ).json();
@@ -172,25 +172,6 @@ suite('project/session management through real permissions and MCP in an isolate
         rows.every((c: { enabled: boolean; registered: boolean }) => !c.enabled && c.registered)
       ).toBe(true);
       await expect(call('project.search')).rejects.toThrow('capability_permission_denied');
-      const accountOperations = rows.filter(
-        (c: { id: string }) => !permissions.usesProviderAvailability(c.id)
-      );
-      const enabled = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/account/capability-settings/batch',
-        headers: { cookie: owner.cookie },
-        payload: {
-          enabled: true,
-          items: accountOperations.map(
-            (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-              capability: c.id,
-              revision: c.settingsRevision,
-              definitionDigest: c.definitionDigest
-            })
-          )
-        }
-      });
-      expect(enabled.statusCode, enabled.body).toBe(200);
       expect(await permissions.offer(run, 'project.create', { name: 'test' })).toMatchObject({
         providerEnabled: true,
         canRemember: false,
@@ -538,8 +519,8 @@ suite('project/session management through real permissions and MCP in an isolate
         headers: { cookie: owner.cookie },
         payload: { capability: 'session.current', enabled: false, revision: 1 }
       });
-      expect(off.statusCode, off.body).toBe(200);
-      await expect(call('session.current')).rejects.toThrow('capability_permission_denied');
+      expect(off.statusCode, off.body).toBe(410);
+      expect(await call('session.current')).toBeDefined();
     } finally {
       await api?.app.close();
       await dropTestSchema(pool, schema);

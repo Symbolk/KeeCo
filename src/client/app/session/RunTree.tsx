@@ -12,7 +12,7 @@ import {
 } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
 /** Durable call facts presented as quiet summaries and bounded execution cards. */
-import { useContext, useState, type JSX, type ReactNode } from 'react';
+import { useContext, useId, useState, type JSX, type ReactNode } from 'react';
 import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SessionCallOwner } from '@keeco/client-ui';
@@ -32,6 +32,7 @@ import {
 import { callFile, callOutputText } from './callFilePresentation';
 import { SessionAttachment } from './SessionAttachment';
 import HostToolRow from './dsh/HostToolRow';
+import { ToolPermissionRecord } from './dsh/ToolPermissionRecord';
 import { formatBytes } from './toolDraft';
 import { ToolBody } from './dsh/ToolBody';
 import detailCss from '@keeco/components/advanced/conversation/dsh/ToolDetails.module.css';
@@ -49,6 +50,7 @@ interface RunTreeProps {
   executionRelation?: boolean;
   renderInteraction?: (itemId: string) => ReactNode;
   item: SessionItemView;
+  projectId?: string | null | undefined;
   children?: readonly SessionItemView[];
   descendants?: readonly SessionItemView[];
   /** Sub-tasks running side by side; only their steps branch off the baseline. */
@@ -123,6 +125,7 @@ function recordedPlugin(
 
 function ToolCallTree({
   item,
+  projectId,
   children = [],
   descendants = [],
   parallel,
@@ -133,10 +136,11 @@ function ToolCallTree({
   callExtensions
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
+  const [inspectFile, setInspectFile] = useState(false);
+  const failureId = useId();
   const { i18n } = useTranslation();
   const grouped = useContext(ProcessGroupContext);
   const view = presentCall(item.payload, i18n.language);
-  const applicationDeclaration = record(record(view.technical)?.applicationDeclaration);
   const enterpriseProvided = record(item.payload)?.enterpriseProvided === true;
   const linkedFile = callFile(item, descendants);
   const summaryOnly = executionRelation === true;
@@ -231,7 +235,7 @@ function ToolCallTree({
         </div>
       );
     return (
-      <p className="sess-notice-item" aria-label={interfaceCopy('本轮技能')}>
+      <p className={`sess-notice-item ${css.skillRead}`} aria-label={interfaceCopy('本轮技能')}>
         <EnterpriseResourceMark enterprise={enterpriseProvided} />
         {status}
         {typeof name === 'string' ? `：${name}` : ''}
@@ -241,11 +245,24 @@ function ToolCallTree({
               v0: localizedAssetField(view.activity, 'description', i18n.language)
             })
           : ''}
+        {view.permissionNotice && <ToolPermissionRecord notice={view.permissionNotice} />}
       </p>
     );
   }
   const payload = record(item.payload) ?? {};
-  const installationId = record(record(view.technical)?.plugin)?.installationId;
+  const category = view.rowDisplay?.category ?? view.category;
+  const technical = record(view.technical);
+  const changedPath = fileTarget?.projectChangePath;
+  const projectPath = changedPath ?? fileTarget?.projectReadPath;
+  const projectFile =
+    projectId && projectPath && !payload.externalActivity
+      ? { id: projectId, path: projectPath, change: Boolean(changedPath) }
+      : undefined;
+  const inspectFileInCall = () => {
+    setInspectFile(true);
+    setExpanded(true);
+  };
+  const installationId = record(technical?.plugin)?.installationId;
   const callOwner: SessionCallOwner | undefined =
     callExtensions && item.sessionId
       ? {
@@ -269,10 +286,7 @@ function ToolCallTree({
       ? undefined
       : (view.publicFailure ??
         toolFailureText(view.error, view.failureCode) ??
-        view.activity?.result ??
-        (view.category === 'model'
-          ? interfaceCopy('模型回复未完成，已保存的内容仍然保留。')
-          : interfaceCopy('工具调用未完成，请检查操作后重试。')))
+        view.activity?.result)
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
@@ -330,28 +344,41 @@ function ToolCallTree({
   const subjectNode = fileTarget ? (
     <ToolFileLink
       file={fileTarget}
-      // The chip reads as the row always named the file: its name, or the project path and lines a read returned.
       label={subject}
-      leading={grouped ? <Icon aria-hidden /> : undefined}
+      leading={grouped ? <Icon size={14} aria-hidden /> : undefined}
       hint={fileActivity && view.subject?.startsWith(fileTarget.path) ? view.subject : undefined}
+      project={projectFile}
+      onInspect={inspectFileInCall}
       onOpenArtifact={onOpenArtifact}
     />
   ) : (
     named
   );
-  const showsSubject = verb !== view.label && subjectNode !== undefined;
+  const plainSuccess = view.status === 'succeeded' && statusLabel === interfaceCopy('已完成');
+  const completionSummary =
+    file && plainSuccess && view.resultSummary === `${file.name} ${statusLabel}`;
   // What else the call says: what it found, or how it ended.
   const found =
+    !completionSummary &&
     view.resultSummary !== subject &&
     view.resultSummary !== named &&
     view.resultSummary !== errorText
       ? view.resultSummary
       : undefined;
-  const text = showsSubject
-    ? found
-    : [subject, !subject && typeof commandText === 'string' ? commandText : undefined, found]
-        .filter(Boolean)
-        .join(' · ');
+  const failedFile = file && view.status === 'failed';
+  const failedFileReason = failedFile && !expanded ? errorText || found : undefined;
+  const rowLabel = [
+    [title, named].filter(Boolean).join(' '),
+    failedFile ? undefined : found,
+    statusLabel
+  ]
+    .filter(Boolean)
+    .join(interfaceCopy('，'));
+  const rowStatus =
+    (file && plainSuccess) ||
+    !(exceptional || view.status === 'completed' || view.showsCompletionStatus)
+      ? undefined
+      : statusLabel;
   const diffCount =
     change && (change.added > 0 || change.removed > 0) ? (
       <span
@@ -380,7 +407,11 @@ function ToolCallTree({
       </span>
     ) : undefined;
   return (
-    <div className="sess-dsh sess-tool-call" data-status={view.status}>
+    <div
+      className="sess-dsh sess-tool-call"
+      data-status={view.status}
+      data-file-result={!!file || undefined}
+    >
       <HostToolRow
         providerLink={
           view.provider && (!summaryOnly || source) ? (
@@ -392,36 +423,41 @@ function ToolCallTree({
           ) : undefined
         }
         enterpriseProvided={enterpriseProvided && view.category !== 'model'}
-        label={`${title}${named ? ` · ${named}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
+        label={rowLabel}
         title={title}
-        hint={errorText}
-        errorSummary={view.rowDisplay?.structured && expanded ? statusLabel : errorText}
+        hint={failedFile ? undefined : errorText}
+        descriptionId={failedFileReason ? failureId : undefined}
+        errorSummary={
+          failedFile || (view.rowDisplay?.structured && expanded) ? undefined : errorText
+        }
         resultTone={view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
-        summary={text}
-        category={view.rowDisplay?.category ?? view.category}
+        summary={failedFile ? undefined : found}
+        category={category}
+        permissionNotice={view.permissionNotice}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
-        status={
-          exceptional || view.status === 'completed' || view.dedicatedToolRow
-            ? statusLabel
-            : undefined
-        }
+        status={rowStatus}
         grouped={grouped}
-        subject={subjectNode}
+        subject={file ? undefined : subjectNode}
         fileLink={
           file ? (
             <ToolFileLink
               file={file}
-              allowInlineContent={!summaryOnly}
+              onInspect={inspectFileInCall}
               onOpenArtifact={onOpenArtifact}
             />
           ) : undefined
         }
         diffCount={diffCount}
       />
+      {failedFileReason ? (
+        <p className="sess-tool-file-failure" data-leading={!grouped || undefined} id={failureId}>
+          {failedFileReason}
+        </p>
+      ) : null}
       {callOwner ? <SlotOutlet name="session.call" owner={callOwner} /> : null}
       <div hidden={!expanded}>
         <ApprovalResult item={item} items={descendants} />
@@ -449,7 +485,8 @@ function ToolCallTree({
                 }}
               />
               <div className={css.imageMeta}>
-                {view.renderPreview.mediaType} · {formatBytes(view.renderPreview.sizeBytes)}
+                <span>{view.renderPreview.mediaType}</span>
+                <span>{formatBytes(view.renderPreview.sizeBytes)}</span>
               </div>
             </div>
           ) : (
@@ -486,6 +523,11 @@ function ToolCallTree({
               {outputText !== undefined && outputText !== errorText ? (
                 <ToolResult text={outputText} />
               ) : null}
+              {inspectFile && (!file || !summaryOnly) && linkedFile?.content !== undefined && (
+                <section aria-label={linkedFile.path} className="sess-tool-result">
+                  <pre>{linkedFile.content}</pre>
+                </section>
+              )}
               {view.surfaceActions?.length ? (
                 <section aria-label={interfaceCopy('界面操作')}>
                   {view.surfaceActions.map((action, index) => (
@@ -493,7 +535,7 @@ function ToolCallTree({
                       {action.label}
                       {action.ttlMs === undefined
                         ? ''
-                        : interfaceCopy(' · 有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
+                        : ' ' + interfaceCopy('有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
                     </StatusNotice>
                   ))}
                 </section>
@@ -537,26 +579,21 @@ function ToolCallTree({
               ) : null}
             </ToolBody>
           )}
-          <div className="sess-tool-attribution">
-            {/* A provider the row does not name is still read in the details. */}
-            {summaryOnly && view.provider && !source ? (
-              <span aria-label={interfaceCopy('工具来源')}>
-                <ToolPluginLink name={view.provider} identity={view.identity} />
-              </span>
-            ) : null}
-            {!view.rowDisplay?.structured && (
-              <span aria-label={interfaceCopy('调用工具')}>
-                {view.identity || interfaceCopy('未记录工具名称')}
-              </span>
-            )}
-            {typeof applicationDeclaration?.destination === 'string' && (
-              <span>
-                {interfaceCopy('已申报 · {{destination}}', {
-                  destination: applicationDeclaration.destination
-                })}
-              </span>
-            )}
-          </div>
+          {category !== 'command' && (
+            <div className="sess-tool-attribution">
+              {/* A provider the row does not name is still read in the details. */}
+              {summaryOnly && view.provider && !source ? (
+                <span aria-label={interfaceCopy('工具来源')}>
+                  <ToolPluginLink name={view.provider} identity={view.identity} />
+                </span>
+              ) : null}
+              {!view.rowDisplay?.structured && (
+                <span aria-label={interfaceCopy('调用工具')}>
+                  {view.identity || interfaceCopy('未记录工具名称')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       ) : null}
       {children.length > 0 ? (

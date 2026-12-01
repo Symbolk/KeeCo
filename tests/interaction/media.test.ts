@@ -8,7 +8,7 @@ import {
 } from '@keeco/interaction-runtime';
 
 /**
- * WP04 media admission (§13.4, A11/A12/A19) — base64 expansion is refused
+ * WP04 media admission — base64 expansion is refused
  * before buffering; the declared MIME must match the magic bytes; pixel and
  * decompression budgets are enforced from headers without a full decode;
  * bytes land only in the owner-scoped attachment store; model parts carry

@@ -1,21 +1,24 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
+  PluginAccountRow,
   PluginConnectionIdentity,
   PluginConnectionSection,
   PluginConnectionMessage
 } from '@keeco/components/advanced/market/PluginAccountRow';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { desktopConnectionLink } from '@keeco/contracts';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Modal } from '@keeco/components/basic';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { apiRequest } from '@keeco/shared/api/client';
-import { Building2, Cloud, ExternalLink, LineChart, ReceiptText } from 'lucide-react';
+import { Building2, Cloud, ExternalLink, Monitor, Unplug } from 'lucide-react';
 import './ProfileConnectionsSection.css';
-import { LocalDeviceAuthorization } from '@keeco/plugins/connections/client/LocalDeviceAuthorization';
-import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
-import { DeviceSessionGrants } from './DeviceSessionGrants';
+import { AccountConnectionDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
+import { ConnectedEnterpriseCards, EnterpriseUsageLinks } from './ConnectedEnterpriseCards';
 import { AccountConnectionCode } from './AccountConnectionCode';
 
 export {
@@ -38,7 +41,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [revokeId, setRevokeId] = useState<string | null>(null);
-  const [sessionDevice, setSessionDevice] = useState<{ id: string; name: string } | null>(null);
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError('');
@@ -79,7 +81,9 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           error={query.isError}
           action={
             query.isError && (
-              <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
+              <Button variant="outlined" onClick={() => void query.refetch()}>
+                {interfaceCopy('重试')}
+              </Button>
             )
           }
         >
@@ -87,19 +91,14 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         </PluginConnectionMessage>
       </PluginConnectionSection>
     );
-  if (query.isPending)
-    return (
-      <StatusNotice as="p" tone="loading" role="status">
-        {interfaceCopy('正在读取连接…')}
-      </StatusNotice>
-    );
+  if (query.isPending) return <ContentState busy title={interfaceCopy('正在读取连接…')} />;
   if (query.isError)
     return (
       <Alert
         type="warning"
         title={interfaceCopy('连接暂时无法加载')}
         action={
-          <Button type="text" onClick={() => void query.refetch()}>
+          <Button variant="outlined" onClick={() => void query.refetch()}>
             {interfaceCopy('重试')}
           </Button>
         }
@@ -175,17 +174,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
             connection.availability !== 'available') && (
             <div className="account-connection-footer">
               {cloud && connection.state === 'connected' && (
-                <Button
-                  variant="outlined"
-                  onClick={() =>
-                    setSessionDevice({
-                      id: connection.deviceId!,
-                      name: connection.name || interfaceCopy('KeeCo 本地设备')
-                    })
-                  }
-                >
-                  {interfaceCopy('会话授权')}
-                </Button>
+                <p>{interfaceCopy('此设备可用你的账号访问会话。')}</p>
               )}
               {(connection.state !== 'connected' || connection.availability !== 'available') && (
                 <StatusNotice
@@ -206,12 +195,10 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
                   {connection.state === 'revoked'
                     ? interfaceCopy('设备授权已撤销，本地使用不受影响')
                     : connection.state === 'revocation_pending'
-                      ? interfaceCopy('本机访问已停止，等待云端确认撤销')
+                      ? interfaceCopy('本机访问已停止，服务尚未确认撤销。')
                       : connection.state === 'connecting'
                         ? interfaceCopy('连接尚未完成，请撤销后重新授权')
-                        : connection.availability !== 'available'
-                          ? interfaceCopy('暂时无法核验远端授权，请检查网络或在 Web 查看设备状态')
-                          : interfaceCopy('个人资料与聊天记录保存在本机')}
+                        : interfaceCopy('无法核验授权，请检查网络或在网页查看设备状态。')}
                 </StatusNotice>
               )}
               {summary && connection.state !== 'revoked' && (
@@ -255,81 +242,58 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         >
           <Disclosure.Summary
             onClick={(event) => {
-              const target = event.target;
-              if (target instanceof Element && target.closest('a, button')) return;
               event.preventDefault();
               setExpanded((current) => (current === connection.id ? null : connection.id));
             }}
           >
             <PluginConnectionIdentity
               name={name}
-              status={
-                <>
-                  {status}
-                  {!cloud && (
-                    <>
-                      {' '}
-                      <a href={connection.baseUrl} target="_blank" rel="noopener noreferrer">
-                        {connection.baseUrl}
-                      </a>
-                    </>
-                  )}
-                </>
-              }
+              status={status}
               icon={cloud ? <Cloud size={18} /> : <Building2 size={18} />}
             />
-            {connection.state !== 'revoked' && (
-              <span className="plugin-connection-links">
+          </Disclosure.Summary>
+          {expanded === connection.id && (
+            <div className="plugin-connection-details">
+              {!cloud && (
+                <a
+                  className="plugin-connection-address"
+                  href={connection.baseUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {connection.baseUrl}
+                  <ExternalLink size={14} aria-hidden />
+                </a>
+              )}
+              <ListToolbar
+                className="plugin-connection-controls"
+                actions={
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    danger
+                    icon={<Unplug size={16} />}
+                    onClick={() => {
+                      setNotice('');
+                      setError('');
+                      setRevokeId(connection.id);
+                    }}
+                  >
+                    {connection.state === 'revocation_pending'
+                      ? interfaceCopy('重试云端撤销')
+                      : interfaceCopy('撤销连接')}
+                  </Button>
+                }
+              >
                 {!cloud &&
                   connection.state === 'connected' &&
                   connection.availability === 'available' && (
-                    <>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        href={`${connection.baseUrl.replace(/\/+$/, '')}/profile/token`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        icon={<LineChart size={15} />}
-                        aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', {
-                          v0: name
-                        })}
-                      >
-                        {interfaceCopy('Token 用量')}
-                        <ExternalLink size={12} aria-hidden />
-                      </Button>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        href={`${connection.baseUrl.replace(/\/+$/, '')}/profile/billing`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        icon={<ReceiptText size={15} />}
-                        aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', { v0: name })}
-                      >
-                        {interfaceCopy('费用账单')}
-                        <ExternalLink size={12} aria-hidden />
-                      </Button>
-                    </>
+                    <EnterpriseUsageLinks baseUrl={connection.baseUrl} name={name} />
                   )}
-                <Button
-                  size="small"
-                  type="primary"
-                  danger
-                  onClick={() => {
-                    setNotice('');
-                    setError('');
-                    setRevokeId(connection.id);
-                  }}
-                >
-                  {connection.state === 'revocation_pending'
-                    ? interfaceCopy('重试云端撤销')
-                    : interfaceCopy('撤销连接')}
-                </Button>
-              </span>
-            )}
-          </Disclosure.Summary>
-          <div className="plugin-connection-details">{details}</div>
+              </ListToolbar>
+              {details}
+            </div>
+          )}
         </Disclosure>
       );
     }
@@ -347,20 +311,34 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
   return (
     <section
       className={summary ? 'account-connection' : undefined}
-      aria-label={summary ? interfaceCopy(cloud ? '授权本地设备' : '企业连接') : undefined}
+      aria-label={summary ? interfaceCopy(cloud ? '设备授权' : '企业连接') : undefined}
     >
       {!summary && (
-        <PluginConnectionSection title={interfaceCopy(cloud ? '授权本地设备' : '企业连接')}>
+        <PluginConnectionSection title={interfaceCopy(cloud ? '设备授权' : '企业连接')}>
+          {cloud && (
+            <PluginAccountRow
+              name={interfaceCopy('当前浏览器')}
+              status={interfaceCopy('已登录')}
+              icon={<Monitor size={20} />}
+            >
+              <Button variant="outlined" href="/profile/devices">
+                {interfaceCopy('管理登录设备')}
+              </Button>
+            </PluginAccountRow>
+          )}
           {current.map(renderConnection)}
           {cloud ? (
-            <ConnectAccountRow
-              centered={!current.length}
-              href="/device/authorize"
-              label={interfaceCopy('授权一台本地设备')}
-            />
+            <div className="account-connection-actions">
+              {window.location.protocol === 'https:' && (
+                <Button variant="outlined" href={desktopConnectionLink(window.location.origin)}>
+                  {interfaceCopy('连接本机桌面应用')}
+                </Button>
+              )}
+              <AccountConnectionCode />
+            </div>
           ) : (
             <ConnectAccountRow
-              centered={!current.length}
+              prompt={!current.length}
               label={interfaceCopy('连接企业')}
               onConnect={beginConnection}
             />
@@ -372,7 +350,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           {interfaceCopy('尚未连接企业')}
         </StatusNotice>
       )}
-      {cloud && <AccountConnectionCode />}
       {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}
       {summary && current.map(renderConnection)}
@@ -382,7 +359,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         overlaySize="standard"
         footer={
           <>
-            <Button disabled={busy} onClick={() => setRevokeId(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => setRevokeId(null)}>
               {interfaceCopy('取消')}
             </Button>
             <Button
@@ -410,24 +387,17 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         }}
       >
         {error && <Alert type="error" title={interfaceCopy(error)} />}
-        <p>
-          {interfaceCopy(
-            '将停止所选设备使用该账号的远端资源，并撤销云端设备授权。本机资料、历史额度和用量保留；企业成员关系、管理员分配的权限和其他设备不受影响。'
-          )}
-        </p>
+        <p>{interfaceCopy('撤销后，此设备将无法访问该账号的会话和企业资源。')}</p>
       </Modal>
-      <LocalDeviceAuthorization
-        open={open}
-        initialOrigin={current[0]?.baseUrl ?? ''}
-        onClose={() => setOpen(false)}
-        onConnected={() => {
-          setOpen(false);
-          setNotice('账号已连接');
-          void refresh();
-        }}
-      />
-      {cloud && (
-        <DeviceSessionGrants device={sessionDevice} onClose={() => setSessionDevice(null)} />
+      {open && (
+        <AccountConnectionDialog
+          open
+          onClose={() => setOpen(false)}
+          onAccountConnected={() => {
+            setOpen(false);
+            setNotice('账号已连接');
+          }}
+        />
       )}
     </section>
   );

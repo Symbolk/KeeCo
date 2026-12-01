@@ -1,9 +1,5 @@
+import { nativeBrowserRequestSchema } from '@keeco/contracts';
 import type { MeetingLaunchReceipt } from '@keeco/contracts';
-import {
-  companionNotificationBatchSchema,
-  type CompanionNotificationBatch,
-  type CompanionNotificationReceipt
-} from '@keeco/contracts';
 import { systemCalendarRequest, type SystemCalendarPort } from '@keeco/contracts';
 import { hostNetworkTarget, hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
 import { parseAgendaReminderBatch } from './agenda-notifications.js';
@@ -55,15 +51,12 @@ export interface HostControlSessionOptions {
   nonce: string;
   vault: ControlVaultPort;
   files: ControlFileSelectionPort;
+  nativeBrowser?: import('@keeco/contracts').NativeBrowserPort;
   chooseProject?: () => Promise<string | null>;
   resolveSystemProxy?: HostNetworkResolver;
   onBatteryPower?: () => boolean;
   openMeeting?: (url: string, meetingCode?: string) => Promise<MeetingLaunchReceipt | void>;
   systemCalendar?: SystemCalendarPort;
-  companionNotificationsAvailable?: () => boolean;
-  syncCompanionNotifications?: (
-    batch: CompanionNotificationBatch
-  ) => Promise<CompanionNotificationReceipt>;
   syncAgendaReminders?: (batch: AgendaReminderBatch) => Promise<AgendaReminderReceipt>;
   hostInfo: ControlHostInfo;
   /** Sanitized diagnostics only: event codes, never payloads or paths. */
@@ -157,14 +150,18 @@ export class HostControlSession {
       switch (envelope.op) {
         case 'hello':
           return this.handleHello(envelope);
+        case 'browser.native':
+          if (!this.options.nativeBrowser) throw Error('native_browser_unavailable');
+          return this.ok(
+            envelope.id,
+            await this.options.nativeBrowser.request(
+              nativeBrowserRequestSchema.parse(envelope.body['request'])
+            )
+          );
         case 'host.info':
           return this.ok(envelope.id, {
             ...this.options.hostInfo,
-            ...(this.options.syncCompanionNotifications
-              ? {
-                  companionNotifications: this.options.companionNotificationsAvailable?.() === true
-                }
-              : {}),
+            nativeBrowser: !!this.options.nativeBrowser,
             ...(this.options.onBatteryPower
               ? { onBatteryPower: this.options.onBatteryPower() }
               : {}),
@@ -228,19 +225,6 @@ export class HostControlSession {
               close: false
             };
           return this.ok(envelope.id, { path: await this.options.chooseProject() });
-        case 'companion.notifications': {
-          const batch = companionNotificationBatchSchema.safeParse(envelope.body['batch']);
-          if (!batch.success || !this.options.syncCompanionNotifications)
-            return {
-              reply: this.error(
-                envelope.id,
-                'companion_notifications_unavailable',
-                'Native notifications are unavailable.'
-              ),
-              close: false
-            };
-          return this.ok(envelope.id, await this.options.syncCompanionNotifications(batch.data));
-        }
         case 'agenda.reminders': {
           const batch = parseAgendaReminderBatch(envelope.body['batch']);
           if (!batch || !this.options.syncAgendaReminders)

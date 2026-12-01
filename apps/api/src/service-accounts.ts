@@ -65,7 +65,7 @@ const GATEWAY_KEY_STATUS: Record<string, { status: number; code: string }> = {
   gateway_key_invalid: { status: 400, code: 'invalid_gateway_api_key_request' },
   gateway_key_forbidden: { status: 403, code: 'gateway_api_key_forbidden' },
   gateway_key_not_found: { status: 404, code: 'gateway_api_key_not_found' },
-  // Admission gate (P01c round 2): the service stopped admitting during
+  // Admission gate: the service stopped admitting during
   // shutdown — the routes are draining, so this is availability, not a
   // client error.
   gateway_key_unavailable: { status: 503, code: 'gateway_unavailable' }
@@ -229,9 +229,9 @@ function apiKeyView(view: GatewayApiKeyView): Record<string, unknown> {
 }
 
 export interface ServiceAccountRoutesOptions {
-  /** Identity service-account governance (C1). */
+  /** Identity service-account governance. */
   accounts: ServiceAccountService;
-  /** Governed account-bound keys (C2). */
+  /** Governed account-bound keys. */
   governed: GovernedGatewayKeyService;
   /** Personal + governed key listing for governance (read-only surface). */
   keys: Pick<GatewayKeyService, 'list'>;

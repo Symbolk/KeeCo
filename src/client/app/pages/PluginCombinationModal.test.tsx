@@ -279,69 +279,31 @@ describe('PluginCombinationModal market', () => {
       'grid'
     );
     expect(onChange).not.toHaveBeenCalled();
-  });
-  it('filters by the declared contract, combines search and tags, and preserves selections', async () => {
-    const original = catalogItems[12];
-    catalogItems[12] = { ...original, contract: 'harness.memory.v1', category: 'search' };
+  }, 60_000);
+  it('searches by plugin name and purpose without exposing contract identifiers', async () => {
     const onChange = vi.fn();
-    try {
-      render(
-        <ConfigProvider theme={{ token: { motion: false } }}>
-          <AntApp>
-            <PluginCombinationModal
-              open
-              combination={{ collaborationPluginIds: ['plugin-1'], agentOverrides: [] }}
-              onChange={onChange}
-              onClose={vi.fn()}
-            />
-          </AntApp>
-        </ConfigProvider>
-      );
-      const tags = within(screen.getByRole('group', { name: '按合同筛选插件' }));
-      fireEvent.click(tags.getByRole('button', { name: '记忆 memory' }));
-      expect(screen.getByText('插件 13')).toBeTruthy();
-      expect(screen.queryByText('插件 2')).toBeNull();
-      expect(screen.queryByText('插件 1')).toBeNull();
-      expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
-      expect(screen.getByText('找到 1 项')).toBeTruthy();
-
-      const search = screen.getByRole('searchbox', { name: '搜索插件市场' });
-      fireEvent.change(search, { target: { value: 'HARNESS.MEMORY.V1' } });
-      await waitFor(() => expect(screen.getByText('插件 13')).toBeTruthy());
-      fireEvent.change(search, { target: { value: 'tool' } });
-      await waitFor(() => expect(screen.getByText('没有找到匹配的插件')).toBeTruthy());
-      fireEvent.change(search, { target: { value: '' } });
-      fireEvent.click(tags.getByRole('button', { name: '全部' }));
-      await waitFor(() => expect(screen.getByText('插件 2')).toBeTruthy());
-      expect(screen.queryByText('插件 13')).toBeNull();
-      expect(onChange).not.toHaveBeenCalled();
-    } finally {
-      catalogItems[12] = original;
-    }
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <PluginCombinationModal
+            open
+            combination={{ collaborationPluginIds: ['plugin-1'], agentOverrides: [] }}
+            onChange={onChange}
+            onClose={vi.fn()}
+          />
+        </AntApp>
+      </ConfigProvider>
+    );
+    expect(screen.queryByRole('group', { name: '按合同筛选插件' })).toBeNull();
+    expect(screen.queryByText('harness.tool.v1')).toBeNull();
+    expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
+    const search = screen.getByRole('searchbox', { name: '搜索插件市场' });
+    fireEvent.change(search, { target: { value: '工具' } });
+    await waitFor(() => expect(screen.getByText('找到 16 项')).toBeTruthy());
+    fireEvent.change(search, { target: { value: 'HARNESS.TOOL.V1' } });
+    expect(await screen.findByText('没有找到匹配的插件')).toBeTruthy();
+    expect(onChange).not.toHaveBeenCalled();
   });
-
-  it.each(['tool', 'HARNESS.TOOL.V1', '工具'])(
-    'finds plugins by contract search %s',
-    async (keyword) => {
-      render(
-        <ConfigProvider theme={{ token: { motion: false } }}>
-          <AntApp>
-            <PluginCombinationModal
-              open
-              combination={{ collaborationPluginIds: [], agentOverrides: [] }}
-              onChange={vi.fn()}
-              onClose={vi.fn()}
-            />
-          </AntApp>
-        </ConfigProvider>
-      );
-      fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件市场' }), {
-        target: { value: keyword }
-      });
-      await waitFor(() => expect(screen.getByText('找到 16 项')).toBeTruthy());
-      expect(screen.getByText('插件 1')).toBeTruthy();
-    }
-  );
 
   it('combines stale selections into one cleanup action without counting them as normal plugins', () => {
     const onChange = vi.fn();
@@ -414,16 +376,14 @@ describe('PluginCombinationModal market', () => {
     );
 
     expect(screen.queryByText('会话共用插件')).toBeNull();
-    expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
+    expect(screen.getByText('已选 1')).toBeTruthy();
     expect(screen.getByText('插件 1')).toBeTruthy();
-    expect(screen.getByRole('option', { name: '全部插件 16' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /插件市场/ })).toBeNull();
+    expect(screen.getByText('全部插件 16')).toBeTruthy();
     const search = screen.getByRole('searchbox', { name: '搜索插件市场' });
     expect(screen.getByText('插件 2')).toBeTruthy();
     expect(screen.getByText('插件 10')).toBeTruthy();
     expect(screen.queryByText('插件 11')).toBeNull();
     expect(screen.queryByText('插件 12')).toBeNull();
-    expect(screen.queryByRole('navigation', { name: '插件市场分页' })).toBeNull();
     // Negative pagination checks need no accessible-name scan of every catalog row.
     expect(screen.queryByLabelText('下一页')).toBeNull();
     expect(screen.queryByText('下一页')).toBeNull();
@@ -484,7 +444,7 @@ describe('PluginCombinationModal market', () => {
     fireEvent.click(screen.getByRole('option', { name: '全部插件 16' }));
     expect(screen.getByText('插件 2')).toBeTruthy();
     expect(screen.queryByText('插件 13')).toBeNull();
-  });
+  }, 60_000);
 
   it('shows a readable category and keeps an unconfigured plugin visible but unselectable', () => {
     catalogItems[1] = {

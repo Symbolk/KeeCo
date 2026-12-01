@@ -1,3 +1,7 @@
+import { modelOperationIds } from './model-routing/tool-contract.js';
+import { sessionToolNamespaces } from './sessions/tool-namespace.js';
+import { meetingTools } from './meeting/tool-contract.js';
+
 /**
  * Explicit, lazy inventory of the current baseline operations. The owning module
  * contains its handlers, business implementation and any private build units.
@@ -33,6 +37,21 @@ function lazy(importer: () => Promise<unknown>): () => Promise<unknown> {
 
 export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
+    module: 'authoring',
+    entrypoint: '@keeco/plugins/authoring',
+    operationCount: 5,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/authoring',
+    capabilities: [
+      'creation.catalog',
+      'creation.read',
+      'creation.import',
+      'creation.generate',
+      'creation.edit'
+    ],
+    load: lazy(() => import('./authoring/index.js'))
+  },
+  {
     module: 'files',
     entrypoint: '@keeco/files',
     operationCount: 3,
@@ -62,7 +81,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/sessions',
-    operationCount: 30,
+    operationCount: sessionToolNamespaces.sessions.length + 9,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/sessions',
     capabilities: [
@@ -72,32 +91,30 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'catalog.result',
       'agent.plan',
       'agent.executePlan',
-      'session.member.result',
       'agent.finish',
       'agent.result',
-      'session.prompt',
       'intent.suggest',
-      'session.continuation',
-      'session.model.media',
-      'session.model.embed',
-      'session.attachment.read',
-      'session.evidence.read',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update',
-      'session.targets',
-      'session.delegation.events',
-      'session.delegation.respond',
-      'session.delegation.cancel',
-      'session.delegate',
-      'session.continue.remote',
-      'session.delegations',
-      'session.surface.publish',
-      'session.resource.read',
-      'session.resource.link',
-      'session.title'
+      ...sessionToolNamespaces.sessions
     ],
     load: lazy(() => import('@keeco/plugins/sessions'))
+  },
+  {
+    module: 'meeting',
+    entrypoint: '@keeco/plugins/meeting',
+    operationCount: 3,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/meeting',
+    capabilities: Object.values(meetingTools),
+    load: lazy(() => import('@keeco/plugins/meeting'))
+  },
+  {
+    module: 'model-routing',
+    entrypoint: '@keeco/plugins/model-routing',
+    operationCount: 2,
+    status: 'migrated',
+    owner: 'packages/plugins/src/modules/model-routing',
+    capabilities: Object.values(modelOperationIds),
+    load: lazy(() => import('@keeco/plugins/model-routing'))
   },
   {
     module: 'interactions',
@@ -105,7 +122,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 3,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/interactions',
-    capabilities: ['session.question', 'genui.catalog', 'genui.publish'],
+    capabilities: [...sessionToolNamespaces.interactions, 'genui.catalog', 'genui.publish'],
     load: lazy(() => import('./interactions/index.js'))
   },
   {
@@ -114,18 +131,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     operationCount: 10,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/session-management',
-    capabilities: [
-      'session.search',
-      'session.read',
-      'session.messages.read',
-      'session.status',
-      'session.current',
-      'session.create',
-      'session.update',
-      'session.archive',
-      'session.restore',
-      'session.project.assign'
-    ],
+    capabilities: sessionToolNamespaces['session-management'],
     load: lazy(() => import('./session-management/index.js'))
   },
   {
@@ -163,7 +169,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'office',
     entrypoint: '@keeco/plugins/documents',
-    operationCount: 17,
+    operationCount: 31,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/office',
     capabilities: [
@@ -182,8 +188,22 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'office.startgeneration',
       'office.transact',
       'office.undo',
+      'office.redo',
       'office.updateoutline',
-      'session.office'
+      'office.listtemplates',
+      'office.listthemes',
+      'office.savetemplate',
+      'office.confirmtemplate',
+      'office.revoketemplate',
+      'office.listbrands',
+      'office.savebrand',
+      'office.confirmbrand',
+      'office.revokebrand',
+      'office.applybrand',
+      'office.getdefaults',
+      'office.setdefaults',
+      'office.previewtemplate',
+      'office.use'
     ],
     load: lazy(() => import('@keeco/plugins/documents'))
   },
@@ -411,7 +431,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 211;
+export const BUILTIN_OPERATION_BASELINE = 229;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

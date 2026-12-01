@@ -20,9 +20,9 @@
 }
 .mcp-connection-form {
   display: grid;
-  gap: 12px;
+  gap: var(--keeco-space-3);
   min-width: 0;
-  margin-top: 20px;
+  margin-block: var(--keeco-space-4);
 }
 .mcp-connection-form h3,
 .mcp-connection-form p {
@@ -34,16 +34,13 @@
 }
 .mcp-connection-form > label {
   display: grid;
-  gap: 6px;
+  gap: var(--keeco-space-2);
   min-width: 0;
 }
 .mcp-connection-form > .mcp-network-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.mcp-connection-form > button {
-  justify-self: start;
+  gap: var(--keeco-space-2);
 }
 .mcp-connection-actions {
   display: flex;
@@ -68,31 +65,6 @@
 .plugin-connection-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.plugin-connection-editor > h3 {
-  margin: 12px 0 0;
-  font-size: 14px;
-  font-weight: 500;
-}
-.plugin-connection-editor fieldset {
-  border: 0;
-  padding: 12px 0;
-  margin: 0;
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.plugin-connection-editor label {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.plugin-connection-editor .mcp-network-toggle {
-  display: flex;
-  align-items: center;
-}
-.plugin-connection-editor fieldset > button {
-  justify-self: start;
 }
 @media (max-width: 480px) {
   .plugin-connection-facts > div {

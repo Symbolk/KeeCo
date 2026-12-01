@@ -4,7 +4,7 @@ import { AgentPlatformError } from './types.js';
 import { DIGEST_PATTERN, type AgentSpec } from './spec.js';
 
 /**
- * Admission / release lifecycle (P12b), ported from the legacy Go domain
+ * Admission / release lifecycle, ported from the legacy Go domain
  * (`agent/lifecycle.go`, `policy.go`, `execution.go`):
  * - candidates commit to a canonical behavior digest (authority digest over
  *   behavior + workflow bindings — bindings empty until P12c);
@@ -331,7 +331,7 @@ export function admissionStatusOf(
 }
 
 /**
- * Whether ONE specific approving decision is still live (E01). Candidate-wide
+ * Whether ONE specific approving decision is still live. Candidate-wide
  * admissionStatusOf is not sufficient for execution pins: with
  * approve A → revoke A → approve B the candidate is 'approved' again, but a
  * revision minted from decision A stays dead — its approval was superseded.

@@ -1,6 +1,13 @@
-import { shippedResourcePermissions } from '@keeco/plugins/composition/resource-permissions';
+import {
+  shippedResourcePermissions,
+  shippedSessionToolPermissions
+} from '@keeco/plugins/composition/resource-permissions';
 import { projectFileDeclaration } from '@keeco/plugins/project-files/tools';
-import { documentApplicationPermission } from '@keeco/office/task-policy';
+import {
+  documentApplicationPermission,
+  OFFICE_USE_CAPABILITY,
+  officeToolOperation
+} from '@keeco/office/task-policy';
 import { isEntityId } from '@keeco/ids';
 import { projectFilePathSchema, type NativeToolPreparationReference } from '@keeco/contracts';
 import type {
@@ -63,6 +70,15 @@ const projectApplicationAliases: Readonly<Record<string, string>> = Object.fromE
     operations.map((operation) => [`project.${operation}`, `projects.${permission}`])
   )
 );
+
+// Project reads and journaled writes can recheck the original peer grant at use.
+export function supportsPeerProjectFileCall(id: string): boolean {
+  return (
+    id === 'project.files.write' ||
+    projectFileDeclaration(id)?.resourcePermission === 'projects.files.read'
+  );
+}
+
 /** Native aliases retain dispatch/declaration identity while sharing the original application setting. */
 export const applicationPolicyCapability = (id: string, args?: Record<string, unknown>) => {
   const declaration = projectFileDeclaration(id);
@@ -73,9 +89,8 @@ export const applicationPolicyCapability = (id: string, args?: Record<string, un
   if (id === 'whiteboard.scopes' || id === 'whiteboard.inspect') return 'whiteboard.read';
   if (id === 'whiteboard.apply') return 'whiteboard.edit';
   if (id === 'whiteboard.note') return 'whiteboard.notes';
-  if (id === 'session.meeting.read' || id === 'session.meeting.next') return 'meeting.read';
-  if (id === 'session.meeting.update') return 'meeting.organize';
-  if (id === 'session.attachment.read') return 'files.read';
+  if (id !== OFFICE_USE_CAPABILITY && Object.hasOwn(shippedSessionToolPermissions, id))
+    return (shippedSessionToolPermissions as Readonly<Record<string, string>>)[id]!;
   // Session application permissions are exact-ID aliases only; cross-domain
   // session.* surfaces above stay intersections with their original authority.
   if (
@@ -95,12 +110,11 @@ export const applicationPolicyCapability = (id: string, args?: Record<string, un
     id === 'session.project.assign'
   )
     return 'sessions.manage';
-  const operation = id.startsWith('office.')
-    ? id.slice(7)
-    : id === 'session.office' && typeof args?.operation === 'string'
-      ? args.operation
-      : '';
-  return documentApplicationPermission(operation) ?? id;
+  const operation = officeToolOperation(id, args);
+  return (
+    documentApplicationPermission(operation ?? '') ??
+    (id === OFFICE_USE_CAPABILITY && args === undefined ? 'documents.read' : id)
+  );
 };
 const dispatchBoundResourceReads = new Set([
   'files.list',
@@ -113,7 +127,6 @@ const dispatchBoundResourceReads = new Set([
 export const isBoundResourceRead = (id: string) =>
   dispatchBoundResourceReads.has(applicationPolicyCapability(id));
 export function applicationDomain(id: string): keyof typeof applicationDomains | undefined {
-  if (id === 'session.office') return 'documents';
   return (Object.keys(applicationDomains) as (keyof typeof applicationDomains)[]).find((key) =>
     (applicationDomains[key] as readonly string[]).includes(applicationPolicyCapability(id))
   );

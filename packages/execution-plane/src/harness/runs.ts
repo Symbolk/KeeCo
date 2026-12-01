@@ -38,6 +38,12 @@ import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
+import {
+  estimateModelContextStatistics,
+  nativeContextAttribution,
+  type NativeContextAttribution
+} from './context-statistics.js';
+import type { ModelContextStatistics } from '@keeco/contracts';
 import { deferredSessionPlugins } from './deferred-session-plugins.js';
 import {
   pluginLifecycleObserver,
@@ -53,7 +59,7 @@ import {
   confirmedContextOverflow,
   type NativeContextOverflow
 } from './context-overflow.js';
-import { isProviderHttpError } from '@keeco/agent-runtime';
+import { isProviderHttpError, ModelAuthorityError } from '@keeco/agent-runtime';
 import { goalRoundInstruction, taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
 import {
   currentRuntimeCatalog,
@@ -62,6 +68,7 @@ import {
   discoverContinuedTools,
   NativeToolVisibility
 } from './tool-visibility.js';
+import { boundProductSummaries, capabilityContexts } from './capability-context.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
@@ -69,7 +76,11 @@ import {
   replayBlocks,
   type StreamResult
 } from './native-model-receipt.js';
-import { toolReviewApprovalPrefix } from '@keeco/contracts';
+import {
+  splitSessionPreviewText,
+  toolReviewApprovalPrefix,
+  type SessionModelRetry
+} from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import { newEntityId } from '@keeco/ids';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
@@ -121,6 +132,7 @@ import {
   isAgentLoopRequest,
   preparedInputEntryProtocol,
   LlmDispatchBlockedError,
+  LlmError,
   LlmInputRefreshRequired,
   adapterFailureCause,
   lastAssistantStreamChunk
@@ -154,6 +166,22 @@ import {
 
 const sealedModelInputs = new WeakMap<GenerateOptions, ModelDispatchInput>();
 const modelEntryGates = new WeakMap<GenerateOptions, () => Promise<void>>();
+const modelContextPublishers = new WeakMap<
+  GenerateOptions,
+  (request: Parameters<typeof estimateModelContextStatistics>[0]) => void
+>();
+
+/** Diagnostics follow the same dispatch identity without entering the model stream. */
+export function publishNativeModelContext(
+  options: GenerateOptions,
+  request: Parameters<typeof estimateModelContextStatistics>[0]
+): void {
+  modelContextPublishers.get(requestSourceOf(options))?.(request);
+}
+const modelRetryPublishers = new WeakMap<
+  GenerateOptions,
+  (progress: SessionModelRetry | null) => void
+>();
 interface NativeInputContinuation {
   runId: string;
   callId: string;
@@ -167,6 +195,13 @@ const inputContinuations = new WeakMap<object, NativeInputContinuation>();
 
 export async function enterNativeModelInput(options: GenerateOptions): Promise<void> {
   await modelEntryGates.get(requestSourceOf(options))?.();
+}
+
+export function publishNativeModelRetry(
+  options: GenerateOptions,
+  progress: SessionModelRetry | null
+): void {
+  modelRetryPublishers.get(requestSourceOf(options))?.(progress);
 }
 
 function modelInputOf(options: GenerateOptions): ModelDispatchInput {
@@ -316,9 +351,13 @@ export interface SessionPreviewPort {
     readonly chunkIndex: number;
     readonly contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
     readonly toolName?: string;
+    readonly modelRetry?: SessionModelRetry | null;
     readonly delta: string;
   }): void;
 }
+
+/** False means the committed receipt produces no conversation message. */
+export type ModelReceiptProjector = (runId: string, callId: string) => Promise<boolean | void>;
 
 /** Refusal detail for {@link QueuedRunClaimError} (F02.1). Programmatic. */
 export interface QueuedRunClaimErrorDetail {
@@ -387,6 +426,8 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  /** Ephemeral display attribution, separate from sealed execution/adoption evidence. */
+  contextAttribution?: NativeContextAttribution;
   readonly waitForChild?: NativeChildWait;
   readParent?: { modelCallId: string; requestDigest: string } | undefined;
   replayedReads?: Set<string> | undefined;
@@ -543,7 +584,7 @@ export class AgentRunBridge {
       | Promise<readonly import('@keeco/cordis').Plugin[]>,
     private readonly decisionSetup?: (agent: Agent, runId: string) => Promise<void>,
     preparation?: BridgeToolPreparation,
-    committedModel?: (runId: string, callId: string) => Promise<void>,
+    committedModel?: ModelReceiptProjector,
     private readonly pluginLifecycle?: SessionPluginLifecycleSource
   ) {
     this.detachDispatch = attachDurableDispatch(
@@ -805,6 +846,7 @@ export class AgentRunBridge {
           const sink = this.pluginLifecycle?.({
             runId: input.ownership.runId,
             sessionId: input.sessionContext?.sessionId,
+            sourceInputSeq: input.sessionContext?.sourceInputSeq,
             tenantId: input.executionBinding.principal.tenantId
           });
           const observer = sink && pluginLifecycleObserver(input.executionBinding, sink);
@@ -860,11 +902,15 @@ export class AgentRunBridge {
               ])
             : undefined;
         if (visibility) {
-          if (resume) visibility.restore(await this.ledger.loadCorrelations(ownership.runId));
+          if (resume)
+            visibility.restore(
+              await this.ledger.loadCorrelations(ownership.runId),
+              ownership.runtimeSessionId
+            );
           agentCtx.on('tools/commit', async (exec, result) => {
             if (!result.isError) {
               const pin = agentCtx.tools.dispatchFacts(exec)?.executionPin;
-              visibility.observe(pin?.capability, pin?.operation, result.value, exec.callId);
+              visibility.observe(pin?.capability, pin?.operation, result.value);
             }
           });
         }
@@ -923,11 +969,11 @@ export class AgentRunBridge {
             controlledPlugins.push(def.name);
             return !onDemand || visibility?.includes(def.name) ? [def.name] : [];
           });
-          // Ordinary messages discover skills and plugins through catalog.search /
-          // tools.load. Reading every installed skill here delays even a greeting.
-          const catalog = binding.onDemandPluginContext
-            ? []
-            : await currentRuntimeCatalog(discovery, ownership.runId, binding);
+          const { catalog, products, query } = await currentRuntimeCatalog(
+            discovery,
+            ownership.runId,
+            binding
+          );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
           const controlled = new Set([
             ...controlledPlugins,
@@ -945,7 +991,8 @@ export class AgentRunBridge {
             ...(binding.onDemandPluginContext ? (visibility?.loadedTools() ?? []) : []),
             ...(continuedNames ?? [])
           ];
-          if (catalog.some((c) => !c.file)) requested.push('catalog.consult');
+          if (!binding.onDemandPluginContext && catalog.some((c) => !c.file))
+            requested.push('catalog.consult');
           if (catalog.some((c) => c.file)) requested.push('project.files.read');
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
             requested.push('skill.read');
@@ -955,9 +1002,15 @@ export class AgentRunBridge {
             ownership.runId,
             (name) => agentCtx.tools.get(name, agent),
             assembly.signal,
-            binding.onDemandPluginContext ? undefined : catalog
+            catalog
           );
-          return { controlled, visible, catalog };
+          return {
+            controlled,
+            visible,
+            catalog,
+            productSummaries: products ? boundProductSummaries(products, binding, registered) : [],
+            query
+          };
         };
         const surfaces = new WeakMap<Assembly, ReturnType<typeof readSurface>>();
         const surfaceFor = (assembly: Assembly) => {
@@ -971,21 +1024,11 @@ export class AgentRunBridge {
         };
         const projectTools = (
           schemas: ToolSchema[],
-          surface?: Awaited<ReturnType<typeof readSurface>>
+          surface: Awaited<ReturnType<typeof readSurface>> | undefined,
+          record = true
         ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
-          const last =
-            visibility &&
-            agent.session
-              .workingEvents()
-              .findLast(
-                (event) =>
-                  event.type === 'turn/start' ||
-                  event.type === 'assistant/message' ||
-                  event.type === 'tool/result' ||
-                  (event.type === 'user/message' && event.data.source.kind === 'user')
-              );
           const eligible = schemas.filter((schema) => {
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
@@ -1001,19 +1044,14 @@ export class AgentRunBridge {
               definition
                 ? {
                     sideEffect: definition.sideEffect ?? 'external-unknown',
-                    executionPin: definition.executionPin
+                    executionPin: definition.executionPin,
+                    sessionRole: definition.sessionRole
                   }
                 : undefined
             );
           });
           const visible = visibility
-            ? visibility.project(
-                eligible,
-                surface?.visible,
-                last?.type === 'tool/result' && !last.data.message.isError
-                  ? last.data.message.toolCallId
-                  : undefined
-              )
+            ? visibility.project(eligible, surface?.visible, record)
             : eligible;
           return visible.map((schema) => {
             const pin = scopedTools?.get(schema.name, agent)?.executionPin;
@@ -1128,7 +1166,6 @@ export class AgentRunBridge {
                       ? 'Choose how to divide the work yourself. Handle direct questions, summaries and simple comparisons in this turn. When a decision requires independently solving multiple alternatives under different constraints, delegate the independent analyses as your first action, before calculating an answer. This applies to advice as well as actions. Start local members with session.delegate even if the agent catalog is empty. Use tools.load only for a missing definition. Put independent calls in one response. Give each member a short context.role, the necessary facts from the user or supplied attachments, and a concrete question. Use sources for project files or Office documents. Retrieve settled results with session.delegations, reconcile discrepancies, then decide.'
                       : '',
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
-                    'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Record verified changes in agent.plan as work progresses. A new request has its own plan; historical plans belong to their original requests.',
                     SESSION_RESPONSE_GUIDANCE
                   ]
                     .filter(Boolean)
@@ -1144,7 +1181,22 @@ export class AgentRunBridge {
             ) {
               const surface = await surfaceFor(context);
               result.tools = projectTools(result.tools, surface);
-              if (surface) {
+              if (surface && input.executionBinding?.onDemandPluginContext) {
+                const tools = new Set(result.tools.map((tool) => tool.name));
+                const skills = tools.has('skill.read')
+                  ? surface.catalog.flatMap((entry) =>
+                      entry.kind === 'skill' ? [{ ...entry, kind: entry.kind }] : []
+                    )
+                  : [];
+                result.contexts.push(
+                  ...capabilityContexts(
+                    tools.has('catalog.search') && tools.has('tools.load')
+                      ? [...skills, ...surface.productSummaries]
+                      : skills,
+                    surface.query
+                  )
+                );
+              } else if (surface) {
                 for (const [kind, tag] of [
                   ['skill', 'available_skills'],
                   ['agent', 'available_agents']
@@ -1189,7 +1241,13 @@ export class AgentRunBridge {
               context.signal?.throwIfAborted();
               const calls = await this.ledger.loadCorrelations(ownership.runId);
               context.signal?.throwIfAborted();
-              const reminder = nativePlanProgressReminder(ownership.runId, calls);
+              const humanInputTools = new Set(
+                agentCtx.tools
+                  .definitions(agent)
+                  .filter((tool) => tool.sessionRole === 'humanInput')
+                  .map((tool) => tool.name)
+              );
+              const reminder = nativePlanProgressReminder(ownership.runId, calls, humanInputTools);
               if (reminder)
                 result.contexts.push({
                   name: `keeco-plan-progress:${ownership.runId}`,
@@ -1204,7 +1262,8 @@ export class AgentRunBridge {
                     ownership.runId,
                     calls,
                     now,
-                    this.progressReminders.get(ownership.runId)
+                    this.progressReminders.get(ownership.runId),
+                    humanInputTools
                   );
               if (progress) {
                 this.rememberProgressReminder(ownership.runId, now);
@@ -1215,6 +1274,13 @@ export class AgentRunBridge {
                 });
               }
             }
+            if (input.executionBinding && context.agent === agent)
+              hold.contextAttribution = nativeContextAttribution(
+                result,
+                (name) => agentCtx.tools.get(name, agent),
+                input.executionBinding,
+                ownership.runId
+              );
             return result;
           });
         }
@@ -1256,7 +1322,8 @@ export class AgentRunBridge {
                     snapshot,
                     tools: projectTools(
                       (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? [],
-                      await surfaceFor(assembly)
+                      await surfaceFor(assembly),
+                      false
                     ).map((tool) => ({
                       id: tool.name,
                       description: tool.description,
@@ -2238,6 +2305,7 @@ export class BridgeApprovalService implements ApprovalService {
           argumentsDigest: sha256Hex(argumentsJson),
           argumentsJson,
           reason: 'operation-confirmation',
+          explanation: reviewed.reason,
           policyRevision: approvalRevision,
           reviewedDecision: { id: reviewed.decisionId, authorityDigest },
           writerFence: hold.ownership.writerFence,
@@ -2380,6 +2448,7 @@ export class BridgeApprovalService implements ApprovalService {
       argumentsDigest,
       argumentsJson,
       reason: input.approvalReason ?? input.reason ?? null,
+      explanation: input.reason ?? null,
       ...(input.policyRevision !== undefined
         ? { policyRevision: input.policyRevision, policySideEffect: input.policySideEffect }
         : {}),
@@ -2689,6 +2758,7 @@ function attachDurableToolDispatch(
       arguments: exec.arguments as Record<string, unknown>,
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
       ...(facts.display ? { display: facts.display } : {}),
+      ...(facts.activity ? { activity: facts.activity } : {}),
       sideEffect: facts.sideEffect,
       schemaDigest: `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
     };
@@ -2938,7 +3008,8 @@ function attachDurableToolDispatch(
               ? `sha256:${sha256Hex(JSON.stringify(facts.parameters))}`
               : 'unavailable:not-dispatched',
             ...(facts?.executionPin ? { executionPin: facts.executionPin } : {}),
-            ...(facts?.display ? { display: facts.display } : {})
+            ...(facts?.display ? { display: facts.display } : {}),
+            ...(facts?.activity ? { activity: facts.activity } : {})
           };
     const begin = await ledger.beginDispatch({
       ...(original?.receipt ? { replayOnly: true } : {}),
@@ -2992,7 +3063,7 @@ function attachDurableDispatch(
   ledger: RunLedgerPort,
   holds: ReadonlyMap<string, LiveHold>,
   preview?: SessionPreviewPort,
-  committedModel?: (runId: string, callId: string) => Promise<void>
+  committedModel?: ModelReceiptProjector
 ): () => void {
   return ctx.on(
     'llm/stream',
@@ -3280,6 +3351,14 @@ function attachDurableDispatch(
             if (recovery) throw recovery;
           }
         }
+        if (
+          receipt.outcome === 'failed' &&
+          result.finish?.kind === 'error' &&
+          result.finish.failure.code !== 'UNKNOWN'
+        ) {
+          const { failure } = result.finish;
+          throw new LlmError(failure.message, failure.code, failure);
+        }
         if (receipt.outcome === 'failed' || receipt.outcome === 'external-unknown')
           throw new Error(receipt.reason ?? 'replayed dispatch failure');
         yield { type: 'finish', reason: result.finish ?? ({ kind: 'stop' } as FinishReason) };
@@ -3331,6 +3410,10 @@ function attachDurableDispatch(
       // assembled text, per the StreamingBlocks convention) REPLACES what the
       // deltas accumulated instead of appending it a second time.
       const assembler = new StreamAssembler();
+      const attribution = isAgentLoopRequest(options) ? hold.contextAttribution : undefined;
+      modelContextPublishers.set(options, (request) => {
+        assembler.contextStatistics = estimateModelContextStatistics(request, attribution);
+      });
       let usage: StreamChunk | undefined;
       let observedChunk = false;
       let modelOutputObserved = false;
@@ -3389,6 +3472,28 @@ function attachDurableDispatch(
         }
         drafts.clear();
       };
+      let retryActive = false;
+      let retryEndsWithRun = false;
+      let retryChunkIndex = 0;
+      const publishRetry = (progress: SessionModelRetry | null) => {
+        if (!preview || (progress === null ? !retryActive : hold.lost)) return;
+        retryActive = progress !== null;
+        try {
+          preview.publish({
+            runId: ownership.runId,
+            itemId: `model-retry:${ownership.runId}:${attemptId}`,
+            anchorItemId: `native-call:${ownership.runId}:${callId}`,
+            attemptId,
+            streamEpoch: attemptId,
+            chunkIndex: retryChunkIndex++,
+            modelRetry: progress,
+            delta: ''
+          });
+        } catch {
+          /* Preview transport never controls execution. */
+        }
+      };
+      if (preview && !internalReview) modelRetryPublishers.set(options, publishRetry);
       try {
         const stream = await next();
         for await (const chunk of stream) {
@@ -3443,6 +3548,20 @@ function attachDurableDispatch(
                   ? chunk.reason.failure.message
                   : `dispatch ${callId} failed (${chunk.reason.kind})`;
               const cause = adapterFailureCause(chunk);
+              const provider = isProviderHttpError(cause) ? cause : undefined;
+              const status = provider?.status;
+              const failure = {
+                ...chunk.reason.failure,
+                code:
+                  provider?.code ??
+                  (cause instanceof ModelAuthorityError ? cause.code : chunk.reason.failure.code),
+                ...(status !== undefined &&
+                Number.isInteger(status) &&
+                status >= 100 &&
+                status <= 599
+                  ? { status }
+                  : {})
+              };
               const contextOverflow: NativeContextOverflow | undefined =
                 chunk.reason.kind === 'error' &&
                 modelInput &&
@@ -3450,18 +3569,17 @@ function attachDurableDispatch(
                 !modelOutputObserved &&
                 !options.signal?.aborted &&
                 !hold.lost &&
-                isProviderHttpError(cause) &&
-                cause.code === 'provider_context_exceeded' &&
-                (cause.status === 400 || cause.status === 403)
+                provider?.code === 'provider_context_exceeded' &&
+                (provider.status === 400 || provider.status === 403)
                   ? {
                       version: 'native-context-overflow-v1',
                       requestDigest: modelInput.requestDigest,
-                      status: cause.status
+                      status: provider.status
                     }
                   : undefined;
               const failedResult = {
                 ...assembler.result(),
-                finish: chunk.reason,
+                finish: { ...chunk.reason, failure },
                 ...(contextOverflow ? { contextOverflow } : {})
               };
               receiptAttempted = true;
@@ -3472,7 +3590,7 @@ function attachDurableDispatch(
                   chunk.reason.kind === 'aborted' ? 'cancelled' : 'failed',
                   failedResult,
                   reason,
-                  usage !== undefined ? usageChunkToUsage(usage) : undefined,
+                  usage !== undefined ? usageChunkToUsage(usage) : provider?.usage,
                   assembler.receiptBlocks()
                 )
               );
@@ -3481,6 +3599,11 @@ function attachDurableDispatch(
                 const recovery = overflowRecovery(reason);
                 if (recovery) throw recovery;
               }
+              // The call receipt can reach the timeline before the run's
+              // failure. Keep the last retry visible until that settlement.
+              retryEndsWithRun = chunk.reason.kind === 'error' && !options.signal?.aborted;
+              if (chunk.reason.kind === 'error' && failure.code !== 'UNKNOWN')
+                throw new LlmError(reason, failure.code, failure);
               throw new Error(reason);
             }
             // R04.4: the receipt commits BEFORE the loop consumes the final
@@ -3494,11 +3617,19 @@ function attachDurableDispatch(
               record,
               receiptOf('succeeded', settled, undefined, settled.usage, assembler.receiptBlocks())
             );
+            publishRetry(null);
             receiptRecorded = true;
             // A tool-produced question/approval must not overtake the public
             // reply that issued it. Projection failure retains the receipt and
             // withholds finish; replay retries projection before any tool work.
-            if (!internalReview) await committedModel?.(ownership.runId, callId);
+            if (!internalReview) {
+              const projected = await committedModel?.(ownership.runId, callId);
+              if (projected === false && previewChunkIndex)
+                retractPreview(
+                  sessionModelMessageItemId(ownership.runId, callId),
+                  `native-call:${ownership.runId}:${callId}`
+                );
+            }
             yield chunk;
             continue;
           }
@@ -3525,7 +3656,7 @@ function attachDurableDispatch(
               deferLookupText && chunk.type === 'text-delta'
                 ? lookupPreview.text(chunk.text)
                 : chunk.text;
-            for (let offset = 0; offset < text.length; offset += 8192) {
+            for (const delta of splitSessionPreviewText(text)) {
               try {
                 preview.publish({
                   runId: ownership.runId,
@@ -3535,7 +3666,7 @@ function attachDurableDispatch(
                   streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
                   contentKind: chunk.type === 'text-delta' ? 'text' : 'reasoning_summary',
-                  delta: text.slice(offset, offset + 8192)
+                  delta
                 });
               } catch {
                 // Preview is droppable by contract — keep the dispatch alive.
@@ -3559,7 +3690,7 @@ function attachDurableDispatch(
             if (!draft.name && chunk.name) draft.name = chunk.name;
             draft.pendingSummary += draft.summary.push(chunk.argumentsDelta);
             if (draft.id && draft.name === 'agent.finish' && draft.pendingSummary) {
-              for (let offset = 0; offset < draft.pendingSummary.length; offset += 8192) {
+              for (const delta of splitSessionPreviewText(draft.pendingSummary)) {
                 try {
                   preview.publish({
                     runId: ownership.runId,
@@ -3569,7 +3700,7 @@ function attachDurableDispatch(
                     streamEpoch: previewEpoch,
                     chunkIndex: draft.summaryChunkIndex++,
                     contentKind: 'text',
-                    delta: draft.pendingSummary.slice(offset, offset + 8192)
+                    delta
                   });
                 } catch {
                   /* The committed finalization corrects droppable previews. */
@@ -3721,6 +3852,9 @@ function attachDurableDispatch(
         }
         throw error;
       } finally {
+        if (!retryEndsWithRun) publishRetry(null);
+        modelRetryPublishers.delete(options);
+        modelContextPublishers.delete(options);
         // A canceled consumer closes an async generator with return(), which
         // bypasses catch. Preserve that interrupted dispatch's receipt before
         // releasing the writer, including usage already observed in-stream.
@@ -3758,11 +3892,12 @@ function attachDurableDispatch(
  * (a non-streaming adapter) is the block's only source and lands as-is.
  */
 class StreamAssembler {
+  contextStatistics?: ModelContextStatistics;
   private readonly blocks = new Map<
     number,
     {
       kind: 'text' | 'reasoning' | 'tool-call' | 'image' | 'file';
-      publicSummary?: true;
+      publicSummary?: boolean;
       media?: Extract<ReceiptBlock, { type: 'image' | 'file' }>;
       text: string;
       toolCall: { id: string; name: string; arguments: string };
@@ -3791,7 +3926,12 @@ class StreamAssembler {
         return;
       }
       case 'reasoning-delta': {
-        this.open(chunk.index, 'reasoning').text += chunk.text;
+        const block = this.open(chunk.index, 'reasoning');
+        if (chunk.text) {
+          // An interrupted block is public only if every fragment was designated public.
+          block.publicSummary = block.publicSummary !== false && chunk.publicSummary === true;
+          block.text += chunk.text;
+        }
         return;
       }
       case 'tool-call-delta': {
@@ -3807,8 +3947,8 @@ class StreamAssembler {
         if (chunk.block.type === 'text' || chunk.block.type === 'reasoning') {
           const block = this.open(chunk.index, chunk.block.type);
           block.text = chunk.block.text;
-          if (chunk.block.type === 'reasoning' && chunk.block.publicSummary)
-            block.publicSummary = true;
+          if (chunk.block.type === 'reasoning')
+            block.publicSummary = chunk.block.publicSummary === true;
         } else if (chunk.block.type === 'tool-call') {
           const block = this.open(chunk.index, 'tool-call');
           block.toolCall = {
@@ -3837,8 +3977,13 @@ class StreamAssembler {
   }
 
   /** The assembled aggregates in first-seen block order (never interleaved). */
-  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media'> {
-    const assembled: StreamResult = { text: '', reasoning: '', toolCalls: [] };
+  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media' | 'contextStatistics'> {
+    const assembled: StreamResult = {
+      text: '',
+      reasoning: '',
+      toolCalls: [],
+      ...(this.contextStatistics ? { contextStatistics: this.contextStatistics } : {})
+    };
     for (const index of this.order) {
       const block = this.blocks.get(index)!;
       if (block.kind === 'text') assembled.text += block.text;

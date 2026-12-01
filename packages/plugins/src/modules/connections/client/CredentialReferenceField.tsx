@@ -302,7 +302,7 @@ function CredentialField(props: Props) {
         )}
         {(!canAuthorize || state.error || authorizationError) && (
           <Button
-            type="text"
+            variant="outlined"
             disabled={disabled || state.isFetching || command.isPending}
             onClick={() => {
               if (completedAuthorization && valid(completedAuthorization.generation))
@@ -318,7 +318,7 @@ function CredentialField(props: Props) {
         )}
         {canAuthorize && command.error && command.variables?.kind === 'issue' && (
           <Button
-            type="text"
+            variant="outlined"
             disabled={unavailable}
             onClick={() => {
               if (command.variables?.kind === 'issue' && valid(command.variables.generation))

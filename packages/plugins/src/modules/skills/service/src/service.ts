@@ -760,7 +760,7 @@ export class SkillService {
   }
 
   /**
-   * The verified entry instruction document (E01 round-6): the one read
+   * The verified entry instruction document: the one read
    * workers and the execution-binding authority share — tenant-owned,
    * resource-proven, digest- and size-verified, stream-limited. v2 requires
    * the artifact port; without it the v2 read fails closed inside the domain

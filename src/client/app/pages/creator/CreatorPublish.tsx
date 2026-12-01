@@ -1,7 +1,12 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { Button, Drawer } from '@keeco/components/basic';
+import { Button, Drawer, Space } from '@keeco/components/basic';
 import { useNavigate } from 'react-router-dom';
-import { type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { apiGet } from '@keeco/shared/api/client';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { linkeeCommunitySubmissionUrl, type LinkeeSubmissionStatus } from '@keeco/contracts';
 import {
   CommunityCapabilityContribution,
   canContribute,
@@ -17,13 +22,14 @@ import { capabilityHref } from '../capabilities/capabilityNavigation';
 export type PublishTarget =
   | { kind: 'skills'; skillId: string }
   | {
-      kind: 'plugins';
+      kind: 'plugins' | 'agents';
+      sourceId?: string;
       name: string;
       key: string;
       version: string | null;
       summary: string;
     };
-type PluginWork = Omit<Extract<PublishTarget, { kind: 'plugins' }>, 'kind'>;
+type PluginWork = Omit<Exclude<PublishTarget, { kind: 'skills' }>, 'kind'>;
 
 const communityPlugin = '@keeco/plugins/linkee-community';
 const communityKey = /^[a-z0-9][a-z0-9._-]{2,63}$/;
@@ -43,11 +49,15 @@ export function pluginListing(plugin: PluginWork) {
 function Blocked({
   notice,
   action,
+  submissionsUrl,
+  review,
   onClose
 }: {
   notice: string;
   /** The one step that can unblock publishing. */
   action: { label: string; run(): void };
+  submissionsUrl?: string | undefined;
+  review?: ReactNode;
   onClose(): void;
 }) {
   return (
@@ -57,11 +67,19 @@ function Blocked({
       title={copy('发布')}
       onClose={onClose}
       footer={
-        <Button type="primary" onClick={action.run}>
-          {action.label}
-        </Button>
+        <Space>
+          {submissionsUrl && (
+            <Button href={submissionsUrl} target="_blank" rel="noreferrer">
+              {copy('查看社区投稿')}
+            </Button>
+          )}
+          <Button type="primary" onClick={action.run}>
+            {action.label}
+          </Button>
+        </Space>
       }
     >
+      {review}
       <StatusNotice as="p" tone="warning" role="status">
         {notice}
       </StatusNotice>
@@ -95,6 +113,14 @@ function Opened({
   const go = useNavigate();
   const now = useCommunityTime();
   const status = community.data?.enabled ? community.data : null;
+  const review =
+    status?.submissionsUrl && status.account ? (
+      <WorkReview
+        target={target}
+        publisherId={status.account.id}
+        submissionsUrl={status.submissionsUrl}
+      />
+    ) : undefined;
   const toCommunity = () =>
     go(capabilityHref(new URLSearchParams(), { plugin: communityPlugin }, '/market/plugins'));
   if (community.isPending && !community.data) return null;
@@ -117,21 +143,134 @@ function Opened({
   if (!canContribute(status, target.kind, now))
     return (
       <Blocked
-        notice={copy('请先启用灵玑社区并关联账号。')}
+        notice={copy(
+          status.submissionsUrl
+            ? '当前社区账号暂不可提交此类作品。'
+            : '请先启用灵玑社区并关联账号。'
+        )}
         action={{ label: copy('前往灵玑社区'), run: toCommunity }}
+        submissionsUrl={status.submissionsUrl}
+        review={review}
         onClose={onClose}
       />
     );
   if (target.kind === 'skills')
-    return <SkillCommunityContribution skillId={target.skillId} open onClose={onClose} />;
+    return (
+      <SkillCommunityContribution
+        key={JSON.stringify([target.skillId, status.account?.id, status.settingsUrl])}
+        skillId={target.skillId}
+        attribution={status.attribution}
+        submissionsUrl={status.submissionsUrl}
+        reviewStatus={review}
+        open
+        onClose={onClose}
+      />
+    );
   return (
     <CommunityCapabilityContribution
-      kind="plugins"
+      key={JSON.stringify([target.key, status.settingsUrl])}
+      kind={target.kind}
       publisherId={status.account?.id ?? ''}
       attribution={status.attribution}
-      defaults={pluginListing(target)}
+      submissionsUrl={status.submissionsUrl}
+      defaults={{
+        ...pluginListing(target),
+        protocol: target.kind === 'agents' ? 'agent' : 'native'
+      }}
+      sourceId={target.sourceId ?? target.key}
+      review={review}
       open
       onClose={onClose}
     />
+  );
+}
+
+function WorkReview({
+  target,
+  publisherId,
+  submissionsUrl
+}: {
+  target: PublishTarget;
+  publisherId: string;
+  submissionsUrl: string;
+}) {
+  const { user } = useAuth();
+  const work = target.kind === 'skills' ? target.skillId : (target.sourceId ?? target.key);
+  const query = useQuery({
+    queryKey: [
+      'linkee-work-review',
+      authSubjectId(user),
+      user?.tenantId,
+      submissionsUrl,
+      publisherId,
+      target.kind,
+      work
+    ],
+    queryFn: ({ signal }) =>
+      apiGet<{ review: LinkeeSubmissionStatus | null }>(
+        target.kind === 'skills'
+          ? '/api/v1/skills/hub/contributions'
+          : '/api/v1/linkee-community/contributions',
+        {
+          signal,
+          query:
+            target.kind === 'skills'
+              ? { skillId: work }
+              : {
+                  kind: target.kind === 'agents' ? 'agent' : 'plugin',
+                  sourceId: work,
+                  key: pluginListing(target).key
+                }
+        }
+      ),
+    retry: false,
+    refetchInterval: 15_000
+  });
+  if (query.isError)
+    return (
+      <StatusNotice tone="warning">
+        {copy('暂时无法读取社区审核状态')}
+        <Button type="link" onClick={() => void query.refetch()}>
+          {copy('重试')}
+        </Button>
+        <Button type="link" href={submissionsUrl} target="_blank" rel="noreferrer">
+          {copy('查看社区投稿')}
+        </Button>
+      </StatusNotice>
+    );
+  const row = query.data?.review;
+  if (!row) return null;
+  const label =
+    row.reviewStatus === 'pending'
+      ? '提交成功，等待社区审核'
+      : row.reviewStatus === 'rejected'
+        ? '社区审核未通过'
+        : row.reviewStatus === 'approved'
+          ? row.isListed
+            ? '已发布到社区'
+            : '社区已下架'
+          : row.reviewStatus === 'draft'
+            ? '草稿'
+            : '社区投稿状态不可用';
+  return (
+    <StatusNotice tone={row.reviewStatus === 'rejected' ? 'warning' : 'info'} role="status">
+      <div>
+        {copy(label)} · {row.key} · v{row.version}
+      </div>
+      {row.reviewNote && <div>{row.reviewNote}</div>}
+      {row.publishedVersion && row.publishedVersion !== row.version && (
+        <div>
+          {copy('当前上架版本')} v{row.publishedVersion}
+        </div>
+      )}
+      <Button
+        href={linkeeCommunitySubmissionUrl(submissionsUrl, row.id)}
+        target="_blank"
+        rel="noreferrer"
+        type="link"
+      >
+        {copy('查看社区投稿')}
+      </Button>
+    </StatusNotice>
   );
 }

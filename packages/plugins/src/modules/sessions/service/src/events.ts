@@ -1,4 +1,5 @@
 import { conversationEvent } from './conversation-events.js';
+import { readSessionContextStatistics } from './context-statistics.js';
 /**
  * US06 durable event tail: opaque cursors, audience-filtered paging and the
  * transient preview channel (contract §9 / docs/runtime/UNIFIED-SESSION-CONTRACTS.md
@@ -10,11 +11,12 @@ import { conversationEvent } from './conversation-events.js';
  * strictly after everything the previous page already considered.
  */
 
-import type {
-  SessionCursor,
-  SessionEvent,
-  SessionEventsPage,
-  SessionPreviewFrame
+import {
+  SESSION_PREVIEW_FRAME_BYTES,
+  type SessionCursor,
+  type SessionEvent,
+  type SessionEventsPage,
+  type SessionPreviewFrame
 } from '@keeco/contracts';
 import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
 import { decodeBase64UrlBytes, encodeBase64UrlText, utf8Codec } from './codec.js';
@@ -123,6 +125,14 @@ export interface SessionEventPageInput {
  * silently widening or narrowing what the next page returns.
  */
 export class SessionEventReader {
+  contextStatistics(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    projection: SessionProjectionStore
+  ) {
+    return readSessionContextStatistics(projection, scope, sessionId, access);
+  }
   private readonly store: SessionStore;
 
   constructor(deps: { store: SessionStore }) {
@@ -196,15 +206,39 @@ export class SessionEventReader {
     sessionId: string,
     access: SessionEventAccess,
     projection: SessionProjectionStore,
-    options: { afterSeq?: number; beforeSeq?: number; limit?: number; attentionOnly?: boolean } = {}
-  ): Promise<{ items: SessionItemView[]; through: number; before?: number; hasMore: boolean }> {
+    options: {
+      afterSeq?: number;
+      beforeSeq?: number;
+      limit?: number;
+      attentionOnly?: boolean;
+      includeActivePlugins?: boolean;
+      includeActionable?: boolean;
+      extendToQuestion?: boolean;
+    } = {}
+  ): Promise<{
+    items: SessionItemView[];
+    through: number;
+    before?: number;
+    hasMore: boolean;
+    truncated: boolean;
+  }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 1000);
     const items: SessionItemView[] = [];
     if (options.beforeSeq !== undefined) {
       let before = options.beforeSeq;
       let hasMore = false;
-      while (items.length <= limit) {
-        const batchSize = Math.min(200, limit + 1 - items.length);
+      let truncated = false;
+      let foundBoundary = false;
+      // Look past the item budget for the question at the start of the oldest
+      // included round. The cap matches the request limit ceiling so a long but
+      // bounded round (a trace with many folded steps) still returns whole;
+      // only a round larger than the ceiling is truncated, and the caller learns
+      // that from `truncated` rather than silently receiving half a round.
+      const scanLimit = options.extendToQuestion ? Math.max(limit, 1000) : limit;
+      for (;;) {
+        const budget = items.length < limit ? limit : scanLimit;
+        const remaining = foundBoundary ? 1 : budget + 1 - items.length;
+        const batchSize = Math.min(200, remaining);
         const batch = await projection.listItems(scope, sessionId, {
           beforeSeq: before,
           limit: batchSize
@@ -212,11 +246,19 @@ export class SessionEventReader {
         if (!batch.length) break;
         for (const item of batch) {
           if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload))) {
-            if (items.length === limit) {
+            if (items.length === scanLimit || (items.length >= limit && foundBoundary)) {
               hasMore = true;
+              truncated = items.length === scanLimit && !foundBoundary;
               break;
             }
             items.push(item);
+            if (options.extendToQuestion && items.length >= limit && item.kind === 'user_message') {
+              const status = (item.payload as { status?: string } | null)?.status;
+              foundBoundary =
+                item.process?.visibility !== 'trajectory' &&
+                status !== 'queued' &&
+                status !== 'withdrawn';
+            }
           }
           before = Number(item.throughCursor);
         }
@@ -226,7 +268,7 @@ export class SessionEventReader {
       // Old unanswered questions/approvals must remain reachable even when
       // their timeline position falls outside the recent message window.
       let after = -1;
-      for (;;) {
+      while (options.includeActionable !== false) {
         const active = await projection.listItems(scope, sessionId, {
           afterSeq: after,
           actionableOnly: true,
@@ -242,11 +284,38 @@ export class SessionEventReader {
         }
         if (active.length < 200) break;
       }
+      if (options.includeActivePlugins) {
+        const known = new Set(items.map((item) => item.itemId));
+        const activeLimit = 64;
+        let remaining = activeLimit;
+        let activeBefore = options.beforeSeq;
+        // Only visible mounts missing from the timeline count toward the supplement limit.
+        while (remaining > 0) {
+          const active = await projection.listItems(scope, sessionId, {
+            beforeSeq: activeBefore,
+            activePluginsOnly: true,
+            limit: activeLimit
+          });
+          for (const item of active) {
+            if (
+              known.has(item.itemId) ||
+              !contentVisible(access, item.audience, contentSourceInputSeq(item.payload))
+            )
+              continue;
+            known.add(item.itemId);
+            items.push(item);
+            if (--remaining === 0) break;
+          }
+          if (active.length < activeLimit) break;
+          activeBefore = Number(active.at(-1)!.throughCursor);
+        }
+      }
       return {
         items: items.sort((a, b) => Number(a.throughCursor) - Number(b.throughCursor)),
         before,
         through,
-        hasMore
+        hasMore,
+        truncated
       };
     }
     let through = options.afterSeq ?? -1;
@@ -257,14 +326,14 @@ export class SessionEventReader {
         ...(options.attentionOnly ? { attentionOnly: true } : {}),
         limit: batchSize
       });
-      if (!batch.length) return { items, through, hasMore: false };
+      if (!batch.length) return { items, through, hasMore: false, truncated: false };
       for (const item of batch) {
         through = Number(item.throughCursor);
         if (contentVisible(access, item.audience, contentSourceInputSeq(item.payload)))
           items.push(item);
-        if (items.length === limit) return { items, through, hasMore: true };
+        if (items.length === limit) return { items, through, hasMore: true, truncated: false };
       }
-      if (batch.length < batchSize) return { items, through, hasMore: false };
+      if (batch.length < batchSize) return { items, through, hasMore: false, truncated: false };
     }
   }
 
@@ -419,22 +488,20 @@ const MAX_FRAMES_PER_SESSION = 512;
 
 /**
  * In-process, droppable preview frames (contract §9). Nothing here is durable
- * and nothing here is authoritative: a lost frame is invisible after the next
- * committed item revision, and the hub deliberately serves ONLY live
- * subscribers — reconnecting clients rebuild from durable events. Stream
- * epochs keep an old attempt from appending after a final item: publishers
- * stop publishing when their stream ends; consumers additionally discard
- * frames whose epoch they have already seen superseded.
+ * and nothing here is authoritative. A reconnecting client can recover the
+ * current model retry status; streamed text is only sent to live subscribers.
+ * Committed items and superseded stream epochs still take precedence.
  */
 export class SessionPreviewHub {
   private readonly frames = new Map<string, SessionPreviewFrame[]>();
   private readonly keys = new Map<string, Set<string>>();
+  private readonly retryFrames = new Map<string, Map<string, SessionPreviewFrame>>();
   private readonly subscribers = new Map<string, Set<(frame: SessionPreviewFrame) => void>>();
 
   /** Publish one frame; duplicate frame identities are dropped. */
   publish(frame: SessionPreviewFrame): void {
     // Publishers are internal too: schema validation at HTTP is insufficient.
-    if (utf8ByteLength(JSON.stringify(frame)) > 16 * 1024) return;
+    if (utf8ByteLength(JSON.stringify(frame)) > SESSION_PREVIEW_FRAME_BYTES) return;
     const sessionKey = frame.sessionId;
     if (!this.frames.has(sessionKey) && this.frames.size >= 128)
       this.clear(this.frames.keys().next().value!);
@@ -445,6 +512,15 @@ export class SessionPreviewHub {
       seen = new Set();
       this.frames.set(sessionKey, buffer);
       this.keys.set(sessionKey, seen);
+    }
+    if (frame.modelRetry !== undefined) {
+      let retries = this.retryFrames.get(sessionKey);
+      if (!retries) this.retryFrames.set(sessionKey, (retries = new Map()));
+      const previous = retries.get(frame.itemId);
+      if (previous && previous.chunkIndex >= frame.chunkIndex) return;
+      retries.delete(frame.itemId);
+      retries.set(frame.itemId, frame);
+      if (retries.size > 32) retries.delete(retries.keys().next().value!);
     }
     const key = frameKey(frame);
     if (seen.has(key)) return;
@@ -460,8 +536,8 @@ export class SessionPreviewHub {
 
   /**
    * Observe live frames for one session. Returns the exact disposer; a
-   * disposer after cleanup is a no-op. Late subscribers do NOT receive the
-   * retained buffer — retained frames exist for diagnostics only.
+   * disposer after cleanup is a no-op. Late subscribers receive only the
+   * current retry status, through the same listener as subsequent frames.
    */
   subscribe(sessionId: string, listener: (frame: SessionPreviewFrame) => void): () => void {
     let listeners = this.subscribers.get(sessionId);
@@ -470,18 +546,25 @@ export class SessionPreviewHub {
       this.subscribers.set(sessionId, listeners);
     }
     listeners.add(listener);
+    for (const frame of this.currentModelRetries(sessionId)) listener(frame);
     return () => {
-      listeners?.delete(listener);
-      if (listeners?.size === 0) {
+      if (listeners?.delete(listener) && listeners.size === 0) {
         this.subscribers.delete(sessionId);
-        this.clear(sessionId);
+        if (!this.retryFrames.has(sessionId)) this.clear(sessionId);
       }
     };
+  }
+
+  currentModelRetries(sessionId: string): SessionPreviewFrame[] {
+    return Array.from(this.retryFrames.get(sessionId)?.values() ?? []).filter(
+      (frame) => frame.modelRetry
+    );
   }
 
   /** Drop all retained frames for a session (tombstone / test teardown). */
   clear(sessionId: string): void {
     this.frames.delete(sessionId);
     this.keys.delete(sessionId);
+    this.retryFrames.delete(sessionId);
   }
 }

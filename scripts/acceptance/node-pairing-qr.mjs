@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { nodePairingQrValue, readNodePairingQr } from '@keeco/contracts';
 
@@ -89,12 +90,8 @@ const state = {
 };
 
 try {
-  const swift = join(fixture, 'decode.swift');
+  const swift = fileURLToPath(new URL('../lib/decode-qr.swift', import.meta.url));
   const decoder = join(fixture, 'decode');
-  await writeFile(
-    swift,
-    `import Foundation\nimport Vision\nlet request = VNDetectBarcodesRequest()\nrequest.symbologies = [.qr]\ntry VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.arguments[1])).perform([request])\nlet values = (request.results ?? []).compactMap { $0.payloadStringValue }\nFileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: values))\n`
-  );
   execFileSync('swiftc', [swift, '-o', decoder]);
   const entry = join(fixture, 'entry.tsx');
   await writeFile(

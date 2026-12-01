@@ -12,7 +12,7 @@ import type { AsrCredentialCipher, AsrStore } from './store.js';
 import { openAsrConfig, sealAsrConfig } from './sealing.js';
 
 /**
- * PostgreSQL ASR store (P15 batch 4), ported from the legacy Go
+ * PostgreSQL ASR store, ported from the legacy Go
  * `asr/repository/postgres`. Statements are constant and parameterized,
  * byte-identical to the legacy SQL; provider credential fields are sealed
  * with the platform secrets box before storage and opened on read. Missing

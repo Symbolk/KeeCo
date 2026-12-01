@@ -2,7 +2,6 @@ import { assetSearchText, localizedAsset } from '@keeco/contracts';
 import { i18n } from '../../../shared/i18n';
 import type { CapabilityItem } from './CapabilityDirectory';
 
-// Concise list summaries; full explanations live in capabilityDetails.
 const purposes: Record<string, string> = {
   'knowledge.bases.search': '查看可访问的知识库名称和基本信息。',
   'knowledge.search': '检索可访问的知识库内容及其来源。',

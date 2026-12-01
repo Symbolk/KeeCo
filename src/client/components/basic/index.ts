@@ -28,6 +28,8 @@ export { ComponentsProvider } from './ComponentsProvider';
 export { viewportPopupPlacements } from './viewportPopupPlacements';
 export { ConfirmActionButton, type ConfirmActionButtonProps } from './ConfirmActionButton';
 export { LoadFailure, LoadFailureScope } from './LoadFailure';
+export { Skeleton } from './Skeleton';
+export { LoadingLogo } from './LoadingLogo';
 export { ContentState } from './ContentState';
 export {
   Button,
@@ -83,6 +85,7 @@ export {
   App,
   Drawer,
   Modal,
+  OverlayLifecycleContext,
   type DrawerProps,
   type ModalProps,
   type ModalFuncProps,

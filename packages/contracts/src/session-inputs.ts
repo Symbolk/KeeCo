@@ -17,7 +17,7 @@ export type SessionDiscussionReference = z.infer<typeof sessionDiscussionReferen
  * Unified input admission — the single acceptance path (contract §4).
  *
  * One gesture, one server transaction: the first send creates the Session,
- * the Input and the Run intent together, or nothing at all (T1/S12). The
+ * the Input and the Run intent together, or nothing at all. The
  * submission token is the idempotency credential; the same token with the
  * same payload replays the original receipt, a different payload is a 409.
  */
@@ -59,7 +59,7 @@ export const sessionInputKindSchema = z.enum(['advance', 'steer', 'queue', 'cont
 export type SessionInputKind = z.infer<typeof sessionInputKindSchema>;
 
 /**
- * Target annotation on a steer input (WP09 §10.3 step 4, design §12.3): a
+ * Target annotation on a steer input: a
  * human element mark bound to the interaction observation it was made in —
  * source observation id + surface revision, plus the frame transform
  * revision when a capture backs the picker. The interaction face proves
@@ -106,7 +106,7 @@ export const sessionSubmissionRequestSchema = z
     targetRunId: sessionRunRefSchema.optional(),
     /** Explicit human recovery of one failed run; the host validates ownership and seals ancestry. */
     retryRunId: sessionRunRefSchema.optional(),
-    /** Control revision check for steer/control-bearing submissions (S06). */
+    /** Control revision check for steer/control-bearing submissions. */
     expectedControlRevision: z.number().int().nonnegative().optional(),
     discussionPolicyRevision: z.number().int().nonnegative().optional(),
     discussionReference: sessionDiscussionReferenceSchema.optional(),
@@ -305,7 +305,7 @@ export const sessionSubmissionAcceptedSchema = z.strictObject({
 });
 export type SessionSubmissionAccepted = z.infer<typeof sessionSubmissionAcceptedSchema>;
 
-/** GET /api/v1/session-submissions/:token — unknown-outcome recovery (S09). */
+/** GET /api/v1/session-submissions/:token — unknown-outcome recovery. */
 export const sessionSubmissionStatusSchema = z.strictObject({
   status: z.enum(['accepted', 'pending', 'not_accepted', 'not_found']),
   sessionId: productSessionIdSchema.optional(),
@@ -314,12 +314,12 @@ export const sessionSubmissionStatusSchema = z.strictObject({
 });
 export type SessionSubmissionStatus = z.infer<typeof sessionSubmissionStatusSchema>;
 
-// ---- Input state chain (T2) --------------------------------------------------------
+// ---- Input state chain --------------------------------------------------------
 
 /**
  * Input processing evidence, one dimension at a time — acceptance, runtime
  * hand-off and adoption are different facts and never collapse into one
- * status (S11):
+ * status:
  *
  * accepted → queued | attached → runtime_received → applied | processed
  *

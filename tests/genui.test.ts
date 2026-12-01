@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
-import { createGenuiPlugin, InMemoryGenuiStore, baiduSearchProtocol } from '@keeco/genui';
+import {
+  createGenuiPlugin,
+  InMemoryGenuiStore,
+  baiduSearchProtocol,
+  type SurfaceActionHandler
+} from '@keeco/genui';
 import { InMemorySessionStore } from '@keeco/session';
 import { registerGenuiRoutes } from '../apps/api/src/genui.js';
 
@@ -12,7 +17,7 @@ afterEach(async () => {
 });
 const scope = { tenantId: 'personal' };
 const actor = { type: 'human' as const, id: 'person' };
-async function setup() {
+async function setup(handlers?: ReadonlyMap<string, SurfaceActionHandler>) {
   const ctx = new Context();
   cleanup.push(() => ctx.fiber.dispose());
   await ctx.plugin(createGenuiPlugin());
@@ -28,7 +33,12 @@ async function setup() {
     now: new Date()
   });
   const data = new InMemoryGenuiStore();
-  ctx.genui.bindSession({ store, surfaces: data, provenance: async () => 1 });
+  ctx.genui.bindSession({
+    store,
+    surfaces: data,
+    provenance: async () => 1,
+    ...(handlers ? { handlers } : {})
+  });
   return { ctx, store, data, sessionId };
 }
 
@@ -81,6 +91,64 @@ describe('ctx.genui', () => {
       inputRef: 'historical-input'
     });
   });
+  it.each([
+    ['companion.prompt', null],
+    ['genui:user.prompt@1.0.0', 'existing-input']
+  ])('recovers %s receipts without submitting another response', async (rendererKey, inputRef) => {
+    const submit = vi.fn(async () => ({ inputRef: 'unexpected-input' }));
+    const handler = Object.assign(submit, {
+      replaySafe: true,
+      reconcile: vi.fn(async () => (inputRef ? { inputRef } : null))
+    });
+    const { ctx, data, sessionId } = await setup(new Map([['session.input', handler]]));
+    const surfaceId = newEntityId();
+    const now = new Date();
+    const { components } = ctx.genui.prepare(
+      ctx.genui.list().find((protocol) => protocol.protocol === 'user.prompt')!.example
+    );
+    const action = {
+      actionKey: 'session.input',
+      label: '回应',
+      actionToken: 'old-pending-prompt',
+      expiresAt: new Date(now.getTime() + 60_000).toISOString()
+    };
+    await data.insertSurface({
+      ...scope,
+      sessionId,
+      surfaceId,
+      schemaVersion: 1,
+      dataRevision: 0,
+      rendererKey,
+      components,
+      actions: [action],
+      now
+    });
+    expect(
+      await data.claimAction({
+        ...scope,
+        sessionId,
+        surfaceId,
+        actionToken: action.actionToken,
+        actionKey: action.actionKey,
+        draftParams: { actor, params: { text: '旧回答' } },
+        baseDataRevision: 0,
+        now: new Date(now.getTime() - 31_000)
+      })
+    ).toBe('claimed');
+
+    const outcome = inputRef ? 'accepted' : 'rejected';
+    expect(await ctx.genui.recoverPending()).toEqual([
+      { actionToken: action.actionToken, outcome }
+    ]);
+    expect(handler.reconcile).toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(await data.getExecution(scope, action.actionToken)).toMatchObject({
+      outcome,
+      ...(inputRef ? { inputRef } : {})
+    });
+    expect(await ctx.genui.recoverPending()).toEqual([]);
+  });
+
   it('owns the catalog, exact version compilation, publication and history', async () => {
     const { ctx, sessionId, data } = await setup();
     expect(ctx.genui.list().map((p) => p.protocol)).toEqual([

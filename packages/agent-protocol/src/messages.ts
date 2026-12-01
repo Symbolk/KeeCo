@@ -45,10 +45,12 @@ export interface ModelMessage {
   contentParts?: readonly ModelContentPart[];
   toolCallId?: string;
   toolName?: string;
+  /** Set on an unsuccessful tool receipt. Absent for older or successful messages. */
+  isError?: true;
   /**
    * Assistant entries since transcript version 2: the model-emitted tool calls
-   * verbatim. This is the persistent tool-call contract (R06) — protocol
-   * adapters (P04) replay from these records instead of re-deriving arguments,
+   * verbatim. This is the persistent tool-call contract — protocol
+   * adapters replay from these records instead of re-deriving arguments,
    * and the ledger's call inputs stay reconcilable against them.
    */
   toolCalls?: ModelToolCall[];

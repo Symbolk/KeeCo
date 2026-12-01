@@ -46,6 +46,37 @@
   pointer-events: none;
 }
 
+.tm-local-session-recovery,
+.tm-local-session-recovery > section {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tm-local-session-recovery--page {
+  justify-content: center;
+  max-width: 480px;
+  min-height: 100dvh;
+  margin-inline: auto;
+  padding: 24px;
+}
+
+.tm-local-session-recovery h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.tm-local-session-recovery .status-notice {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .tm-login-shell {
   position: relative;
   z-index: 2;

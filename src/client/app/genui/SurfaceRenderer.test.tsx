@@ -2,7 +2,7 @@
  * 统一 Session — SurfaceRenderer whitelist discipline (US10; contract §12.4)
  * plus G5 draft persistence.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
  * What is asserted: only whitelisted components render; `unknown` degrades
  * to a readable key/value table (never blank, never raw HTML); actions carry
  * the SERVER-admitted token and the viewed dataRevision; a 409 conflict

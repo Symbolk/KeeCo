@@ -25,33 +25,51 @@ export function officeTextPatch(before: string, after: string) {
 
 export function pptTextCommands(element: OfficeElement, text: string): OfficeCommand[] {
   if (element.text === text) return [];
-  const paragraphs = text.split('\n');
+  const lines = text.split('\n');
   const patch = officeTextPatch(element.text, text);
   // PowerPoint displays overflowing text, so a direct user edit never fails
   // on layout grounds; the kernel's overflow guard stays on for agent edits.
-  if (!patch.expectedText.includes('\n') && !patch.text.includes('\n'))
-    return element.paragraphs.flatMap((paragraph, index) =>
-      paragraph.text === paragraphs[index]
-        ? []
-        : [
-            {
-              type: 'replaceTextRange',
-              elementId: element.elementId,
-              paragraphId: paragraph.paragraphId,
-              ...officeTextPatch(paragraph.text, paragraphs[index]!),
-              stylePolicy: 'inheritRangeStart',
-              allowOverflow: true
-            }
-          ]
-    );
+  // Locate the patch in the original paragraph sequence. Soft breaks are
+  // scalars inside a paragraph; only the separators between paragraphs count
+  // toward the paragraph offset.
+  const aligned = element.paragraphs.map((paragraph) => paragraph.text).join('\n');
+  if (
+    aligned === element.text &&
+    !patch.expectedText.includes('\n') &&
+    !patch.text.includes('\n')
+  ) {
+    let offset = 0;
+    for (const paragraph of element.paragraphs) {
+      const end = offset + [...paragraph.text].length;
+      if (patch.range.startScalar >= offset && patch.range.endScalar <= end) {
+        return [
+          {
+            type: 'replaceTextRange',
+            elementId: element.elementId,
+            paragraphId: paragraph.paragraphId,
+            ...patch,
+            range: {
+              startScalar: patch.range.startScalar - offset,
+              endScalar: patch.range.endScalar - offset
+            },
+            stylePolicy: 'inheritRangeStart',
+            allowOverflow: true
+          }
+        ];
+      }
+      offset = end + 1;
+    }
+  }
   // Structural changes retain native run XML and exact source-text preconditions.
+  // An empty text body has no runs to preserve and nothing to match, so those
+  // preconditions would make the kernel reject an otherwise valid edit.
+  const structured = element.paragraphs.length > 0;
   return [
     {
       type: 'setTextBody',
       elementId: element.elementId,
-      stylePolicy: 'preserveRuns',
-      expectedText: element.text,
-      paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] })),
+      ...(structured ? { stylePolicy: 'preserveRuns' as const, expectedText: element.text } : {}),
+      paragraphs: lines.map((line) => ({ runs: [{ text: line }] })),
       allowOverflow: true
     }
   ];

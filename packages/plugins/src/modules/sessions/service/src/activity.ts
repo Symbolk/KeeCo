@@ -1,9 +1,11 @@
 import {
   projectFileActivity,
+  externalSessionActivityAction,
   sessionActivitySchema,
   SESSION_PLUGIN_LIFECYCLE_EVENT,
   type SessionActivity,
-  type SessionItemView
+  type SessionItemView,
+  type ReadRecordedToolActivity
 } from '@keeco/contracts';
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -38,9 +40,6 @@ function commandLine(value: unknown): string | undefined {
 /** Calls recorded before a tool declared its own activity. Never add an id here: a tool
  * states its `activity` where it is defined, and that is recorded on each of its calls. */
 const recordedActivities: Readonly<Record<string, SessionActivity['action']>> = {
-  'external.codex.commandExecution': 'command',
-  'external.codex.fileChange': 'fileWrite',
-  'external.codex.webSearch': 'search',
   'model.generate': 'generate',
   'memory.read': 'memoryRead',
   'memory.write': 'memoryWrite',
@@ -73,45 +72,61 @@ const recordedActivities: Readonly<Record<string, SessionActivity['action']>> = 
 /** Derive portable, locale-neutral activity facts from the authorized call snapshot.
  * Do not parse arbitrary shell programs with regex or infer success from output prose.
  * Both live snapshots and old history pass through this same server-side adapter. */
-export function deriveSessionActivity(value: unknown): SessionActivity {
+export function deriveSessionActivity(
+  value: unknown,
+  readActivity?: ReadRecordedToolActivity
+): SessionActivity {
   const p = object(value) ?? {};
   const receipt = object(decode(p.receipt ?? p.detail)) ?? {};
   const envelope = object(decode(receipt.parameters)) ?? {};
   const args = object(decode(envelope.operation ? envelope.arguments : envelope)) ?? {};
   const identity = text(envelope.operation ?? p.tool ?? p.title, 500) ?? 'unknown';
   const title = text(p.title, 200);
-  const display = sessionActivitySchema.shape.toolDisplay.safeParse(p.toolDisplay);
+  const output = decode(receipt.output);
+  // Only actual settled success may produce a result summary. Never interpret free text as status.
+  const succeeded = ['succeeded', 'completed', 'ok'].includes(String(p.status));
+  const fields = object(output);
   const skill = p.lastEventType === 'skill.applied' || receipt.adoption === 'prompt_context';
   const plugin =
     p.lastEventType === 'plugin.applied' ||
     p.lastEventType === SESSION_PLUGIN_LIFECYCLE_EVENT ||
     receipt.adoption === 'execution_binding';
-  const externalKind = p.externalActivity ? identity.split('.').at(-1) : undefined;
-  const externalActions: Record<string, SessionActivity['action']> = {
-    commandExecution: 'command',
-    fileChange: 'fileWrite',
-    fileRead: 'fileRead',
-    webSearch: 'search'
-  };
+  const externalKind =
+    p.externalActivity && typeof p.tool === 'string' ? p.tool.split('.').at(-1) : undefined;
   // The owner's declaration, recorded with the call, decides. Only a call made before tools
   // declared their activity falls back to what its id was known to do at the time.
   const declared = sessionActivitySchema.shape.action.safeParse(p['toolActivity']);
-  const recorded = projectFileActivity(identity);
-  const fileActivity = declared.success
-    ? declared.data === 'fileRead' || declared.data === 'fileFind'
-      ? declared.data
-      : undefined
-    : recorded;
+  const ownedActivity =
+    !skill && !plugin && !p.externalActivity
+      ? readActivity?.({
+          tool: p.tool,
+          operation: envelope.operation,
+          output,
+          succeeded,
+          declared: declared.data
+        })
+      : undefined;
+  const display = sessionActivitySchema.shape.toolDisplay.safeParse(
+    p.toolDisplay ?? ownedActivity?.toolDisplay
+  );
+  const outcome =
+    succeeded && !skill && !plugin && !p.externalActivity
+      ? sessionActivitySchema.shape.outcome.safeParse(p.toolOutcome ?? ownedActivity?.outcome).data
+      : undefined;
   const action = skill
     ? 'skillLoad'
     : plugin
       ? 'pluginLoad'
-      : declared.success
-        ? declared.data
-        : (recorded ??
-          recordedActivities[identity] ??
-          externalActions[externalKind ?? ''] ??
-          'tool');
+      : (ownedActivity?.action ??
+        declared.data ??
+        projectFileActivity(identity) ??
+        recordedActivities[identity] ??
+        externalSessionActivityAction(
+          externalKind ??
+            (identity.startsWith('external.codex.') ? identity.split('.').at(-1) : undefined)
+        ) ??
+        'tool');
+  const fileActivity = action === 'fileRead' || action === 'fileFind';
   const name = skill
     ? text(receipt.name ?? receipt.skillName, 200)
     : plugin
@@ -136,12 +151,10 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     action === 'command'
       ? text(commandLine(args.command) ?? commandLine(args.script), 110)
       : undefined;
-  const target = skill || plugin ? undefined : (named ?? command);
   const query = text(args.query ?? args.pattern, 200);
-  const output = decode(receipt.output);
-  // Only actual settled success may produce a result summary. Never interpret free text as status.
-  const succeeded = ['succeeded', 'completed', 'ok'].includes(String(p.status));
-  const fields = object(output);
+  const ownedTarget = text(ownedActivity?.target);
+  const target = skill || plugin ? undefined : (ownedTarget ?? named ?? command);
+  const targetId = ownedTarget ? ownedActivity?.targetId : undefined;
   const result =
     succeeded && action !== 'generate' && !fileActivity
       ? text(typeof output === 'string' ? output : fields?.text)
@@ -152,20 +165,26 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     identity,
     source: skill ? 'skill' : plugin ? 'plugin' : 'call',
     ...(name ? { name } : {}),
-    ...((action === 'tool' || fileActivity) && display.success && display.data
-      ? { toolDisplay: display.data }
-      : {}),
+    ...(!skill && !plugin && display.data ? { toolDisplay: display.data } : {}),
     ...(description ? { description } : {}),
     ...(skill && snapshot.success && snapshot.data ? { skillSnapshot: snapshot.data } : {}),
     ...(target ? { target } : {}),
+    ...(target && targetId ? { targetId } : {}),
     ...(query ? { query } : {}),
+    ...(outcome ? { outcome } : {}),
     ...(result ? { result } : {})
   };
 }
-export function withSessionActivity(item: SessionItemView): SessionItemView {
+export function withSessionActivity(
+  item: SessionItemView,
+  readActivity?: ReadRecordedToolActivity
+): SessionItemView {
   if (item.kind !== 'call') return item;
   return {
     ...item,
-    payload: { ...object(item.payload), activity: deriveSessionActivity(item.payload) }
+    payload: {
+      ...object(item.payload),
+      activity: deriveSessionActivity(item.payload, readActivity)
+    }
   };
 }

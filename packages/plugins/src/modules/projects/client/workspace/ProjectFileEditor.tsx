@@ -3,7 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectFileView, ProjectFileRead } from '@keeco/contracts';
 import type { OnMount } from '@keeco/components/advanced/CodeEditor';
-import { App } from '@keeco/components/basic';
+import { App, ContentState } from '@keeco/components/basic';
 import { Button, IconButton } from '@keeco/components/basic/Controls';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
 import { Save, Undo2, Redo2, RefreshCw, Eye, Code } from 'lucide-react';
@@ -19,6 +19,7 @@ import {
   filePreviewKind
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import type { ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 import '@keeco/plugins/documents/client/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
@@ -56,28 +57,35 @@ interface ProjectFileEditorProps {
 export function ProjectFileReader({
   projectId,
   path,
+  revision,
   onBack
-}: Pick<ProjectFileEditorProps, 'projectId' | 'path'> & { onBack?: () => void }) {
+}: Pick<ProjectFileEditorProps, 'projectId' | 'path'> & {
+  revision?: ProjectFileRevision;
+  onBack?: () => void;
+}) {
   const [content, setContent] = useState<ProjectFileRead>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const version = revision?.version;
+  const digest = revision?.digest;
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setContent(undefined);
     setError('');
-    void readProjectFileContent(projectId, path)
+    void readProjectFileContent(projectId, path, undefined, {
+      signal: controller.signal,
+      ...(version !== undefined && digest !== undefined ? { revision: { version, digest } } : {})
+    })
       .then((value) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setContent(value);
       })
       .catch((cause: unknown) => {
-        if (active)
+        if (!controller.signal.aborted)
           setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
       });
-    return () => {
-      active = false;
-    };
-  }, [projectId, path, attempt]);
+    return () => controller.abort();
+  }, [projectId, path, attempt, version, digest]);
   return (
     <section className="workspace-file-editor" aria-label={interfaceCopy('文件预览')}>
       <MaterialDetailHeader
@@ -91,6 +99,11 @@ export function ProjectFileReader({
         actions={
           <>
             <span className="file-reader-access">{interfaceCopy('只读')}</span>
+            {version !== undefined && (
+              <span className="file-reader-access">
+                {interfaceCopy('固定版本 {{v0}}', { v0: version })}
+              </span>
+            )}
             <IconButton
               label={interfaceCopy('刷新')}
               icon={<RefreshCw size={15} />}
@@ -100,13 +113,21 @@ export function ProjectFileReader({
         }
       />
       {error ? (
-        <StatusNotice as="p" tone="error" role="alert">
-          {error}
-        </StatusNotice>
+        <ContentState
+          layout="fill"
+          tone="error"
+          title={interfaceCopy('文件读取失败')}
+          description={error}
+          actions={
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
       ) : content === undefined ? (
-        <p role="status">{interfaceCopy('正在读取文件…')}</p>
+        <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
       ) : content.formatClass === 'binary' ? (
-        <ProjectBinaryPreview projectId={projectId} file={content.file} />
+        <ProjectBinaryPreview projectId={projectId} file={content.file} expectedDigest={digest} />
       ) : (
         <FileTextPreview name={path} kind={filePreviewKind(path)} text={content.text} />
       )}
@@ -114,10 +135,21 @@ export function ProjectFileReader({
   );
 }
 
-function ProjectBinaryPreview({ projectId, file }: { projectId: string; file: ProjectFileView }) {
+function ProjectBinaryPreview({
+  projectId,
+  file,
+  expectedDigest
+}: {
+  projectId: string;
+  file: ProjectFileView;
+  expectedDigest?: string | undefined;
+}) {
   const loadBlob = useCallback(
-    (signal: AbortSignal) => readProjectFileBlob(projectId, file.path, file.version, signal),
-    [projectId, file.path, file.version]
+    (signal: AbortSignal) =>
+      expectedDigest
+        ? readProjectFileBlob(projectId, file.path, file.version, signal, expectedDigest)
+        : readProjectFileBlob(projectId, file.path, file.version, signal),
+    [projectId, file.path, file.version, expectedDigest]
   );
   return (
     <FileVisualPreview
@@ -157,6 +189,7 @@ function EditableProjectFile({
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [reload, setReload] = useState(0);
   const [preview, setPreview] = useState(() =>
     ['markdown', 'html', 'table'].includes(filePreviewKind(path))
@@ -227,7 +260,7 @@ function EditableProjectFile({
     };
   }, [tabKey, registerGuard, canLeave, persist]);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     visit.current += 1;
     recoveryReady.current = false;
     setSyncError('');
@@ -241,9 +274,9 @@ function EditableProjectFile({
     setBinary(undefined);
     setError('');
     setNote('');
-    void readProjectFileContent(projectId, path)
+    void readProjectFileContent(projectId, path, undefined, { signal: controller.signal })
       .then((result) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (result.formatClass === 'binary') {
           setBinary(result.file);
           recoveryReady.current = true;
@@ -287,28 +320,29 @@ function EditableProjectFile({
         recoveryReady.current = true;
       })
       .catch((cause) => {
-        if (active)
+        if (!controller.signal.aborted)
           setError(cause instanceof Error ? cause.message : interfaceCopy('文件读取失败'));
       });
     return () => {
-      active = false;
+      controller.abort();
       visit.current += 1;
     };
-  }, [projectId, path, resource, store]);
+  }, [projectId, path, resource, store, attempt]);
 
   // Read-only reconciliation also catches agent writes and edits from other windows.
   // Recheck the baseline after I/O: a save or a new local edit may have won the race.
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     let checking = false;
     const check = async () => {
       const baseline = current.current.file;
-      if (!active || checking || !baseline || current.current.busy) return;
+      if (signal.aborted || checking || !baseline || current.current.busy) return;
       checking = true;
       setSyncing(true);
       try {
-        const latest = await readProjectFileContent(projectId, path, baseline);
-        if (!active || current.current.busy || current.current.file !== baseline) return;
+        const latest = await readProjectFileContent(projectId, path, baseline, { signal });
+        if (signal.aborted || current.current.busy || current.current.file !== baseline) return;
         setSyncError('');
         if (!latest) return;
         if (latest.file.version === baseline.version && latest.file.digest === baseline.digest)
@@ -341,10 +375,11 @@ function EditableProjectFile({
           setUpdateNotice(interfaceCopy('已载入文件的最新内容'));
         }
       } catch {
-        if (active) setSyncError(interfaceCopy('暂时无法检查文件更新，当前内容和草稿仍保留。'));
+        if (!signal.aborted)
+          setSyncError(interfaceCopy('暂时无法检查文件更新，当前内容和草稿仍保留。'));
       } finally {
         checking = false;
-        if (active) setSyncing(false);
+        if (!signal.aborted) setSyncing(false);
       }
     };
     const visibleCheck = () => {
@@ -367,7 +402,7 @@ function EditableProjectFile({
     window.addEventListener('keeco-project-files-changed', changed);
     window.addEventListener('keeco-project-folder-changed', folderChanged);
     return () => {
-      active = false;
+      controller.abort();
       window.clearInterval(timer);
       window.removeEventListener('focus', visibleCheck);
       document.removeEventListener('visibilitychange', visibleCheck);
@@ -462,6 +497,8 @@ function EditableProjectFile({
   saveRef.current = save;
   const kind = filePreviewKind(path);
   const canRender = ['html', 'markdown', 'table'].includes(kind);
+  const hasContent = Boolean(binary || file || note);
+  const readError = syncError || recoveryError || error;
   return (
     <div
       className="workspace-file-editor"
@@ -490,8 +527,11 @@ function EditableProjectFile({
               htmlType="button"
               aria-label={interfaceCopy('重新读取文件')}
               title={interfaceCopy('重新读取文件')}
-              disabled={busy}
-              onClick={() => void reloadFile()}
+              disabled={busy || (!hasContent && !readError)}
+              onClick={() => {
+                if (hasContent) void reloadFile();
+                else setAttempt((value) => value + 1);
+              }}
             >
               <RefreshCw size={16} />
             </Button>
@@ -538,12 +578,12 @@ function EditableProjectFile({
           </>
         )}
       </FileTabActions>
-      {(error || recoveryError) && (
+      {hasContent && (error || recoveryError) && (
         <StatusNotice as="p" tone="error" className="workspace-file-error" role="alert">
           {recoveryError || error}
         </StatusNotice>
       )}
-      {syncError && (
+      {hasContent && syncError && (
         <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
           {syncError}
         </StatusNotice>
@@ -555,13 +595,7 @@ function EditableProjectFile({
       )}
       {conflict && remote && (
         <section className="workspace-file-conflict" aria-label={interfaceCopy('对照最新文件内容')}>
-          <Suspense
-            fallback={
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('加载差异视图…')}
-              </StatusNotice>
-            }
-          >
+          <Suspense fallback={<ContentState busy title={interfaceCopy('加载差异视图…')} />}>
             <FileContentDiff
               path={path}
               original={remote.text}
@@ -645,9 +679,7 @@ function EditableProjectFile({
           <div className="workspace-file-editor-body" hidden={preview}>
             <Suspense
               fallback={
-                <StatusNotice as="span" tone="loading" role="status">
-                  {interfaceCopy('正在载入编辑器…')}
-                </StatusNotice>
+                <ContentState layout="fill" busy title={interfaceCopy('正在载入编辑器…')} />
               }
             >
               <OfficeCodeEditor
@@ -672,12 +704,20 @@ function EditableProjectFile({
           </div>
           {preview && <FileTextPreview name={path} kind={kind} text={text} />}
         </>
+      ) : readError ? (
+        <ContentState
+          layout="fill"
+          tone="error"
+          title={interfaceCopy('文件读取失败')}
+          description={readError}
+          actions={
+            <Button onClick={() => setAttempt((value) => value + 1)}>
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
       ) : (
-        !error && (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在读取文件…')}
-          </StatusNotice>
-        )
+        <ContentState layout="fill" busy title={interfaceCopy('正在读取文件…')} />
       )}
       <StatusNotice
         as="span"

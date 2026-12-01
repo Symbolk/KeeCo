@@ -96,7 +96,6 @@
   flex-shrink: 0;
   color: var(--keeco-color-primary-on-soft);
 }
-.profile-card-account > summary:hover,
 .profile-usage-link:hover {
   color: var(--keeco-color-primary-on-soft);
   border-color: var(--keeco-color-primary-border);

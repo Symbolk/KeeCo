@@ -10,6 +10,7 @@ import { PLUGIN_SCHEMA } from '@keeco/imports';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
+import { readHostBundle } from '@keeco/plugins/composition';
 it('refuses personal plugin imports into an enterprise or a different personal catalog before staging bytes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'keeco-personal-plugin-scope-'));
   const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
@@ -40,17 +41,29 @@ it('refuses personal plugin imports into an enterprise or a different personal c
         FastifyRequest['sessionPrincipal']
       >;
     });
+    const routingBundle = await readHostBundle('model-routing');
     registerStandardPluginRoutes(app, {
       service,
+      builtins: [{ key: 'model-routing', bundle: routingBundle, scope: async () => 'user' }],
+      platformEntries: () => [
+        {
+          id: 'keeco-model-routing',
+          name: '@keeco/plugins/model-routing',
+          registered: true,
+          active: false
+        }
+      ],
       resolveActor: () => ({ tenantId, subjectId: userId, subjectKind: 'user' })
     });
+    const capabilitiesRoute = '/api/v1/standard-plugins/capabilities?scope=own';
+    const catalogRoute = '/api/v1/standard-plugins/packages';
     const route = '/api/v1/standard-plugins/imports?scope=own';
     const connectorRoute = '/api/v1/standard-plugins/mcp-registrations?scope=own';
     const connector = {
       idempotencyKey: 'restore-mcp',
-      name: 'Recovered MCP',
-      transport: 'streamable-http',
-      url: 'https://mcp.example.test/api'
+      mcpServers: {
+        'Recovered MCP': { type: 'streamable-http', url: 'https://mcp.example.test/api' }
+      }
     };
     const payload = {
       format: 'agent-plugins',
@@ -66,9 +79,9 @@ it('refuses personal plugin imports into an enterprise or a different personal c
     };
     for (const id of [enterpriseTenant, newEntityId()]) {
       tenantId = id;
-      expect(
-        (await app.inject('/api/v1/standard-plugins/capabilities?scope=own')).json()
-      ).toMatchObject({ error: { code: 'personal_plugin_catalog_required' } });
+      expect((await app.inject(capabilitiesRoute)).json()).toMatchObject({
+        error: { code: 'personal_plugin_catalog_required' }
+      });
       expect((await app.inject({ method: 'POST', url: route, payload })).statusCode).toBe(403);
       expect(
         (await app.inject({ method: 'POST', url: connectorRoute, payload: connector })).statusCode
@@ -76,6 +89,17 @@ it('refuses personal plugin imports into an enterprise or a different personal c
       expect(await artifacts.list(id)).toHaveLength(0);
     }
     tenantId = personalTenant;
+    const modelRouting = {
+      key: 'model-routing',
+      packageKey: '@keeco/plugins/model-routing',
+      version: '0.1.0',
+      name: { 'zh-CN': 'KeeCo 模型路由', en: 'KeeCo Model Routing' },
+      localizedTags: { 'zh-CN': ['模型'], en: ['Models'] }
+    };
+    const catalog = (await app.inject(catalogRoute)).json();
+    expect(catalog.platformPlugins).toBeUndefined();
+    expect(catalog.builtins).toEqual([expect.objectContaining(modelRouting)]);
+    expect(catalog.builtins[0].platformState).toBeUndefined();
     const imported = await app.inject({ method: 'POST', url: route, payload });
     expect(imported.statusCode, imported.body).toBe(200);
     expect(imported.json()).toMatchObject({

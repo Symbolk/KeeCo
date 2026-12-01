@@ -1,8 +1,5 @@
-import { CompanionNotifications, createCompanionWebPush } from '@keeco/h2h';
-import { SecretsBox } from '@keeco/secrets';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
-import { MEETING_RESEARCH_TOOLS, meetingResearchBasisSchema } from '@keeco/contracts';
+import { meetingServiceFirstInputTools, meetingServiceToolScope } from '@keeco/plugins/meeting';
 import { readResourceIdentity } from '@keeco/identity';
 import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/meeting';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
@@ -148,7 +145,7 @@ export async function releaseWorkerCompositions(resources: {
 }
 
 /**
- * `keeco worker` (O06/P17): the independent execution worker — the same
+ * `keeco worker`: the independent execution worker — the same
  * domain service, store contract and admission semantics as the API's
  * in-process pump, running as its own process so execution capacity scales
  * independently of the Gateway.
@@ -343,7 +340,7 @@ export async function workerCommand(
         config.runtime.authority
       )
     : null;
-  // F01 (§28.2): the production session-persistence backend, attached BEFORE
+  // F01: the production session-persistence backend, attached BEFORE
   // any generation mounts (the lifecycle surface's remount below, and the
   // published default generation further down) — every generation this worker
   // mounts persists and resumes through the same database-backed plugin, so a
@@ -352,7 +349,7 @@ export async function workerCommand(
   // (F01.3) instead of silently losing session history.
   if (bootstrapPool)
     harness.useSessionPersistence(createPgSessionPersistencePlugin({ pool: bootstrapPool }));
-  // Redis connection backing the published worker's rate windows (B01);
+  // Redis connection backing the published worker's rate windows;
   // owned here, closed after the harness and before the pool.
   let rateRedis: Awaited<ReturnType<typeof connectRedis>> | null = null;
   // B02: the durable installation lifecycle surface — control gate over the
@@ -475,7 +472,6 @@ export async function workerCommand(
   let workerSessionLanes: {
     scheduler: SessionScheduler;
     goals: SessionGoalContinuation;
-    notifications: CompanionNotifications;
     delegationPump: SessionDelegationPump;
     surfaces: GenuiSurfacePort;
     repairDocuments: () => Promise<number>;
@@ -490,21 +486,6 @@ export async function workerCommand(
     // Session admission to a fully assembled peer instead of consuming input.
     if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
-      if (config.notificationPush && (!config.secrets || config.secrets.allowDevFallback))
-        throw new Error('Web Push requires a managed encryption key');
-      const companionPush =
-        config.notificationPush && config.secrets
-          ? await createCompanionWebPush({
-              pool: bootstrapPool,
-              config: config.notificationPush,
-              cipher: new SecretsBox({
-                ...(config.secrets.masterKey ? { masterKey: config.secrets.masterKey } : {}),
-                previousMasterKeys: config.secrets.previousMasterKeys,
-                allowDevFallback: false
-              }),
-              readable: (actor, sessionId) => lane.h2h.read(actor, sessionId)
-            })
-          : null;
       const store = new PgSessionStore(bootstrapPool);
       const meetingContext = createMeetingContextReader({
         sessions: store,
@@ -522,7 +503,7 @@ export async function workerCommand(
         ? new ArtifactService(attachmentMeta, attachmentBlobs)
         : null;
       // Owner-scoped attachment reads shared by the run-request path and
-      // steer supplements (WP09 §10.3 step 4) below.
+      // steer supplements below.
       const documentAttachments = sessionArtifacts
         ? new DocumentHostAttachments(sessionArtifacts, attachmentMeta)
         : null;
@@ -537,7 +518,6 @@ export async function workerCommand(
         ...(workerRunOrchestrator ? { bridge: workerRunOrchestrator } : {})
       });
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
-        h2h: lane.h2h,
         sessionNotices: async (principal, sessionId) => {
           if (principal.subject.kind !== 'user') return [];
           const identity = await readResourceIdentity(bootstrapPool!, {
@@ -583,7 +563,7 @@ export async function workerCommand(
         session: {
           store,
           admission,
-          documents: lane.documents,
+          verifyDocumentReferences: lane.verifyDocumentReferences,
           resources,
           attachments: documentAttachments,
           ...(lane.office
@@ -599,7 +579,9 @@ export async function workerCommand(
         runs: lane.service,
         runStore,
         workspaceId: config.runtime.workspaceId,
-        nativeTools: lane.nativeTools
+        nativeTools: lane.nativeTools,
+        documentReferenceTools: lane.documentReferenceTools,
+        serviceToolScope: meetingServiceToolScope
       });
       // G1: late-bound fan-out — delegations below consumes this service;
       // the hook fires at runtime, never at construction.
@@ -696,16 +678,7 @@ export async function workerCommand(
             )?.executionBinding ?? null
           );
         },
-        firstInputCapabilities: (input) =>
-          input.actorType === 'service' &&
-          input.actorId === 'meeting-research' &&
-          meetingResearchBasisSchema.safeParse(
-            (input.authorityCeiling as { meetingResearch?: unknown } | null)?.meetingResearch
-          ).success
-            ? lane.nativeTools.filter((id) =>
-                (MEETING_RESEARCH_TOOLS as readonly string[]).includes(id)
-              )
-            : null,
+        firstInputCapabilities: (input) => meetingServiceFirstInputTools(input, lane.nativeTools),
         mainlineFacts: async (scope, sessionId) => {
           const session = await store.getSession(scope, sessionId);
           if (!session?.mainRunId) return null;
@@ -905,22 +878,7 @@ export async function workerCommand(
         goals: new SessionGoalContinuation({
           store,
           goals: store,
-          sessions,
-          canWake: (goal) =>
-            !goal.authorization?.companionPolicy ||
-            !config.companionWorkerAuthority ||
-            config.companionWorkerAuthority === config.runtime.authority,
-          capturePolicy: (scope, actor, sessionId) =>
-            lane.h2h.execution.captureGoal(
-              { tenantId: scope.tenantId, userId: actor.id },
-              sessionId
-            )
-        }),
-        notifications: CompanionNotifications.postgres(bootstrapPool, {
-          ...(companionPush ? { push: companionPush } : {}),
-          notifications: new NotificationService(new PgNotificationStore(bootstrapPool)),
-          readable: (actor, sessionId) => lane.h2h.read(actor, sessionId),
-          onError: (error) => observeFailure('companion_notification.delivery_failed', '', error)
+          sessions
         }),
         delegationPump: new SessionDelegationPump({
           delegations,
@@ -933,26 +891,9 @@ export async function workerCommand(
     }
     // Notification failures cannot stop goal execution, and executor recovery failures
     // cannot prevent an already durable result from notifying its owner.
-    try {
-      await workerSessionLanes.notifications.pump();
-    } catch {
-      console.error(
-        JSON.stringify({
-          layer: 'L3',
-          component: 'notifications',
-          name: 'companion_notification.sweep_failed'
-        })
-      );
-    }
     await workerSessionLanes.repairDocuments();
     await workerSessionLanes.delivery?.recoverPending();
     await workerSessionLanes.scheduler.pump();
-    if (config.companionWorkerAuthority === config.runtime.authority)
-      await bootstrapPool.query(
-        `INSERT INTO companion_worker_presence(authority,seen_at) VALUES($1,now())
-        ON CONFLICT(authority) DO UPDATE SET seen_at=excluded.seen_at`,
-        [config.runtime.authority]
-      );
     const woken = await workerSessionLanes.goals.wakeDue();
     for (const outcome of woken) {
       if (outcome.outcome === 'error') {
@@ -982,12 +923,12 @@ export async function workerCommand(
   };
   /**
    * B08 automation routing: the run's OWN sealed composition is the routing
-   * authority (§27.3 R09.2/R09.3). A run sealed with a publication joins the
+   * authority. A run sealed with a publication joins the
    * bridge's single loop only on a generation running exactly that
    * publication — the current active publication is never written as the
    * run's sealed one — and when this worker cannot serve it, the run is
    * refused or left to a legitimate recovery wait, never silently handed to
-   * the legacy loop; only explicitly null-sealed runs (R09.4) may fall back.
+   * the legacy loop; only explicitly null-sealed runs may fall back.
    * Settlement writeback projects the terminal status from the durable
    * receipts when the loop quiesces.
    */
@@ -1053,7 +994,7 @@ export async function workerCommand(
     if (!agentOptions) {
       if (route === 'sealed' || bridgeSealed) {
         // Durable condition: no process can ever resolve this sealed
-        // binding. Refuse terminally and visibly (R09.2). A bridge-sealed
+        // binding. Refuse terminally and visibly. A bridge-sealed
         // run takes the same refusal — the legacy loop cannot serve it
         // (F02.1).
         const runStore = new PgRunStore(bootstrapPool);
@@ -1070,10 +1011,10 @@ export async function workerCommand(
     }
     // Sealed runs already returned 'unrouted' without a generation; a
     // legacy-identity run without one stays legacy — except a bridge-sealed
-    // one (F02.1), which waits for an owner.
+    // one, which waits for an owner.
     if (!generation) return bridgeSealed ? 'unrouted' : 'legacy';
     // R09.5: sealed Skills pins join the bridge with the SAME verified entry
-    // documents the legacy loop loads (E01 round-5) — byte-verified through
+    // documents the legacy loop loads — byte-verified through
     // this worker's binding authority, never "latest" — and an unavailable
     // authority or refused read fails the queued run terminally with the
     // legacy loop's exact semantics (fail closed, zero model requests).
@@ -1141,7 +1082,7 @@ export async function workerCommand(
             runId: run.id,
             runtimeSessionId: `automation-${run.id}`,
             // The run's OWN sealed publication when it has one — never the
-            // process's current active publication (R09.2).
+            // process's current active publication.
             publicationId: sealed ?? generation.publicationId,
             generationId: generation.id,
             createdAt: new Date().toISOString()
@@ -1176,7 +1117,7 @@ export async function workerCommand(
           // Terminal projection: settle the ledger run row from its durable
           // receipts (last recorded model receipt decides failed vs
           // succeeded); only a 'running' run settles and the settlement is
-          // itself an audited correlation row (B08). F02.6/F03: under the
+          // itself an audited correlation row. F02.6/F03: under the
           // holder's immutable claim-time fence; a blocked verdict throws so
           // the orchestrator retries with backoff instead of swallowing it.
           // P11/V94 exception: `run-not-running` means the row is already
@@ -1234,7 +1175,7 @@ export async function workerCommand(
       // recorded before delivery; a duplicate submission is a no-op.
       // F02.3: the first successful delivery arms settlement. A refused
       // delivery means this holder lost its writer lease — the persisted
-      // input reconciles at the next holder's claim (F02.4), visibly.
+      // input reconciles at the next holder's claim, visibly.
       const prompt = facts.input?.prompt ?? '';
       if (prompt !== '') {
         const delivered = await workerRunOrchestrator.deliver(run.id, 'initial', prompt);
@@ -1556,7 +1497,7 @@ export async function workerCommand(
     }
     // The harness closes AFTER the compositions (they may hold leases) and
     // BEFORE the pool (release receipts persist through it) — the same
-    // order the API runtime uses (B01).
+    // order the API runtime uses.
     let harnessFailure: unknown;
     try {
       await context.fiber.dispose();

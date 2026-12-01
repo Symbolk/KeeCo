@@ -166,7 +166,7 @@ describe('official Cordis integration', () => {
     const runtime = await createPlatformRuntime(10);
     cleanup.push(() => runtime.close());
     // Profile plugins plus the official Loader and the isolate helper it mounts.
-    expect(runtime.context.registry.size).toBe(5);
+    expect(runtime.context.registry.size).toBe(6);
     expect(runtime.released).toBe(false);
     expect(runtime.agentContext.released).toBe(false);
     await Promise.all([runtime.close(), runtime.close()]);
@@ -244,7 +244,7 @@ describe('official Cordis integration', () => {
     await expect(createPlatformRuntime(0)).rejects.toThrow();
     const recovery = await createPlatformRuntime(10);
     cleanup.push(() => recovery.close());
-    expect(recovery.context.registry.size).toBe(5);
+    expect(recovery.context.registry.size).toBe(6);
     expect(recovery.released).toBe(false);
   });
 });
@@ -346,22 +346,63 @@ describe('API and lifecycle', () => {
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json().error.code).toBe('NOT_FOUND');
   });
-  it('serves only the configured publisher and scopes CSP to its desktop catalog directory', async () => {
-    const publisher = {
-      origin: 'https://publisher.invalid:8443',
+  it.each([
+    {
+      site: 'app.example.com',
+      releaseHost: 'downloads.example.com:8443',
+      server: { downloadWebOrigin: 'https://app.example.com' },
+      otherSite: 'test.example.com',
       channel: 'stable',
-      mobilePlatforms: ['ios']
-    };
-    const { app } = await buildApp(
-      configSchema.parse({ logging: { level: 'silent' }, downloadPublisher: publisher })
-    );
-    cleanup.push(() => app.close());
-    const response = await app.inject('/api/public/v1/download-publisher');
-    expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ publisher });
-    expect(response.headers['content-security-policy']).toContain(
-      `connect-src 'self' ${publisher.origin}/downloads/desktop/;`
-    );
+      apk: 'v1.2.3/KeeCo-1.2.3-android-production.apk',
+      invitation: 'Prod1234'
+    },
+    {
+      site: 'test.example.com',
+      releaseHost: 'test.example.com',
+      server: {},
+      otherSite: 'app.example.com',
+      channel: 'beta',
+      apk: 'v1.2.3-beta.1/KeeCo-1.2.3-beta.1-android.apk',
+      invitation: 'Test1234'
+    }
+  ])(
+    'advertises installers and the catalog only for $site',
+    async ({ site, releaseHost, server, otherSite, channel, apk, invitation }) => {
+      const publisher = {
+        origin: `https://${releaseHost}`,
+        channel,
+        mobilePlatforms: ['android', 'ios'],
+        androidApkPath: `/downloads/mobile/android/${apk}`,
+        iosTestFlightUrl: `https://testflight.apple.com/join/${invitation}`
+      };
+      const { app } = await buildApp(
+        configSchema.parse({ logging: { level: 'silent' }, server, downloadPublisher: publisher })
+      );
+      cleanup.push(() => app.close());
+      for (const host of [site, site.toUpperCase() + ':443']) {
+        const response = await app.inject({
+          url: '/api/public/v1/download-publisher',
+          headers: { host }
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ publisher });
+        expect(response.headers['cache-control']).toBe('no-store');
+        expect(response.headers['content-security-policy']).toContain(
+          `connect-src 'self' ${publisher.origin}/downloads/desktop/;`
+        );
+      }
+      for (const host of [otherSite, site + ':8443']) {
+        const response = await app.inject({
+          url: '/api/public/v1/download-publisher',
+          headers: { host, 'x-forwarded-host': site }
+        });
+        expect(response.json()).toEqual({ publisher: null });
+        expect(response.headers['content-security-policy']).toContain("connect-src 'self';");
+      }
+    }
+  );
+  it('validates public download origins, APK paths and TestFlight invitations', () => {
+    const publisher = { origin: 'https://publisher.invalid', channel: 'stable' };
     for (const origin of [
       'http://publisher.invalid',
       'https://example.invalid@publisher.invalid',
@@ -373,6 +414,18 @@ describe('API and lifecycle', () => {
       expect(configSchema.safeParse({ downloadPublisher: { ...publisher, origin } }).success).toBe(
         false
       );
+      expect(configSchema.safeParse({ server: { downloadWebOrigin: origin } }).success).toBe(false);
+    }
+    for (const target of [
+      { androidApkPath: 'https://other.invalid/KeeCo.apk' },
+      { androidApkPath: '/downloads/mobile/android/../private/KeeCo.apk' },
+      { androidApkPath: '/downloads/mobile/android/index.html' },
+      { iosTestFlightUrl: 'https://testflight.apple.com.other.invalid/join/Test1234' },
+      { iosTestFlightUrl: 'https://testflight.apple.com/' }
+    ]) {
+      expect(
+        configSchema.safeParse({ downloadPublisher: { ...publisher, ...target } }).success
+      ).toBe(false);
     }
   });
   it('refuses to start when its configured database is unreachable', async () => {

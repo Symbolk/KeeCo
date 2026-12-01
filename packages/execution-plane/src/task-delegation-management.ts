@@ -45,7 +45,8 @@ export class TaskDelegationManagement {
       );
       for (const row of rows) {
         const scope = typeof row.scope === 'string' ? JSON.parse(row.scope) : row.scope;
-        if (scope.officeTask) continue;
+        if (scope.officeTask || !(scope.taskRead || scope.recipient || scope.officeThemePreview))
+          continue;
         result.push({
           id: String(row.id),
           capability: String(row.capability),

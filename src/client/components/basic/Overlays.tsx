@@ -1,5 +1,7 @@
 import { LoadFailureScope } from './LoadFailure';
-import { forwardRef, useMemo } from 'react';
+import { ContentLoadingBoundary, ContentLoadingIsolation } from './ContentLoadingBoundary';
+import { ButtonDefaultType } from './Controls';
+import { createContext, forwardRef, useContext, useMemo } from 'react';
 import {
   App as AntApp,
   type AppProps,
@@ -113,6 +115,11 @@ export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'sty
   mobileFullscreen?: boolean;
   headerHidden?: boolean;
 }
+
+// A dialog's focus and motion belong to one visible workspace entry. The
+// owning workspace can keep its page state while starting a new dialog cycle.
+export const OverlayLifecycleContext = createContext(0);
+
 function ResponsiveModal({
   overlaySize = 'compact',
   mobileFullscreen = overlaySize === 'form',
@@ -136,9 +143,11 @@ function ResponsiveModal({
   // The press drives the SAME onCancel its cancel affordances use — or is
   // consumed without closing while confirmLoading/nondismissible.
   useNativeOverlayBackClaim(open === true, modalBackClosePath(onCancel, confirmLoading, keyboard));
+  const lifecycle = useContext(OverlayLifecycleContext);
   return (
     <AntModal
       {...props}
+      key={lifecycle}
       open={open}
       keyboard={keyboard}
       confirmLoading={confirmLoading}
@@ -154,10 +163,20 @@ function ResponsiveModal({
             if (keyboard !== false && !confirmLoading) onCancel?.(event);
           }}
         >
-          {modalRender ? modalRender(node) : node}
+          <ButtonDefaultType.Provider value="default">
+            {modalRender ? modalRender(node) : node}
+          </ButtonDefaultType.Provider>
         </div>
       )}
-      children={props.children && <LoadFailureScope>{props.children}</LoadFailureScope>}
+      children={
+        props.children && (
+          <ContentLoadingIsolation>
+            <ContentLoadingBoundary layout="section">
+              <LoadFailureScope placement="overlay">{props.children}</LoadFailureScope>
+            </ContentLoadingBoundary>
+          </ContentLoadingIsolation>
+        )
+      }
       centered
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       width={overlayWidth(overlaySize)}
@@ -196,6 +215,11 @@ function modalOptions({
     ...props,
     centered: true,
     width: overlayWidth(overlaySize),
+    modalRender: (node) => (
+      <ButtonDefaultType.Provider value="default">
+        {props.modalRender ? props.modalRender(node) : node}
+      </ButtonDefaultType.Provider>
+    ),
     className: overlayClass(
       'modal',
       [className, overlaySize === 'screen' && 'keeco-overlay-screen'].filter(Boolean).join(' ')
@@ -445,6 +469,7 @@ export function Drawer({
   open,
   onClose,
   onKeyDown,
+  drawerRender,
   ...props
 }: DrawerProps) {
   const vertical = placement === 'top' || placement === 'bottom';
@@ -456,6 +481,11 @@ export function Drawer({
   return (
     <AntDrawer
       {...props}
+      drawerRender={(node) => (
+        <ButtonDefaultType.Provider value="default">
+          {drawerRender ? drawerRender(node) : node}
+        </ButtonDefaultType.Provider>
+      )}
       open={open}
       keyboard={keyboard}
       onClose={onClose}
@@ -470,7 +500,15 @@ export function Drawer({
         if (keyboard !== false) onClose?.(event);
       }}
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
-      children={props.children && <LoadFailureScope>{props.children}</LoadFailureScope>}
+      children={
+        props.children && (
+          <ContentLoadingIsolation>
+            <ContentLoadingBoundary layout="section">
+              <LoadFailureScope placement="overlay">{props.children}</LoadFailureScope>
+            </ContentLoadingBoundary>
+          </ContentLoadingIsolation>
+        )
+      }
       placement={placement}
       size={
         vertical ? (fitContent ? 'auto' : 'min(40rem, 90dvh)') : overlayWidth(overlaySize, 'drawer')

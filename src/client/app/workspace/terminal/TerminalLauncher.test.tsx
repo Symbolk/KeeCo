@@ -78,6 +78,16 @@ it.each(['unavailable', 'failed'])(
   }
 );
 
+it('drops a stale refusal once a re-check starts', async () => {
+  api.query.mockRejectedValueOnce(new ApiError(503, '重检前不可用'));
+  render(<TerminalLauncher target={{}} onOpen={() => true} />);
+  await screen.findByText('重检前不可用');
+  api.query.mockImplementation(() => new Promise(() => {}));
+  fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
+  await waitFor(() => expect(screen.queryByText('重检前不可用')).toBeNull());
+  expect(screen.getByText('正在检查本机终端…')).toBeTruthy();
+});
+
 it('reopens an existing terminal through a visible menu without creating another process', async () => {
   const info = { id: '019a1563-a123-7000-8000-000000000001', title: '构建终端', state: 'running' };
   api.query.mockImplementation(async (path: string) =>

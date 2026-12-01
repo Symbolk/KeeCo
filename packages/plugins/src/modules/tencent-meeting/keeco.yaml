@@ -5,16 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.png
   title: 腾讯会议
-  references:
-    - label: Tencent Meeting CLI · GitHub
-      url: https://github.com/TencentCloud/tencentmeeting-cli
-  description: 读取已授权的会议日程，支持网页授权或日历同步账号。
+  description: 在会话里查看腾讯会议的日程。可以用网页授权登录腾讯会议账号来读取会议安排，也可以使用日历同步账号，选定日历后读取其中的日程。每次最多读取 31 天。插件只有读取权限，不会创建、修改或取消会议。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: Tencent Meeting
-      description: Read authorized meetings using browser authorization or a calendar sync account.
+      description: View your Tencent Meeting schedule in a conversation. Sign in with browser authorization to read your meetings, or use a calendar sync account and choose a calendar to read its events. Each request covers up to 31 days. The plugin only reads; it never creates, changes or cancels meetings.
   tags:
     zh-CN:
       - 会议
@@ -22,6 +19,9 @@ metadata:
     en:
       - Meetings
       - Calendar sync
+  references:
+    - label: Tencent Meeting CLI · GitHub
+      url: https://github.com/TencentCloud/tencentmeeting-cli
 spec:
   patches:
     insert:
@@ -99,23 +99,32 @@ spec:
       order: 1
       metadata:
         i18n:
+          zh-CN:
+            title: 读取会议日程
+            description: 用网页授权的腾讯会议账号读取一段时间内的会议。
           en:
             title: Read meeting schedules
-            description: Read meeting schedules
+            description: Read the meetings over a time range with a browser-authorized Tencent Meeting account.
     tencent-meeting-calendar.list-calendars:
       order: 2
       metadata:
         i18n:
+          zh-CN:
+            title: 读取日历列表
+            description: 列出日历同步账号里可以读取的日历。
           en:
             title: List calendars
-            description: List calendars
+            description: List the calendars available in the calendar sync account.
     tencent-meeting-calendar.read-events:
       order: 3
       metadata:
         i18n:
+          zh-CN:
+            title: 读取日程
+            description: 从选定的日历读取一段时间内的日程。
           en:
             title: Read calendar events
-            description: Read calendar events
+            description: Read the events over a time range from the selected calendar.
   operationGroups:
     meetings:
       order: 1

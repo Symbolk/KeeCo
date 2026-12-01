@@ -92,7 +92,7 @@ describe('empty completion classification', () => {
       JSON.stringify({ choices: [{ delta: { tool_calls }, finish_reason }] });
     const baseUrl = await sse([
       chunk([
-        { index: 0, id: 'call-office', function: { name: 'session_office', arguments: '{"op":' } },
+        { index: 0, id: 'call-office', function: { name: 'office_use', arguments: '{"op":' } },
         { index: 1, id: 'call-read', function: { name: 'read', arguments: '{"id":' } }
       ]),
       chunk(
@@ -113,7 +113,7 @@ describe('empty completion classification', () => {
     );
     expect(generate).toHaveBeenCalledTimes(1);
     expect(turn.toolCalls).toEqual([
-      { id: 'call-office', name: 'session_office', arguments: '{"op":"inspect"}' },
+      { id: 'call-office', name: 'office_use', arguments: '{"op":"inspect"}' },
       { id: 'call-read', name: 'read', arguments: '{"id":"b"}' }
     ]);
     expect(turn).toMatchObject({ finishReason: 'tool_calls' });

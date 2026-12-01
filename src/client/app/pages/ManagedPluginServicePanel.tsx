@@ -48,7 +48,7 @@ export function ManagedPluginServicePanel({
       <PluginConnectionSection title={localText(panel.heading, language)}>
         {!installed ? (
           <ConnectAccountRow
-            centered
+            prompt
             hint={localText(panel.installHint, language)}
             label={copy('安装并启动服务')}
             disabled={busy}
@@ -70,7 +70,11 @@ export function ManagedPluginServicePanel({
                 {copy('重试启动')}
               </Button>
             ) : !server.isPending ? (
-              <Button disabled={server.isFetching} onClick={() => void server.refetch()}>
+              <Button
+                variant="outlined"
+                disabled={server.isFetching}
+                onClick={() => void server.refetch()}
+              >
                 {copy(server.isError || !view ? '重试' : '刷新状态')}
               </Button>
             ) : null}

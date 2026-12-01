@@ -10,10 +10,11 @@ import type {
   ModelPreferenceRecord,
   ModelRecord,
   ProtocolCheckRecord,
+  ProviderCapabilitySnapshot,
   ProviderRecord,
   RouteRecord
 } from './types.js';
-import { CatalogError } from './types.js';
+import { CatalogError, providerConnectionDigest } from './types.js';
 import type { ListPage, ModelCatalogStore, ModelPatch, ProviderPatch, RoutePatch } from './port.js';
 
 /**
@@ -253,6 +254,50 @@ export class SqliteModelCatalogStore implements ModelCatalogStore {
     )`
       }
     ]);
+    await this.database.migrate('provider-model-capabilities', 1, [
+      {
+        sql: `CREATE TABLE provider_model_capabilities (
+          tenant_id TEXT NOT NULL,
+          provider_id TEXT NOT NULL REFERENCES model_catalog_entries(id) ON DELETE CASCADE,
+          protocol TEXT NOT NULL,
+          connection_digest TEXT NOT NULL,
+          models TEXT NOT NULL CHECK(json_valid(models)),
+          PRIMARY KEY (tenant_id,provider_id,protocol)
+        )`
+      }
+    ]);
+  }
+
+  async saveProviderCapabilities(provider: ProviderRecord, snapshot: ProviderCapabilitySnapshot) {
+    await this.database.query(
+      `INSERT INTO provider_model_capabilities(tenant_id,provider_id,protocol,connection_digest,models)
+       SELECT tenant_id,id,?,?,? FROM model_catalog_entries
+       WHERE tenant_id=? AND id=? AND entity='provider' AND deleted=0
+         AND json_extract(record,'$.baseUrl')=? AND json_extract(record,'$.credentialRef')=?
+       ON CONFLICT(tenant_id,provider_id,protocol) DO UPDATE SET
+         connection_digest=excluded.connection_digest,models=excluded.models`,
+      [
+        snapshot.protocol,
+        providerConnectionDigest(provider),
+        encode(snapshot.models),
+        provider.tenantId,
+        provider.id,
+        provider.baseUrl,
+        provider.credentialRef
+      ]
+    );
+  }
+
+  async listProviderCapabilities(provider: ProviderRecord): Promise<ProviderCapabilitySnapshot[]> {
+    const result = await this.database.query(
+      `SELECT protocol,models FROM provider_model_capabilities
+       WHERE tenant_id=? AND provider_id=? AND connection_digest=?`,
+      [provider.tenantId, provider.id, providerConnectionDigest(provider)]
+    );
+    return result.rows.map((row) => ({
+      protocol: row.protocol as ProviderCapabilitySnapshot['protocol'],
+      models: JSON.parse(String(row.models)) as ProviderCapabilitySnapshot['models']
+    }));
   }
 
   async getProtocolRouteGraph(tenantId: string, modelId: string) {

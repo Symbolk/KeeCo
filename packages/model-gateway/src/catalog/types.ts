@@ -1,5 +1,6 @@
 import type { LanguageProtocol } from '@keeco/contracts/language-protocol';
-import type { AssetLocalization } from '@keeco/contracts';
+import type { AssetLocalization, ProviderModelCapability } from '@keeco/contracts';
+import { sha256Hex } from '@keeco/contracts/sha256';
 /**
  * Model catalog records — database-owned model assets. Field names mirror the
  * legacy modelhub contract (P22 maps old rows 1:1). `credentialRef` holds the
@@ -124,6 +125,20 @@ export interface DiscoveredModel {
   readonly vision?: boolean;
   /** Set only when the model list explicitly reports thinking. */
   readonly reasoning?: boolean;
+  readonly providerCapabilities?: readonly ProviderModelCapability[];
+}
+
+export interface ProviderCapabilitySnapshot {
+  readonly protocol: LanguageProtocol;
+  readonly models: Readonly<Record<string, readonly ProviderModelCapability[]>>;
+}
+
+export function providerDiscoveryProtocol(provider: ProviderRecord, protocol?: LanguageProtocol) {
+  return protocol ?? (provider.providerKey === 'anthropic' ? 'anthropic.messages' : 'openai.chat');
+}
+
+export function providerConnectionDigest(provider: ProviderRecord) {
+  return sha256Hex(JSON.stringify([provider.baseUrl, provider.credentialRef]));
 }
 
 /**
@@ -135,7 +150,11 @@ export interface DiscoveredModel {
  * pulling the Node implementation into a portable closure.
  */
 export interface ProviderProbePort {
-  discoverModels(provider: ProviderRecord, protocol?: LanguageProtocol): Promise<DiscoveredModel[]>;
+  discoverModels(
+    provider: ProviderRecord,
+    protocol?: LanguageProtocol,
+    onPage?: (size: number) => void
+  ): Promise<DiscoveredModel[]>;
   checkProtocol(
     actor: CatalogActor,
     provider: ProviderRecord,

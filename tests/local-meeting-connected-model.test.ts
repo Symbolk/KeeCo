@@ -207,9 +207,9 @@ it('routes meeting analysis through the selected enterprise connection and recov
     expect(conversations[0]).toMatchObject({ tenantId, resourceId: modelId });
     expect((conversations[0]!.tools as Array<{ id: string }>).map((tool) => tool.id)).toEqual(
       expect.arrayContaining([
-        'session.meeting.read',
-        'session.meeting.next',
-        'session.meeting.update'
+        'meeting.transcript.read',
+        'meeting.transcript.wait',
+        'meeting.notes.update'
       ])
     );
     const beforeRevocation = conversations.length;

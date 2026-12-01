@@ -10,6 +10,7 @@ import {
   type DocumentStore
 } from '@keeco/document/portable';
 import type { Pool } from 'pg';
+import { officeOperationActivities } from './session-activity.js';
 import {
   FORMATS,
   OfficeService,
@@ -73,13 +74,13 @@ export interface FirstPartyOfficeAuthorizerOptions {
    * an agent plugin binding seals the tenant's live plugin-platform
    * installation row (`plugin.<key>` tool facts carry that id), so admission
    * re-reads the grant on EVERY dispatch — disabled, revoked or withdrawn
-   * rows refuse at the next call (V86), never only at composition start.
+   * rows refuse at the next call, never only at composition start.
    */
   readonly liveGrant?: (request: InstallationAuthorizationRequest) => Promise<boolean>;
   /**
    * Liveness probe re-evaluated on EVERY dispatch: authorization refuses once
    * the Office host is closed or unmounted — revocation lands on the next
-   * dispatch, not only at process start (V86).
+   * dispatch, not only at process start.
    */
   readonly isLive?: () => boolean;
   /** Fail-visible diagnostics — every refusal says why. */
@@ -112,7 +113,7 @@ export function officePluginGrantVerifier(
 }
 
 /**
- * First-party Office authorization (B03/V86): the deployment identities are
+ * First-party Office authorization: the deployment identities are
  * pinned at composition (exact ids plus explicitly declared server-minted
  * families), the operation must be a real Office capability, and a closed
  * host refuses further dispatches. Session identity gates at the HTTP edge
@@ -335,6 +336,9 @@ function officeExecutor(
 ): PluginOperationExecutor {
   const operations: PluginOperation[] = OPERATIONS.map((name) => ({
     name,
+    ...(Object.hasOwn(officeOperationActivities, name)
+      ? { activity: officeOperationActivities[name]! }
+      : {}),
     // Office effects are first-party: every mutation commits through the
     // Document receipt authority (replay-safe by construction), reads touch
     // nothing. No Office operation leaves an unobservable external effect —

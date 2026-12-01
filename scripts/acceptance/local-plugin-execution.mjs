@@ -43,7 +43,6 @@ const provider = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer isolated-test-key');
     seen.push(body);
     const step = scenario?.steps[0];
-    if (step?.before) await step.before(body);
     const delta = step
       ? {
           role: 'assistant',
@@ -264,22 +263,13 @@ const lastTool = (body) => {
     return { text };
   }
 };
-const setting = async (host, id, enabled) => {
-  const catalog = await request(host, '/api/v1/account/capability-authorizations');
-  const tool = catalog.capabilities.find((c) => c.id === id);
-  assert.ok(tool, id);
-  return request(host, '/api/v1/account/capability-settings', {
-    capability: id,
-    enabled,
-    revision: tool.settingsRevision
-  });
-};
 const execute = async (
   host,
   steps,
   text = '请用项目工具完成任务。',
   projectId,
-  documentReferences
+  documentReferences,
+  rejectTool
 ) => {
   scenario = { steps: [...steps] };
   const draft = await request(host, '/api/v1/session-drafts', {}, { status: 201 });
@@ -290,6 +280,7 @@ const execute = async (
       submissionToken: draft.submissionToken,
       kind: 'advance',
       text,
+      executionOptions: { approvalMode: rejectTool ? 'always_ask' : 'full_access' },
       ...(documentReferences ? { documentReferences } : {}),
       ...(projectId ? { projectId } : {})
     },
@@ -300,6 +291,16 @@ const execute = async (
     'tool run binding',
     async () => (await request(host, `/api/v1/sessions/${sessionId}`)).session.mainRunId
   );
+  if (rejectTool) {
+    const approval = await until(rejectTool + ' approval', async () => {
+      const { approvals } = await request(host, `/api/v1/runs/${runId}/approvals`);
+      return approvals.find((item) => item.actionable && item.capabilityId === rejectTool);
+    });
+    await request(host, `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`, {
+      decision: 'rejected',
+      requestDigest: approval.requestDigest
+    });
+  }
   const run = await settled(host, runId);
   assert.equal(scenario.steps.length, 0);
   return { sessionId, runId, run };
@@ -309,27 +310,16 @@ try {
   await seedModel(host);
   await checkLocalProduct({ host, request, check });
   await checkLocalFiles({ host, request, check });
-  const initial = await request(host, '/api/v1/account/capability-authorizations');
+  const initial = await request(host, '/api/v1/account/permission-activity');
   assert.ok(initial.capabilities.some((c) => c.id === 'project.create' && c.registered));
-  assert.ok(initial.capabilities.every((c) => !c.enabled));
-  check('local_plugin_catalog_and_default_deny');
-  await request(host, '/api/v1/account/capability-settings/batch', {
-    enabled: true,
-    items: initial.capabilities.map((c) => ({
-      capability: c.id,
-      revision: c.settingsRevision,
-      definitionDigest: c.definitionDigest
-    }))
-  });
-  check('account_batch_authorization_uses_shared_center');
+  check('local_plugin_catalog_contains_project_tools');
   const officeRestart = await checkLocalOffice({
     host,
     execute,
     lastTool,
     seen,
     request,
-    check,
-    setting
+    check
   });
   const project = (
     await request(host, '/api/v1/projects', {
@@ -392,7 +382,7 @@ try {
           return { projectId: project.id };
         }
       },
-      { id: 'project.material.read', args: { materialId: 'placeholder' }, before: () => {} },
+      { id: 'project.material.read', args: { materialId: 'placeholder' } },
       {
         id: 'project.files.write',
         args: (body) => {
@@ -570,34 +560,36 @@ try {
       { id: 'tools.load', args: { names: ['project.files.write'] } },
       {
         id: 'project.files.write',
-        args: { path: 'denied.txt', content: '禁止', expectedVersion: 0 },
-        before: () => setting(host, 'project.files.write', false)
+        args: { path: 'denied.txt', content: '禁止', expectedVersion: 0 }
       }
     ],
-    '校验调用前撤销文件授权。',
-    project.id
+    '校验拒绝文件写入审批。',
+    project.id,
+    undefined,
+    'project.files.write'
   );
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
   await request(host, `/api/v1/projects/${project.id}/files/entry?path=denied.txt`, undefined, {
     status: 404
   });
-  check('revoked_file_authorization_blocks_real_write');
+  check('rejected_session_approval_blocks_real_write');
   await execute(
     host,
     [
       { id: 'tools.load', args: { names: ['browser.open'] } },
       {
         id: 'browser.open',
-        args: { url: siteOrigin },
-        before: () => setting(host, 'browser.open', false)
+        args: { url: siteOrigin }
       }
     ],
-    '校验调用前撤销浏览器授权。',
-    project.id
+    '校验拒绝打开浏览器的审批。',
+    project.id,
+    undefined,
+    'browser.open'
   );
   assert.match(JSON.stringify(lastTool(seen.at(-1))), /denied|允许|授权|permission/i);
   assert.equal(formSubmissions, 2);
-  check('revoked_browser_authorization_blocks_new_resource');
+  check('rejected_session_approval_blocks_new_browser_resource');
   const foreign = await makeHost('other');
   await request(foreign, `/api/v1/projects/${project.id}/files`, undefined, { status: 403 });
   assert.equal((await request(foreign, '/api/v1/files?type=document')).data.length, 0);
@@ -631,7 +623,7 @@ try {
   assert.equal(stoppedResource.statusReason, 'local_host_restarted');
   assert.equal(formSubmissions, 2);
   check('restart_fences_old_browser_without_replaying_web_effects');
-  check('restart_preserves_documents_materials_files_and_grants');
+  check('restart_preserves_documents_materials_and_files');
   const afterRestart = await execute(
     host,
     [
@@ -684,24 +676,8 @@ try {
     waitUntil: 'domcontentloaded'
   });
   await page.getByText('本地工具任务已完成。', { exact: false }).first().waitFor();
-  await page.goto(`${host.origin}/settings?section=authorizations`, {
-    waitUntil: 'domcontentloaded'
-  });
-  const writeCapability = (
-    await request(host, '/api/v1/account/capability-authorizations')
-  ).capabilities.find((c) => c.id === 'project.files.write');
-  await page.getByRole('textbox', { name: '搜索系统能力' }).fill(writeCapability.title);
-  await page.getByRole('switch', { name: `允许使用${writeCapability.title}`, exact: true }).click();
-  await until(
-    'UI file authorization persisted',
-    async () =>
-      (await request(host, '/api/v1/account/capability-authorizations')).capabilities.find(
-        (c) => c.id === 'project.files.write'
-      ).enabled
-  );
-  await page.goto(`${host.origin}/session/${afterRestart.sessionId}`, {
-    waitUntil: 'domcontentloaded'
-  });
+  await page.getByRole('button', { name: '选择执行权限' }).click();
+  await page.getByRole('menuitemradio', { name: /变更前确认/ }).click();
   scenario = {
     steps: [
       { id: 'tools.load', args: { names: ['project.files.write'] } },
@@ -726,6 +702,7 @@ try {
       .mainRunId;
     return id && id !== afterRestart.runId ? id : null;
   });
+  await page.getByRole('button', { name: '仅本次允许', exact: true }).click();
   await settled(host, uiRun);
   assert.equal(
     (await request(host, `/api/v1/projects/${project.id}/files/entry?path=ui-delivery.txt`)).text,
@@ -743,13 +720,15 @@ try {
     path: join(artifacts, 'completed-local-plugin-task.png'),
     fullPage: true
   });
-  await page.goto(`${host.origin}/settings?section=authorizations`, {
-    waitUntil: 'domcontentloaded'
-  });
-  await page.getByText('我的授权', { exact: false }).first().waitFor();
-  await page.screenshot({ path: join(artifacts, 'plugin-authorizations.png'), fullPage: true });
+  await page.goto(`${host.origin}/permission-control?session=${afterRestart.sessionId}`);
+  await page
+    .getByRole('tabpanel', { name: '记录', exact: true })
+    .getByText('已允许', { exact: false })
+    .first()
+    .waitFor();
+  await page.screenshot({ path: join(artifacts, 'plugin-permission-records.png'), fullPage: true });
   assert.deepEqual(report.pageErrors, []);
-  check('browser_renders_task_result_and_unified_authorization_center');
+  check('browser_renders_task_result_and_approval_records');
 } catch (error) {
   report.failure = String(error);
   process.exitCode = 1;

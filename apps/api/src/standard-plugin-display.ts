@@ -6,7 +6,10 @@ import {
   releasePluginReferences
 } from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
-import { archivedLinkeeMemCatalogSupply } from '@keeco/plugins/memory/host/offer';
+import {
+  archivedLinkeeMemCatalogSupply,
+  shippedLinkeeMemIcon
+} from '@keeco/plugins/memory/host/offer';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
 import { shippedSessionCommand } from './session-command-plugins.js';
@@ -19,7 +22,7 @@ export function standardPluginDisplay(revision: StandardRevision): {
   release: Record<string, unknown>;
   display: Record<string, unknown>;
 } {
-  const command = shippedSessionCommand(revision.packageKey, revision.digest);
+  const command = shippedSessionCommand(revision);
   const manifest = revision.originalManifest;
   const tags = pluginPackageTags(manifest);
   const bundle = revision.components.some((component) => component.kind === 'bundle-host');
@@ -68,13 +71,15 @@ export function standardPluginDisplay(revision: StandardRevision): {
     releaseDigest,
     revision.createdAt
   );
-  // Older shipped commands predate packaged artwork. Their host supplies the same local icon.
-  const resourceIcon = pluginReleaseIcons(revision).root ?? command?.icon;
+  // Shipped LinkeeMem revisions and older commands use the current product artwork.
+  const archivedMemory = archivedLinkeeMemCatalogSupply(revision);
+  const resourceIcon =
+    (archivedMemory ? shippedLinkeeMemIcon : pluginReleaseIcons(revision).root) ?? command?.icon;
   if (resourceIcon && !/^https?:/i.test(resourceIcon)) {
     display['product'] = { ...(display['product'] as object), icon: resourceIcon };
   }
-  const archivedMemory = !references && archivedLinkeeMemCatalogSupply(revision);
-  const archivedReferences = archivedMemory && releasePluginReferences(archivedMemory).root;
+  const archivedReferences =
+    !references && archivedMemory && releasePluginReferences(archivedMemory).root;
   if (archivedReferences) {
     display['product'] = { ...(display['product'] as object), references: archivedReferences };
   }

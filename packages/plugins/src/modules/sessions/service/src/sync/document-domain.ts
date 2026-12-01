@@ -62,7 +62,7 @@ export interface DocumentSyncDomainOptions extends SyncHorizonOptions {
   sourceTable?: 'document_revisions' | 'document_sync_heads';
   projectionGeneration?: string;
   /**
-   * Explicit document id/time selection (S09). Documents have no directory
+   * Explicit document id/time selection. Documents have no directory
    * or workspace column, so a workspace/project bound is refused at
    * construction instead of being ignored.
    */

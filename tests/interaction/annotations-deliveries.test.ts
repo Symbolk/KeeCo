@@ -15,7 +15,7 @@ import { makeSpec, testScope } from './helpers/fixtures.js';
  * marks proven fresh against the live surface revision, §12.3) and file
  * deliveries (browser.files receipts indexed per ledger call id). Freshness
  * uses the design's own predicate (页面变化时提示重新选择); every face is
- * owner-scoped (A11) — cross-account and unknown are the same refusal.
+ * owner-scoped — cross-account and unknown are the same refusal.
  */
 
 const ACCOUNT_A = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
@@ -137,7 +137,7 @@ describe('WP09 step 4 — target annotations (§12.3)', () => {
       [withFrame.observationId, withoutFrame.observationId].sort()
     );
 
-    // A foreign binding never sees the marks (A11) — and cannot add any: its
+    // A foreign binding never sees the marks — and cannot add any: its
     // own annotate is scoped to resources it owns.
     const foreign = makePort(newEntityId(), { currentSurfaceRevision: () => 7 });
     await expect(foreign.annotateTargets(resource.id, [mark()])).rejects.toMatchObject({

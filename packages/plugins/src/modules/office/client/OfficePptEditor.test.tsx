@@ -125,6 +125,7 @@ it.each(['标题', '\nA😀\n\nB\n'])(
         style={{}}
         ariaLabel="编辑 标题"
         onInput={onInput}
+        onSoftBreak={vi.fn()}
         onSelect={onSelect}
         onBlur={vi.fn()}
         onCompositionStart={vi.fn()}
@@ -137,7 +138,7 @@ it.each(['标题', '\nA😀\n\nB\n'])(
     expect(input.style.caretColor).toBe('transparent');
     expect(editorText(input)).toBe(text);
     fireEvent.input(input);
-    expect(onInput).toHaveBeenLastCalledWith(text);
+    expect(onInput).toHaveBeenLastCalledWith(text, []);
     selectEditorText(input, 0, [...text].length);
     expect(onSelect).toHaveBeenLastCalledWith({
       start: 0,
@@ -147,6 +148,33 @@ it.each(['标题', '\nA😀\n\nB\n'])(
     });
   }
 );
+it('turns Shift+Enter into a soft-break callback at the current scalar caret', () => {
+  const element = elements[0]!;
+  const onInput = vi.fn();
+  const onSoftBreak = vi.fn();
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg="<svg/>"
+      svgScale={1}
+      style={{}}
+      ariaLabel="编辑 标题"
+      onInput={onInput}
+      onSoftBreak={onSoftBreak}
+      onSelect={vi.fn()}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const input = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
+  selectOfficeTextRange(input, 1, 1);
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+  expect(onSoftBreak).toHaveBeenCalledWith(1, '标\n题', [1]);
+  expect(onInput).toHaveBeenLastCalledWith('标\n题', [1]);
+  expect(editorText(input)).toBe('标\n题');
+});
 it('keeps the same visible SVG text nodes when entering and leaving editing', () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="1">标</tspan></text><text data-paragraph-index="0"><tspan data-text-start="1" data-text-end="2">题</tspan></text></g></svg>';
@@ -157,6 +185,28 @@ it('keeps the same visible SVG text nodes when entering and leaving editing', ()
   for (const line of lines) expect(line.getAttribute('visibility')).toBeNull();
   fireEvent.keyDown(textEditor(), { key: 'Escape' });
   expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+});
+it('routes Shift+Enter to the native soft-break command', () => {
+  vi.mocked(session.apply).mockClear();
+  render(workspace());
+  fireEvent.doubleClick(object());
+  const input = textEditor();
+  selectOfficeTextRange(input, 1, 1);
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+  expect(session.apply).toHaveBeenCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setSoftBreak',
+        elementId: 'shape-0',
+        paragraphId: 'paragraph-0',
+        offset: 1,
+        expectedText: '标题',
+        action: 'insert'
+      })
+    ],
+    '标\n题'
+  );
 });
 it('paints draft text immediately and keeps it through blur until acknowledged', () => {
   const svg =
@@ -1324,6 +1374,34 @@ it('inserts a native chart through the composer from the chart menu', async () =
   ]);
 });
 
+it('requires an explicit value for each PowerPoint chart data point', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '图表' }));
+  const composer = within(await screen.findByRole('region', { name: '插入图表' }));
+  const values = composer.getByLabelText('系列 1 数值');
+  const submit = composer.getByRole('button', { name: '插入图表' });
+
+  for (const incomplete of ['10， ，30，40', '10，20，30，']) {
+    fireEvent.change(values, { target: { value: incomplete } });
+    fireEvent.click(submit);
+    expect(session.apply).not.toHaveBeenCalled();
+    expect(composer.getByText('每个系列都要有名称，并填写 4 个数字。')).toBeTruthy();
+  }
+
+  fireEvent.change(values, { target: { value: '10，0，30，40' } });
+  fireEvent.click(submit);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertChart',
+      series: [
+        expect.objectContaining({ values: [10, 0, 30, 40] }),
+        expect.objectContaining({ values: [20, 28, 34, 43] })
+      ]
+    })
+  ]);
+});
+
 it('shows new comments in the object toolbar only after selection and hides them while editing text', async () => {
   render(workspace());
   expect(screen.queryByRole('button', { name: '给 标题 添加批注' })).toBeNull();
@@ -1920,6 +1998,98 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
     workspace(true, 'slide-1', { ...extra, focusRequest: { id: 'again', selection: target } })
   );
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
+});
+
+it('sets the deck zoom from the View ribbon and falls back to 100% for 适应窗口', async () => {
+  const onZoom = vi.fn();
+  render(workspace(true, 'slide-1', { zoomPercent: 75, onZoom }));
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const select = (await screen.findByRole('combobox', {
+    name: '幻灯片缩放'
+  })) as HTMLSelectElement;
+  expect(select.value).toBe('75');
+
+  fireEvent.change(select, { target: { value: '125' } });
+  expect(onZoom).toHaveBeenLastCalledWith(125);
+
+  fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));
+  expect(onZoom).toHaveBeenLastCalledWith(100);
+});
+
+it('snaps a dragged object onto the slide centre line when 智能吸附 is on', async () => {
+  canvas();
+  // Default inspect page is 9144000 EMU wide (10in), centred at 4572000.
+  render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '智能吸附' }));
+
+  const item = elements[1]!;
+  const node = screen.getByRole('button', { name: '选择 说明' });
+  capture(node);
+  const pageWidthEmu = 9144000;
+  const stageWidth = 960;
+  // Aim the box centre 0.05in short of the slide centre: inside the snap band.
+  const desiredCentre = pageWidthEmu / 2 - 47625;
+  const dxEmu = desiredCentre - (item.xEmu! + item.cxEmu! / 2);
+  const startX = 200;
+  const targetX = startX + (dxEmu * stageWidth) / pageWidthEmu;
+  pointer(node, 'pointerdown', startX, 200);
+  pointer(node, 'pointermove', targetX, 200);
+  pointer(node, 'pointerup', targetX, 200);
+
+  const moved = vi
+    .mocked(session.apply)
+    .mock.calls.at(-1)![1]
+    .find((command) => command.elementId === item.elementId) as unknown as { xEmu: number };
+  expect(moved.xEmu + item.cxEmu! / 2).toBe(pageWidthEmu / 2);
+});
+
+it('shows a slide ruler from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  expect(container.querySelector('.office-ppt-ruler')).toBeNull();
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).not.toBeNull());
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).toBeNull());
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('overlays a drawing grid from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-grid')).toBe(false);
+
+  const toggle = await screen.findByRole('checkbox', { name: '网格线' });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '网格线' }));
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(false));
+  // The grid is a pure overlay: no command is ever sent to the engine.
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('overlays centre guides from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-guides')).toBe(false);
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(false));
+  expect(session.apply).not.toHaveBeenCalled();
 });
 
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {

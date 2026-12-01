@@ -35,6 +35,13 @@ export const scheduleSchema = z
   });
 export type Schedule = z.infer<typeof scheduleSchema>;
 
+/** A pending one-shot keeps its absolute instant even if the editor opens after it is due. */
+export function canScheduleOnce(runAt: string | undefined, now: number, pending?: string | null) {
+  if (!runAt) return false;
+  const instant = Date.parse(runAt);
+  return instant > now || (!!pending && instant === Date.parse(pending));
+}
+
 type CalendarSchedule =
   | { kind: 'daily'; time: string }
   | { kind: 'weekly'; time: string; weekdays: number[] }

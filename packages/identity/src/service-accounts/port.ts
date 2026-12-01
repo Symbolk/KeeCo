@@ -39,7 +39,7 @@ export interface ServiceAccountStore {
 }
 
 /**
- * SDK-independent read port for machine-credential consumers (plan §4):
+ * SDK-independent read port for machine-credential consumers:
  * the gateway resolves an authenticated key's bound account facts through
  * this shape without importing the identity package. `read` is an internal
  * authority lookup, not a user-facing route: callers arrive with an already

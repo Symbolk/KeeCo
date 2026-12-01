@@ -360,7 +360,8 @@ export async function openPeerTlsListener(input: {
           const remote = socket.remoteAddress ?? '';
           const paired = (await input.isPaired?.(peer)) ?? false;
           const sessionRequest = req.url === '/v1/sessions/request';
-          const directoryRequest = req.url === '/v1/sessions/directory';
+          const directoryRequest =
+            req.url === '/v1/sessions/directory' || req.url === '/v1/sessions/owner/directory';
           const attachmentRequest = req.url === '/v1/sessions/attachments';
           // Unpaired certificate rotation must not evade the per-source limit
           // or consume the map/call slots reserved for paired devices.

@@ -19,8 +19,7 @@ import {
   UISurfaceRegistry,
   UISurfaceProvider,
   RegistryContext,
-  UIAvailabilityContext,
-  type SurfaceProps
+  UIAvailabilityContext
 } from '@keeco/shared/pluginUI/index';
 import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import type { SlotName, SlotOwner } from '@keeco/client-ui';
@@ -29,6 +28,7 @@ import { linkeeMemConnection, memoryManagement } from '@keeco/plugins/memory/pub
 import { createLinkeeMemLibraryUIPlugin, createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
+import { createKeeCoCreationUIPlugin } from '@keeco/plugins/authoring/client/creation';
 import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
@@ -65,6 +65,7 @@ export function createApplicationUI(
   const root = new Context(),
     registry = new UISurfaceRegistry(root);
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
+    ['keeco.creation', { versions: ['0.1.0'], create: createKeeCoCreationUIPlugin }],
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [
       memoryManagement.key,
@@ -507,7 +508,7 @@ export function ApplicationUIProvider({
     </UISurfaceProvider>
   );
 }
-export function ApplicationSurface(props: SurfaceProps & { slot: string; id?: string }) {
+export function ApplicationSurface(props: React.ComponentProps<typeof PluginSurface>) {
   return (
     <ApplicationUIProvider>
       <PluginSurface {...props} />

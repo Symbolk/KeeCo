@@ -63,9 +63,39 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
       setInvitation(null);
       void issue();
     }
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
   }, [open]);
+  const invitationExpiresAt = invitation?.expiresAt;
+  useEffect(() => {
+    if (!open || !invitationExpiresAt) return;
+    const deadline = Date.parse(invitationExpiresAt);
+    const initialNow = Date.now();
+    setNow(initialNow);
+    if (!Number.isFinite(deadline) || initialNow >= deadline) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const syncAndArm = () => {
+      const current = Date.now();
+      setNow(current);
+      if (timer !== undefined) {
+        clearInterval(timer);
+        timer = undefined;
+      }
+      if (current >= deadline || document.visibilityState === 'hidden') return;
+      timer = setInterval(() => {
+        const tick = Date.now();
+        setNow(tick);
+        if (tick >= deadline && timer !== undefined) {
+          clearInterval(timer);
+          timer = undefined;
+        }
+      }, 1000);
+    };
+    syncAndArm();
+    document.addEventListener('visibilitychange', syncAndArm);
+    return () => {
+      document.removeEventListener('visibilitychange', syncAndArm);
+      if (timer !== undefined) clearInterval(timer);
+    };
+  }, [open, invitationExpiresAt]);
   const expired = invitation && Date.parse(invitation.expiresAt) <= now;
   const link =
     invitation && window.location.protocol === 'https:'
@@ -92,12 +122,12 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
             ) : (
               <p>{interfaceCopy('请使用 HTTPS 地址打开企业邀请。')}</p>
             )}
-            <p>{interfaceCopy('使用自己的账号加入，等待企业审核。')}</p>
+            <p>{interfaceCopy('对方申请加入后，由企业审核。')}</p>
             <p>
               {interfaceCopy('有效至')} {new Date(invitation.expiresAt).toLocaleString()}
             </p>
             <Button
-              type="text"
+              variant="outlined"
               disabled={!link}
               onClick={async () => {
                 const ok = await copyTextToClipboard(link);
@@ -110,10 +140,12 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
           </>
         ) : (
           <>
-            <StatusNotice as="p" tone={expired ? 'warning' : 'info'} role="status">
-              {interfaceCopy(expired ? '邀请已过期' : '')}
-            </StatusNotice>
-            <Button type="text" onClick={() => void issue()}>
+            {expired && (
+              <StatusNotice as="p" tone="warning" role="status">
+                {interfaceCopy('邀请已过期')}
+              </StatusNotice>
+            )}
+            <Button type="primary" onClick={() => void issue()}>
               {interfaceCopy('重新生成')}
             </Button>
           </>

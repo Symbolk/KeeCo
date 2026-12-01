@@ -1164,7 +1164,7 @@ export function registerSyncTransportRoutes(
             survivor: body.claimControl.survivor
           });
           if (outcome.kind === 'unresolvable') {
-            // G4-2 (E2 mapping ruling): the remote proof could not be
+            // G4-2: the remote proof could not be
             // resolved BEFORE authorization completed — semantically distinct
             // from a judged refusal, and never a silent pass-through to the
             // sync-domain steps.
@@ -1245,7 +1245,7 @@ export function registerCloudExitPlanRoute(
     try {
       return {
         plan: await options.service.plan(principal.tenantId),
-        // A01 ruling 2026-10-18 (A03 request): name what this wave does NOT
+        // A01 ruling 2026-10-18: name what this wave does NOT
         // enumerate instead of rendering an empty list that reads as "no
         // documents to exit". Static composition fact of this transport.
         uncovered: [

@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -69,10 +70,16 @@ export function ComputerTabStart({
 
   const refresh = useCallback(async () => {
     const visit = scope.current;
+    if (document.visibilityState === 'hidden') return;
     try {
       const page = await interactionsApi.listResources('computer');
       if (visit !== scope.current) return;
-      setResources(page.resources.filter((row) => row.kind === 'computer'));
+      const next = page.resources.filter((row) => row.kind === 'computer');
+      // listResources returns fresh identities; keep the previous list when
+      // unchanged so the 5s poll does not re-render the start page.
+      setResources((previous) =>
+        JSON.stringify(previous) === JSON.stringify(next) ? previous : next
+      );
       setResourceError(null);
     } catch (cause) {
       if (visit === scope.current)
@@ -82,7 +89,10 @@ export function ComputerTabStart({
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      void refresh();
+    }, 5000);
     return () => {
       scope.current++;
       window.clearInterval(timer);
@@ -93,11 +103,7 @@ export function ComputerTabStart({
     <div className="sess-side-content" aria-label={interfaceCopy('打开应用')}>
       <div className="ix-computer-start">
         <h2>{interfaceCopy('打开应用')}</h2>
-        {appsLoading ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在检查电脑操作…')}
-          </StatusNotice>
-        ) : null}
+        {appsLoading ? <ContentState busy title={interfaceCopy('正在检查电脑操作…')} /> : null}
         {appsError ? (
           <StatusNotice as="div" tone="error" role="alert">
             <p>{interfaceCopy('电脑操作暂不可用')}</p>
@@ -139,11 +145,7 @@ export function ComputerTabStart({
               </ControlButton>
             ))}
         </div>
-        {launching ? (
-          <StatusNotice as="p" tone="loading" role="status">
-            {interfaceCopy('正在打开应用…')}
-          </StatusNotice>
-        ) : null}
+        {launching ? <ContentState busy title={interfaceCopy('正在打开应用…')} /> : null}
       </div>
       {error ? (
         <StatusNotice as="p" tone="error" className="sess-ix-error" role="alert">

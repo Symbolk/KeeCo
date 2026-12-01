@@ -1,5 +1,9 @@
 import { localizedAssetField } from '@keeco/contracts';
-import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
+import {
+  assetLocalization,
+  type AssetLocalization,
+  type SessionPluginProduct
+} from '@keeco/contracts';
 import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/plugins/sessions';
 import {
   readingPositionOf,
@@ -15,12 +19,14 @@ import { hasEnteredMemory } from './session-memory-event.js';
 import { SessionTaskHandoff } from './session-task-handoff.js';
 import {
   isOnDemandSessionTool,
+  toolUserArguments,
   type BoundSessionPlugin,
   type BoundTool,
   type ModelContentPart
 } from '@keeco/agent-runtime';
-import { skillActivationSnapshotSchema } from '@keeco/contracts';
+import { sessionActivityOutcomeSchema, skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
+  legacyResultItemId,
   projectSessionModelMessage,
   projectLegacySessionModelMessage,
   readSessionAssistantMessage,
@@ -28,6 +34,7 @@ import {
 } from './session-messages.js';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { sessionMemberFacts } from './session-member-participation.js';
+import { reviewedApplicationDeclaration } from './session-call-permission.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
 
 /**
@@ -79,12 +86,18 @@ export interface RunFacts {
 /** The activity a tool's owner declared for it, sealed with the run's tool facts. */
 function declaredActivity(
   run: Pick<RunFacts, 'tools'>,
-  capability: string | undefined
+  capability: string | undefined,
+  operation?: unknown
 ): string | undefined {
-  return run.tools?.find((tool) => tool.capability === capability)?.activity;
+  const bound = run.tools?.find((tool) => tool.capability === capability);
+  const activities = bound?.operationActivities;
+  return activities && typeof operation === 'string' && Object.hasOwn(activities, operation)
+    ? activities[operation]
+    : bound?.activity;
 }
 
 export interface NativeApprovalFacts {
+  readonly explanation?: string | null;
   readonly approvalReason?:
     'delegation-required' | 'operation-confirmation' | 'mandatory-confirmation';
   readonly callId: string;
@@ -116,7 +129,7 @@ export type SteerDeliveryOutcome =
  * protocol (agent_run_inputs + session mapping fence); legacy-loop runs go
  * over AgentRunService.steerInput, which CAS-appends the supplementary text
  * to the live driver transcript so the run's NEXT model call is built from
- * state that already carries it (US08). A kind this port cannot serve stays
+ * state that already carries it. A kind this port cannot serve stays
  * deferred evidence (the input keeps its accepted state and the scheduler
  * retries) until the run settles, when the projection rejects it with
  * `target_settled`.
@@ -256,7 +269,7 @@ export interface SessionAdvanceOptions {
   readonly artifacts?: Pick<import('./session-artifacts.js').PgSessionArtifacts, 'reconcile'>;
   /**
    * A scheduled input older than this with no run claim is treated as a
-   * crashed delivery (R03/R05) and re-queued for the resume pass. The grace
+   * crashed delivery and re-queued for the resume pass. The grace
    * keeps the scheduler from racing a legitimately in-flight submission
    * (accept commits before deliver by design).
    */
@@ -522,21 +535,25 @@ export async function recordSessionPluginAdoption(
   }
 ): Promise<void> {
   const times = pluginLoadTimes(input.calls, input.nativeCalls);
+  const products = new Map<string, SessionPluginProduct>();
   const applied = new Map<
     string,
     { plugin: NonNullable<ReturnType<typeof boundPluginAdoption>>; loadedAt: Date | undefined }
   >();
   for (const tool of input.tools) {
+    const plugin = boundPluginAdoption(tool, input.pluginComposition ?? []);
+    if (!plugin) continue;
+    // The product is stored once per selection. A different component can load first.
+    if (plugin.product) products.set(plugin.installationId, plugin.product);
     const onDemand = isOnDemandSessionTool(tool, input.pluginComposition);
     const loadedAt = onDemand ? times.get(tool.capability) : undefined;
     if (onDemand && !loadedAt) continue;
-    const plugin = boundPluginAdoption(tool, input.pluginComposition ?? []);
-    if (!plugin) continue;
     const previous = applied.get(plugin.installationId);
     if (!previous || (loadedAt && previous.loadedAt && loadedAt < previous.loadedAt))
       applied.set(plugin.installationId, { plugin, loadedAt });
   }
   for (const { plugin, loadedAt } of applied.values()) {
+    const product = plugin.product ?? products.get(plugin.installationId);
     const controlVersion = plugin.installationControlVersion;
     const eventId = `plugin:${input.runId}:${plugin.installationId}:${controlVersion}:bound`;
     await store.appendEvents({ tenantId: input.tenantId }, input.sessionId, [
@@ -548,15 +565,17 @@ export async function recordSessionPluginAdoption(
         itemId: eventId,
         payload: {
           runId: input.runId,
-          title: `载入插件 ${plugin.name}`,
+          title: `载入插件 ${product?.name || plugin.name}`,
           ...(loadedAt ? { timelineAt: loadedAt.toISOString() } : {}),
           status: 'succeeded',
           ...(input.sourceInputSeq !== null && input.sourceInputSeq !== undefined
             ? { sourceInputSeq: input.sourceInputSeq }
             : {}),
           answeringInputSeq: input.answeringInputSeq ?? null,
+          ...(product ? { pluginProduct: product } : {}),
           detail: JSON.stringify({
             pluginId: plugin.packageKey,
+            ...(plugin.catalogKind ? { catalogKind: plugin.catalogKind } : {}),
             installationId: plugin.installationId,
             controlVersion,
             operations: [...plugin.operations],
@@ -813,7 +832,7 @@ export class SessionAdvance {
       ? 0
       : await this.deliverPendingSteers(scope, sessionId);
     // 2.5 Crashed-delivery recovery: a scheduled input past the grace window
-    //     with no run claim goes back to the queue (R03/R05) — same-token
+    //     with no run claim goes back to the queue — same-token
     //     idempotency makes a late duplicate delivery harmless anyway.
     await this.requeueAbandonedScheduled(scope, sessionId);
     // 2.6 The mode change the settled turn proposed for the person's own task.
@@ -826,7 +845,7 @@ export class SessionAdvance {
         // The next pass retries from durable facts.
       }
     }
-    // 3. Queue claim: only when no live mainline holds the slot (F03). The
+    // 3. Queue claim: only when no live mainline holds the slot. The
     //    service's claim+deliver re-checks atomically, so a raced run binding
     //    re-queues rather than forcing a second mainline. A held queue releases
     //    only a message the user sent now; the service checks that itself.
@@ -911,7 +930,8 @@ export class SessionAdvance {
       installationId: adoption.installationId,
       controlVersion: adoption.installationControlVersion,
       pluginId: adoption.packageKey,
-      title: `载入插件 ${adoption.name}`
+      title: `载入插件 ${adoption.name}`,
+      sourceInputSeq: run.sourceInputSeq ?? undefined
     }));
     if (installations.length)
       await this.pluginLifecycle.releaseInterrupted({
@@ -976,7 +996,10 @@ export class SessionAdvance {
         // question concludes the current Run. It is not a delivered answer.
         return message?.status === 'succeeded' && !!message.text && !result?.toolCalls?.length;
       });
-    return final ? { resultItemId: sessionModelMessageItemId(run.runId, final.callId) } : {};
+    const resultItemId = final
+      ? sessionModelMessageItemId(run.runId, final.callId)
+      : legacyResultItemId(run.runId, run.output, run.calls?.at(-1));
+    return resultItemId ? { resultItemId } : {};
   }
 
   private async projectCalls(
@@ -1053,6 +1076,11 @@ export class SessionAdvance {
           ...(parentItemId ? { parentItemId } : {})
         });
       }
+      const toolActivity = declaredActivity(
+        run,
+        call.capabilityId,
+        toolUserArguments(call.input).operation
+      );
       await this.appendCallEvent(scope, sessionId, [
         {
           eventId: `call:${call.id}:${call.updatedAt.toISOString()}:${call.status}`,
@@ -1087,9 +1115,7 @@ export class SessionAdvance {
                     .display
                 }
               : {}),
-            ...(declaredActivity(run, call.capabilityId)
-              ? { toolActivity: declaredActivity(run, call.capabilityId) }
-              : {}),
+            ...(toolActivity ? { toolActivity } : {}),
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,
@@ -1205,6 +1231,7 @@ export class SessionAdvance {
               status: approval.status,
               requestDigest: approval.argumentsDigest,
               ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
+              ...(approval.explanation ? { explanation: approval.explanation } : {}),
               requestedAt: approval.requestedAt,
               decidedAt: approval.decidedAt,
               decidedBy: approval.decidedBy,
@@ -1254,8 +1281,27 @@ export class SessionAdvance {
       const output = call.kind === 'model' ? null : JSON.stringify(call.receipt?.result ?? null);
       const parameters =
         call.kind === 'model' ? null : JSON.stringify(call.intent?.arguments ?? null);
+      const pin = call.intent?.executionPin;
       const toolActivity =
-        call.kind === 'tool' ? declaredActivity(run, call.providerOrTool) : undefined;
+        call.kind === 'tool'
+          ? (call.intent?.activity ??
+            declaredActivity(
+              run,
+              pin?.capability ?? call.providerOrTool,
+              pin?.operation ?? call.intent?.arguments.operation
+            ))
+          : undefined;
+      const result = call.receipt?.result as
+        { isError?: unknown; meta?: { sessionOutcome?: unknown } } | undefined;
+      const toolOutcome =
+        call.kind === 'tool' &&
+        status === 'succeeded' &&
+        call.receipt?.toolResultVersion === 'native-tool-result-v1' &&
+        result?.isError === false
+          ? sessionActivityOutcomeSchema.safeParse(result.meta?.sessionOutcome).data
+          : undefined;
+      const applicationDeclaration = call.intent?.applicationDeclaration;
+      const permissionReviewPassed = Boolean(reviewedApplicationDeclaration(call));
       await this.appendCallEvent(scope, sessionId, [
         {
           eventId,
@@ -1282,6 +1328,7 @@ export class SessionAdvance {
               : {}),
             ...(call.intent?.display ? { toolDisplay: call.intent.display } : {}),
             ...(toolActivity ? { toolActivity } : {}),
+            ...(toolOutcome ? { toolOutcome } : {}),
             ...(call.kind === 'model' && run.modelName
               ? {
                   modelName: run.modelName,
@@ -1302,6 +1349,7 @@ export class SessionAdvance {
                     status: approval.status,
                     requestDigest: approval.argumentsDigest,
                     ...(approval.approvalReason ? { reason: approval.approvalReason } : {}),
+                    ...(approval.explanation ? { explanation: approval.explanation } : {}),
                     requestedAt: approval.requestedAt,
                     decidedAt: approval.decidedAt,
                     decidedBy: approval.decidedBy,
@@ -1312,9 +1360,8 @@ export class SessionAdvance {
             detail: JSON.stringify({
               kind: call.kind,
               schemaDigest: call.intent?.schemaDigest,
-              ...(call.intent?.applicationDeclaration
-                ? { applicationDeclaration: call.intent.applicationDeclaration }
-                : {}),
+              ...(applicationDeclaration ? { applicationDeclaration } : {}),
+              ...(permissionReviewPassed ? { permissionReview: 'passed' } : {}),
               effect: call.intent?.sideEffect,
               parameters: parameters,
               capability: call.intent?.executionPin,
@@ -1325,6 +1372,13 @@ export class SessionAdvance {
               truncated: false,
               reason: call.receipt?.reason,
               usage: call.receipt?.usage,
+              ...(call.kind === 'model'
+                ? {
+                    contextStatistics: (
+                      call.receipt?.result as { contextStatistics?: unknown } | undefined
+                    )?.contextStatistics
+                  }
+                : {}),
               ...(call.kind === 'model'
                 ? {
                     inputRef: `call:${call.callId}:input`,
@@ -1487,7 +1541,7 @@ export class SessionAdvance {
       if (!input.targetRunId) continue;
       const content = input.content;
       const text = steerTextOf(content);
-      // 元素标注 (WP09 §10.3 step 4): render the validated annotation block
+      // 元素标注: render the validated annotation block
       // into the delivered text — the supplement the model receives keeps the
       // source observation id, its revision and the frame transform version.
       // A malformed block on a legacy row renders nothing (the submission
@@ -1504,6 +1558,22 @@ export class SessionAdvance {
       if (attachments.length > 0) {
         if (!this.steerAttachments) continue;
         const inputSession = await this.store.getSession(scope, sessionId);
+        // allInputs projects authorityCeiling away. The attachment check and
+        // preparation need the stored ceiling; a ceiling that changes between
+        // the two reads still refuses delivery.
+        const sealed = await this.admission.getInput(scope, sessionId, input.id);
+        if (
+          !sealed ||
+          sealed.targetRunId !== input.targetRunId ||
+          sealed.inputSeq !== input.inputSeq ||
+          sealed.actorId !== input.actorId ||
+          sealed.actorType !== input.actorType ||
+          sealed.status !== 'accepted' ||
+          sealed.claim !== null ||
+          JSON.stringify(sealed.attachmentVersionIds) !== JSON.stringify(input.attachmentVersionIds)
+        )
+          continue;
+        const authorityCeiling = sealed.authorityCeiling;
         const validate = async () => {
           const fresh = await this.store.getSession(scope, sessionId);
           const members = await this.store.listMemberships(scope, sessionId);
@@ -1527,7 +1597,7 @@ export class SessionAdvance {
             original.claim !== null ||
             JSON.stringify(original.attachmentVersionIds) !==
               JSON.stringify(input.attachmentVersionIds) ||
-            JSON.stringify(original.authorityCeiling) !== JSON.stringify(input.authorityCeiling)
+            JSON.stringify(original.authorityCeiling) !== JSON.stringify(authorityCeiling)
           )
             throw new Error('steer_attachment_input_changed');
         };
@@ -1549,7 +1619,7 @@ export class SessionAdvance {
           validate,
           tenantId: scope.tenantId,
           actor: { type: input.actorType, id: input.actorId },
-          authorityCeiling: input.authorityCeiling,
+          authorityCeiling,
           attachmentVersionIds: attachments
         });
         if (!prepared) continue; // unreadable now — deferred, retried later

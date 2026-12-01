@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -6,12 +6,14 @@ import {
   type ConnectorDefinition,
   type ConnectorExec
 } from '@keeco/connections';
-import { feishuDomainOperations, type FeishuDomainTransport } from './domain-protocol.js';
+import { collectPages, feishuDomainOperations, token } from './domain-protocol.js';
 import { feishuDomainTransport } from './domain-readers.js';
 import { reference } from './workspace.js';
 
 const appToken = z.string().min(1).max(4096).describe('飞书多维表格 app_token 或 /base/ 链接');
-const tableId = z.string().min(1).max(50).describe('数据表 ID，从 table-list 获取');
+// Same strict shape as the domain reader (token.max(50)), so a malformed ID
+// fails at input validation instead of surfacing as a provider data error.
+const tableId = token.max(50).describe('数据表 ID，从 table-list 获取');
 
 const recordsInput = z.object({ appToken, tableId }).strict();
 const tablesInput = z.object({ appToken }).strict();
@@ -43,32 +45,6 @@ const field = z
   .passthrough();
 
 const part = encodeURIComponent;
-
-async function listAll<T>(
-  transport: FeishuDomainTransport,
-  path: string,
-  item: z.ZodType<T>
-): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 20; page += 1) {
-    const data = z
-      .object({
-        items: z.array(item).optional(),
-        has_more: z.boolean().optional(),
-        page_token: z.string().optional()
-      })
-      .parse(
-        await transport.json(
-          `${path}?page_size=100&user_id_type=open_id${cursor ? `&page_token=${part(cursor)}` : ''}`
-        )
-      );
-    items.push(...(data.items ?? []));
-    cursor = data.has_more ? data.page_token : undefined;
-    if (!cursor) break;
-  }
-  return items;
-}
 
 /** Chat-facing Base reads. The domain reader stays application-only; this
  * connector exposes records, tables and fields through the user OAuth lane. */
@@ -136,7 +112,12 @@ export function createFeishuBaseConnector(): ConnectorDefinition {
           const token = reference(parsed.data.appToken, 'base');
           return {
             appToken: token,
-            tables: await listAll(transport, `bitable/v1/apps/${part(token)}/tables`, table)
+            tables: await collectPages(
+              transport,
+              (cursor) =>
+                `bitable/v1/apps/${part(token)}/tables?page_size=100&user_id_type=open_id${cursor ? `&page_token=${part(cursor)}` : ''}`,
+              table
+            )
           };
         }
         if (operation === 'field-list') {
@@ -150,9 +131,10 @@ export function createFeishuBaseConnector(): ConnectorDefinition {
           return {
             appToken: token,
             tableId: parsed.data.tableId,
-            fields: await listAll(
+            fields: await collectPages(
               transport,
-              `bitable/v1/apps/${part(token)}/tables/${part(parsed.data.tableId)}/fields`,
+              (cursor) =>
+                `bitable/v1/apps/${part(token)}/tables/${part(parsed.data.tableId)}/fields?page_size=100&user_id_type=open_id${cursor ? `&page_token=${part(cursor)}` : ''}`,
               field
             )
           };
@@ -174,6 +156,11 @@ export function createFeishuBaseConnector(): ConnectorDefinition {
         );
       } catch (error) {
         exec.signal.throwIfAborted();
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_invalid_input',
+            '飞书参数或返回数据格式无效，请确认数据表 ID 来自 table-list 的返回。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

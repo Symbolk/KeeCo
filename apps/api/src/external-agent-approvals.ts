@@ -79,6 +79,7 @@ export function createExternalResourceApproval(
         argumentsJson,
         argumentsDigest,
         reason: request.reason,
+        explanation: request.reason,
         writerFence: request.externalCallId,
         expiresAt
         // Always a concrete one-time decision. Neither a prior delegation approval

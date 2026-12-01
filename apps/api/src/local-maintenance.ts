@@ -163,7 +163,7 @@ export const DEFAULT_MAINTENANCE_MAX_AGE_MS = 14 * 24 * 60 * 60_000;
 /** S23: "more than one day without a backup" is the stale warning threshold. */
 export const DEFAULT_MAINTENANCE_STALE_AFTER_MS = 24 * 60 * 60_000;
 
-const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-\d+)?\.sqlite3$/;
+const SNAPSHOT_PATTERN = /^keeco-snapshot-(\d{13})(?:-(\d+))?\.sqlite3$/;
 
 /**
  * The structural slice of `SqliteDatabase` this driver needs. Declared here
@@ -201,15 +201,19 @@ export interface LocalMaintenanceSweepOptions {
 
 interface Snapshot {
   readonly path: string;
-  /** The recovery point: the snapshot file's own mtime (S23). */
-  readonly at: number;
-  /** Creation stamp encoded in the name; tie-break only (never the fact). */
+  /** The recovery point: the snapshot file's own mtime. */
+  readonly mtimeMs: number;
+  /** Completion time recorded by verifiedBackup in the paired manifest. */
+  readonly capturedAt: number;
   readonly nameAt: number;
+  readonly attempt: number;
+  readonly sha256?: string;
   readonly bytes: number;
   readonly changeToken?: string;
 }
 
 interface SnapshotManifest {
+  readonly sha256?: string;
   readonly changeToken?: string;
   readonly integrity: string;
   readonly createdAt: string;
@@ -255,7 +259,7 @@ export class LocalMaintenanceSweep {
    * point before it produces a new one), then kick the boot pass without
    * blocking the caller and arm the tick timer. A scan failure is reported
    * and retried on the next tick; it never aborts host startup — local data
-   * use must not depend on the backup domain (H25).
+   * use must not depend on the backup domain.
    */
   async start(): Promise<void> {
     if (this.started) return;
@@ -292,16 +296,16 @@ export class LocalMaintenanceSweep {
       diskScope: 'same-disk',
       // Filesystems can report fractional milliseconds; the public contract
       // uses integer epoch milliseconds, as do JavaScript Date values.
-      lastRecoveryPointAt: newest ? Math.floor(newest.at) : null,
+      lastRecoveryPointAt: newest ? Math.floor(newest.mtimeMs) : null,
       recoveryPoints: this.snapshots.length,
       intervalMs: this.intervalMs,
-      // Next eligible check, based on the real recovery point's time. Once
+      // Next eligible check, based on when the newest snapshot was captured. Once
       // due, unchanged data or battery deferral retries at the next tick;
       // skipping a copy never advances the reported recovery point.
       nextSweepAt: !this.started
         ? null
         : newest
-          ? Math.floor(Math.max(newest.at + this.intervalMs, this.nextCheckAt, this.now()))
+          ? Math.floor(Math.max(newest.capturedAt + this.intervalMs, this.nextCheckAt, this.now()))
           : this.now() + TICK_MS,
       staleAfterMs: this.staleAfterMs,
       retention: {
@@ -340,10 +344,11 @@ export class LocalMaintenanceSweep {
     this.nextCheckAt = this.now() + TICK_MS;
     try {
       const before = await this.scan();
+      this.snapshots = before;
       if (this.due(before)) {
         const token = await this.database.changeToken?.();
         const newest = before[0];
-        const overdue = !newest || this.now() - newest.at >= this.staleAfterMs;
+        const overdue = !newest || this.now() - newest.capturedAt >= this.staleAfterMs;
         const changed = token === undefined || token !== newest?.changeToken;
         if (overdue || (changed && !(await this.deferHeavyWork?.().catch(() => false)))) {
           await this.createSnapshot(token);
@@ -361,7 +366,7 @@ export class LocalMaintenanceSweep {
   private due(snapshots: readonly Snapshot[]): boolean {
     const newest = snapshots[0];
     if (!newest) return true;
-    return this.now() - newest.at >= this.intervalMs;
+    return this.now() - newest.capturedAt >= this.intervalMs;
   }
 
   /** Reads the backup directory; only snapshot+manifest PAIRS are facts. */
@@ -378,20 +383,31 @@ export class LocalMaintenanceSweep {
       if (!present.has(manifestName)) continue;
       const manifest = await this.verifiedManifest(join(this.backupsDir, manifestName));
       if (!manifest) continue;
+      const capturedAt = Date.parse(manifest.createdAt);
+      if (!Number.isFinite(capturedAt)) continue;
       const facts = await stat(path);
-      if (!facts.isFile() || facts.size <= 0) continue;
+      // Truncation can make a broken file look newest by mtime. Only a file
+      // matching its verified byte count can displace an older recovery point.
+      if (!facts.isFile() || facts.size <= 0 || facts.size !== manifest.bytes) continue;
       snapshots.push({
         path,
-        at: facts.mtimeMs,
+        mtimeMs: facts.mtimeMs,
+        capturedAt,
         nameAt: Number(match[1]),
+        attempt: Number(match[2] ?? 0),
         bytes: facts.size,
+        ...(manifest.sha256 === undefined ? {} : { sha256: manifest.sha256 }),
         ...(typeof manifest.changeToken === 'string' ? { changeToken: manifest.changeToken } : {})
       });
     }
-    // Newest file time wins; equal mtimes (a burst inside one millisecond)
-    // fall back to the creation stamp in the name. The REPORTED fact stays
-    // the mtime — the name never overrides it.
-    snapshots.sort((left, right) => right.at - left.at || right.nameAt - left.nameAt);
+    // Restoring an older pair can give it the newest mtime. Retention protects
+    // the newest database state; facts() reports that file's observed mtime.
+    snapshots.sort(
+      (left, right) =>
+        right.capturedAt - left.capturedAt ||
+        right.nameAt - left.nameAt ||
+        right.attempt - left.attempt
+    );
     return snapshots;
   }
 
@@ -400,7 +416,9 @@ export class LocalMaintenanceSweep {
       const parsed = JSON.parse(await readFile(path, 'utf8')) as Partial<SnapshotManifest>;
       return parsed.integrity === 'ok' &&
         typeof parsed.createdAt === 'string' &&
-        parsed.diskScope === 'same-disk'
+        parsed.diskScope === 'same-disk' &&
+        (parsed.sha256 === undefined ||
+          (typeof parsed.sha256 === 'string' && /^[0-9a-f]{64}$/.test(parsed.sha256)))
         ? (parsed as SnapshotManifest)
         : null;
     } catch {
@@ -432,6 +450,7 @@ export class LocalMaintenanceSweep {
             integrity: manifest.integrity,
             createdAt: manifest.createdAt,
             bytes: manifest.bytes,
+            sha256: await snapshotDigest(path),
             schemaVersions: manifest.schemaVersions,
             ...(changeToken === undefined ? {} : { changeToken }),
             // The literal scope of THIS producer; a future offsite producer
@@ -460,16 +479,31 @@ export class LocalMaintenanceSweep {
   private async applyRetention(): Promise<void> {
     const snapshots = await this.scan();
     const now = this.now();
-    let retainedBytes = snapshots[0]?.bytes ?? 0;
+    const newest = snapshots[0];
+    // Older manifests have no checksum. Keep those pairs until the next verified capture.
+    if (!newest?.sha256) return;
+    const expired: Snapshot[] = [];
+    let retainedBytes = newest.bytes;
     for (let index = 1; index < snapshots.length; index += 1) {
       const snapshot = snapshots[index]!;
       const tooMany = index >= this.maxSnapshots;
-      const tooOld = now - snapshot.at > this.maxAgeMs;
+      const tooOld = now - snapshot.capturedAt > this.maxAgeMs;
       const tooLarge = retainedBytes + snapshot.bytes > this.maxBytes;
       if (!tooMany && !tooOld && !tooLarge) {
         retainedBytes += snapshot.bytes;
         continue;
       }
+      expired.push(snapshot);
+    }
+    if (!expired.length) return;
+
+    // A different valid SQLite database can have the same length. Check the
+    // surviving bytes once, before any deletion; idle sweeps need no file hash.
+    if ((await snapshotDigest(newest.path)) !== newest.sha256) {
+      this.snapshots = snapshots.slice(1);
+      throw new Error('backup_sweep_digest_mismatch');
+    }
+    for (const snapshot of expired) {
       const name = snapshot.path.slice(this.backupsDir.length + 1);
       await rm(snapshot.path, { force: true });
       await rm(join(this.backupsDir, `${name}.manifest.json`), { force: true });

@@ -157,6 +157,7 @@ describe('executeAgentPublishFlow', () => {
       draftVersion: 7,
       digest: `sha256:${'e'.repeat(64)}`,
       releaseNotes: '',
+      publicationTarget: 'enterprise',
       idempotencyKey: () => 'release-key',
       wait: vi.fn().mockResolvedValue(undefined)
     });
@@ -167,12 +168,22 @@ describe('executeAgentPublishFlow', () => {
     expect(client.requestAdmission).toHaveBeenCalledWith('agent-1', 'candidate-1');
     expect(client.createRelease).toHaveBeenCalledWith(
       'agent-1',
-      expect.objectContaining({ revisionId: 'revision-1', channel: 'stable' })
+      expect.objectContaining({
+        revisionId: 'revision-1',
+        channel: 'stable',
+        publicationTarget: 'enterprise'
+      })
     );
   });
 
   it('stops before release when the platform denies admission', async () => {
     const client = createClient({
+      startValidation: vi.fn().mockResolvedValue([
+        {
+          result: 'failed',
+          findings: [{ message: '请为当前智能体选择可用的模型。' }]
+        }
+      ]),
       requestAdmission: vi.fn().mockResolvedValue({
         decision: {
           id: 'decision-denied',
@@ -204,7 +215,7 @@ describe('executeAgentPublishFlow', () => {
     ).rejects.toEqual(
       expect.objectContaining<Partial<AgentPublishFlowError>>({
         code: 'admission_denied',
-        message: '当前配置未通过发布检查，请根据检查结果调整后重试。'
+        message: '请为当前智能体选择可用的模型。'
       })
     );
     expect(client.createRelease).not.toHaveBeenCalled();

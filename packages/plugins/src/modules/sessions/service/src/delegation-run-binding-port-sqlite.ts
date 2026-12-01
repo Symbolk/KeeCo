@@ -55,6 +55,7 @@ export class SqliteRunBindingPort implements SessionRunBindingPort {
     // Stamp only a previously-unbound run (pg.ts's stampContext): the digest
     // formula over an empty section list — what a projected lane authorizes
     // at the session's current input position — comes in on the request.
+    // Replaying a binding also preserves its original execution fence.
     const stampContext =
       run['session_context'] == null ? JSON.stringify(request.bindContext) : null;
     try {
@@ -94,7 +95,7 @@ export class SqliteRunBindingPort implements SessionRunBindingPort {
     return this.database.query(
       `UPDATE agent_runs
        SET session_id = ?, run_role = ?, parent_run_id = ?, sealed_strategy = ?,
-           session_stop_epoch = ?,
+           session_stop_epoch = CASE WHEN session_id IS NULL THEN ? ELSE session_stop_epoch END,
            input = CASE WHEN ? IS NULL THEN input
                         ELSE json_set(input, '$.sessionContext', json(?)) END
        WHERE id = ? AND tenant_id = ? AND (session_id IS NULL OR session_id = ?)`,

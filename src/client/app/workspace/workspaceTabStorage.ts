@@ -5,6 +5,7 @@ import { readResourceTab } from './workspaceResourceRegistry';
 import { repositoryReviewReferenceSchema } from '@keeco/contracts';
 import { repositoryReviewTab } from './repositoryReviewTab';
 import { readPluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
+import { projectFileTabKey, type ProjectFileRevision } from '@keeco/shared/pluginUI/fileNavigation';
 
 export type WorkspaceLayout = {
   tabs: SessionTab[];
@@ -31,7 +32,6 @@ function descriptor(value: unknown): SessionTab | undefined {
     key === 'session-agent:' + value.memberKey
   )
     return { kind, key, memberKey: value.memberKey, title };
-  if (kind === 'kee' && key === 'kee') return { kind, key, title: 'Kee' };
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {
@@ -77,15 +77,34 @@ function descriptor(value: unknown): SessionTab | undefined {
         ? { url: value.url }
         : {})
     };
-  if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096))
+  if (kind === 'project-file' && text(value.projectId) && text(value.path, 4096)) {
+    let revision: ProjectFileRevision | undefined;
+    if (value.revision !== undefined) {
+      const saved = value.revision;
+      if (
+        !object(saved) ||
+        typeof saved.version !== 'number' ||
+        !Number.isSafeInteger(saved.version) ||
+        saved.version < 1 ||
+        typeof saved.digest !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(saved.digest)
+      )
+        return;
+      revision = { version: saved.version, digest: saved.digest };
+      if (key !== projectFileTabKey(value.projectId, value.path, revision)) return;
+    } else if (key.startsWith('project-file-revision:')) {
+      return;
+    }
     return {
       key,
       title,
       kind,
       projectId: value.projectId,
       path: value.path,
+      ...(revision ? { revision } : {}),
       ...(value.preview === true ? { preview: true } : {})
     };
+  }
   if (
     (kind === 'git' || kind === 'project-files' || kind === 'project-environment') &&
     text(value.projectId)

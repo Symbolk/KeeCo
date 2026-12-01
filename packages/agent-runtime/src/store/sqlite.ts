@@ -380,7 +380,7 @@ export type SqliteStoreSchemaDatabase = Pick<
 >;
 
 /**
- * SQLite RunStore: the local single-owner ledger for the personal runtime (T08).
+ * SQLite RunStore: the local single-owner ledger for the personal runtime.
  *
  * Concurrency model — PG holds row locks inside callback transactions; the
  * SQLite owner forbids those. Equivalence here rests on two layers:
@@ -450,6 +450,10 @@ export class SqliteRunStore implements RunStore {
               sql: "CREATE INDEX IF NOT EXISTS agent_runs_active_status_idx ON agent_runs(execution_scope, created_at, id) WHERE status IN ('pending', 'running', 'canceling')"
             }
           ]
+        },
+        {
+          version: 7,
+          statements: [{ sql: 'ALTER TABLE agent_run_tool_approvals ADD COLUMN explanation TEXT' }]
         }
       ]);
     });
@@ -490,7 +494,7 @@ export class SqliteRunStore implements RunStore {
     };
   }
 
-  /** In-transaction re-verification of the fenced publication owner (T10). */
+  /** In-transaction re-verification of the fenced publication owner. */
   private ownerGuardStatements(allowDraining: boolean): SqliteStatement[] {
     const admission = this.compositionAdmission;
     if (!admission || admission.localPublicationId === null) return [];
@@ -1255,7 +1259,7 @@ export class SqliteRunStore implements RunStore {
       return null;
     const expected = buildExecutionBinding({
       ...parent.binding,
-      tools: parent.binding.tools.filter((tool) => tool.capability !== 'session.question'),
+      tools: parent.binding.tools.filter((tool) => tool.sessionRole !== 'humanInput'),
       budget: reservation.budget
     });
     if (json(binding) !== json(expected)) return null;
@@ -1296,9 +1300,6 @@ export class SqliteRunStore implements RunStore {
     // A local SQL snapshot cannot fence an external peer authorization authority.
     if (results[0]?.rows[0]?.['peer_access'] != null || parent.input.principal?.peerAccess)
       throw new Error('application_execution_subject_unavailable');
-    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-      for (const statement of this.sessions.companionStatements(parent))
-        results.push(await observe(statement));
     if (!this.sessions.interpretRevalidate(parent, results).ok)
       throw new SessionRunAdmissionError('session_input_unavailable');
     const context = parent.input.sessionContext!;
@@ -1632,7 +1633,7 @@ export class SqliteRunStore implements RunStore {
       runId: input.runId,
       taskId,
       kind: input.kind,
-      status: 'intended',
+      status: input.preDispatchError ? 'failed' : 'intended',
       capabilityId: input.capabilityId,
       capabilityVersion: input.capabilityVersion,
       input: input.input,
@@ -1642,23 +1643,25 @@ export class SqliteRunStore implements RunStore {
       sideEffect: input.sideEffect,
       deadlineAt: input.deadlineAt,
       result: null,
-      error: null,
+      error: input.preDispatchError ?? null,
       approval: null,
       createdAt: input.now,
       updatedAt: input.now
     };
-    record.approval = createCallApproval(run, record, input.approvalWaiver);
+    if (!input.preDispatchError)
+      record.approval = createCallApproval(run, record, input.approvalWaiver);
     const statements: SqliteStatement[] = [
       {
         sql: `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
           input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
           created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'intended', ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, ?, ?, ?)`,
         params: [
           input.callId,
           input.runId,
           taskId,
           input.kind,
+          record.status,
           input.capabilityId,
           input.capabilityVersion,
           json(input.input),
@@ -1666,12 +1669,24 @@ export class SqliteRunStore implements RunStore {
           run.leaseGeneration,
           input.sideEffect,
           input.deadlineAt ? iso(input.deadlineAt) : null,
+          input.preDispatchError ? json(input.preDispatchError) : null,
           iso(input.now),
           iso(input.now)
         ],
         expectRows: 1
       }
     ];
+    if (input.preDispatchError) {
+      statements.push(
+        this.emitStatements(
+          run.id,
+          'call.failed',
+          { callId: record.id, code: input.preDispatchError.code },
+          input.now
+        )
+      );
+      return { statements, record };
+    }
     if (record.approval) {
       statements.push({
         sql: 'UPDATE agent_calls SET approval = ? WHERE id = ?',
@@ -2863,7 +2878,7 @@ export class SqliteRunStore implements RunStore {
     const runId = (attempt.rows[0] as { run_id: string } | undefined)?.run_id;
     if (!runId || !(await this.revalidateSessionRun(runId)).ok) return false;
     const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
-    // Generation-fenced renewal (O05): an expired lease belongs to the recovery
+    // Generation-fenced renewal: an expired lease belongs to the recovery
     // scan — renewal never revives it.
     try {
       await this.database.transaction([
@@ -2892,17 +2907,30 @@ export class SqliteRunStore implements RunStore {
   }
 
   private sessionPeerAuthorization: ((evidence: unknown) => Promise<boolean>) | undefined;
-  bindPeerSessionAuthorization(check: (evidence: unknown) => Promise<boolean>) {
+  private sessionPeerCommitGuard: ((evidence: unknown) => SqliteStatement | null) | undefined;
+  bindPeerSessionAuthorization(
+    check: (evidence: unknown) => Promise<boolean>,
+    commitGuard?: (evidence: unknown) => SqliteStatement | null
+  ) {
     this.sessionPeerAuthorization = check;
+    this.sessionPeerCommitGuard = commitGuard;
     return () => {
-      if (this.sessionPeerAuthorization === check) this.sessionPeerAuthorization = undefined;
+      if (this.sessionPeerAuthorization === check) {
+        this.sessionPeerAuthorization = undefined;
+        this.sessionPeerCommitGuard = undefined;
+      }
     };
   }
 
   /** SQL guards for an already admitted native local operation. Session predicates stay
    * with their existing ledger owner and are rechecked in each resource write batch. */
   async nativeSessionSubjectGuards(run: RunRecord): Promise<SqliteStatement[] | null> {
-    return (await this.sessions?.nativeSubjectGuards?.(run)) ?? null;
+    const subject = (await this.sessions?.nativeSubjectGuards?.(run)) ?? null;
+    const peer = run.input.principal?.peerAccess;
+    if (!peer) return subject;
+    // Only a grant authority in this database can protect the resource commit.
+    const guard = this.sessionPeerCommitGuard?.(peer);
+    return subject?.length && guard ? [...subject, { ...guard, beforeCommit: true }] : null;
   }
 
   async nativeUseGuards(
@@ -2943,8 +2971,6 @@ export class SqliteRunStore implements RunStore {
       const results = await this.database.transaction(statements);
       if (results[0]?.rows[0]?.['peer_access'] != null)
         throw new Error('application_execution_subject_unavailable');
-      if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-        statements.push(...this.sessions.companionStatements(run));
       for (const statement of statements) {
         const result = await this.database.query(statement.sql, statement.params);
         if (!result.rows.length) {
@@ -3051,8 +3077,6 @@ export class SqliteRunStore implements RunStore {
         reason: 'peer_session_authorization_revoked',
         message: '远端会话授权已失效，已停止继续派发。'
       };
-    if (results[0]?.rows[0]?.['h2h'] && this.sessions.companionStatements)
-      results.push(...(await this.database.transaction(this.sessions.companionStatements(record))));
     const verdict = this.sessions.interpretRevalidate(record, results);
     if (!verdict.ok) return verdict;
     const context = record.input.sessionContext!;
@@ -3067,7 +3091,7 @@ export class SqliteRunStore implements RunStore {
       return {
         ok: false,
         reason: 'meeting_research_source_changed',
-        message: '会议依据或考拉跟进授权已变化。'
+        message: '会议依据或会后跟进授权已变化。'
       };
     return verdict;
   }
@@ -3437,7 +3461,7 @@ export class SqliteRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'checkpoint-foreign' } satisfies RewindResult;
       const nextGeneration = row.lease_generation + 1;
       // Old in-flight attempts stay open: their late receipts must be archived
-      // as facts (F2), not silently discarded as duplicates.
+      // as facts, not silently discarded as duplicates.
       try {
         await this.database.transaction([
           ...this.ownerGuardStatements(false),

@@ -9,7 +9,6 @@ import './SessionTabs.css';
 /** Shortcuts only: resources are loaded in their own tabs after the user opens them. */
 export function SessionTabStart({
   hasSession,
-  personalCompanion,
   interactionResourcesAvailable = true,
   onOpen,
   onOpenFile,
@@ -19,7 +18,6 @@ export function SessionTabStart({
   children
 }: {
   hasSession: boolean;
-  personalCompanion?: boolean;
   interactionResourcesAvailable?: boolean;
   onOpen: (tool: SessionTool) => void;
   onOpenFile: () => void;
@@ -108,15 +106,11 @@ export function SessionTabStart({
                       label: interfaceCopy('会话分支'),
                       onClick: () => onOpen('fork')
                     },
-                    ...(!personalCompanion
-                      ? [
-                          {
-                            key: 'participants',
-                            label: interfaceCopy('参与与权限'),
-                            onClick: () => onOpen('participants')
-                          }
-                        ]
-                      : [])
+                    {
+                      key: 'participants',
+                      label: interfaceCopy('参与与权限'),
+                      onClick: () => onOpen('participants')
+                    }
                   ]
                 : [])
             ]

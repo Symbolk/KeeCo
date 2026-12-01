@@ -60,13 +60,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     });
   mount();
   const url = '/api/v1/standard-plugins/mcp-registrations';
+  const name = '我的工具';
+  const endpoint = 'https://example.com/mcp';
   const payload = {
-    name: '我的工具',
-    url: 'https://example.com/mcp',
-    transport: 'streamable-http',
+    mcpServers: { [name]: { type: 'streamable-http', url: endpoint } },
     idempotencyKey: 'request-1'
   };
-  const create = (body = payload) => app.inject({ method: 'POST', url, payload: body });
+  const create = (body: object = payload) => app.inject({ method: 'POST', url, payload: body });
   try {
     const registry = () => app.inject({ url: '/api/v1/standard-plugins/mcp-registry' });
     actor = null;
@@ -77,14 +77,29 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect((await registry()).statusCode).toBe(403);
     expect((await create()).statusCode).toBe(403);
     allowed = true;
-    for (const endpoint of [
+    for (const invalid of [
       'http://example.com/mcp',
       'https://user:secret@example.com/mcp',
       'https://example.com/mcp#fragment',
       'file:///tmp/mcp'
     ])
-      expect((await create({ ...payload, url: endpoint })).statusCode).toBe(400);
-    expect((await create({ ...payload, transport: 'sse' })).statusCode).toBe(400);
+      expect(
+        (await create({ ...payload, mcpServers: { [name]: { url: invalid } } })).statusCode
+      ).toBe(400);
+    expect(
+      (
+        await create({
+          name,
+          url: endpoint,
+          transport: 'streamable-http',
+          idempotencyKey: 'legacy'
+        })
+      ).statusCode
+    ).toBe(400);
+    expect(
+      (await create({ ...payload, mcpServers: { [name]: { url: endpoint, type: 'invalid' } } }))
+        .statusCode
+    ).toBe(400);
     expect(
       (await app.inject({ method: 'POST', url, payload: { ...payload, scopeId: 'someone-else' } }))
         .statusCode
@@ -93,7 +108,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect((await create()).statusCode).toBe(403);
     expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
     expect((await registry()).json().entries).toEqual([
-      { kind: 'discovered', role: 'client', name: 'LinkeeMem', url: payload.url }
+      { kind: 'discovered', role: 'client', name: 'LinkeeMem', url: endpoint }
     ]);
     installAllowed = true;
     const first = await create();
@@ -102,13 +117,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(connector).toMatchObject({ name: '我的工具', status: 'installed_disabled' });
     const catalog = await app.inject({ url: '/api/v1/standard-plugins/packages' });
     expect(catalog.json().packages).toEqual(
-      expect.arrayContaining([expect.objectContaining({ name: payload.name })])
+      expect.arrayContaining([expect.objectContaining({ name })])
     );
     expect((await registry()).json().entries).toEqual([
       {
         kind: 'connection',
         role: 'client',
-        name: payload.name,
+        name,
         installationId: connector.installationId,
         packageKey: connector.packageKey,
         packageSource: expect.objectContaining({ digest: expect.stringMatching(/^sha256:/) }),
@@ -120,7 +135,10 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     ]);
     expect(connector.installationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     expect((await create()).json().plugin).toEqual(connector);
-    expect((await create({ ...payload, url: 'https://other.example/mcp' })).statusCode).toBe(409);
+    expect(
+      (await create({ ...payload, mcpServers: { [name]: { url: 'https://other.example/mcp' } } }))
+        .statusCode
+    ).toBe(409);
     const snapshot = await service.inspect(original, connector.installationId);
     expect(snapshot.installation).toMatchObject({
       scopeKind: 'user',
@@ -129,27 +147,24 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     });
     expect(snapshot.revision.components[0]).toMatchObject({
       kind: 'mcp-server',
-      descriptor: { config: { type: 'streamable-http', url: payload.url } }
+      descriptor: { config: { type: 'streamable-http', url: endpoint } }
     });
     expect(
       (await app.inject({ url: '/api/v1/standard-plugins/custom-connectors' })).statusCode
     ).toBe(404);
     expect((await app.inject({ url })).json().stdioPrograms).toEqual(['reports']);
-    const local = {
-      name: '本机报表',
-      transport: 'stdio',
-      command: 'reports',
-      args: ['--scope', 'read only', ''],
-      idempotencyKey: 'local-1'
-    };
+    const localName = '本机报表';
+    const program = { type: 'stdio', command: 'reports', args: ['--scope', 'read only', ''] };
+    const local = { mcpServers: { [localName]: program }, idempotencyKey: 'local-1' };
     for (const command of ['/bin/sh', 'node', 'reports --shell', './unregistered']) {
       expect(
-        (await app.inject({ method: 'POST', url, payload: { ...local, command } })).statusCode
+        (await create({ ...local, mcpServers: { [localName]: { ...program, command } } }))
+          .statusCode
       ).toBe(400);
     }
     for (const args of ['--run', [123], ['invalid\0argument'], new Array(65).fill('a')]) {
       expect(
-        (await app.inject({ method: 'POST', url, payload: { ...local, args } })).statusCode
+        (await create({ ...local, mcpServers: { [localName]: { ...program, args } } })).statusCode
       ).toBe(400);
     }
     const created = await app.inject({ method: 'POST', url, payload: local });
@@ -164,20 +179,19 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(localSnapshot.revision.components).toMatchObject([
       {
         kind: 'mcp-server',
-        descriptor: { config: { type: 'stdio', command: 'reports', args: local.args } }
+        descriptor: { config: { type: 'stdio', command: 'reports', args: program.args } }
       }
     ]);
     expect((await app.inject({ method: 'POST', url, payload: local })).json().plugin).toEqual(
       installation
     );
     expect(
-      (await app.inject({ method: 'POST', url, payload: { ...local, args: [] } })).statusCode
+      (await create({ ...local, mcpServers: { [localName]: { ...program, args: [] } } })).statusCode
     ).toBe(409);
     // Independent libraries share the lifecycle, but have an owner-only list.
     const library = {
-      ...payload,
+      mcpServers: { 我的独立库: { url: endpoint } },
       integration: 'linkeemem',
-      name: '我的独立库',
       idempotencyKey: 'library-1'
     };
     const listLibraries = async () =>
@@ -188,7 +202,10 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
         await app.inject({
           method: 'POST',
           url,
-          payload: { ...library, url: 'https://example.com/mcp?token=unsafe' }
+          payload: {
+            ...library,
+            mcpServers: { 我的独立库: { url: 'https://example.com/mcp?token=unsafe' } }
+          }
         })
       ).statusCode
     ).toBe(400);
@@ -202,7 +219,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(await listLibraries()).toEqual([
       {
         ...independent,
-        serverOrigin: new URL(library.url).origin,
+        serverOrigin: new URL(endpoint).origin,
         canBrowse: false,
         access: { sections: [], createExperience: false, saveSkill: false }
       }
@@ -223,7 +240,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(await listLibraries()).toEqual([
       {
         ...independent,
-        serverOrigin: new URL(library.url).origin,
+        serverOrigin: new URL(endpoint).origin,
         canBrowse: false,
         access: { sections: [], createExperience: false, saveSkill: false }
       }
@@ -240,13 +257,13 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(offer).toMatchObject({
       key: 'memory',
       packageKey: 'linkeemem',
-      localizedTags: { 'zh-CN': ['共享记忆'], en: ['Shared memory'] },
-      contents: { skills: [{ key: 'linkeemem', instruction: expect.stringMatching(/\S/) }] },
+      localizedTags: { 'zh-CN': ['灵玑', '共享记忆'], en: ['LinkeeOS', 'Shared memory'] },
+      contents: { skills: [{ key: 'skill:linkeemem', instruction: expect.stringMatching(/\S/) }] },
       components: [
         {
           id: 'skill:linkeemem',
           kind: 'agent-skill',
-          displayName: { 'zh-CN': 'LinkeeMem 记忆使用指南', en: 'LinkeeMem memory guide' },
+          displayName: { 'zh-CN': '灵玑众忆记忆使用指南', en: 'LinkeeMem memory guide' },
           localizedTags: {
             'zh-CN': ['记忆召回', '技能提炼'],
             en: ['Memory recall', 'Skill capture']
@@ -255,7 +272,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
         {
           id: 'mcp:linkeemem',
           kind: 'mcp-server',
-          displayName: { 'zh-CN': 'LinkeeMem 记忆服务', en: 'LinkeeMem memory service' },
+          displayName: { 'zh-CN': '灵玑众忆记忆服务', en: 'LinkeeMem memory service' },
           localizedTags: { 'zh-CN': ['记忆读写', '团队记忆'], en: ['Memory access', 'Team memory'] }
         }
       ]

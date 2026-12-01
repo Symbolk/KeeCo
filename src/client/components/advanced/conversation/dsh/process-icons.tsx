@@ -92,7 +92,11 @@ export const IconSparkleRegular = ({ size = 16, className }: IconProps) => (
   </svg>
 );
 
-export const IconChevronDownOutlineRegular = ({ size = 14, className }: IconProps) => (
+export const DisclosureChevron = ({
+  expanded,
+  size = 14,
+  className
+}: IconProps & { expanded: boolean }) => (
   <svg
     width={size}
     height={size}
@@ -105,24 +109,7 @@ export const IconChevronDownOutlineRegular = ({ size = 14, className }: IconProp
   >
     <path
       d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6"
-      stroke="currentColor"
-    />
-  </svg>
-);
-
-export const IconChevronUpOutlineRegular = ({ size = 14, className }: IconProps) => (
-  <svg
-    width={size}
-    height={size}
-    className={className}
-    viewBox="0 0 16 16"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-    strokeWidth={1}
-  >
-    <path
-      d="M12 10L8.70711 6.70711C8.31658 6.31658 7.68342 6.31658 7.29289 6.70711L4 10"
+      transform={expanded ? undefined : 'rotate(-90 8 8)'}
       stroke="currentColor"
     />
   </svg>

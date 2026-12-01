@@ -59,13 +59,21 @@ export class SessionPreviewPoll {
     sessionId: string,
     after: number,
     budget: number,
-    allowed: (frame: SessionPreviewFrame) => Promise<boolean>
+    allowed: (frame: SessionPreviewFrame) => Promise<boolean>,
+    fromHead = false
   ) {
     const tail = this.capture(sessionId);
+    if (fromHead) after = tail.seq;
     const reset = after > tail.seq;
     let nextPreviewSeq = reset ? 0 : after;
     const previews: { seq: number; frame: SessionPreviewFrame }[] = [];
-    const pending = tail.frames.filter((entry) => entry.seq > nextPreviewSeq);
+    const pending = fromHead
+      ? this.hub.currentModelRetries(sessionId).map((frame) => ({
+          seq: after,
+          frame,
+          bytes: Buffer.byteLength(JSON.stringify(frame))
+        }))
+      : tail.frames.filter((entry) => entry.seq > nextPreviewSeq);
     let consumed = 0;
     let bytes = 0;
     for (const entry of pending) {

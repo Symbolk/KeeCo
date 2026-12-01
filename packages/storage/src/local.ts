@@ -1,5 +1,5 @@
 /**
- * Local persistence closure (T02): everything a desktop-lite host needs from
+ * Local persistence closure: everything a desktop-lite host needs from
  * storage WITHOUT the PostgreSQL dependency graph.
  *
  * This barrel imports only pg-free modules (sqlite.ts, fair-scheduler.ts,

@@ -7,7 +7,7 @@ import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
-  'actual Web composition migrates only the authenticated account historical HTTP grant and can reauthorize it under the same ID',
+  'actual Web composition refuses to migrate an unregistered historical HTTP provider and preserves the sealed grant',
   async () => {
     const cleanup: (() => Promise<unknown>)[] = [];
     const masterKey = generateMasterKey();
@@ -73,12 +73,12 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
             headers: { cookie: accountCookie(otherRegistration) }
           })
         ).statusCode
-      ).not.toBe(200);
+      ).toBe(404);
       const migration = await app.inject({ method: 'POST', url, headers });
-      expect(migration.statusCode, migration.body).toBe(200);
-      expect(migration.json()).toEqual({
-        connection: { connectionId: original.connectionId, status: 'reauth_required' }
-      });
+      expect(migration.statusCode, migration.body).toBe(409);
+      expect(migration.json()).toMatchObject({ error: { code: 'migration_unsupported' } });
+      expect(migration.body).not.toContain('isolated-api-legacy-token');
+      expect(sealedRecord).not.toBeNull();
       expect(await credentials.readRecord(scope.tenantId, key)).toEqual(sealedRecord);
       const attempt = await app.inject({
         method: 'POST',
@@ -90,30 +90,12 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           requestedScopes: ['http.request']
         }
       });
-      expect(attempt.statusCode, attempt.body).toBe(200);
-      const completed = await app.inject({
-        method: 'POST',
-        url: `/api/v1/connections/attempts/${attempt.json().attemptId}/continue`,
-        headers,
-        payload: {
-          kind: 'secrets',
-          values: { audience: 'https://service.example', token: 'isolated-api-renewed-token' }
-        }
-      });
-      expect(completed.statusCode, completed.body).toBe(200);
-      expect(completed.json()).toMatchObject({
-        completed: true,
-        connection: {
-          connectionId: original.connectionId,
-          status: 'active',
-          enabledOperations: ['get'],
-          credentialRevision: 2
-        }
-      });
-      expect(completed.body).not.toContain('isolated-api-renewed-token');
+      expect(attempt.statusCode, attempt.body).toBe(404);
+      expect(attempt.json()).toMatchObject({ error: { code: 'connection_not_found' } });
       expect(
         (await pool.query('SELECT connection_id FROM connection_legacy_migrations')).rows
-      ).toEqual([{ connection_id: original.connectionId }]);
+      ).toHaveLength(0);
+      expect((await pool.query('SELECT id FROM connection_auth_attempts')).rows).toHaveLength(0);
     } finally {
       for (const close of cleanup.reverse()) await close();
     }

@@ -13,6 +13,7 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 const creatorProfile = [
+  { id: 'keeco-creation', name: '@keeco/plugins/authoring' },
   { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
   { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
   { id: 'keeco-agent-creator', name: '@keeco/agent-creator' }
@@ -44,7 +45,6 @@ export const apiProfile = [
   ...optimizerProfile,
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-genui', name: '@keeco/genui' },
-  { id: 'keeco-h2h', name: '@keeco/h2h' },
   { id: 'keeco-intent-router', name: '@keeco/intent-router' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
@@ -217,7 +217,7 @@ export const personalLocalProfile = [
   { id: 'KeeCoMem', name: '@keeco/plugins/memory' },
   { id: 'keeco-speech', name: '@keeco/plugins/speech' },
   { id: 'keeco-meeting', name: '@keeco/plugins/meeting', disabled: true },
-  { id: 'keeco-model-routing', name: '@keeco/plugins/model-routing' },
+  { id: 'keeco-model-routing', name: '@keeco/plugins/model-routing', disabled: true },
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/agenda', disabled: true },
   { id: 'keeco-personal-todos', name: '@keeco/plugins/todos', disabled: true },
   { id: 'keeco-notifications', name: '@keeco/plugins/notifications', disabled: true },

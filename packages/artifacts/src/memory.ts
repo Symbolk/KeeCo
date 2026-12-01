@@ -22,11 +22,13 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     }
     return { bytes, uploads };
   }
-  async findLiveBlob(digest: string): Promise<string | null> {
-    return (
-      [...this.records.values()].find((row) => row.digest === digest && row.status === 'available')
-        ?.blobKey ?? null
-    );
+  async findLiveBlob(digest: string, afterKey = ''): Promise<string | null> {
+    let next: string | null = null;
+    for (const row of this.records.values()) {
+      if (row.digest !== digest || row.status !== 'available' || !row.blobKey) continue;
+      if (row.blobKey > afterKey && (next === null || row.blobKey < next)) next = row.blobKey;
+    }
+    return next;
   }
   private readonly locks = new Map<string, Promise<unknown>>();
   async coordinate<T>(key: string, work: (store: ArtifactMetaStore) => Promise<T>): Promise<T> {
@@ -155,11 +157,11 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
     return true;
   }
 
-  async countLiveByBlobKey(blobKey: string): Promise<number> {
-    return [...this.records.values()].filter(
-      (record) =>
-        record.blobKey === blobKey && record.status !== 'deleted' && record.status !== 'failed'
-    ).length;
+  async hasBlobClaim(blobKey: string, exceptId?: string): Promise<boolean> {
+    for (const row of this.records.values()) {
+      if (row.blobKey === blobKey && row.id !== exceptId) return true;
+    }
+    return false;
   }
 
   async listCollectable(limit: number): Promise<ArtifactRecord[]> {

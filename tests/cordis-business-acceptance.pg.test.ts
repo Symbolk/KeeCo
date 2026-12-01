@@ -173,7 +173,6 @@ async function world() {
       queued?: boolean;
       targetRunId?: string;
       modelId?: string;
-      executionOptions?: { preset: 'code-review' };
     }
   ) =>
     app.inject({
@@ -187,7 +186,6 @@ async function world() {
         text: body.text,
         plugins: body.plugins,
         ...(body.targetRunId ? { targetRunId: body.targetRunId } : {}),
-        ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
         ...(body.modelId ? { modelId: body.modelId } : {})
       }
     });
@@ -208,7 +206,6 @@ async function world() {
       cordis?: unknown;
       sessionPlugin?: unknown;
     }[];
-    sessionPreset?: { id?: string };
   };
   const sealedBinding = async (inputId: string): Promise<SealedBinding | undefined> => {
     const row = (
@@ -321,11 +318,6 @@ describePg('authenticated Cordis business acceptance', () => {
     const queueGate = new Promise<void>((resolve) => {
       releaseQueue = resolve;
     });
-    let restrictedHeadAtProvider = false;
-    let releaseRestricted!: () => void;
-    const restrictedGate = new Promise<void>((resolve) => {
-      releaseRestricted = resolve;
-    });
     const provider = createServer(async (req, res) => {
       let raw = '';
       for await (const chunk of req) raw += String(chunk);
@@ -343,13 +335,6 @@ describePg('authenticated Cordis business acceptance', () => {
       if (body.tools?.length && String(body.messages[lastUser]?.content).includes('QUEUE_HEAD')) {
         queueHeadAtProvider = true;
         await queueGate;
-      }
-      if (
-        body.tools?.length &&
-        String(body.messages[lastUser]?.content).includes('RESTRICTED_HEAD')
-      ) {
-        restrictedHeadAtProvider = true;
-        await restrictedGate;
       }
       const results = body.messages
         .slice(lastUser + 1)
@@ -437,7 +422,6 @@ describePg('authenticated Cordis business acceptance', () => {
     const baseUrl = await listen(provider);
     closeFixture(provider);
     cleanup.push(async () => releaseQueue());
-    cleanup.push(async () => releaseRestricted());
     const model = await w.seedModel(person, baseUrl);
     const headers = { cookie: person.cookie };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
@@ -543,19 +527,9 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(enabled.observedState).toBe('active');
     const toolCapability = 'plugin.native-' + id;
-    const settings = await call('GET', '/api/v1/account/capability-authorizations');
+    const settings = await call('GET', '/api/v1/account/permission-activity');
     const tool = settings.capabilities.find((entry: { id: string }) => entry.id === toolCapability);
     expect(tool?.registered).toBe(true);
-    await call('POST', '/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability: toolCapability,
-          revision: tool.settingsRevision,
-          definitionDigest: tool.definitionDigest
-        }
-      ]
-    });
     const selections = async () => {
       const catalog = await call('GET', '/api/runtime/v1/collaboration-plugins');
       const row = catalog.items.find(
@@ -581,8 +555,7 @@ describePg('authenticated Cordis business acceptance', () => {
       const response = await w.send(person.cookie, {
         submissionToken: await w.newDraft(person.cookie),
         text: 'Use the consult plugin',
-        plugins,
-        ...(plugins.length ? {} : { executionOptions: { preset: 'code-review' as const } })
+        plugins
       });
       expect(response.statusCode, response.body).toBe(202);
       const accepted = response.json();
@@ -731,72 +704,6 @@ describePg('authenticated Cordis business acceptance', () => {
       )
     ).toBe(false);
 
-    // A restricted capability preset keeps its ceiling on a queued turn that
-    // clears the plugin selection: the sealed binding still pins the preset
-    // instead of widening to every host tool.
-    const restrictedHead = await w.send(person.cookie, {
-      submissionToken: await w.newDraft(person.cookie),
-      text: 'RESTRICTED_HEAD',
-      plugins: [],
-      executionOptions: { preset: 'code-review' }
-    });
-    expect(restrictedHead.statusCode, restrictedHead.body).toBe(202);
-    // The restricted head must still be live when the next turn is queued;
-    // otherwise the surface would schedule it instead of queueing it.
-    await expect.poll(() => restrictedHeadAtProvider, { timeout: 20000 }).toBe(true);
-    const restrictedRun = await w.lastRunOf(restrictedHead.json().sessionId);
-    expect(restrictedRun?.id).toBeTruthy();
-    const requestsBeforeRestrictedQueue = requests.length;
-    const restrictedQueue = await w.send(person.cookie, {
-      submissionToken: await w.newDraft(person.cookie),
-      sessionId: restrictedHead.json().sessionId,
-      targetRunId: restrictedRun!.id,
-      text: 'RESTRICTED_QUEUE',
-      plugins: [],
-      queued: true
-    });
-    expect(restrictedQueue.statusCode, restrictedQueue.body).toBe(200);
-    expect(restrictedQueue.json().disposition).toBe('queued');
-    const restrictedHeadBinding = await w.sealedBinding(restrictedHead.json().inputId);
-    const restrictedQueuedBinding = await w.sealedBinding(restrictedQueue.json().inputId);
-    expect(restrictedHeadBinding?.sessionPreset?.id).toBe('code-review');
-    expect(restrictedQueuedBinding?.sessionPreset?.id).toBe('code-review');
-    expect(restrictedQueuedBinding?.tools?.length).toBeGreaterThan(0);
-    const restrictedTools = restrictedQueuedBinding?.tools?.map((tool) => tool.capability);
-    expect(restrictedTools).not.toContain('project.files.edit');
-    expect(restrictedTools).not.toContain('project.process.run');
-    expect(await w.sealedPluginTools(restrictedQueue.json().inputId)).toEqual([]);
-    releaseRestricted();
-    await expect
-      .poll(
-        async () =>
-          (
-            await w.pool.query('SELECT status, failure FROM agent_runs WHERE session_id=$1', [
-              restrictedHead.json().sessionId
-            ])
-          ).rows,
-        { timeout: 15000 }
-      )
-      .toEqual([
-        { status: 'succeeded', failure: null },
-        { status: 'succeeded', failure: null }
-      ]);
-    const restrictedQueueRequests = requests
-      .slice(requestsBeforeRestrictedQueue)
-      .filter((body) => JSON.stringify(body.messages).includes('RESTRICTED_QUEUE'));
-    expect(restrictedQueueRequests.length).toBeGreaterThan(0);
-    for (const body of restrictedQueueRequests) {
-      const toolNames = ((body.tools as { function?: { name?: string } }[] | undefined) ?? []).map(
-        (entry) => entry.function?.name ?? ''
-      );
-      expect(toolNames).not.toContain('project.files.edit');
-      expect(toolNames).not.toContain('project_files_edit');
-      expect(toolNames).not.toContain('project.process.run');
-      expect(toolNames).not.toContain('project_process_run');
-      expect(toolNames).not.toContain(toolCapability);
-      expect(toolNames).not.toContain(toolCapability.replace(/[^a-zA-Z0-9_-]/g, '_'));
-    }
-
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(
       (p: { installationHandle: string }) => p.installationHandle === id
@@ -900,7 +807,7 @@ describePg('authenticated Cordis business acceptance', () => {
       )
       .toMatchObject({
         status: 'approved',
-        decidedBy: 'policy:persistent-grant',
+        decidedBy: 'policy:resource-authorized',
         actionable: false,
         arguments: { operation: 'consult', arguments: { text: 'hello' } }
       });
@@ -992,7 +899,6 @@ describePg('authenticated Cordis business acceptance', () => {
       )
     ).rows;
     expect(workflowCall).toEqual([{ result: expect.objectContaining({ length: 8 }) }]);
-    await run([], 'NO_PLUGIN_SELECTED');
     const foreign = await w.register('cordis-foreign');
     await w.seedModel(foreign, baseUrl);
     const denied = await w.send(foreign.cookie, {
@@ -1088,30 +994,10 @@ describePg('authenticated Cordis business acceptance', () => {
         (tool: { plugin?: { installationId: string } }) => tool.plugin?.installationId === id
       )
     ).toBe(true);
-    const unselectedDraft = await call('POST', '/api/v1/session-drafts', {});
-    const unselected = await call('POST', '/api/v1/session-inputs', {
-      submissionToken: unselectedDraft.submissionToken,
-      kind: 'advance',
-      text: 'Use the consult plugin',
-      executionOptions: { preset: 'code-review' },
-      plugins: []
-    });
-    await expect
-      .poll(
-        async () =>
-          (
-            await w.pool.query('SELECT output FROM agent_runs WHERE session_id=$1', [
-              unselected.sessionId
-            ])
-          ).rows[0]?.output,
-        { timeout: 20000 }
-      )
-      .toContain('NO_PLUGIN_SELECTED');
-    expect(await boundConsultOperations(unselected.inputId)).toHaveLength(0);
     await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {
       expectedControlVersion: third[0]!.controlVersion
     });
-    const withdrawn = await call('GET', '/api/v1/account/capability-authorizations');
+    const withdrawn = await call('GET', '/api/v1/account/permission-activity');
     expect(
       withdrawn.capabilities.some(
         (entry: { id: string; registered: boolean }) =>

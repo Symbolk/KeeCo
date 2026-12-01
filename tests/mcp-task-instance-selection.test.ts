@@ -66,6 +66,11 @@ function binding(component: InstalledMcpReadyComponent): ExecutionBinding {
       {
         capability: `plugin.${standardMcpPluginKey(component.packageKey, component.componentId)}`,
         operations: ['search'],
+        sessionPluginProduct: {
+          sourceNamespace: 'fixture',
+          packageKey: component.packageKey,
+          name: 'Archive ' + component.installationId
+        },
         plugin: {
           installationId: component.installationId,
           packageKey: component.packageKey,
@@ -166,6 +171,8 @@ it('scopes discovery, validation and execution to each task binding; withdrawal 
     expect(tools.definitions(a.agent).filter((t) => t.name === name)).toHaveLength(1);
     expect(tools.get(name, a.agent)?.parameters).toEqual(first.tools[0]!.inputSchema);
     expect(tools.get(name, b.agent)?.parameters).toEqual(second.tools[0]!.inputSchema);
+    expect(tools.get(name, b.agent)?.description).toContain('Archive ' + second.installationId);
+    expect(tools.get(name, b.agent)?.description).not.toContain(first.installationId);
     expect(tools.get(name, other.agent)?.description).toContain('bob');
     const execute = (agent: typeof a.agent, args: Record<string, unknown>) =>
       tools.execute({

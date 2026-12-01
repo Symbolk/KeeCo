@@ -1,0 +1,8 @@
+{
+  "telegram": {
+    "exchange": {
+      "outbound": "messages.sendTelegramMessage",
+      "inbound": "message-ingress.decodeTelegramEvent"
+    }
+  }
+}

@@ -5,7 +5,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts", "src/modules/*/catalog-metadata.json"],
+  "include": ["src/**/*.ts"],
   "references": [
     {
       "path": "../files"
@@ -156,7 +156,6 @@
     }
   ],
   "exclude": [
-    "src/modules/permission-control/policy/**",
     "src/modules/knowledge/engine/**",
     "src/modules/websearch/service/**",
     "src/modules/memory/engine/**",

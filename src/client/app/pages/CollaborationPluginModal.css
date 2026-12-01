@@ -471,11 +471,6 @@
   color: var(--app-text-tertiary, var(--app-subtle));
   font-size: 12px;
 }
-.plugin-detail-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
 .plugin-detail-panel__layout {
   display: grid;
   grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.5fr);
@@ -783,9 +778,6 @@
 }
 .plugin-picker-list-toolbar {
   padding-bottom: 10px;
-}
-.plugin-picker-list-toolbar > .plugin-contract-filter {
-  flex: 1;
 }
 .plugin-picker-result-count:empty {
   display: none;

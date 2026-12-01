@@ -1,6 +1,8 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Modal, Tooltip } from '@keeco/components/basic';
+import type { ReactNode } from 'react';
+import { Button, Tooltip } from '@keeco/components/basic';
+import { DocumentPreviewLink } from '@keeco/components/basic/DocumentPreviewLink';
 import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
+import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import type { CallFile } from '../callFilePresentation';
 
 export default function ToolFileLink({
@@ -8,7 +10,8 @@ export default function ToolFileLink({
   leading,
   label,
   hint,
-  allowInlineContent = true,
+  project,
+  onInspect,
   onOpenArtifact
 }: {
   file: CallFile;
@@ -18,67 +21,52 @@ export default function ToolFileLink({
   label?: string | undefined;
   /** Replaces the path in the hover title, as the line range a read returned. */
   hint?: string | undefined;
-  allowInlineContent?: boolean;
+  project?: { id: string; path: string; change: boolean } | undefined;
+  onInspect: () => void;
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
   const office = useOfficePreview();
+  const workspace = useProjectOpen();
   const path = hint ?? file.path;
   const text = label ?? file.name;
   if (file.reportId)
     return (
       <span className="sess-tool-report-links">
-        <a
+        <DocumentPreviewLink
           className="sess-tool-file-link"
           href={`/api/v1/reports/${file.reportId}/preview`}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {file.name}
-        </a>
+          title={file.name}
+        />
         <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/download`}>
           下载 HTML
         </a>
       </span>
     );
   return (
-    <>
-      <Tooltip title={path} mouseEnterDelay={0.35}>
-        <a
-          className="sess-tool-file-link"
-          href={`#${id}`}
-          title={path}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (file.resourceId && file.versionRef && onOpenArtifact) {
-              onOpenArtifact(file.resourceId, file.versionRef);
-            } else if (file.documentId && office.officeWorkspaceAvailable) {
-              office.openOfficePreview({ documentId: file.documentId, name: file.name });
-            } else {
-              setOpen(true);
-            }
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {leading}
-          {text}
-        </a>
-      </Tooltip>
-      <Modal
-        title={file.name}
-        open={open}
-        onCancel={() => setOpen(false)}
-        footer={null}
-        overlaySize="wide"
-        className="sess-tool-file-preview"
+    <Tooltip title={path} mouseEnterDelay={0.35}>
+      <Button
+        inline
+        className="sess-tool-file-link"
+        title={path}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (file.resourceId && file.versionRef && onOpenArtifact) {
+            onOpenArtifact(file.resourceId, file.versionRef);
+          } else if (file.documentId && office.officeWorkspaceAvailable) {
+            void office.openOfficePreview({ documentId: file.documentId, name: file.name });
+          } else if (project && workspace) {
+            if (project.change && workspace.openProjectChange)
+              workspace.openProjectChange(project.id, project.path);
+            else workspace.openProjectFile(project.id, project.path, { preview: true });
+          } else {
+            onInspect();
+          }
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
       >
-        <p className="sess-tool-file-path">{file.path}</p>
-        <pre id={id}>
-          {(allowInlineContent && file.content) || '本次操作未返回可预览的文件内容。'}
-        </pre>
-      </Modal>
-    </>
+        {leading}
+        <span>{text}</span>
+      </Button>
+    </Tooltip>
   );
 }

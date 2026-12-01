@@ -1,5 +1,5 @@
 /**
- * Isolated browser launch (WP05, design §10.1) — one resource, one browser
+ * Isolated browser launch — one resource, one browser
  * process, one dedicated profile and download staging directory.
  *
  * The resource identity dictates every path: profiles/<resourceId>,
@@ -22,7 +22,7 @@ export interface LaunchOptions {
   readonly rootDir: string;
   readonly headless?: boolean;
   readonly viewport?: { width: number; height: number };
-  /** Explicit project dev-service ports allowed on loopback (§10.1). */
+  /** Explicit project dev-service ports allowed on loopback. */
   readonly devServices?: readonly DevServiceMapping[];
   /** Browser close grace before SIGKILL-equivalent context destruction. */
   readonly closeTimeoutMs?: number;
@@ -41,6 +41,17 @@ export interface BrowserSession {
   readonly context: BrowserContext;
   readonly page: Page;
   readonly backgroundWindows?: boolean;
+  readonly native?: {
+    audible(page: Page): Promise<boolean>;
+    select(page: Page): Promise<void>;
+    inhibit(): Promise<void>;
+    suspendInput(): Promise<void>;
+    resize(width: number, height: number): Promise<void>;
+    grant(
+      interactive: boolean,
+      expiresAt: number
+    ): Promise<import('@keeco/contracts').NativeBrowserGrant>;
+  };
   dispose(): Promise<{ cleanedUp: boolean; leftovers: Array<{ kind: string; ref: string }> }>;
 }
 

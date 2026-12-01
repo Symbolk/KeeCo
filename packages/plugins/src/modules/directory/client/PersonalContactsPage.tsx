@@ -146,14 +146,18 @@ function PersonalContactsPage() {
   const items = denied(query.error)
     ? []
     : (query.data?.pages.flatMap((page) => page.contacts) ?? []);
+  const empty = Boolean(ownerId) && !query.isPending && !query.isError && !items.length;
+  const showEmptyCreate = empty && !filter;
   return (
     <ProPageContainer className="personal-contacts-page" scrollable>
       <PageHeader
         title={interfaceCopy('联系人')}
         actions={
-          <Button type="primary" disabled={!ownerId} onClick={() => open('new')}>
-            {interfaceCopy('新建联系人')}
-          </Button>
+          !showEmptyCreate && (
+            <Button type="primary" disabled={!ownerId} onClick={() => open('new')}>
+              {interfaceCopy('新建联系人')}
+            </Button>
+          )
         }
       />
       <ListToolbar
@@ -213,7 +217,7 @@ function PersonalContactsPage() {
           </ListRow>
         ))}
       </div>
-      {!!ownerId && !query.isPending && !query.isError && !items.length && (
+      {empty && (
         <ProductStatus
           domain="load"
           value="empty"
@@ -224,7 +228,11 @@ function PersonalContactsPage() {
               : '保存常用联系人的姓名、电话和邮箱，方便随时查找。'
           )}
           actions={
-            !filter && <Button onClick={() => open('new')}>{interfaceCopy('添加联系人')}</Button>
+            showEmptyCreate && (
+              <Button type="primary" onClick={() => open('new')}>
+                {interfaceCopy('添加联系人')}
+              </Button>
+            )
           }
           layout="section"
         />
@@ -320,7 +328,7 @@ function PersonalContactsPage() {
               {editor !== 'new' && !confirmRemove && (
                 <Button
                   className="personal-contact-remove"
-                  type="text"
+                  variant="outlined"
                   danger
                   disabled={saving}
                   onClick={() => {

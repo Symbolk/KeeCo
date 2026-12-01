@@ -1,6 +1,6 @@
 import { applyProviderPatch } from './record-patches.js';
 import { migrateAssetRecord, mergeAssetLocalization } from '@keeco/contracts';
-import { CatalogError } from './types.js';
+import { CatalogError, providerConnectionDigest } from './types.js';
 import { newEntityId } from '@keeco/ids';
 import { gatewaySecurityPolicySchema } from '../security-policy.js';
 import type {
@@ -8,6 +8,7 @@ import type {
   ModelPreferenceRecord,
   ModelRecord,
   ProtocolCheckRecord,
+  ProviderCapabilitySnapshot,
   ProviderRecord,
   RouteRecord
 } from './types.js';
@@ -30,6 +31,10 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
   private grants = new Map<string, GrantRecord>();
   private checks: ProtocolCheckRecord[] = [];
   private preferences = new Map<string, ModelPreferenceRecord>();
+  private providerCapabilities = new Map<
+    string,
+    Map<ProviderCapabilitySnapshot['protocol'], ProviderCapabilitySnapshot & { digest: string }>
+  >();
 
   private providerConflict(input: {
     tenantId: string;
@@ -60,6 +65,23 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
   async getProvider(tenantId: string, id: string): Promise<ProviderRecord | null> {
     const record = this.providers.get(id);
     return record && record.tenantId === tenantId ? clone(record) : null;
+  }
+
+  async saveProviderCapabilities(provider: ProviderRecord, snapshot: ProviderCapabilitySnapshot) {
+    const current = this.providers.get(provider.id);
+    const digest = providerConnectionDigest(provider);
+    if (current?.tenantId !== provider.tenantId || providerConnectionDigest(current) !== digest)
+      return;
+    const snapshots = this.providerCapabilities.get(provider.id) ?? new Map();
+    snapshots.set(snapshot.protocol, { ...clone(snapshot), digest });
+    this.providerCapabilities.set(provider.id, snapshots);
+  }
+
+  async listProviderCapabilities(provider: ProviderRecord): Promise<ProviderCapabilitySnapshot[]> {
+    const digest = providerConnectionDigest(provider);
+    return [...(this.providerCapabilities.get(provider.id)?.values() ?? [])]
+      .filter((snapshot) => snapshot.digest === digest)
+      .map(({ protocol, models }) => ({ protocol, models: clone(models) }));
   }
 
   async listProviders(

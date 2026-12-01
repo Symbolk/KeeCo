@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
+import type { BuiltinOffer } from '../pages/pluginLibraryPresentation';
 import type SessionComposerAdapter from '../session/SessionComposerAdapter';
 import type { SessionLayoutContext } from '../session/SessionLayout';
 import type { SessionPluginMention } from '../plugins/catalog/useSessionPlugins';
@@ -15,7 +16,6 @@ const mocks = vi.hoisted(() => ({
   adapter: vi.fn(),
   overview: vi.fn(),
   view: vi.fn(),
-  companion: vi.fn(),
   whiteboardGet: vi.fn(),
   whiteboardCreate: vi.fn(),
   preparePrompt: vi.fn(),
@@ -26,6 +26,13 @@ const mocks = vi.hoisted(() => ({
   ready: true,
   attachmentNames: [] as string[],
   pluginMentions: [] as SessionPluginMention[],
+  catalogOffers: [] as BuiltinOffer[],
+  installedPlugins: [] as {
+    packageKey: string;
+    name: string;
+    selectable: boolean;
+    selection: { installationId: string };
+  }[],
   recent: vi.fn(),
   login: vi.fn(),
   searchClose: false,
@@ -89,9 +96,6 @@ vi.mock('../session/useSessionView', () => ({
     return mocks.session;
   }
 }));
-vi.mock('../session/personalCompanionApi', () => ({
-  personalCompanionApi: { ensure: mocks.companion }
-}));
 // The unified home reads (never creates) the host session layout: history
 // drawer, search dialog and the newConversation chain stay single-authority.
 vi.mock('../session/SessionLayout', async (importOriginal) => ({
@@ -117,8 +121,13 @@ vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: readonly unknown[] }) =>
-    options.queryKey.includes('home-packages') ? {} : mocks.recent(options)
+  useQuery: (options: { queryKey: readonly unknown[] }) => {
+    if (options.queryKey.includes('home-packages'))
+      return { data: { packages: [], offers: mocks.catalogOffers } };
+    if (options.queryKey.includes('pluginCatalog'))
+      return { isSuccess: true, data: { items: mocks.installedPlugins } };
+    return mocks.recent(options);
+  }
 }));
 vi.mock('./SystemOverview', () => ({ SystemOverview: () => null }));
 vi.mock('./WorkspaceSearch', () => ({
@@ -167,12 +176,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.whiteboardGet.mockResolvedValue({ available: true });
   mocks.whiteboardCreate.mockResolvedValue({ id: 'server-board', title: '未命名白板' });
-  mocks.companion.mockResolvedValue({ companion: { sessionId: 'owned-companion' } });
   localStorage.clear();
   mocks.value = '';
   mocks.ready = true;
   mocks.attachmentNames = [];
   mocks.pluginMentions = [];
+  mocks.catalogOffers = [];
+  mocks.installedPlugins = [];
   mocks.compact = false;
   mocks.searchClose = false;
   mocks.sessionLayout = undefined;
@@ -185,7 +195,6 @@ afterEach(cleanup);
 it('uses ordinary session admission for home tasks without resolving the companion', () => {
   setup();
   expect(mocks.view).toHaveBeenCalledWith(null);
-  expect(mocks.companion).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -198,22 +207,62 @@ it.each([false, true])(
     expect(adapterProps().projectContext?.projectId).toBeNull();
   }
 );
-it.each([false, true])('shows recommended app links on an empty home (compact: %s)', (compact) => {
-  mocks.compact = compact;
+it('docks the welcome composer at the bottom of the home', () => {
   const { container } = setup();
-  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
-  const recommended = screen.getByRole('region', { name: '推荐应用' });
-  expect(within(recommended).getAllByRole('link')).toHaveLength(4);
-  expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
-  expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
-  expect(mocks.overview).not.toHaveBeenCalled();
-  expect(mocks.recent).not.toHaveBeenCalled();
-  expect(container.querySelector('.os-topbar')).toBeNull();
-  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
-  fireEvent.click(within(recommended).getByRole('link', { name: '记忆' }));
-  expect(screen.getByLabelText('目标地址').textContent).toBe('/memory/personal');
-  expect(mocks.preparePrompt).not.toHaveBeenCalled();
+  const content = container.querySelector('.workspace-home-content');
+  const welcome = content?.querySelector(':scope > .home-welcome');
+  const composer = content?.querySelector(':scope > .workspace-home-composer');
+  expect(welcome?.nextElementSibling).toBe(composer);
+  expect(welcome?.contains(screen.getByLabelText('共享会话输入区'))).toBe(false);
+  expect(composer?.contains(screen.getByLabelText('共享会话输入区'))).toBe(true);
+  expect(welcome?.hasAttribute('data-inline-composer')).toBe(false);
 });
+
+it.each([false, true])(
+  'uses the memory plugin catalog entry on an empty home (compact: %s)',
+  (compact) => {
+    mocks.compact = compact;
+    const summary = '插件声明的共享记忆介绍';
+    const select = vi.fn();
+    mocks.catalogOffers = [
+      {
+        key: 'memory',
+        packageKey: 'linkeemem',
+        digest: 'memory-supply',
+        version: '0.1.0',
+        name: { 'zh-CN': '新版灵玑众忆', en: 'Updated LinkeeMem' },
+        summary: { 'zh-CN': summary },
+        icon: '/plugin-memory.svg'
+      }
+    ];
+    mocks.pluginMentions = [
+      {
+        id: 'linkeemem',
+        packageKey: 'linkeemem',
+        name: '灵玑众忆',
+        description: '',
+        onSelect: select
+      }
+    ];
+    const { container } = setup();
+    expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
+    const recommended = screen.getByRole('region', { name: '推荐应用' });
+    expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
+    expect(mocks.overview).not.toHaveBeenCalled();
+    expect(mocks.recent).not.toHaveBeenCalled();
+    expect(container.querySelector('.os-topbar')).toBeNull();
+    expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+    const memory = within(recommended).getByRole('link', { name: /^新版灵玑众忆/ });
+    expect(within(recommended).getAllByRole('link')).toEqual([memory]);
+    expect(within(memory).getByText(summary)).toBeTruthy();
+    expect(memory.querySelector('img')?.getAttribute('src')).toBe('/plugin-memory.svg');
+    fireEvent.click(memory);
+    expect(screen.getByLabelText('目标地址').textContent).toBe('/market/plugins?plugin=linkeemem');
+    expect(select).not.toHaveBeenCalled();
+    expect(mocks.preparePrompt).not.toHaveBeenCalled();
+  }
+);
 const recentScope = homeRecentScope({
   id: 'user',
   accountId: 'account',
@@ -222,31 +271,63 @@ const recentScope = homeRecentScope({
   roles: []
 });
 
-it.each([false, true])('opens recently used capabilities from home (compact: %s)', (compact) => {
-  mocks.compact = compact;
-  recordHomeUsage(recentScope, [{ kind: 'agent', id: 'agent', name: '助手' }]);
-  recordHomeUsage(recentScope, [{ kind: 'template', id: 'report', name: '报告模板' }]);
-  recordHomeUsage(recentScope, [{ kind: 'application', id: 'knowledge' }]);
-  setup();
-  const shortcuts = screen.getByRole('navigation', { name: '首页快捷入口' });
-  expect(screen.getByRole('region', { name: '最近常用' }).contains(shortcuts)).toBe(true);
-  expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
-  expect(
-    within(shortcuts)
-      .getAllByRole('link')
-      .map((link) => link.textContent)
-  ).toEqual(['知识库', '报告模板', '助手']);
-  expect(within(shortcuts).getByRole('link', { name: '报告模板' }).getAttribute('href')).toBe(
-    '/files?id=report&section=templates'
-  );
-  fireEvent.click(within(shortcuts).getByRole('link', { name: '知识库' }));
-  expect(screen.getByLabelText('目标地址').textContent).toBe('/knowledge');
-});
+function currentPlugin() {
+  mocks.installedPlugins = [
+    {
+      packageKey: 'example',
+      name: '示例插件',
+      selectable: true,
+      selection: { installationId: 'current' }
+    }
+  ];
+}
+
+it.each([false, true])(
+  'opens recently used capabilities from home (compact: %s)',
+  async (compact) => {
+    mocks.compact = compact;
+    currentPlugin();
+    localStorage.setItem(
+      recentScope!,
+      JSON.stringify([
+        { kind: 'application', id: 'knowledge' },
+        { kind: 'application', id: 'memory' },
+        { kind: 'plugin', packageKey: 'example', name: '示例插件' },
+        { kind: 'template', id: 'report', name: '报告模板' },
+        { kind: 'agent', id: 'agent', name: '助手' }
+      ])
+    );
+    setup();
+    const shortcuts = screen.getByRole('navigation', { name: '首页快捷入口' });
+    expect(screen.getByRole('region', { name: '最近常用' }).contains(shortcuts)).toBe(true);
+    expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
+    const plugin = await within(shortcuts).findByRole('link', { name: '示例插件' });
+    expect(within(shortcuts).getAllByRole('link')).toEqual([
+      plugin,
+      within(shortcuts).getByRole('link', { name: '助手' })
+    ]);
+    expect(within(shortcuts).getByRole('link', { name: '助手' }).getAttribute('href')).toBe(
+      '/session'
+    );
+    fireEvent.click(within(shortcuts).getByRole('link', { name: '示例插件' }));
+    expect(screen.getByLabelText('目标地址').textContent).toBe('/market/plugins?plugin=example');
+  }
+);
 
 it('uses the shared mention action from a matching app card without changing the draft or route', () => {
   const select = vi.fn();
   const unrelated = vi.fn();
   mocks.value = '原有草稿';
+  mocks.catalogOffers = [
+    {
+      key: 'data',
+      packageKey: '@keeco/plugins/data',
+      digest: 'data-supply',
+      version: '1.0.0',
+      summary: { 'zh-CN': '引用资料回答问题', en: 'Answer questions with source citations' },
+      localizedTags: { 'zh-CN': ['数据分析'], en: ['Data analysis'] }
+    }
+  ];
   mocks.pluginMentions = [
     {
       id: 'real',
@@ -258,7 +339,10 @@ it('uses the shared mention action from a matching app card without changing the
     { id: 'other', packageKey: 'different', name: 'DataMind', description: '', onSelect: unrelated }
   ];
   setup();
-  fireEvent.click(screen.getByRole('button', { name: 'DataMind' }));
+  const card = screen.getByRole('button', { name: /^灵玑织数/ });
+  expect(within(card).getByText('引用资料回答问题')).toBeTruthy();
+  expect(within(card).getByText('数据分析')).toBeTruthy();
+  fireEvent.click(card);
   expect(select).toHaveBeenCalledOnce();
   expect(unrelated).not.toHaveBeenCalled();
   expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
@@ -378,15 +462,16 @@ it.each([false, true])('retains the personal-center entry (dock=%s)', (dock) => 
   fireEvent.click(screen.getByRole('button', { name: '个人中心' }));
   expect(screen.getByLabelText('目标地址').textContent).toBe('/profile');
 });
-it('shows the same recent shortcuts on the standalone desktop surface', () => {
-  recordHomeUsage(recentScope, [{ kind: 'application', id: 'whiteboard' }]);
+it('shows the same recent shortcuts on the standalone desktop surface', async () => {
+  currentPlugin();
+  recordHomeUsage(recentScope, [{ kind: 'plugin', packageKey: 'example' }]);
   setup(false);
   fireEvent.click(
-    within(screen.getByRole('navigation', { name: '首页快捷入口' })).getByRole('link', {
-      name: '白板'
+    await within(screen.getByRole('region', { name: '最近常用' })).findByRole('link', {
+      name: '示例插件'
     })
   );
-  expect(screen.getByLabelText('目标地址').textContent).toBe('/whiteboards');
+  expect(screen.getByLabelText('目标地址').textContent).toBe('/market/plugins?plugin=example');
 });
 
 it('opens a drawing dialog on home and returns an attachment without navigating or sending', async () => {
@@ -414,13 +499,12 @@ it.each([true, false])(
   'keeps the welcome and composer without overview services (compact: %s)',
   async (compact) => {
     mocks.compact = compact;
-    mocks.unavailableFeatures = ['homeOverview', 'personalCompanion'];
+    mocks.unavailableFeatures = ['homeOverview'];
     setup();
     expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
     expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
     expect(screen.getByLabelText('共享会话输入区')).toBeTruthy();
     expect(mocks.view).toHaveBeenCalledWith(null);
-    expect(mocks.companion).not.toHaveBeenCalled();
     expect(mocks.recent).not.toHaveBeenCalled();
   }
 );
@@ -462,18 +546,33 @@ it.each(
 );
 
 it.each([false, true])(
-  'renders PendingFirstMessage with inline loading status in DesktopHome (compact: %s)',
+  'renders conversation creation progress in DesktopHome (compact: %s)',
   (compact) => {
     mocks.compact = compact;
     mocks.session = { submitting: true, pendingFirstMessage: '第一条消息' };
     const { container } = setup();
     expect(screen.getByText('第一条消息')).toBeTruthy();
     const status = screen.getByRole('status');
-    expect(status.textContent).toBe('发送中');
-    expect(status.classList.contains('status-notice--inline')).toBe(true);
-    expect(status.classList.contains('status-notice--loading')).toBe(true);
+    expect(status.textContent).toBe('正在创建会话');
+    expect(status.classList.contains('sess-live-label')).toBe(true);
+    expect(status.parentElement?.getAttribute('aria-busy')).toBe('true');
     expect(status.querySelector('.sess-live-dot')).toBeNull();
     expect(container.querySelector('.sess-live > .sess-live-dot')).toBeTruthy();
     expect(container.querySelector('.state-icon--info')).toBeNull();
+  }
+);
+
+it.each([false, true])(
+  'shows startup while the accepted home message opens (compact: %s)',
+  (compact) => {
+    mocks.compact = compact;
+    render(
+      <MemoryRouter>
+        <DesktopHome unified openingText="第一条消息" />
+      </MemoryRouter>
+    );
+    expect(screen.getAllByText('第一条消息')).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('准备开始任务');
+    expect(screen.queryByText('正在创建会话')).toBeNull();
   }
 );

@@ -59,24 +59,6 @@
   font-weight: 600;
   margin: 0 0 12px;
 }
-.device-code-input {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin: 30px 0;
-}
-.device-code-group {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-}
-.device-code-group input {
-  min-width: 0;
-  width: 100%;
-  height: 44px;
-  text-align: center;
-  caret-color: var(--app-primary, #7143d9);
-}
 .device-authorization-action {
   display: flex;
   align-items: center;
@@ -114,8 +96,7 @@
   align-items: baseline;
   gap: 20px;
 }
-.device-authorization-facts dt,
-.device-authorization-details {
+.device-authorization-facts dt {
   color: var(--app-muted, #64748b);
   font-size: 12px;
 }
@@ -127,16 +108,14 @@
   font-weight: 550;
 }
 .device-authorization-scope {
-  padding-left: 20px;
-  margin-block: 22px;
-  font-size: 13px;
-  line-height: 2;
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin-block: var(--keeco-space-5);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-body);
 }
-.device-authorization-details summary {
-  cursor: pointer;
-}
-.device-authorization-details code {
-  overflow-wrap: anywhere;
+.device-authorization-scope p {
+  margin: 0;
 }
 .device-authorization-success {
   line-height: 1.8;
@@ -149,29 +128,12 @@
 }
 .local-device-authorization {
   min-width: 0;
-}
-.local-device-authorization label {
-  display: grid;
-  gap: var(--keeco-space-2);
+  overflow-wrap: anywhere;
 }
 .local-device-authorization p {
   color: var(--app-muted, #64748b);
   font-size: 13px;
   line-height: 1.8;
-}
-.local-device-code {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px;
-  padding: 24px 8px;
-  background: var(--app-surface-subtle, #f7f8fb);
-  border-radius: 12px;
-  margin-block: 20px;
-}
-.local-device-code span {
-  font: 600 calc(22px * var(--keeco-font-size-scale, 1)) var(--app-mono-font, monospace);
-  letter-spacing: 0.12em;
 }
 .local-device-actions {
   display: flex;
@@ -192,10 +154,6 @@
   }
   .device-authorization-panel h1 {
     font-size: 24px;
-  }
-  .device-code-input {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 24px;
   }
   .device-authorization-facts {
     padding: 20px 16px;

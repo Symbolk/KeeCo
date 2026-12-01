@@ -5,7 +5,7 @@ import type { PeerConnectionView, PeerNetworkService } from '@keeco/contracts';
 import { Alert, Button, Modal, Select } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
+import { AccountConnectionDialog } from './ConnectionScanDialog';
 
 const command = <T,>(action: string, body: unknown = {}) =>
   apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
@@ -92,7 +92,7 @@ export function PeerNetworkDialog({
               type="error"
               title={interfaceCopy('连接服务读取失败')}
               action={
-                <Button type="text" onClick={() => void services.refetch()}>
+                <Button variant="outlined" onClick={() => void services.refetch()}>
                   {interfaceCopy('重试')}
                 </Button>
               }
@@ -110,7 +110,7 @@ export function PeerNetworkDialog({
               />
             </label>
           )}
-          <Button type="text" disabled={busy} onClick={() => setAuthorizing(true)}>
+          <Button variant="outlined" disabled={busy} onClick={() => setAuthorizing(true)}>
             {interfaceCopy('连接其他服务')}
           </Button>
           <label>
@@ -143,14 +143,13 @@ export function PeerNetworkDialog({
           <StatusNotice as="p" tone={mode === 'direct-preferred' ? 'warning' : 'info'}>
             {interfaceCopy(
               mode === 'direct-preferred'
-                ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。'
-                : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。'
+                ? '双方同意后尝试直连，失败时改用连接服务。对方和服务可见网络地址，内容保持加密。'
+                : '双方同意后通过连接服务。服务可见连接时间，内容保持加密。'
             )}
           </StatusNotice>
           {pair.networkExpiresAt && (
             <p>
-              {interfaceCopy('当前许可到期：')}
-              {new Date(pair.networkExpiresAt).toLocaleString()}
+              {interfaceCopy('有效至')} {new Date(pair.networkExpiresAt).toLocaleString()}
             </p>
           )}
           <Button
@@ -161,17 +160,17 @@ export function PeerNetworkDialog({
           >
             {interfaceCopy('允许跨网络连接')}
           </Button>
-          <Button type="text" disabled={busy} onClick={() => void save(false)}>
+          <Button variant="outlined" disabled={busy} onClick={() => void save(false)}>
             {interfaceCopy('停止跨网络连接')}
           </Button>
         </div>
       </Modal>
       {authorizing && (
-        <LocalDeviceAuthorization
+        <AccountConnectionDialog
           open
-          initialOrigin=""
+          title={interfaceCopy('连接其他服务')}
           onClose={() => setAuthorizing(false)}
-          onConnected={() => {
+          onAccountConnected={() => {
             setAuthorizing(false);
             void services.refetch();
           }}

@@ -58,7 +58,17 @@ export function composeSessionUI(contributions: readonly SessionUIContribution[]
         .map((item) => ({ ...item, key: scopedKey(entry.key, item.key) }))
     ),
     backgroundRunIds: [...new Set(current.flatMap((entry) => entry.backgroundRunIds ?? []))],
-    composer: current.flatMap((entry) => (entry.composer ? [entry.composer] : [])),
+    composer: current.flatMap((entry) =>
+      entry.composer
+        ? [
+            {
+              ...entry.composer,
+              key: scopedKey(entry.key, entry.composer.key),
+              contributionKey: entry.key
+            }
+          ]
+        : []
+    ),
     workspace: current.flatMap((entry) => entry.workspace ?? []),
     overlays: current.flatMap((entry) =>
       entry.overlay ? [{ key: entry.key, node: entry.overlay }] : []

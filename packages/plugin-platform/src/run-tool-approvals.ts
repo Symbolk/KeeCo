@@ -37,6 +37,7 @@ interface ApprovalRow {
   readonly arguments_digest: string;
   readonly arguments_json: unknown;
   readonly reason: string | null;
+  readonly explanation: string | null;
   readonly status: string;
   readonly writer_fence: string;
   readonly requested_at: Date;
@@ -53,6 +54,7 @@ function toRecord(row: ApprovalRow): BridgedToolApprovalRecord {
     runtimeSessionId: row.runtime_session_id,
     callId: row.call_id,
     toolName: row.tool_name,
+    explanation: row.explanation,
     argumentsDigest: row.arguments_digest,
     ...(['delegation-required', 'operation-confirmation', 'mandatory-confirmation'].includes(
       row.reason ?? ''
@@ -92,6 +94,7 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
     readonly argumentsDigest: string;
     readonly argumentsJson: string | null;
     readonly reason: string | null;
+    readonly explanation?: string | null;
     readonly reviewedDecision?: { readonly id: string; readonly authorityDigest: string };
     readonly policyRevision?: number;
     readonly policySideEffect?: 'none' | 'idempotent' | 'external-unknown';
@@ -135,14 +138,17 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
               await client.query<ApprovalRow>(
                 `UPDATE agent_run_tool_approvals
                SET status=$3, decided_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END, decided_by=$4,
-                   policy_revision=$5, reason=$6 WHERE run_id=$1 AND call_id=$2 RETURNING *`,
+                   policy_revision=$5, reason=$6, explanation=$7, policy_side_effect=COALESCE($8,policy_side_effect)
+               WHERE run_id=$1 AND call_id=$2 RETURNING *`,
                 [
                   input.runId,
                   input.callId,
                   change.status,
                   change.approver,
                   change.revision,
-                  change.reason
+                  change.reason,
+                  input.explanation ?? null,
+                  input.policySideEffect ?? null
                 ]
               )
             ).rows[0]!
@@ -169,8 +175,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
       const inserted = await client.query<ApprovalRow>(
         `INSERT INTO agent_run_tool_approvals
            (run_id, runtime_session_id, call_id, tool_name, arguments_digest,
-            arguments_json, reason, status, writer_fence, requested_at, expires_at, policy_revision, decided_at, decided_by, policy_side_effect)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $11, $8, now(), $9, $10, CASE WHEN $11='approved' THEN now() END, $12, $13)
+            arguments_json, reason, status, writer_fence, requested_at, expires_at, policy_revision, decided_at, decided_by, policy_side_effect, explanation)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $11, $8, now(), $9, $10, CASE WHEN $11='approved' THEN now() END, $12, $13, $14)
          RETURNING *`,
         [
           input.runId,
@@ -185,7 +191,8 @@ export class PgRunToolApprovalPort implements RunToolApprovalPort {
           decision.revision,
           decision.approver ? 'approved' : 'pending',
           decision.approver,
-          input.policySideEffect ?? null
+          input.policySideEffect ?? null,
+          input.explanation ?? null
         ]
       );
       await client.query('COMMIT');

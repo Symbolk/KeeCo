@@ -1,5 +1,5 @@
 /**
- * Model runtime (C08): adapter registry, provider/model metadata resolution,
+ * Model runtime: adapter registry, provider/model metadata resolution,
  * prepared one-generation calls, and the waterfall-interceptable streaming
  * model-call API.
  *
@@ -496,6 +496,7 @@ interface LlmFailureSnapshot {
   readonly message: string;
   readonly code: string;
   readonly status?: number;
+  readonly retryCount?: number;
   readonly providerRetryAfterMs?: number;
   readonly requestId?: ProviderRequestId;
   readonly offloadImages?: number;
@@ -541,6 +542,7 @@ function failureSnapshot(value: unknown): LlmFailureSnapshot | undefined {
       message?: unknown;
       code?: unknown;
       status?: unknown;
+      retryCount?: unknown;
       providerRetryAfterMs?: unknown;
       requestId?: unknown;
       offloadImages?: unknown;
@@ -548,6 +550,7 @@ function failureSnapshot(value: unknown): LlmFailureSnapshot | undefined {
     const message = candidate.message;
     const code = candidate.code;
     const status = candidate.status;
+    const retryCount = candidate.retryCount;
     const providerRetryAfterMs = candidate.providerRetryAfterMs;
     const requestId = candidate.requestId;
     const offloadImages = candidate.offloadImages;
@@ -561,6 +564,8 @@ function failureSnapshot(value: unknown): LlmFailureSnapshot | undefined {
           !Number.isInteger(status) ||
           status < 100 ||
           status > 599)) ||
+      (retryCount !== undefined &&
+        (typeof retryCount !== 'number' || !Number.isSafeInteger(retryCount) || retryCount <= 0)) ||
       (providerRetryAfterMs !== undefined &&
         (typeof providerRetryAfterMs !== 'number' ||
           !Number.isFinite(providerRetryAfterMs) ||
@@ -576,6 +581,7 @@ function failureSnapshot(value: unknown): LlmFailureSnapshot | undefined {
       message,
       code,
       ...(status === undefined ? {} : { status }),
+      ...(retryCount === undefined ? {} : { retryCount }),
       ...(providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs }),
       ...(requestId === undefined ? {} : { requestId: requestId as ProviderRequestId }),
       ...(offloadImages === undefined ? {} : { offloadImages })
@@ -1886,6 +1892,7 @@ function exactKeys(record: object, keys: string[], label: string): void {
 export interface LlmErrorOptions extends ErrorOptions {
   /** Valid HTTP status observed at the provider boundary. */
   status?: number;
+  retryCount?: number;
   /** Positive finite provider-requested delay in milliseconds. */
   providerRetryAfterMs?: number;
   /** Non-empty opaque provider request id. */
@@ -1946,6 +1953,11 @@ export class LlmError extends HarnessError {
     )
       throw new Error('LlmError status must be an integer from 100 through 599');
     if (
+      options?.retryCount !== undefined &&
+      (!Number.isSafeInteger(options.retryCount) || options.retryCount <= 0)
+    )
+      throw new Error('LlmError retryCount must be a positive safe integer');
+    if (
       options?.providerRetryAfterMs !== undefined &&
       (!Number.isFinite(options.providerRetryAfterMs) || options.providerRetryAfterMs <= 0)
     )
@@ -1966,6 +1978,7 @@ export class LlmError extends HarnessError {
       message,
       code,
       ...(options?.status === undefined ? {} : { status: options.status }),
+      ...(options?.retryCount === undefined ? {} : { retryCount: options.retryCount }),
       ...(options?.providerRetryAfterMs === undefined
         ? {}
         : { providerRetryAfterMs: options.providerRetryAfterMs }),

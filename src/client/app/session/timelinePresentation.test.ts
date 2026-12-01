@@ -66,6 +66,42 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
   return turn;
 };
 
+it.each([2, undefined])(
+  'keeps a plugin checkpoint in the run answering the current input (%s)',
+  (answeringInputSeq) => {
+    const runId = 'r2';
+    const checkpoint = item('plugin', 'call', {
+      runId,
+      lastEventType: 'plugin.lifecycle',
+      sourceInputSeq: 1,
+      answeringInputSeq,
+      conversation: {
+        version: 1,
+        kind: 'plugin',
+        role: 'progress',
+        status: 'succeeded',
+        title: '载入插件 Klein',
+        runId,
+        inputSeq: 1
+      }
+    });
+    const tool = item('files', 'call', {
+      runId,
+      tool: 'project.files.read',
+      status: 'succeeded',
+      sourceInputSeq: 1,
+      answeringInputSeq: 2
+    });
+    const value = state([item('input:2', 'user_message', { inputSeq: 2 }), checkpoint, tool]);
+    value.liveRun = { runId };
+    const grouped = turns(presentationEntries(value));
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]?.running).toBe(true);
+    expect(grouped[0]?.inputSeq).toBe(2);
+    expect(ids(grouped[0]?.process?.entries)).toEqual(['plugin', 'files']);
+  }
+);
+
 it('waits only for a live unresolved connection belonging to the current run', () => {
   const value = state([call('current')]);
   value.liveRun = { id: 'r1' };
@@ -95,10 +131,10 @@ it('waits only for a live unresolved connection belonging to the current run', (
     onlyTurn(presentationEntries(value, undefined, undefined, [{ ...request, ...changes }])).live;
   expect(live()?.kind).toBe('connection');
   expect(live({ status: 'selected' })?.kind).toBe('connection');
-  expect(live({ status: 'selected', ready: true })?.kind).toBe('thinking');
-  expect(live({ runId: 'another-run' })?.kind).toBe('thinking');
-  expect(live({ status: 'dismissed' })?.kind).toBe('thinking');
-  expect(live({ expiresAt: '2000-01-01T00:00:00Z' })?.kind).toBe('thinking');
+  expect(live({ status: 'selected', ready: true })?.kind).toBe('running');
+  expect(live({ runId: 'another-run' })?.kind).toBe('running');
+  expect(live({ status: 'dismissed' })?.kind).toBe('running');
+  expect(live({ expiresAt: '2000-01-01T00:00:00Z' })?.kind).toBe('running');
   const ended = state([call('current'), end()]);
   expect(
     onlyTurn(presentationEntries(ended, undefined, undefined, [request])).live
@@ -199,7 +235,7 @@ describe('meeting background presentation', () => {
     item(`call:meeting-${seq}`, 'call', {
       runId: `meeting-${seq}`,
       answeringInputSeq: seq,
-      tool: 'session.meeting.next',
+      tool: 'meeting.transcript.wait',
       status
     });
   it('keeps retry and continuation in one process, retaining historical errors and prose inside it', () => {
@@ -549,7 +585,7 @@ describe('turn grouping', () => {
       item(`write-${version}`, 'call', {
         runId: 'r1',
         answeringInputSeq: 1,
-        tool: 'session.office',
+        tool: 'office.use',
         status: 'succeeded',
         detail: JSON.stringify({
           parameters: JSON.stringify({ operation: 'transact' }),
@@ -610,7 +646,7 @@ describe('turn grouping', () => {
         state([
           item('write', 'call', {
             runId: 'r1',
-            tool: 'session.office',
+            tool: 'office.use',
             status,
             receipt: {
               parameters: { operation },
@@ -646,7 +682,7 @@ describe('turn grouping', () => {
       attemptId: 'a',
       chunks: { 0: '{' },
       chunkKinds: { 0: 'tool' },
-      tool: { name: 'session.office' }
+      tool: { name: 'office.use' }
     };
     const entries = presentationEntries(current);
     expect(turns(entries).every((turn) => !turn.running)).toBe(true);
@@ -943,7 +979,7 @@ describe('turn grouping', () => {
     );
     expect(turns(entries).map((turn) => turn.answer && idOf(turn.answer))).toEqual(['a1', 'a2']);
   });
-  it('names the call that is currently running', () => {
+  it('identifies the tool that is currently running', () => {
     const input = state([
       call('create'),
       message('writing-next'),
@@ -954,7 +990,7 @@ describe('turn grouping', () => {
     const turn = onlyTurn(presentationEntries(input));
     expect(turn.running).toBe(true);
     expect(turn.process).toMatchObject({ running: true, settled: false });
-    expect(turn.live).toMatchObject({ kind: 'call', item: { itemId: 'write' } });
+    expect(turn.live).toEqual({ kind: 'tool', itemId: 'write' });
   });
   it('anchors the elapsed time to the message the turn answers', () => {
     const entries = presentationEntries(
@@ -977,6 +1013,30 @@ describe('turn grouping', () => {
     );
     expect(turns(entries)[0]?.startedAt).toBe(Date.parse('2026-10-02T00:00:00Z'));
   });
+  it('keeps an unresolved approval active across a steer', () => {
+    const approval = item('approval', 'call', {
+      runId: 'r1',
+      answeringInputSeq: 1,
+      tool: 'files.write',
+      status: 'intended',
+      approval: { status: 'pending' }
+    });
+    const value = state([
+      item('original', 'user_message', { inputSeq: 1, text: '写入文档' }),
+      approval,
+      item('steer', 'user_message', { inputSeq: 2, text: '补充说明' }),
+      item('note', 'agent_message', {
+        runId: 'r1',
+        answeringInputSeq: 2,
+        text: '已收到补充说明。'
+      })
+    ]);
+    value.liveRun = { runId: 'r1' };
+    const [earlier, current] = turns(presentationEntries(value));
+    expect(earlier?.running).toBe(false);
+    expect(ids(earlier?.process?.entries)).toContain(approval.itemId);
+    expect(current?.live).toMatchObject({ kind: 'approval', item: { itemId: approval.itemId } });
+  });
   it('reports the deepest running step of a delegation and puts approvals first', () => {
     const parent = item('parent', 'call', {
       runId: 'r1',
@@ -989,9 +1049,9 @@ describe('turn grouping', () => {
       { runId: 'r1', tool: 'web.search', status: 'running' },
       'parent'
     );
-    expect(onlyTurn(presentationEntries(state([parent, child]))).live).toMatchObject({
-      kind: 'call',
-      item: { itemId: 'child' }
+    expect(onlyTurn(presentationEntries(state([parent, child]))).live).toEqual({
+      kind: 'tool',
+      itemId: 'child'
     });
     const asking = item(
       'asking',
@@ -1004,7 +1064,7 @@ describe('turn grouping', () => {
       item: { itemId: 'asking' }
     });
   });
-  it('reports a pending human decision instead of thinking after tool execution has finished', () => {
+  it('reports a pending human decision after tool execution has finished', () => {
     const decision = item('decision:r1', 'notice', {
       runId: 'r1',
       lastEventType: 'decision.requested',
@@ -1033,13 +1093,13 @@ describe('turn grouping', () => {
         streamEpoch: 'e',
         chunks: { 0: '{"operation":"create","arguments":{"title":"上海.html"' },
         chunkKinds: { 0: 'tool' },
-        tool: { name: 'session.office' }
+        tool: { name: 'office.use' }
       }
     };
     const turn = onlyTurn(presentationEntries(input));
     expect(turn.answer).toBeUndefined();
     expect(ids(turn.process?.entries)).toEqual(['c1', 'prose', 'draft']);
-    expect(turn.live).toEqual({ kind: 'draft', itemId: 'draft' });
+    expect(turn.live).toEqual({ kind: 'tool', itemId: 'draft' });
   });
   it('shows a process for a call being written before any call is recorded', () => {
     const input = state([
@@ -1166,7 +1226,7 @@ describe('turn grouping', () => {
     expect(turn.answer).toBeUndefined();
     expect(ids(turn.process?.entries)).toEqual(['c1', 'm']);
     expect(turn.running).toBe(true);
-    expect(turn.live).toEqual({ kind: 'reply', itemId: 'm' });
+    expect(turn.live).toEqual({ kind: 'running' });
     expect(durationLabel(NaN, 0)).toBeUndefined();
     expect(durationLabel(100, 0)).toBeUndefined();
     expect(durationLabel(0, 61000)).toBe('1 分钟 1 秒');
@@ -1324,7 +1384,7 @@ describe('durable question continuation turns', () => {
     value.itemOrder = value.itemOrder.filter((key) => key !== 'current');
     delete value.items.current;
     const resumed = onlyTurn(presentationEntries(value));
-    expect(resumed.live).toEqual({ kind: 'continuing' });
+    expect(resumed.live).toEqual({ kind: 'running' });
     expect(resumed.running).toBe(true);
     expect(resumed.startedAt).toBe(Date.parse(value.inputs[1]!.createdAt));
     value.inputs[1]!.status = 'processed';

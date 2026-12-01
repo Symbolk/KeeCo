@@ -28,7 +28,9 @@
     "dist/mobile.mjs",
     "kernel/themes",
     "kernel/templates",
-    "dist/portable.mjs"
+    "dist/portable.mjs",
+    "docs/overview.md",
+    "en/docs/overview.md"
   ],
   "keeco": {
     "runtime": {

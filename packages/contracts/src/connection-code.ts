@@ -167,3 +167,31 @@ export function accountConnectionCard(origin: string, code: string): string {
 export function enterpriseInvitationUrl(origin: string, code: string): string {
   return `${serviceOrigin(origin)}/device/authorize#${new URLSearchParams({ enterprise: enterpriseCode.parse(code) })}`;
 }
+
+export const desktopConnectionProtocol = 'keeco-device';
+
+/** The OS launch carries a service address only. The app and the Web session authorize separately. */
+export function desktopConnectionLink(origin: string): string {
+  return `${desktopConnectionProtocol}://connect?${new URLSearchParams({ origin: serviceOrigin(origin) })}`;
+}
+
+export function readDesktopConnectionLink(input: string): string | undefined {
+  if (!input.startsWith(`${desktopConnectionProtocol}://`) || input.length > 4096) return;
+  try {
+    const url = new URL(input);
+    const origins = url.searchParams.getAll('origin');
+    if (
+      url.host !== 'connect' ||
+      url.username ||
+      url.password ||
+      url.pathname ||
+      url.hash ||
+      origins.length !== 1 ||
+      [...url.searchParams.keys()].some((key) => key !== 'origin')
+    )
+      return;
+    return serviceOrigin(origins[0]!);
+  } catch {
+    return;
+  }
+}

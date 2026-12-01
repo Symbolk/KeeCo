@@ -31,11 +31,11 @@ import { reportResourceCleanup } from '@keeco/execution-plane';
  * the expired lease and applies the failure policy — pure work is
  * re-dispatched and converges, external-unknown effects fail the run as
  * unknown_side_effect and are NEVER re-executed; the dead worker's late
- * completion is archived as a fact and never advances anything (F1+F2). A
+ * completion is archived as a fact and never advances anything. A
  * collaboration rewind with in-flight branches proves the rollback barrier:
  * old-generation completions cannot touch the new generation, and sibling
- * participants are unaffected (F3). reportResourceCleanup proves the
- * resource-release accounting the worker/API close paths rely on (F4).
+ * participants are unaffected. reportResourceCleanup proves the
+ * resource-release accounting the worker/API close paths rely on.
  */
 
 const databaseConfig = resolve('.local/test-database.yaml');

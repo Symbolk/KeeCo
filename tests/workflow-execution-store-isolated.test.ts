@@ -210,3 +210,85 @@ for (const driver of ['sqlite', 'postgres'] as const) {
     }
   }, 180000);
 }
+
+// Per-workflow execution tallies for the workflow list (`usage`). Active counts
+// non-terminal rows (pending/running); failed counts terminal failures.
+for (const driver of ['sqlite', 'postgres'] as const) {
+  const test = driver === 'postgres' && !existsSync('.local/test-database.yaml') ? it.skip : it;
+  test(`${driver}: tallies executions per workflow`, async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-workflow-usage-'));
+    const cleanup: (() => Promise<unknown>)[] = [() => rm(root, { recursive: true, force: true })];
+    try {
+      let store: WorkflowExecutionStore;
+      let db: SqliteDatabase | undefined;
+      let pool: ReturnType<typeof createPool> | undefined;
+      if (driver === 'sqlite') {
+        db = await SqliteDatabase.open(join(root, 'usage.sqlite'));
+        cleanup.push(() => db!.close());
+        const sqlite = new SqliteWorkflowExecutionStore(db);
+        await sqlite.initialize();
+        store = sqlite;
+      } else {
+        const config = await loadConfig('.local/test-database.yaml');
+        if (!config.database) throw new Error('Isolated TEST database required');
+        const schema = `workflow_usage_${randomBytes(6).toString('hex')}`;
+        pool = createPool(boundedTestDatabase(config.database, schema), () => {});
+        cleanup.push(async () => {
+          await dropTestSchema(pool!, schema);
+          await pool!.end();
+        });
+        await migrate(pool, resolve('migrations'), schema);
+        store = new PgWorkflowExecutionStore(pool);
+      }
+      const tenantId = newEntityId();
+      const workflowA = newEntityId();
+      const workflowB = newEntityId();
+      const absent = newEntityId();
+      const base: CreateWorkflowExecution = {
+        tenantId,
+        workflowId: workflowA,
+        runtimeAuthority: 'production',
+        runtimeRevisionId: newEntityId(),
+        runtimeRevisionDigest: 'sha256:' + '1'.repeat(64),
+        workflowPlanDigest: 'sha256:' + '2'.repeat(64),
+        triggerId: 'manual',
+        triggerKind: 'manual',
+        createdBy: newEntityId(),
+        input: { a: 1 }
+      };
+      // Workflow A: one active (pending), one failed, one succeeded. `settle`
+      // requires a claimed run, so the test drives terminal status directly at
+      // the storage layer — this test exercises the tally, not settlement.
+      await store.create({ ...base, deliveryKey: 'a-active' });
+      const failed = (await store.create({ ...base, deliveryKey: 'a-failed' })).execution;
+      const succeeded = (await store.create({ ...base, deliveryKey: 'a-ok' })).execution;
+      if (db) {
+        await db.query('UPDATE workflow_executions SET status=? WHERE id=?', ['failed', failed.id]);
+        await db.query('UPDATE workflow_executions SET status=? WHERE id=?', [
+          'succeeded',
+          succeeded.id
+        ]);
+      } else {
+        await pool!.query('UPDATE workflow_executions SET status=$2 WHERE id=$1', [
+          failed.id,
+          'failed'
+        ]);
+        await pool!.query('UPDATE workflow_executions SET status=$2 WHERE id=$1', [
+          succeeded.id,
+          'succeeded'
+        ]);
+      }
+      // Workflow B: a single active execution.
+      await store.create({ ...base, workflowId: workflowB, deliveryKey: 'b-active' });
+      const usage = await store.usageByWorkflow(tenantId, [workflowA, workflowB, absent]);
+      expect(usage.get(workflowA)).toEqual({ total: 3, failed: 1, active: 1 });
+      expect(usage.get(workflowB)).toEqual({ total: 1, failed: 0, active: 1 });
+      // Ids with no executions are absent, not zeroed.
+      expect(usage.has(absent)).toBe(false);
+      // An empty id list short-circuits without a query.
+      expect((await store.usageByWorkflow(tenantId, [])).size).toBe(0);
+    } finally {
+      for (const close of cleanup.reverse()) await close();
+    }
+  }, 180000);
+}

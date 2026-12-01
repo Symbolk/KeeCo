@@ -1,10 +1,17 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { refreshUIPlugins } from './uiPluginRefresh';
 import { Button, Modal } from '@keeco/components/basic';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { runtimePluginsApi, type RuntimePluginView } from '@keeco/shared/api/runtimePlugins';
+import {
+  runtimePluginControlsKey,
+  runtimePluginsApi,
+  type RuntimePluginView
+} from '@keeco/shared/api/runtimePlugins';
+import { ApiError } from '@keeco/shared/api/errors';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import { ManagementCredentialBoundary } from '@keeco/components/advanced/auth/ManagementCredentialBoundary';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -14,7 +21,36 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import './RuntimePluginManagement.css';
 
-export function RuntimePluginManagement() {
+export const runtimePluginStatusLabels = {
+  enabled: '已启用',
+  disabled: '已停用',
+  changing: '正在应用',
+  failed: '操作未完成',
+  unavailable: '服务不可用'
+} as const;
+
+export function useRuntimePluginControls(authorized = false, live = false) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [...runtimePluginControlsKey, authSubjectId(user), user?.tenantId, authorized],
+    queryFn: async ({ signal }) => {
+      if (hasMobileNativeCarrier()) return null;
+      try {
+        return await runtimePluginsApi.list(signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.isNotFound) return null;
+        throw error;
+      }
+    },
+    retry: false,
+    refetchInterval: live ? 2000 : false
+  });
+}
+
+export function RuntimePluginManagement({
+  pluginKey,
+  onClose
+}: { pluginKey?: string; onClose?: () => void } = {}) {
   useInterfaceLanguage();
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,24 +63,31 @@ export function RuntimePluginManagement() {
       footer={null}
       closable={!busy}
       mask={{ closable: !busy }}
-      onCancel={() =>
-        setParams(
-          (previous) => {
-            const next = new URLSearchParams(previous);
-            next.delete('manage');
-            next.delete('plugin');
-            return next;
-          },
-          { replace: true }
-        )
+      onCancel={
+        onClose ??
+        (() =>
+          setParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              next.delete('manage');
+              next.delete('plugin');
+              return next;
+            },
+            { replace: true }
+          ))
       }
     >
       {authorized ? (
         <ManagementCredentialBoundary scope="platform">
-          <ManagementContent authorized busy={busy} setBusy={setBusy} />
+          <ManagementContent authorized busy={busy} setBusy={setBusy} pluginKey={pluginKey} />
         </ManagementCredentialBoundary>
       ) : (
-        <ManagementContent busy={busy} setBusy={setBusy} onAuthorize={() => setAuthorized(true)} />
+        <ManagementContent
+          busy={busy}
+          setBusy={setBusy}
+          pluginKey={pluginKey}
+          onAuthorize={() => setAuthorized(true)}
+        />
       )}
     </Modal>
   );
@@ -53,25 +96,25 @@ function ManagementContent({
   authorized = false,
   onAuthorize,
   busy,
-  setBusy
+  setBusy,
+  pluginKey
 }: {
   authorized?: boolean;
   onAuthorize?: () => void;
   busy: boolean;
   setBusy: (value: boolean) => void;
+  pluginKey?: string | undefined;
 }) {
-  const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const client = useQueryClient();
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<RuntimePluginView>();
-  const query = useQuery({
-    queryKey: ['runtime-plugin-management', authSubjectId(user), authorized],
-    queryFn: ({ signal }) => runtimePluginsApi.list(signal),
-    retry: false,
-    refetchInterval: 2000
-  });
-  const selected = query.data?.entries.find((row) => row.key === params.get('plugin'));
+  const query = useRuntimePluginControls(authorized, true);
+  const selected = query.data?.entries.find(
+    (row) => row.key === (pluginKey ?? params.get('plugin'))
+  );
+  const retrySelected = selected?.status === 'failed' || selected?.status === 'unavailable';
+  const confirmDisable = Boolean(selected?.active) && !retrySelected;
   const navigate = (key?: string, close = false) =>
     setParams(
       (previous) => {
@@ -95,7 +138,7 @@ function ManagementContent({
       });
       setConfirm(undefined);
       await Promise.all([
-        client.invalidateQueries({ queryKey: ['runtime-plugin-management'] }),
+        client.invalidateQueries({ queryKey: runtimePluginControlsKey }),
         refreshUIPlugins(client),
         client.invalidateQueries({ queryKey: ['published-plugin-resources'] })
       ]);
@@ -105,20 +148,10 @@ function ManagementContent({
       setBusy(false);
     }
   };
-  const status = {
-    enabled: '已启用',
-    disabled: '已停用',
-    changing: '正在应用',
-    failed: '操作未完成',
-    unavailable: '服务不可用'
-  };
+  const status = runtimePluginStatusLabels;
   return (
     <div className="runtime-plugin-management">
-      {query.isPending ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取插件状态')}
-        </StatusNotice>
-      ) : null}
+      {query.isPending ? <ContentState busy title={interfaceCopy('正在读取插件状态')} /> : null}
       {query.isError ? (
         <LoadFailure title={interfaceCopy('插件状态读取失败')} onRetry={query.refetch} />
       ) : null}
@@ -139,7 +172,7 @@ function ManagementContent({
             <StatusNotice as="p" tone="warning" role="status">
               {interfaceCopy('当前账号没有此宿主的插件管理权限。')}
               {onAuthorize && query.data.scope !== '当前本机' ? (
-                <Button type="text" onClick={onAuthorize}>
+                <Button variant="outlined" onClick={onAuthorize}>
                   {interfaceCopy('管理授权')}
                 </Button>
               ) : null}
@@ -147,9 +180,11 @@ function ManagementContent({
           ) : null}
           {selected ? (
             <>
-              <Button type="text" disabled={busy} onClick={() => navigate()}>
-                {interfaceCopy('返回插件列表')}
-              </Button>
+              {!pluginKey && (
+                <Button type="text" disabled={busy} onClick={() => navigate()}>
+                  {interfaceCopy('返回插件列表')}
+                </Button>
+              )}
               <h2>{interfaceCopy(selected.name)}</h2>
               <AssetIdentifier value={selected.key} />
               <p>
@@ -167,7 +202,8 @@ function ManagementContent({
                       {interfaceCopy('相关页面会关闭，未提交的编辑不会保存。')}
                     </StatusNotice>
                     <Button
-                      type="text"
+                      type="primary"
+                      danger
                       disabled={busy || query.isError || !query.data.canManage}
                       onClick={() => void change(confirm, false)}
                     >
@@ -179,7 +215,9 @@ function ManagementContent({
                   </>
                 ) : (
                   <Button
-                    type="text"
+                    type={confirmDisable ? 'text' : 'primary'}
+                    variant={confirmDisable ? 'outlined' : undefined}
+                    danger={confirmDisable}
                     disabled={
                       busy ||
                       query.isError ||
@@ -188,7 +226,7 @@ function ManagementContent({
                       selected.status === 'changing'
                     }
                     onClick={() =>
-                      selected.status === 'failed' || selected.status === 'unavailable'
+                      retrySelected
                         ? void change(selected, selected.enabled)
                         : selected.active
                           ? setConfirm(selected)
@@ -196,21 +234,17 @@ function ManagementContent({
                     }
                   >
                     {interfaceCopy(
-                      busy
-                        ? '正在应用'
-                        : selected.status === 'failed' || selected.status === 'unavailable'
-                          ? '重试'
-                          : selected.active
-                            ? '停用'
-                            : '启用'
+                      busy ? '正在应用' : retrySelected ? '重试' : selected.active ? '停用' : '启用'
                     )}
                   </Button>
                 )}
-                {selected.status === 'enabled' && !busy ? (
+                {!pluginKey && selected.status === 'enabled' && !busy ? (
                   <Link to={selected.href}>{interfaceCopy('打开')}</Link>
                 ) : null}
               </div>
             </>
+          ) : pluginKey ? (
+            <p role="status">{interfaceCopy('插件已停用或暂不可用')}</p>
           ) : (
             <div className="runtime-plugin-list">
               {query.data.entries.map((row) => (
@@ -235,6 +269,8 @@ function ManagementContent({
             </div>
           )}
         </>
+      ) : query.isSuccess ? (
+        <p role="status">{interfaceCopy('插件已停用或暂不可用')}</p>
       ) : null}
     </div>
   );

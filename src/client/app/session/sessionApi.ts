@@ -4,7 +4,7 @@ import { loadOfficeRenderPreview } from '@keeco/plugins/documents/client/api/off
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 /**
- * 统一 Session — typed client for the unified session API (US10).
+ * 统一 Session — typed client for the unified session API.
  *
  * One neutral surface: /api/v1/session-drafts → /api/v1/session-inputs →
  * /api/v1/sessions/:id (+ items, events, controls, surfaces). Authenticated by
@@ -151,7 +151,7 @@ export interface SessionSubmitInputRequest {
 }
 
 /**
- * Answer a durable question (DC03). The server binds the answer to the
+ * Answer a durable question. The server binds the answer to the
  * question row and mints the follow-up input through the SAME admission —
  * the client never submits a second, unbound input for an answer.
  */
@@ -185,6 +185,13 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   const { apiGet, apiCommand, apiRequest, apiResponse } = transport;
 
   const BASE = '/api/v1';
+
+  async function getSessionContextStatistics(sessionId: string, signal?: AbortSignal) {
+    return apiGet<import('@keeco/contracts').SessionContextStatistics>(
+      `${BASE}/sessions/${encodeURIComponent(sessionId)}/context-statistics`,
+      { signal }
+    );
+  }
 
   async function getSessionConnectionRequests(sessionId: string, signal?: AbortSignal) {
     const path = `${BASE}/sessions/${encodeURIComponent(sessionId)}/connection-requests`;
@@ -330,7 +337,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     return apiGet(`${BASE}/sessions/${encodeURIComponent(sessionId)}/context-snapshots`);
   }
 
-  /** Branch lineage of this session — the adoption surface's offer list (G3). */
+  /** Branch lineage of this session — the adoption surface's offer list. */
   function listSessionBranches(sessionId: string): Promise<{ branches: SessionBranchView[] }> {
     return apiGet<{ branches: SessionBranchView[] }>(
       `${BASE}/sessions/${encodeURIComponent(sessionId)}/branches`
@@ -338,7 +345,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   /**
-   * Record the adoption decision on the SOURCE session (G3). Idempotent
+   * Record the adoption decision on the SOURCE session. Idempotent
    * server-side by event id; `note` is the only caller content, and no branch
    * rows are copied — the decision is one timeline fact.
    */
@@ -580,7 +587,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
   }
 
   /**
-   * Session roster — the ONE membership authority (US11). Invites/revokes go
+   * Session roster — the ONE membership authority. Invites/revokes go
    * through the same route family server-side; the collaboration roster is not
    * consulted (it retires with its package).
    */
@@ -609,6 +616,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       limit?: number;
       signal?: AbortSignal;
       conversation?: boolean;
+      roundBoundary?: boolean;
+      history?: boolean;
     } = {}
   ): Promise<{
     items: SessionItemView[];
@@ -631,6 +640,8 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
       ...(options.signal ? { signal: options.signal } : {}),
       query: {
         ...(options.conversation ? { conversation: '1' } : {}),
+        ...(options.roundBoundary ? { roundBoundary: '1' } : {}),
+        ...(options.history ? { history: '1' } : {}),
         ...(options.after !== undefined ? { after: String(options.after) } : {}),
         ...(options.before !== undefined ? { before: String(options.before) } : {}),
         ...(options.limit ? { limit: String(options.limit) } : {})
@@ -924,6 +935,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     compactSessionContext,
     getSessionItems,
     getSessionEventsPage,
+    getSessionContextStatistics,
     renameSession,
     archiveSession,
     restoreSession,
@@ -968,6 +980,7 @@ export const {
   compactSessionContext,
   getSessionItems,
   getSessionEventsPage,
+  getSessionContextStatistics,
   renameSession,
   archiveSession,
   restoreSession,

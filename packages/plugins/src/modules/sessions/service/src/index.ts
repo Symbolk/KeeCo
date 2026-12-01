@@ -34,7 +34,7 @@ export * from './mirrors.js';
 export { PgSessionResourceStore } from './resources-pg.js';
 export { InMemorySessionResourceStore } from './resources-memory.js';
 
-// Stage A local persistence (A03): SQLite adapters over the same neutral
+// Stage A local persistence: SQLite adapters over the same neutral
 // ports; the shared host owns the single SqliteDatabase (interfaces.md §4).
 export * from './sqlite.js';
 export * from './admission-sqlite.js';
@@ -42,7 +42,7 @@ export * from './resources-sqlite.js';
 export * from './delegation-sqlite.js';
 export * from './recovery/sqlite.js';
 
-// EC-06a durable delegation base (A04): the target-side inbox (sole writer of
+// EC-06a durable delegation base: the target-side inbox (sole writer of
 // the 'delegations' SQLite domain v1 — tables delegation_inbox_orders /
 // delegation_inbox_watermarks, self-registered via database.migrate), the
 // outbox twin, the remote protocol service over pluggable transports, the
@@ -53,18 +53,18 @@ export * from './delegation-inbox.js';
 export * from './delegation-inbox-sqlite.js';
 export * from './delegation-remote.js';
 export * from './delegation-execution-agentrun.js';
-// EC-06b cloud/PG twin (A04, W5-N1): the same execution contract with the two
+// EC-06b cloud/PG twin: the same execution contract with the two
 // facts a multi-tenant target must supply — a PROVEN run subject (A02's device
 // authorization → owner user; null = durable refusal, never a fabricated run)
 // and R24 target-side budget verification over A03's PG quota ledger.
 export * from './delegation-execution-pg.js';
-// EC-06b cloud target anchor (A03, A01 ruling 2026-10-18): resolves the
+// EC-06b cloud target anchor: resolves the
 // order's `sessionRef` to a delegable subject from the TARGET tenant's own
 // session facts; neutral shape, no execution-plane import.
 export * from './delegation-session-anchor.js';
 export * from './delegation-initiator.js';
 export * from './delegation-outbox-sqlite.js';
-// PG twins of the delegation stores (A04 request 8/10, wiring 2026-10-17):
+// PG twins of the delegation stores:
 // the exported DDL constants are pinned verbatim into
 // migrations/0275_delegations.sql — these adapters never create schema at
 // runtime (initialize() is a fail-closed existence probe).
@@ -74,12 +74,12 @@ export * from './delegation-outbox-pg.js';
 export * from './delegation-usage.js';
 export * from './delegation-usage-actual.js';
 export * from './delegation-usage-pg.js';
-// R16/R24 budget seam (A04 round 12): structural port over A03's reservation
+// R16/R24 budget seam: structural port over A03's reservation
 // surfaces (no @keeco/quota import — the composition wires the real store in),
 // deterministic reservation identity, target-side three-state verification and
 // the initiator-side DelegationBudgetRecovery.
 export * from './delegation-budget-ledger.js';
-// R09 generation fence (A04 round 13): EC-05c authority-transfer guard at the
+// R09 generation fence: EC-05c authority-transfer guard at the
 // delegation admit path — structural mirror of A03's HandoffRecord read fields
 // (zero import; real records assign directly), four-state verdict, and the
 // old-owner convergence pass. Paired authorityFence+selfAuthority wiring on
@@ -109,10 +109,6 @@ export * from './project-files.js';
 export * from './project-file-store.js';
 export * from './project-file-content.js';
 export * from './project-file-paths.js';
-export * from './personal-companion.js';
-export * from './personal-companion-sqlite.js';
-
-export { isCompanionGreetingActor } from './companion-greeting.js';
 
 export { canonicalJson } from './canonical-json.js';
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, ContentState } from '@keeco/components/basic';
+import { ContentLoadingIsolation } from '@keeco/components/basic/ContentLoadingBoundary';
 import { PageHeader, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
@@ -21,7 +22,9 @@ export default function ProjectsPage() {
   useInterfaceLanguage();
   const signedIn = useSignedIn();
   return signedIn ? (
-    <ProjectManagement />
+    <ContentLoadingIsolation>
+      <ProjectManagement />
+    </ContentLoadingIsolation>
   ) : (
     <GuestAccessEmpty description={interfaceCopy('登录后查看项目')} />
   );
@@ -115,13 +118,17 @@ function ProjectManagement() {
               ))}
             </div>
           </ListToolbar>
-          {catalog.loading ? (
+          {catalog.loading && !catalog.available ? (
             <ContentState busy title={interfaceCopy('正在读取项目…')} />
           ) : catalog.error || !catalog.available ? (
             <ContentState
               tone="error"
               title={catalog.error || interfaceCopy('项目暂不可用，请重试。')}
-              actions={<Button onClick={catalog.retry}>{interfaceCopy('重试')}</Button>}
+              actions={
+                <Button type="primary" onClick={catalog.retry}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
             />
           ) : !shown.length ? (
             <ContentState
@@ -136,7 +143,11 @@ function ProjectManagement() {
               }
             />
           ) : (
-            <ul className="project-management-list" aria-label={interfaceCopy('全部项目')}>
+            <ul
+              className="project-management-list"
+              aria-label={interfaceCopy('全部项目')}
+              aria-busy={catalog.loading || undefined}
+            >
               {shown.map((project) => (
                 <li key={project.id}>
                   <Link className="project-management-project" to={detailHref(project.id)}>

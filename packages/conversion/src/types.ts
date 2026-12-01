@@ -1,5 +1,5 @@
 /**
- * Conversion domain types (P21e), ported from the legacy Go
+ * Conversion domain types, ported from the legacy Go
  * `capabilityconversion/domain/job.go`. A Conversion Job converts a user's
  * requirement (optionally with resolved attachment sources or a sealed Matter
  * experience snapshot) into a draft platform capability (agent / skill /

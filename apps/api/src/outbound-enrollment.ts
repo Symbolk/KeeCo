@@ -14,7 +14,7 @@ import {
 import type { SecretsAccess, SecretsBox } from '@keeco/secrets';
 
 /**
- * Production outbound enrollment (P1 repair, 2026-10-18). Until this module,
+ * Production outbound enrollment. Until this module,
  * `OutboundCredentialPort`'s write side (record/rotate/forget) had ZERO
  * production callers: the read faces fed delegation dispatch, but nothing on
  * a real matching path ever wrote the row they read. That made every

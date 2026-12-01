@@ -1,8 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './PluginConnectionSection.css';
 import { useRef, useState, type ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Modal } from '@keeco/components/basic';
+import { KeyRound, ShieldCheck } from 'lucide-react';
+import { Button, Modal } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
@@ -10,12 +10,14 @@ export function PluginAccessPanel({
   title,
   action,
   children,
+  renderDialog,
   open: controlledOpen,
   onOpenChange
 }: {
   title: string;
   action: string;
-  children: ReactNode;
+  children?: ReactNode;
+  renderDialog?: (close: () => void) => ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -26,36 +28,41 @@ export function PluginAccessPanel({
     if (controlledOpen === undefined) setOpen(next);
     onOpenChange?.(next);
   }
+  function close() {
+    change(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
   return (
     <>
-      <button
-        ref={trigger}
-        type="button"
-        aria-haspopup="dialog"
-        className="plugin-access-link"
-        onClick={() => change(true)}
-      >
+      <div className="plugin-access-summary">
+        <ShieldCheck size={20} aria-hidden />
         <strong>{title}</strong>
-        <span>
-          {action}
-          <ChevronRight size={16} aria-hidden />
-        </span>
-      </button>
-      {open && (
-        <Modal
-          open
-          overlaySize="standard"
-          mobileFullscreen
-          title={title}
-          footer={null}
-          onCancel={() => {
-            change(false);
-            requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
-          }}
+        <Button
+          ref={trigger}
+          variant="outlined"
+          size="small"
+          aria-haspopup="dialog"
+          aria-label={`${title} · ${action}`}
+          onClick={() => change(true)}
         >
-          {children}
-        </Modal>
-      )}
+          {action}
+        </Button>
+      </div>
+      {open &&
+        (renderDialog ? (
+          renderDialog(close)
+        ) : (
+          <Modal
+            open
+            overlaySize="standard"
+            mobileFullscreen
+            title={title}
+            footer={null}
+            onCancel={close}
+          >
+            {children}
+          </Modal>
+        ))}
     </>
   );
 }
@@ -63,7 +70,7 @@ export function PluginAccessPanel({
 export function PluginOperationList({
   operations
 }: {
-  operations: { id: string; title: string }[];
+  operations: { id: string; title: string; content?: ReactNode }[];
 }) {
   const [filter, setFilter] = useState('');
   const query = filter.trim().toLocaleLowerCase();
@@ -86,9 +93,16 @@ export function PluginOperationList({
         </div>
       )}
       {matches.length ? (
-        <ul className="plugin-personal-permissions">
+        <ul className="plugin-operation-list">
           {matches.map((op) => (
-            <li key={op.id}>{op.title}</li>
+            <li key={op.id}>
+              {op.content ?? (
+                <span className="plugin-operation-label">
+                  <KeyRound size={16} aria-hidden />
+                  {op.title}
+                </span>
+              )}
+            </li>
           ))}
         </ul>
       ) : (

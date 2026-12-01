@@ -1,4 +1,4 @@
-import { agentPermissionOptions } from '@keeco/components/advanced/agentPermissionOptions';
+import { agentPermissionOptions } from '@keeco/plugins/permission-control/client/options';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
@@ -383,12 +383,9 @@ function AboutSettingsPanel() {
           <DesktopUpdateButton details />
         ) : (
           <span className="about-settings-update-value">
-            {appVersion ? (
-              <span>{interfaceCopy('版本 {{v0}}', { v0: appVersion })}</span>
-            ) : (
-              <span>{interfaceCopy('版本信息暂不可用')}</span>
-            )}
-            <Link to="/download">{interfaceCopy('下载应用')}</Link>
+            {appVersion
+              ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
+              : interfaceCopy('版本信息暂不可用')}
           </span>
         )}
       </section>
@@ -397,7 +394,7 @@ function AboutSettingsPanel() {
         <ul className="settings-resource-links">
           {resources.map((resource) => (
             <li key={resource.href}>
-              <a href={resource.href} target="_blank" rel="noreferrer" aria-label={resource.title}>
+              <a href={resource.href} aria-label={resource.title}>
                 <resource.icon size={16} aria-hidden="true" />
                 <span>
                   <strong>{resource.title}</strong>

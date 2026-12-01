@@ -14,6 +14,14 @@ import { ApiError } from '../../shared/api/errors';
 import { standardPluginFailure } from '../plugins/catalog/standardFailure';
 import { installPersonalPlugin } from './pluginInstallationActions';
 
+type InstallTarget = { id: string; packageId: string; controlVersion: number };
+type ImportConflict = {
+  code?: string;
+  expectedHeadDigest?: string;
+  installation?: InstallTarget;
+  alreadyInstalled?: boolean;
+};
+
 type Revision = Pick<
   import('./pluginLibraryPresentation').PluginPackage,
   'packageId' | 'packageKey' | 'components'
@@ -38,16 +46,23 @@ export function StandardPluginImportModal({
     : '无权管理该范围的插件；企业插件需要相应的企业授权。';
   const [ready, setReady] = useState(false);
   const [head, setHead] = useState<string>();
+  const [replacement, setReplacement] = useState<InstallTarget>();
+  const [alreadyInstalled, setAlreadyInstalled] = useState(false);
+  const pluginImport = preview && preview.format !== 'skill' && !preview.view.standaloneSkill;
   const submitLabel = head
-    ? '导入新版本'
-    : preview?.format === 'skill' || preview?.view.standaloneSkill
-      ? '确认导入技能'
-      : '确认导入并安装';
+    ? pluginImport
+      ? '覆盖导入'
+      : '导入新版本'
+    : pluginImport
+      ? '确认导入并安装'
+      : '确认导入技能';
   const select = async (selection: FileList | null) => {
     readController.current?.abort();
     setPreview(undefined);
     setError('');
     setHead(undefined);
+    setReplacement(undefined);
+    setAlreadyInstalled(false);
     key.current = createClientIdempotencyKey('standard-plugin-import');
     const files = Array.from(selection ?? []);
     setReading(files.length > 0);
@@ -98,7 +113,8 @@ export function StandardPluginImportModal({
     };
   }, [skillOnly, forbidden]);
   const submit = async () => {
-    if (!preview || preview.view.assemblyOnly || controller.current || !ready) return;
+    if (!preview || preview.view.assemblyOnly || controller.current || !ready || alreadyInstalled)
+      return;
     setBusy(true);
     setError('');
     const request = new AbortController();
@@ -111,6 +127,7 @@ export function StandardPluginImportModal({
         {
           idempotencyKey: key.current,
           format,
+          ...(pluginImport ? { checkForReplacement: true } : {}),
           ...(head ? { expectedHeadDigest: head } : {}),
           files: preview.files.map((file) => ({
             path: file.path,
@@ -121,8 +138,22 @@ export function StandardPluginImportModal({
       );
       request.signal.throwIfAborted();
       imported = result.revision;
-      if (format !== 'skill' && !preview.view.standaloneSkill)
+      if (replacement && replacement.packageId !== imported.packageId) {
+        const updated = await apiCommand<{ observedState: string }>(
+          '/api/v1/standard-plugins/installations/' + replacement.id + '/upgrade',
+          {
+            targetPackageId: imported.packageId,
+            expectedControlVersion: replacement.controlVersion
+          }
+        );
+        if (updated.observedState === 'releasing') {
+          if (mounted.current)
+            onImported(imported, interfaceCopy('插件已导入。正在等待当前任务结束，随后替换安装。'));
+          return;
+        }
+      } else if (pluginImport) {
         await installPersonalPlugin(imported.packageId, key.current + ':install');
+      }
       if (mounted.current) onImported(imported);
     } catch (cause) {
       if (mounted.current && !request.signal.aborted) {
@@ -137,7 +168,9 @@ export function StandardPluginImportModal({
           }
           const message =
             cause instanceof ApiError && cause.status === 409
-              ? '插件已导入。请在安装管理中检查现有版本，再决定是否升级。'
+              ? replacement
+                ? '插件已导入。现有安装已变化，请重新打开导入窗口确认覆盖。'
+                : '插件已导入。请在安装管理中检查现有版本，再决定是否升级。'
               : cause instanceof ApiError && cause.status === 403
                 ? '插件已导入。当前账号没有安装权限。'
                 : '插件已导入。请查看当前安装状态，必要时重试安装。';
@@ -157,8 +190,7 @@ export function StandardPluginImportModal({
         }
         const conflict =
           cause instanceof ApiError && cause.status === 409
-            ? (cause.body as { error?: { code?: string; expectedHeadDigest?: string } } | null)
-                ?.error
+            ? (cause.body as { error?: ImportConflict } | null)?.error
             : undefined;
         if (
           (conflict?.code === 'skill_version_exists' ||
@@ -167,12 +199,9 @@ export function StandardPluginImportModal({
           /^sha256:[0-9a-f]{64}$/.test(conflict.expectedHeadDigest)
         ) {
           setHead(conflict.expectedHeadDigest);
+          setReplacement(conflict.installation);
+          setAlreadyInstalled(conflict.alreadyInstalled === true);
           key.current = createClientIdempotencyKey('standard-plugin-import');
-          setError(
-            conflict.code === 'skill_version_exists'
-              ? '此技能已有版本。可以保留现有安装并导入新版本。'
-              : interfaceCopy('已存在此发行包。可以导入新版本，再从安装管理中升级。')
-          );
           return;
         }
         setError(
@@ -207,16 +236,20 @@ export function StandardPluginImportModal({
       }
       open
       overlaySize="standard"
-      onCancel={onClose}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
       footer={
         <>
-          <Button onClick={onClose}>{interfaceCopy('取消')}</Button>
+          <Button disabled={busy} onClick={onClose}>
+            {interfaceCopy(alreadyInstalled ? '关闭' : '取消')}
+          </Button>
           {preview && (
-            <Button disabled={busy} onClick={() => void select(null)}>
+            <Button variant="outlined" disabled={busy} onClick={() => void select(null)}>
               {interfaceCopy('重新选择')}
             </Button>
           )}
-          {preview && !preview.view.assemblyOnly && (
+          {preview && !preview.view.assemblyOnly && !alreadyInstalled && (
             <Button
               type="primary"
               loading={busy}
@@ -230,7 +263,25 @@ export function StandardPluginImportModal({
       }
     >
       {preview ? (
-        <LocalPluginPreviewPanel preview={preview} />
+        <LocalPluginPreviewPanel
+          preview={preview}
+          notice={
+            head &&
+            !error && (
+              <Alert
+                showIcon
+                type={alreadyInstalled ? 'info' : 'warning'}
+                title={interfaceCopy(
+                  alreadyInstalled
+                    ? '所选安装包与已安装的插件完全一致。'
+                    : pluginImport
+                      ? '已有同名插件，导入发生冲突。请选择覆盖导入或取消。'
+                      : '此技能已有版本。可以保留现有安装并导入新版本。'
+                )}
+              />
+            )
+          }
+        />
       ) : (
         <div className="capability-import-options">
           <div>

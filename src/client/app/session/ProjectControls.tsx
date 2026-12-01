@@ -1,6 +1,7 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { Button as ControlButton, IconButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectCatalogView, ProjectGitBranchesReview, ProjectView } from '@keeco/contracts';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
@@ -122,6 +123,7 @@ export function CreateProjectDialog({
   const commandKey = useRef('');
   const working = useRef(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  const folderAction = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const nameFieldId = useId();
   const folderLabelId = useId();
   const initialNameRef = useRef(initialName);
@@ -129,8 +131,11 @@ export function CreateProjectDialog({
   const generation = useRef(0);
   const busy = operation !== null;
   const choosing = operation === 'choose';
-  const addFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('添加');
-  const changeFolderLabel = choosing ? interfaceCopy('正在选择…') : interfaceCopy('更换文件夹');
+  const folderActionLabel = choosing
+    ? interfaceCopy('正在选择…')
+    : folder
+      ? interfaceCopy('更换文件夹')
+      : interfaceCopy('添加文件夹');
   useEffect(() => {
     initialNameRef.current = initialName;
   }, [initialName]);
@@ -245,9 +250,7 @@ export function CreateProjectDialog({
       cancelButtonProps={{ disabled: busy }}
       okButtonProps={{
         'aria-label': useImmediately ? interfaceCopy('创建并使用') : interfaceCopy('创建项目'),
-        disabled: busy || !name.trim(),
-        type: 'text',
-        className: 'sess-project-submit'
+        disabled: busy || !name.trim()
       }}
     >
       <div className="sess-project-form">
@@ -288,16 +291,13 @@ export function CreateProjectDialog({
             <span className="sess-project-field-label" id={folderLabelId}>
               {interfaceCopy('源文件夹')}
             </span>
-            <div
-              className="sess-project-folder-panel"
-              role="group"
-              aria-labelledby={folderLabelId}
-              data-filled={folder ? 'true' : undefined}
-            >
+            <div className="sess-project-folder-panel" role="group" aria-labelledby={folderLabelId}>
               {folderCapability === 'loading' ? (
-                <StatusNotice as="p" tone="loading" role="status" className="sess-muted">
-                  {interfaceCopy('正在读取文件夹选项…')}
-                </StatusNotice>
+                <ContentState
+                  busy
+                  title={interfaceCopy('正在读取文件夹选项…')}
+                  className="sess-muted"
+                />
               ) : folderCapability === 'error' ? (
                 <StatusNotice
                   as="div"
@@ -307,6 +307,7 @@ export function CreateProjectDialog({
                 >
                   <p>{interfaceCopy('文件夹选项读取失败')}</p>
                   <ControlButton
+                    variant="outlined"
                     disabled={busy}
                     onClick={() => setCapabilityRevision((value) => value + 1)}
                   >
@@ -315,54 +316,44 @@ export function CreateProjectDialog({
                 </StatusNotice>
               ) : (
                 <>
-                  {folder ? (
-                    <>
-                      <p className="sess-project-folder-path" title={folder.path}>
-                        {folder.path}
+                  <div className="sess-project-folder-panel-row">
+                    <div className="sess-project-folder-panel-copy">
+                      {folder && (
+                        <div className="sess-project-folder-selection-value">
+                          <p className="sess-project-folder-path" title={folder.path}>
+                            {folder.path}
+                          </p>
+                          <IconButton
+                            label={interfaceCopy('清除文件夹选择')}
+                            icon={<X size={16} aria-hidden="true" />}
+                            disabled={busy}
+                            onClick={() => {
+                              setFolder(undefined);
+                              setFolderError('');
+                              edited();
+                              folderAction.current?.focus();
+                            }}
+                          />
+                        </div>
+                      )}
+                      <p className="sess-muted">
+                        {folder
+                          ? interfaceCopy('项目文件操作会读写此文件夹。')
+                          : interfaceCopy('可选。项目文件操作会读写所选文件夹。')}
                       </p>
-                      <p className="sess-muted">{interfaceCopy('项目文件操作会读写此文件夹。')}</p>
-                      <div className="sess-project-folder-panel-actions">
-                        <ControlButton
-                          htmlType="button"
-                          className="sess-text-button"
-                          disabled={busy}
-                          loading={choosing}
-                          onClick={() => void chooseFolder()}
-                        >
-                          {changeFolderLabel}
-                        </ControlButton>
-                        <ControlButton
-                          className="sess-text-button"
-                          aria-label={interfaceCopy('取消关联文件夹')}
-                          title={interfaceCopy('取消关联文件夹')}
-                          disabled={busy}
-                          onClick={() => {
-                            setFolder(undefined);
-                            setFolderError('');
-                            edited();
-                          }}
-                        >
-                          <X size={16} />
-                        </ControlButton>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="sess-project-folder-source-label">
-                        {interfaceCopy('在此电脑上添加文件夹')}
-                      </p>
-                      <ControlButton
-                        htmlType="button"
-                        className="sess-project-folder-add"
-                        icon={<FolderPlus size={16} aria-hidden="true" />}
-                        disabled={busy}
-                        loading={choosing}
-                        onClick={() => void chooseFolder()}
-                      >
-                        {addFolderLabel}
-                      </ControlButton>
-                    </>
-                  )}
+                    </div>
+                    <ControlButton
+                      ref={folderAction}
+                      htmlType="button"
+                      variant="outlined"
+                      icon={folder ? undefined : <FolderPlus size={16} aria-hidden="true" />}
+                      disabled={busy}
+                      loading={choosing}
+                      onClick={() => void chooseFolder()}
+                    >
+                      {folderActionLabel}
+                    </ControlButton>
+                  </div>
                   {folderError ? (
                     <StatusNotice as="p" tone="error" role="alert">
                       {folderError}
@@ -403,6 +394,14 @@ export function ProjectPicker({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [openingFolder, setOpeningFolder] = useState(false);
+  const [folderOpenError, setFolderOpenError] = useState('');
+  const folderSelectionGeneration = useRef(0);
+  useEffect(() => {
+    return () => {
+      folderSelectionGeneration.current += 1;
+    };
+  }, [projectId, disabled]);
   const [current, setCurrent] = useState<ProjectView>();
   const triggerRef = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   useEffect(() => {
@@ -425,9 +424,36 @@ export function ProjectPicker({
       project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
   );
   function choose(project: ProjectView | null) {
+    folderSelectionGeneration.current += 1;
     setOpen(false);
     setSearch('');
     onSelect(project);
+  }
+  async function openFolderProject() {
+    if (openingFolder) return;
+    const requestGeneration = folderSelectionGeneration.current;
+    setOpeningFolder(true);
+    setFolderOpenError('');
+    try {
+      const { selection } = await chooseProjectFolder();
+      // A null selection is the user cancelling the native picker, not a failure.
+      if (!selection || requestGeneration !== folderSelectionGeneration.current) return;
+      const { project } = await createFolderProject({
+        name: selection.name.slice(0, 120),
+        description: '',
+        commandKey: createClientIdempotencyKey('open-folder-project'),
+        selectionToken: selection.token
+      });
+      announceProjectsChanged();
+      if (requestGeneration === folderSelectionGeneration.current) choose(project);
+    } catch (cause) {
+      // An unavailable host, an expired authorization or a failed create all
+      // leave the button unchanged; surface why so the user can recover.
+      if (requestGeneration === folderSelectionGeneration.current)
+        setFolderOpenError(projectMessage(cause));
+    } finally {
+      setOpeningFolder(false);
+    }
   }
   return (
     <>
@@ -467,13 +493,14 @@ export function ProjectPicker({
               {catalog.error ? (
                 <StatusNotice as="p" tone="error" role="alert">
                   {catalog.error}
-                  <ControlButton className="sess-text-button" onClick={catalog.retry}>
+                  <ControlButton type="text" className="sess-text-button" onClick={catalog.retry}>
                     {interfaceCopy('重试')}
                   </ControlButton>
                 </StatusNotice>
               ) : null}
               {candidates.map((project) => (
                 <ControlButton
+                  type="text"
                   key={project.id}
                   htmlType="button"
                   className="sess-project-option"
@@ -497,8 +524,26 @@ export function ProjectPicker({
               {selected ? (
                 <ProjectFileEntry project={selected} onOpen={() => setOpen(false)} />
               ) : null}
+              {allowCreate && catalog.available && catalog.localFoldersAvailable ? (
+                <ControlButton
+                  type="text"
+                  htmlType="button"
+                  className="sess-project-option"
+                  disabled={openingFolder}
+                  onClick={() => void openFolderProject()}
+                >
+                  <FolderOpen size={16} />
+                  {openingFolder ? interfaceCopy('正在打开…') : interfaceCopy('打开本地文件夹')}
+                </ControlButton>
+              ) : null}
+              {folderOpenError ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {folderOpenError}
+                </StatusNotice>
+              ) : null}
               {allowCreate && catalog.available ? (
                 <ControlButton
+                  type="text"
                   htmlType="button"
                   className="sess-project-option"
                   onClick={() => {
@@ -512,6 +557,7 @@ export function ProjectPicker({
               ) : null}
               {projectId ? (
                 <ControlButton
+                  type="text"
                   htmlType="button"
                   className="sess-project-option"
                   onClick={() => choose(null)}
@@ -525,6 +571,7 @@ export function ProjectPicker({
         }
       >
         <ControlButton
+          type="text"
           htmlType="button"
           className="sess-project-trigger"
           ref={triggerRef}
@@ -584,6 +631,7 @@ function ProjectFileEntry({ project, onOpen }: { project: ProjectView; onOpen: (
   const layout = useSharedSessionLayout();
   return layout?.openProjectFiles ? (
     <ControlButton
+      type="text"
       className="sess-project-option"
       onClick={() => {
         onOpen();

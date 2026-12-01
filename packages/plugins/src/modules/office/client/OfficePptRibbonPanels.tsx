@@ -116,7 +116,17 @@ export function OfficePptRibbonPanels({
   presentDisabled,
   onPresent,
   notesOpen,
-  onNotes
+  onNotes,
+  zoom,
+  onZoom,
+  snap,
+  onToggleSnap,
+  ruler,
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid
 }: {
   active: string;
   textBoxAction?: ReactNode;
@@ -134,6 +144,21 @@ export function OfficePptRibbonPanels({
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
   onNotes: () => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
 }) {
   useInterfaceLanguage();
   return (
@@ -286,19 +311,75 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('普通视图')} icon={Monitor} />
           <OfficePendingCommand label={interfaceCopy('幻灯片母版')} icon={LayoutTemplate} />
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('标尺')} />
-            <PendingCheck label={interfaceCopy('参考线')} />
+            {onToggleRuler ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(ruler)} onChange={onToggleRuler}>
+                  {interfaceCopy('标尺')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('标尺')} />
+            )}
+            {onToggleGuides ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(guides)} onChange={onToggleGuides}>
+                  {interfaceCopy('参考线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('参考线')} />
+            )}
           </div>
           <div className="office-ppt-two-row">
-            <PendingCheck label={interfaceCopy('网格线')} />
-            <PendingCheck label={interfaceCopy('智能吸附')} />
+            {onToggleGrid ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(grid)} onChange={onToggleGrid}>
+                  {interfaceCopy('网格线')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('网格线')} />
+            )}
+            {onToggleSnap ? (
+              <span className="office-ppt-check">
+                <ChoiceInput type="checkbox" checked={Boolean(snap)} onChange={onToggleSnap}>
+                  {interfaceCopy('智能吸附')}
+                </ChoiceInput>
+              </span>
+            ) : (
+              <PendingCheck label={interfaceCopy('智能吸附')} />
+            )}
           </div>
           <Button type="text" aria-pressed={notesOpen} onClick={onNotes}>
             <MessageSquareText size={18} />
             {interfaceCopy('备注')}
           </Button>
-          <OfficePendingCommand label={interfaceCopy('缩放')} icon={ZoomIn} />
-          <OfficePendingCommand label={interfaceCopy('适应窗口')} icon={Maximize} />
+          {onZoom ? (
+            <label className="office-ppt-zoom-control">
+              <ZoomIn size={18} aria-hidden />
+              <select
+                aria-label={interfaceCopy('幻灯片缩放')}
+                value={String(zoom ?? 100)}
+                onChange={(event) => onZoom(Number(event.target.value))}
+              >
+                {[50, 66, 75, 100, 125, 150, 200].map((value) => (
+                  <option key={value} value={String(value)}>
+                    {`${value}%`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('缩放')} icon={ZoomIn} />
+          )}
+          {onZoom ? (
+            <Button type="text" onClick={() => onZoom(100)}>
+              <Maximize size={18} />
+              {interfaceCopy('适应窗口')}
+            </Button>
+          ) : (
+            <OfficePendingCommand label={interfaceCopy('适应窗口')} icon={Maximize} />
+          )}
         </>
       ) : null}
     </div>

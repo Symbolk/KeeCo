@@ -157,6 +157,54 @@ it.skipIf(!existsSync(filename))(
 );
 
 it.skipIf(!existsSync(filename))(
+  'real PostgreSQL: migrating a primary schema preserves tables on the archive search path',
+  async () => {
+    const config = await loadConfig(filename);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `migration_primary_${randomBytes(5).toString('hex')}`;
+    const archive = `${schema}_archive`;
+    const connection = new URL(config.database.connectionString);
+    connection.searchParams.set('options', `-c search_path=${schema},${archive}`);
+    const pool = createPool(
+      { ...config.database, connectionString: connection.toString(), schema, maxConnections: 1 },
+      () => {}
+    );
+    try {
+      await pool.query(`CREATE SCHEMA "${archive}"`);
+      await pool.query(`CREATE TABLE "${archive}".memory_document_views (id integer PRIMARY KEY)`);
+      await pool.query(`INSERT INTO "${archive}".memory_document_views VALUES (42)`);
+
+      // The shipped 0216 cleanup drops this legacy table only if the target has it.
+      const throughVersion = '0216';
+      expect(await migrate(pool, resolve('migrations'), schema, { throughVersion })).toContain(
+        '0216_core_memory.sql'
+      );
+      expect(
+        (
+          await pool.query('SELECT to_regclass($1) IS NOT NULL AS present', [
+            `${archive}.memory_document_views`
+          ])
+        ).rows[0].present
+      ).toBe(true);
+      expect((await pool.query('SELECT id FROM memory_document_views')).rows).toEqual([{ id: 42 }]);
+      expect(await migrate(pool, resolve('migrations'), schema, { throughVersion })).toEqual([]);
+      await expect(
+        migrate(pool, resolve('migrations'), schema, { throughVersion: '0215' })
+      ).rejects.toThrow('newer');
+      expect((await pool.query('SHOW search_path')).rows[0].search_path).toBe(
+        `${schema},${archive}`
+      );
+    } finally {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}", "${archive}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    }
+  }
+);
+
+it.skipIf(!existsSync(filename))(
   'real PostgreSQL: shared database isolation — existing public tables stay untouched',
   async () => {
     const config = await loadConfig(filename);

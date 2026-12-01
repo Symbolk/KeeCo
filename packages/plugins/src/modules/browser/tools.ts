@@ -119,6 +119,7 @@ export interface BrowserToolSpec {
   readonly id: string;
   readonly description: string;
   readonly sideEffect: ToolSideEffect;
+  readonly activity?: import('@keeco/contracts').SessionActivityAction;
   readonly schema: Record<string, unknown>;
 }
 
@@ -278,6 +279,7 @@ const semanticActionJsonSchema = {
 export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   {
     id: 'browser.open',
+    activity: 'webOpen',
     description:
       '打开网页，进行网络搜索并核实公开来源的最新信息，例如今天的新闻、实时资讯或官方公告（web search, latest news）。可直接打开新闻媒体的滚动新闻页、官方发布页或搜索引擎 URL，返回首个 DOM 摘要与目标引用。用 browser.read 读取正文和来源链接。按日期查资讯时核对发布时间，区分当天发布和首页推荐。每次打开都会创建独立资源；准备换站时，用 browser.close 释放已读完的资源。默认隔离启动，URL 经出口策略检查；attachRef 仅用于宿主登记的浏览器，连接后只操作新建标签页。',
     sideEffect: 'write',
@@ -310,6 +312,7 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   },
   {
     id: 'browser.observe',
+    activity: 'webRead',
     description:
       '观察当前页面：DOM/AX 摘要（有界、显式截断）与可选截图（附件引用）。返回可操作 targetRef 与 revision。连续观察与上次内容完全一致时返回 unchanged:true 和空 parts——继续引用 unchangedSince 指向那次观察的 targetRef/revision 即可，页面变化后仍需重新观察。',
     sideEffect: 'read',
@@ -330,7 +333,7 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   {
     id: 'browser.act',
     description:
-      '执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag/switch_page/respond_dialog），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
+      '在网页中点击、填写表单和选择选项，完成浏览器页面自动化。Browser automation and web form filling (RPA): click, type and select on the observed page. 执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag/switch_page/respond_dialog），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
     sideEffect: 'write',
     schema: {
       type: 'object',
@@ -392,8 +395,9 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   },
   {
     id: 'browser.read',
+    activity: 'webRead',
     description:
-      '读取当前网页的正文、链接和页面标注的时间（有界 ARIA 快照）。回答“今天发布”等有日期范围的问题时，以每条报道的发布时间为准，并附原文链接。页面顶部的当前日期不能证明条目发布于当天；可见条目均较早时，继续查有逐条时间的实时快讯，或明确列为上一日的最新报道。',
+      '读取当前网页的标题 title、地址 url、正文、链接和页面标注的时间（有界 ARIA 快照）。标题可为空；旧远程提供方缺少标题时用 browser.tabs 查看当前页元数据，无需重新打开页面或改用截图。回答“今天发布”等有日期范围的问题时，以每条报道的发布时间为准，并附原文链接。页面顶部的当前日期不能证明条目发布于当天；可见条目均较早时，继续查有逐条时间的实时快讯，或明确列为上一日的最新报道。',
     sideEffect: 'read',
     schema: {
       type: 'object',

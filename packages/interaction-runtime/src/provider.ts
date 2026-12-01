@@ -70,7 +70,7 @@ export interface ResourceBindingOpen {
 /**
  * One collected download (WP09 shared port): delivered files land in the
  * owner-scoped attachment store; a download that has not honestly settled
- * stays pending and is never delivered as an artifact (A13). Driver-neutral
+ * stays pending and is never delivered as an artifact. Driver-neutral
  * so every browser-family provider returns the same shape.
  */
 export type DownloadOutcome =
@@ -86,7 +86,7 @@ export type DownloadOutcome =
   | { outcome: 'pending' };
 
 /**
- * Browser-family provider surface (WP09): the Provider port plus the
+ * Browser-family provider surface: the Provider port plus the
  * driver-level methods the browser-use service consumes — bounded wait, tab
  * listing, structured read, delivery collection and authorized upload. The
  * port lives here — neutral, not with the Playwright SDK adapter — so a
@@ -96,7 +96,7 @@ export type DownloadOutcome =
  */
 export interface BrowserDriverProvider extends Provider {
   /**
-   * Host-registered attach endpoint refs (§10.3). The service pre-validates
+   * Host-registered attach endpoint refs. The service pre-validates
    * refs here so an unknown ref refuses as capability_unavailable BEFORE any
    * resource row is provisioned — no quarantined row for a config mistake.
    */
@@ -117,7 +117,7 @@ export interface BrowserDriverProvider extends Provider {
   navigate(
     binding: ResourceBinding,
     url: string,
-    options?: { timeoutMs?: number }
+    options?: { timeoutMs?: number; waitUntil?: 'commit' }
   ): Promise<{ url: string; revision: number }>;
   humanDrag?(
     action: HumanDragAction,
@@ -139,7 +139,14 @@ export interface BrowserDriverProvider extends Provider {
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
     budgetChars?: number
-  ): Promise<{ text: string; truncated: boolean; revision: number }>;
+  ): Promise<{
+    text: string;
+    truncated: boolean;
+    revision: number;
+    /** Page metadata; optional for older remote providers. */
+    title?: string;
+    url?: string;
+  }>;
   collectDeliveries(
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope
@@ -163,7 +170,7 @@ export interface BrowserDriverProvider extends Provider {
 
 /**
  * Provider registry contract — several providers may coexist, but exactly one
- * provider owns a resource for its whole activation (§6). Switching provider
+ * provider owns a resource for its whole activation. Switching provider
  * mid-flight requires a new activation and a fresh observation.
  */
 export interface ProviderRegistry {

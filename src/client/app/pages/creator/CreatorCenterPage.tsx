@@ -1,11 +1,12 @@
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { ListRow, ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
-import { Bot, ChevronDown, Pencil, Sparkles } from 'lucide-react';
+import { Bot, Building2, ChevronDown, Globe, Pencil, Sparkles } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiGet } from '@keeco/shared/api/client';
+import { creatorReviews, type EmployeeReviews } from '@keeco/shared/api/enterpriseCreatorReviews';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { useAuth } from '@keeco/shared/auth';
 import { hasPermission } from '@keeco/shared/auth/rbac';
@@ -39,6 +40,11 @@ import {
 import { useSkillRegistry } from '../SkillRegistry';
 import { readOwnSkillAsset, readOwnSkillRevision } from './creatorSkills';
 import { CreatorPluginEditor } from './CreatorPluginEditor';
+import {
+  CreatorEnterpriseReview,
+  CreatorReviewBadge,
+  type CreatorEnterpriseTarget
+} from './CreatorEnterpriseReview';
 import { CreatorPublish, type PublishTarget } from './CreatorPublish';
 import { CreatorSkillEditor, type CreatorSkillTarget } from './CreatorSkillEditor';
 import { agentPackageFiles, downloadPackage, skillPackageFiles } from './workPackages';
@@ -61,14 +67,15 @@ type Work = {
   name: string;
   summary: string;
   detail: string;
-  /** The way to keep working on it. */
-  primary: { label: string; run: () => void };
-  /** Further steps that do not change the work. */
-  extra: { label: string; run: () => void }[];
+  open?: () => void;
+  export?: () => void;
+  publish?: PublishTarget;
+  review?: CreatorEnterpriseTarget;
   icon: ReactNode;
 };
 
 type MenuItem = NonNullable<MenuProps['items']>[number];
+type EnterpriseDestination = EmployeeReviews['targets'][number];
 
 /** The catalog returns a package's revisions in descending sequence order. */
 function latestRevisions(packages: PluginPackage[]) {
@@ -163,6 +170,19 @@ export function CreatorCenterPage() {
   const [writingPlugin, setWritingPlugin] = useState(false);
   // Null closes the publish drawer.
   const [publishing, setPublishing] = useState<PublishTarget | null>(null);
+  const [reviewing, setReviewing] = useState<{
+    work: CreatorEnterpriseTarget;
+    enterprise: EnterpriseDestination;
+  } | null>(null);
+  const enterprise = useQuery({
+    queryKey: ['employee-creator-reviews', scope],
+    enabled: !!user,
+    queryFn: ({ signal }) => creatorReviews.employee(undefined, signal),
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.targets.length || query.state.data?.reviews.length ? 15_000 : false
+  });
+  const canSubmit = Boolean(enterprise.data?.desktop || enterprise.data?.targets.length);
   const [exporting, setExporting] = useState(false);
   const [failure, setFailure] = useState('');
   const exportingNow = useRef(false);
@@ -227,9 +247,10 @@ export function CreatorCenterPage() {
       );
     });
 
+  const canEditAgents = !!user && hasPermission(user.roles, 'agent.manage');
   const listAgents =
     !!user?.id &&
-    hasPermission(user.roles, 'agent.manage') &&
+    (canEditAgents || canSubmit) &&
     !user.unavailableFeatures?.includes('agentCatalog');
   // The directory shows the same agents and shares this cache.
   // The editors add and change works without going through this page: read again on every visit.
@@ -240,7 +261,7 @@ export function CreatorCenterPage() {
     staleTime: 0,
     retry: false
   });
-  const skills = useSkillRegistry(!!user, scope, undefined, '');
+  const skills = useSkillRegistry(!!user, scope, '');
   const plugins = useQuery({
     queryKey: ['creator-works-plugins', authSubjectId(user), user?.tenantId],
     enabled: !!user,
@@ -258,11 +279,23 @@ export function CreatorCenterPage() {
     }
   });
   const installations = plugins.data?.installations ?? [];
+  const connections = plugins.data?.catalog.connections;
+  // Web memberships already have an authenticated workspace. The desktop uses the connection plugin.
+  const enterprises =
+    enterprise.data && (!enterprise.data.desktop || connections?.enterprise)
+      ? enterprise.data.targets.filter((target) => target.name.trim())
+      : [];
   const works: Work[] = [
     ...(agents.data ?? [])
       .filter((agent) => agent.createdBy === user?.id)
       .map((agent) => {
         const view = assetDisplayView(agent, language);
+        const review = {
+          kind: 'agent' as const,
+          workId: agent.id,
+          sourceId: agent.id,
+          name: view.name
+        };
         return {
           key: 'agent:' + agent.id,
           kind: 'agents' as const,
@@ -272,21 +305,19 @@ export function CreatorCenterPage() {
             agent.releaseStatus && agent.releaseStatus !== 'not_released'
               ? copy('已发布')
               : copy('未发布'),
-          primary: {
-            label: copy('编辑'),
-            run: () => go(marketAgentEditorHref(agent.id), { state: origin })
+          ...(canEditAgents
+            ? { open: () => go(marketAgentEditorHref(agent.id), { state: origin }) }
+            : {}),
+          export: () => void exportAgent(agent.id, view.name, view.description ?? ''),
+          publish: {
+            kind: 'agents' as const,
+            sourceId: agent.id,
+            key: 'agent-' + agent.id,
+            name: view.name,
+            summary: view.description ?? '',
+            version: null
           },
-          extra: [
-            {
-              // Publishing an agent is its release, with the checks the editor makes; it opens there.
-              label: copy('发布'),
-              run: () => go(marketAgentEditorHref(agent.id) + '&publish=1', { state: origin })
-            },
-            {
-              label: copy('导出'),
-              run: () => void exportAgent(agent.id, view.name, view.description ?? '')
-            }
-          ],
+          review,
           icon: <Bot size={20} />
         };
       }),
@@ -305,11 +336,14 @@ export function CreatorCenterPage() {
         name,
         summary: description ?? '',
         detail: copy('版本') + ' ' + skill.latestRevisionNumber,
-        primary: { label: copy('编辑'), run: () => setEditing(target) },
-        extra: [
-          { label: copy('发布'), run: () => setPublishing({ kind: 'skills', skillId: skill.id }) },
-          { label: copy('导出'), run: () => void exportSkill(target) }
-        ],
+        open: () => setEditing(target),
+        export: () => void exportSkill(target),
+        ...(target.latestRevisionId
+          ? {
+              review: { kind: 'skill' as const, workId: skill.id, sourceId: skill.id, name },
+              publish: { kind: 'skills' as const, skillId: skill.id }
+            }
+          : {}),
         icon: <CapabilityCatalogMark category="skills" />
       };
     }),
@@ -326,26 +360,27 @@ export function CreatorCenterPage() {
           name,
           summary,
           detail: pkg.originalVersion ? copy('版本') + ' ' + pkg.originalVersion : '',
-          primary: {
-            label: copy('打开'),
-            run: () =>
-              go(
-                capabilityHref(new URLSearchParams(), { plugin: pkg.packageKey }, '/market/plugins')
-              )
+          ...(pkg.authored && pkg.packageId
+            ? {
+                review: {
+                  kind: 'plugin' as const,
+                  workId: pkg.packageKey,
+                  sourceId: pkg.packageId,
+                  name
+                }
+              }
+            : {}),
+          open: () =>
+            go(
+              capabilityHref(new URLSearchParams(), { plugin: pkg.packageKey }, '/market/plugins')
+            ),
+          publish: {
+            kind: 'plugins' as const,
+            name,
+            key: pkg.packageKey,
+            version: pkg.originalVersion,
+            summary
           },
-          extra: [
-            {
-              label: copy('发布'),
-              run: () =>
-                setPublishing({
-                  kind: 'plugins',
-                  name,
-                  key: pkg.packageKey,
-                  version: pkg.originalVersion,
-                  summary
-                })
-            }
-          ],
           icon: <PluginMark pkg={pkg} />
         };
       })
@@ -425,9 +460,40 @@ export function CreatorCenterPage() {
         )}
         {visible.length > 0 ? (
           <div aria-label={copy('我的作品')} aria-busy={reading || exporting}>
-            {visible.map((work) => (
-              <WorkRow key={work.key} work={work} />
-            ))}
+            {visible.map((work) => {
+              const target = work.review;
+              const statuses = new Map<string, EmployeeReviews['reviews'][number]>();
+              if (target) {
+                for (const item of enterprise.data?.reviews ?? []) {
+                  if (
+                    item.kind === target.kind &&
+                    item.workId === target.workId &&
+                    !statuses.has(item.tenantId)
+                  )
+                    statuses.set(item.tenantId, item);
+                }
+              }
+              const menu: MenuItem[] = [];
+              const publish = work.publish;
+              if (publish && connections?.community)
+                menu.push({
+                  key: 'community',
+                  label: copy('灵玑社区'),
+                  icon: <Globe aria-hidden size={16} />,
+                  onClick: () => setPublishing(publish)
+                });
+              if (target)
+                for (const destination of enterprises)
+                  menu.push({
+                    key: 'enterprise:' + destination.id,
+                    label: destination.name,
+                    icon: <Building2 aria-hidden size={16} />,
+                    onClick: () => setReviewing({ work: target, enterprise: destination })
+                  });
+              return (
+                <WorkRow key={work.key} work={work} reviews={[...statuses.values()]} menu={menu} />
+              );
+            })}
           </div>
         ) : reading || failed ? null : (
           <ContentState
@@ -435,7 +501,9 @@ export function CreatorCenterPage() {
             title={copy(term ? '没有匹配的结果' : kind ? kindEmpty[kind] : '还没有作品')}
             actions={
               term ? (
-                <Button onClick={() => change({ q: null })}>{copy('清除筛选')}</Button>
+                <Button type="text" onClick={() => change({ q: null })}>
+                  {copy('清除筛选')}
+                </Button>
               ) : (
                 <CreateMenu
                   onCreateSkill={createSkill}
@@ -447,6 +515,15 @@ export function CreatorCenterPage() {
         )}
       </div>
       <CreatorPublish target={publishing} onClose={() => setPublishing(null)} />
+      {reviewing && works.some((work) => work.review?.sourceId === reviewing.work.sourceId) && (
+        <CreatorEnterpriseReview
+          key={scope + reviewing.work.kind + reviewing.work.workId + reviewing.enterprise.id}
+          scope={scope}
+          target={reviewing.work}
+          enterprise={reviewing.enterprise}
+          onClose={() => setReviewing(null)}
+        />
+      )}
       {writingPlugin && (
         <CreatorPluginEditor
           onClose={() => setWritingPlugin(false)}
@@ -465,33 +542,63 @@ export function CreatorCenterPage() {
   );
 }
 
-function WorkRow({ work }: { work: Work }) {
+function WorkRow({
+  work,
+  reviews,
+  menu
+}: {
+  work: Work;
+  reviews: EmployeeReviews['reviews'];
+  menu: MenuItem[];
+}) {
+  const [publishOpen, setPublishOpen] = useState(false);
   return (
     <ListRow
       role="link"
       aria-label={work.name}
-      onOpen={work.primary.run}
+      {...(work.open ? { onOpen: work.open } : {})}
       actions={
-        <>
-          <Button onClick={work.primary.run}>{work.primary.label}</Button>
-          {work.extra.map((action) => (
-            <Button key={action.label} onClick={action.run}>
-              {action.label}
-            </Button>
-          ))}
-        </>
+        (work.export || menu.length > 0) && (
+          <>
+            {work.export && <Button onClick={work.export}>{copy('导出')}</Button>}
+            {menu.length > 0 && (
+              <Dropdown
+                trigger={['click']}
+                placement="bottomRight"
+                menu={{ items: menu }}
+                onOpenChange={setPublishOpen}
+              >
+                <Button
+                  aria-haspopup="menu"
+                  aria-expanded={publishOpen}
+                  iconPlacement="end"
+                  icon={<ChevronDown aria-hidden size={14} />}
+                >
+                  {copy('发布')}
+                </Button>
+              </Dropdown>
+            )}
+          </>
+        )
       }
     >
       <span className="creator-work-icon" aria-hidden>
         {work.icon}
       </span>
       <span className="creator-work-body">
-        <strong>{work.name}</strong>
+        <span className="creator-work-heading">
+          <strong title={work.name}>{work.name}</strong>
+          <GlobalTag size="small" tag={copy(workKinds[work.kind])} />
+          {work.detail && <span className="creator-work-detail">{work.detail}</span>}
+        </span>
         {work.summary && <span className="creator-work-summary">{work.summary}</span>}
-      </span>
-      <span className="creator-work-facts">
-        <GlobalTag size="small" tag={copy(workKinds[work.kind])} />
-        {work.detail && <span className="creator-work-detail">{work.detail}</span>}
+        {reviews.length > 0 && (
+          <span className="creator-work-statuses">
+            {reviews.map((review) => (
+              <CreatorReviewBadge key={review.id} review={review} showEnterprise />
+            ))}
+          </span>
+        )}
       </span>
     </ListRow>
   );

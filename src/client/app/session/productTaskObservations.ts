@@ -56,6 +56,7 @@ export function observeProductTasks(
       [
         'goal-continuation',
         'meeting-organizer',
+        // Tolerates history written by the retired companion layer.
         'companion-greeting',
         'meeting-research',
         'task-handoff'

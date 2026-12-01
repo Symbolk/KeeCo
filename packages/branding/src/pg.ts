@@ -25,7 +25,7 @@ import {
  * accept the opaque BrandingTx issued by PgBrandingTransactor so mutation and
  * audit commit on the same connection.
  *
- * Storage decision (P21a): asset bytes stay in the single-row `content` bytea,
+ * Storage decision: asset bytes stay in the single-row `content` bytea,
  * exactly like the legacy schema. Slot policies bound assets at 512 KiB–5 MiB,
  * one row therefore carries metadata and bytes atomically — a failed replace
  * can never leave new metadata pointing at missing bytes, and there is no

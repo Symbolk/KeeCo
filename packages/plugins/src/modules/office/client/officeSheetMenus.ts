@@ -355,7 +355,14 @@ export function officeSheetViewItems(
   resize?: (kind: SheetResizeKind) => void,
   resizeDisabled: SheetResizeDisabled = false,
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
-  grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
+  grid?: {
+    gridlines?: boolean;
+    onToggleGridlines?: () => void;
+    dark?: boolean;
+    onToggleDark?: () => void;
+    invert?: boolean;
+    onToggleInvert?: () => void;
+  },
   hideColumns?: {
     hidden: boolean;
     onToggle: () => void;
@@ -367,7 +374,8 @@ export function officeSheetViewItems(
     onToggle: () => void;
     disabled?: boolean;
     onShowAll?: () => void;
-  }
+  },
+  filter?: { enabled: boolean; onToggle: () => void; disabled?: boolean }
 ): Items {
   const gridlines = grid?.gridlines;
   const onToggleGridlines = grid?.onToggleGridlines;
@@ -443,12 +451,34 @@ export function officeSheetViewItems(
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
-      children: pendingItems('view-theme', [
-        interfaceCopy('浅色模式'),
-        interfaceCopy('深色模式'),
-        interfaceCopy('跟随系统'),
-        interfaceCopy('表格智能反色')
-      ])
+      children: grid?.onToggleDark
+        ? [
+            {
+              key: 'view-theme:light',
+              label: (grid.dark ? '' : '✓ ') + interfaceCopy('浅色模式'),
+              onClick: () => grid.dark && grid.onToggleDark!()
+            },
+            {
+              key: 'view-theme:dark',
+              label: (grid.dark ? '✓ ' : '') + interfaceCopy('深色模式'),
+              onClick: () => !grid.dark && grid.onToggleDark!()
+            },
+            pending('view-theme:system', interfaceCopy('跟随系统')),
+            grid.onToggleInvert
+              ? {
+                  key: 'view-theme:invert',
+                  label: (grid.invert ? '✓ ' : '') + interfaceCopy('表格智能反色'),
+                  disabled: !grid.dark,
+                  onClick: () => grid.onToggleInvert!()
+                }
+              : pending('view-theme:invert', interfaceCopy('表格智能反色'))
+          ]
+        : pendingItems('view-theme', [
+            interfaceCopy('浅色模式'),
+            interfaceCopy('深色模式'),
+            interfaceCopy('跟随系统'),
+            interfaceCopy('表格智能反色')
+          ])
     },
     {
       key: 'view-grid',
@@ -458,6 +488,20 @@ export function officeSheetViewItems(
         : { disabled: true, title: interfaceCopy('此功能暂未接入') })
     },
     { type: 'divider' },
-    pending('view-filter', interfaceCopy('筛选'))
+    filter
+      ? {
+          key: 'view-filter',
+          label: interfaceCopy(filter.enabled ? '取消筛选' : '筛选'),
+          disabled: filter.disabled === true,
+          get title() {
+            return filter.disabled
+              ? interfaceCopy('{{v0}} · 请先选择可编辑表格', {
+                  v0: interfaceCopy(filter.enabled ? '取消筛选' : '筛选')
+                })
+              : undefined;
+          },
+          onClick: filter.onToggle
+        }
+      : pending('view-filter', interfaceCopy('筛选'))
   ];
 }

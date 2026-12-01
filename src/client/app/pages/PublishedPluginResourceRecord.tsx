@@ -166,11 +166,11 @@ export function PublishedPluginResourceRecord({
               />
             )}
             {management ? (
-              <Button type="text" onClick={onDetail}>
+              <Button variant="outlined" onClick={onDetail}>
                 {copy('查看详情')}
               </Button>
             ) : currentInstallations.length ? (
-              <Button icon={<Settings2 size={16} />} onClick={onManage}>
+              <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
                 {copy('管理')}
               </Button>
             ) : (
@@ -251,7 +251,9 @@ function PublishedContents({
               title={copy(child.isError ? '无法读取此资源的指定版本' : '正在读取文档')}
               actions={
                 child.isError && (
-                  <Button onClick={() => void child.refetch()}>{copy('重试')}</Button>
+                  <Button variant="outlined" onClick={() => void child.refetch()}>
+                    {copy('重试')}
+                  </Button>
                 )
               }
             />
@@ -382,12 +384,16 @@ function PublishedInstallation({
             </Button>
           )}
           {management && stable && !hideToggle && (
-            <Button disabled={busy} onClick={() => void perform(enabled ? 'disable' : 'enable')}>
+            <Button
+              variant="outlined"
+              disabled={busy}
+              onClick={() => void perform(enabled ? 'disable' : 'enable')}
+            >
               {copy(enabled ? '停用' : '启用')}
             </Button>
           )}
           {management && result.operation.phase === 'failed' && (
-            <Button disabled={busy} onClick={() => void perform('retry')}>
+            <Button variant="outlined" disabled={busy} onClick={() => void perform('retry')}>
               {copy('重试')}
             </Button>
           )}

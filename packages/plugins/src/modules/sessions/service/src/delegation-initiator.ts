@@ -98,7 +98,7 @@ export interface DelegationOutboxOrder {
   readonly sessionId: string;
   readonly delegationId: string;
   readonly cancelRequestedAt: number | null;
-  /** Renewewals already allocated for this order (R15) — server-side
+  /** Renewewals already allocated for this order — server-side
    *  counter, never caller-supplied. */
   readonly renewalSeq: number;
   readonly createdAt: number;
@@ -120,7 +120,7 @@ export interface DelegationOutboxStore {
   ): Promise<{ outcome: 'recorded' | 'replay' | 'conflict' }>;
   /** Marks the cancel intent (R05's requested-vs-completed distinction). */
   markCancelRequested(tenantId: string, orderKey: string, now: Date): Promise<boolean>;
-  /** Allocates the next monotonic per-order renewal seq (R15) — durable, so
+  /** Allocates the next monotonic per-order renewal seq — durable, so
    *  a seq is never re-used across crashes; the target answers a duplicate
    *  (seq, deadline) delivery as a replay, and a NEW facade call allocates
    *  a fresh seq (same-deadline repeats come back not_earlier, which is the
@@ -146,7 +146,7 @@ export interface DelegationOutboxStore {
 }
 
 export interface RemoteDelegationOrderExtras {
-  /** Hard deadline (epoch-ms) sealed into the order (R06). */
+  /** Hard deadline (epoch-ms) sealed into the order. */
   readonly hardDeadline: number;
   /** Budget reservation reference (R16/R24 — verified by the target side). */
   readonly budgetReference: string | null;
@@ -436,7 +436,7 @@ export class RemoteDelegationInitiator {
     );
     if (recorded.outcome === 'conflict') {
       // Same order key sealed with different semantics: a caller-side
-      // integrity anomaly — fail the delegation loudly, never re-key (R07).
+      // integrity anomaly — fail the delegation loudly, never re-key.
       await this.options.delegations.settleDelegation(
         scope,
         sessionId,
@@ -509,7 +509,7 @@ export class RemoteDelegationInitiator {
       return { status: 'pending_admission', orderKey };
     }
     // Rejected / barred / terminal-at-once: a durable verdict settles the
-    // delegation failed — surfaced, never re-keyed (R06/R07/R18/R19).
+    // delegation failed — surfaced, never re-keyed.
     const reason = receipt.rejectReason ?? receipt.state;
     await this.options.delegations.settleDelegation(
       scope,
@@ -535,7 +535,7 @@ export class RemoteDelegationInitiator {
       return { outcome: 'terminal', receipt: receiptOf(orderKey, record) };
     }
     // A user cancel is a NEW command: drop the refusal episode BEFORE the
-    // wire call, so the very next beat probes (R01) instead of waiting out
+    // wire call, so the very next beat probes instead of waiting out
     // the forget window. Known boundary (documented, unchanged here):
     // reconcile never re-sends a cancel intent — this mechanism does not
     // repair R02 redelivery.
@@ -572,7 +572,7 @@ export class RemoteDelegationInitiator {
     const order = await this.options.outbox.getOrder(scope.tenantId, orderKey);
     // The renewal cannot exceed the order's own semantics: only an order
     // that exists locally (and whose delegation row is not terminal) can
-    // be renewed — terminal delegations keep their facts (R19).
+    // be renewed — terminal delegations keep their facts.
     const record = await this.options.delegations.getDelegation(scope, sessionId, delegationId);
     if (!order || !record || record.executionScope == null) return { outcome: 'unknown_order' };
     if (record.state === 'settled' || record.state === 'failed' || record.state === 'canceled') {
@@ -601,7 +601,7 @@ export class RemoteDelegationInitiator {
     });
   }
 
-  /** Bounded reconciliation pass: pending rows re-send (R01), dispatched
+  /** Bounded reconciliation pass: pending rows re-send, dispatched
    *  rows poll receipts and settle from the target's facts. Row-isolated
    *  (W5-RECONCILE, gate §19): one row's throw never starves its siblings,
    *  and it surfaces as a typed outcome instead of killing the pass. */
@@ -890,7 +890,7 @@ export class RemoteDelegationInitiator {
         results.push({ orderKey: order.orderKey, outcome: 'settled' });
         return;
       }
-      // Result gone past retention (R20): unknown, never re-ordered (R19).
+      // Result gone past retention: unknown, never re-ordered.
       await this.options.delegations.settleDelegation(
         scope,
         sessionId,
@@ -974,7 +974,7 @@ export class RemoteDelegationInitiator {
     }
     if (receipt === null || receipt.state === 'received') {
       // The read itself worked: the credential is fine and the target holds
-      // no admission fact. End the episode; the NEXT beat re-sends (R01) —
+      // no admission fact. End the episode; the NEXT beat re-sends —
       // this beat never re-sends (stall beats are read-only).
       this.clearRefusal(sessionId, order.delegationId);
       results.push({ orderKey: order.orderKey, outcome: 'still_pending' });
@@ -1095,7 +1095,7 @@ function outcomeOf(sent: DelegateOutcome): 'dispatched' | 'still_pending' | 'fai
 }
 
 /**
- * W5-RECONCILE classification (§19). STRUCTURAL on purpose: the typed classes
+ * W5-RECONCILE classification. STRUCTURAL on purpose: the typed classes
  * live in `apps/api/src/delegation-transport.ts`, and `packages/**` may never
  * import `apps/**` (boundary guard). Both classes set `this.name` explicitly,
  * so reading name/status/code is reliable and adds no transport contract.

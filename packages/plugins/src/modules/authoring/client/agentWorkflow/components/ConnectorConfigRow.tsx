@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -20,6 +21,8 @@ import {
 } from '@keeco/components/basic';
 import { Compass, X } from 'lucide-react';
 import { apiGet } from '@keeco/shared/api';
+import { isRepositoryProvider } from '@keeco/shared/repositoryProviders';
+import { RepositoryAuthorization } from '@keeco/plugins/projects/client/RepositoryAuthorization';
 import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 
 interface Account {
@@ -134,6 +137,10 @@ export function ConnectorConfigRow({
             </Button>
             <ConnectServiceForm
               initialProvider={connect.provider}
+              {...(isRepositoryProvider(connect.provider) && {
+                fixedProvider: connect.provider,
+                authorization: RepositoryAuthorization
+              })}
               connection={connect.target}
               disabled={disabled}
               onBusyChange={setBusy}
@@ -146,9 +153,7 @@ export function ConnectorConfigRow({
         ) : (
           <>
             {accounts.isLoading || catalog.isLoading ? (
-              <StatusNotice as="p" tone="loading" role="status">
-                {interfaceCopy('正在读取账号…')}
-              </StatusNotice>
+              <ContentState busy title={interfaceCopy('正在读取账号…')} />
             ) : null}
             {accounts.error || catalog.error ? (
               <StatusNotice as="p" tone="warning" role="alert">

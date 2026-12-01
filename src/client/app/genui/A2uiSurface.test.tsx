@@ -277,10 +277,10 @@ it('retains the user draft across a remount without replaying its action or shar
 });
 
 it('submits discovery choices and free text, blocks blanks and spent cards', async () => {
-  const { companionPromptJsonl } =
-    await import('../../../../packages/plugins/src/modules/interactions/genui/src/companion-prompt');
+  const { userPromptJsonl } =
+    await import('../../../../packages/plugins/src/modules/interactions/genui/src/user-prompt');
   const onAction = vi.fn();
-  const jsonl = companionPromptJsonl('最近想腾时间做什么？', ['学摄影', '多运动']);
+  const jsonl = userPromptJsonl('最近想腾时间做什么？', ['学摄影', '多运动']);
   const { container, rerender } = render(<A2uiSurface jsonl={jsonl} onAction={onAction} />);
   const button = (text: string) =>
     shadowElements(container).find(

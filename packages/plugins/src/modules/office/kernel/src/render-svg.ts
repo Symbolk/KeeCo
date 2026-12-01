@@ -213,6 +213,20 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   geometry.titles.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + geometry.titlePx + index * geometry.titleLineHeight}" text-anchor="middle" font-size="${geometry.titlePx.toFixed(2)}" font-family="${escape(titleFont)}" font-weight="${chart.titleStyle?.bold ? 700 : 400}" fill="${titleColor}">${escape(line)}</text>`;
   });
+  // A broken series reference (usually a deleted source worksheet) leaves the
+  // cached values as a historical snapshot only; the chart says so instead of
+  // letting the snapshot pass for current data.
+  if (chart.deletedSources?.length || chart.titleSourceDeleted) {
+    const notice = '历史快照：数据源已删除，不再更新';
+    const affected = [
+      ...(chart.titleSourceDeleted ? ['标题数据源已删除'] : []),
+      ...(chart.deletedSources?.length ? [`受影响系列：${chart.deletedSources.join('、')}`] : [])
+    ].join('；');
+    const noticeY = y + h / 2;
+    body +=
+      `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY - 8).toFixed(2)}" text-anchor="middle" font-size="13" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(notice)}</text>` +
+      `<text x="${(x + w / 2).toFixed(2)}" y="${(noticeY + 10).toFixed(2)}" text-anchor="middle" font-size="11" font-family="${escape(titleFont)}" fill="${titleColor}">${escape(affected)}</text>`;
+  }
   geometry.legends.forEach((line, index) => {
     body += `<text x="${item.x + item.width / 2}" y="${item.y + item.height - geometry.legends.length * geometry.legendLineHeight + index * geometry.legendLineHeight}" text-anchor="middle" font-size="${geometry.legendPx.toFixed(2)}" font-family="${escape(legendFont)}" fill="${legendColor}">${escape(line)}</text>`;
   });
@@ -347,13 +361,16 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const gap = Math.max(0, chart.gapWidth ?? 150) / 100;
   const overlap = chart.overlap ?? 0;
   const groupFactor = Math.max(0.1, seriesCount - overlap / 100 + gap);
+  // Broken-reference series never draw, not even as zeros: their cached
+  // values are a historical snapshot, and the notice speaks for them.
+  const drawable = chart.series.filter((series) => series.broken !== true);
   if (chart.kind === 'bar') {
     const slot = h / groups;
     const barH = slot / groupFactor;
     const groupHeight = barH * (seriesCount - overlap / 100);
     chart.categories.forEach((_label, index) => {
       const groupTop = y + index * slot + (slot - groupHeight) / 2;
-      chart.series.forEach((series, seriesIndex) => {
+      drawable.forEach((series, seriesIndex) => {
         const value = series.values[index] ?? 0;
         const end = x + fraction(value) * w;
         const width = Math.abs(end - zeroX);
@@ -375,7 +392,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   }
   const slot = w / groups;
   if (chart.kind === 'line' || chart.kind === 'area') {
-    chart.series.forEach((series) => {
+    drawable.forEach((series) => {
       const points = series.values.map((value, index) => ({
         x: x + slot * (index + 0.5),
         y: y + h - fraction(value) * h
@@ -400,7 +417,7 @@ function renderChart(item: DisplayItem, chart: DisplayChart): string {
   const groupWidth = barW * (seriesCount - overlap / 100);
   chart.categories.forEach((_label, index) => {
     const groupLeft = x + index * slot + (slot - groupWidth) / 2;
-    chart.series.forEach((series, seriesIndex) => {
+    drawable.forEach((series, seriesIndex) => {
       const value = series.values[index] ?? 0;
       const end = y + h * (1 - fraction(value));
       const height = Math.abs(end - zeroY);

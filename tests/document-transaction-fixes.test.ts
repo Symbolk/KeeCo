@@ -8,7 +8,7 @@ import {
 } from '../packages/document/src/types.js';
 
 /**
- * Milestone 1 regression tests (P14-5b): the four independently reproduced
+ * Milestone 1 regression tests: the four independently reproduced
  * store defects plus the transaction invariants they exposed — staged atomic
  * commit with rollback, read-your-writes, read-only mutation rejection,
  * collision-free scope keys, returned-value ownership and lock release.

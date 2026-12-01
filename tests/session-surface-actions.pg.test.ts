@@ -11,7 +11,7 @@ import { GenuiSurfaces, type SurfaceActionHandler } from '@keeco/genui';
  * action idempotently; a baseDataRevision mismatch is a 409 whose draft
  * params are KEPT for resubmission; expired tokens never recover.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these;
+ * WRITTEN, NOT RUN — the unified verification phase executes these;
  * the PG describes skip silently without .local/test-database.yaml.
  */
 import { existsSync } from 'node:fs';

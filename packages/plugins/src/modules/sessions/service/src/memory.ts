@@ -987,7 +987,7 @@ export class InMemorySessionStore
         sessionId: input.sessionId,
         runRole: input.runRole,
         parentRunId: input.parentRunId ?? null,
-        stopEpoch: input.stopEpoch ?? session.stopEpoch
+        stopEpoch: existing ? (existing.stopEpoch ?? null) : (input.stopEpoch ?? session.stopEpoch)
       });
       session.updatedAt = now;
       return { outcome: 'bound', runId: input.runId };
@@ -1108,7 +1108,7 @@ export class InMemorySessionStore
     return Math.max(0, record.nextEventSeq - 1);
   }
 
-  // ---- Item projection (US06) --------------------------------------------------------
+  // ---- Item projection --------------------------------------------------------
 
   async foldItemEvent(
     scope: SessionTenantScope,
@@ -1149,6 +1149,7 @@ export class InMemorySessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -1174,6 +1175,15 @@ export class InMemorySessionStore
           row.throughSeq < (options?.beforeSeq ?? Number.MAX_SAFE_INTEGER)
       )
       .filter((row) => {
+        if (options?.activePluginsOnly) {
+          const state = (row.payload as { pluginLifecycle?: { state?: string } } | null)
+            ?.pluginLifecycle?.state;
+          if (
+            row.kind !== 'call' ||
+            !['pending', 'mounting', 'mounted', 'releasing'].includes(state ?? '')
+          )
+            return false;
+        }
         if (options?.attentionOnly && !needsAttention(row.kind, row.payload)) return false;
         if (!options?.actionableOnly) return true;
         const payload = row.payload as { status?: string; approval?: { status?: string } } | null;
@@ -1253,7 +1263,7 @@ export class InMemorySessionStore
     });
   }
 
-  // ---- Goals (US06) --------------------------------------------------------------------
+  // ---- Goals --------------------------------------------------------------------
 
   async createGoal(
     scope: SessionTenantScope,
@@ -1421,7 +1431,7 @@ export class InMemorySessionStore
       }));
   }
 
-  // ---- Delegations + questions (US07) ---------------------------------------------------
+  // ---- Delegations + questions ---------------------------------------------------
 
   async createDelegation(
     scope: SessionTenantScope,

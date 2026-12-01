@@ -1,105 +1,122 @@
-import tencent_meeting from '../modules/tencent-meeting/catalog-metadata.json' with { type: 'json' };
-import gitee from '../modules/gitee/catalog-metadata.json' with { type: 'json' };
-import github from '../modules/github/catalog-metadata.json' with { type: 'json' };
-import wecom from '../modules/wecom/catalog-metadata.json' with { type: 'json' };
-import wechat from '../modules/wechat/catalog-metadata.json' with { type: 'json' };
-import dingtalk from '../modules/dingtalk/catalog-metadata.json' with { type: 'json' };
-import telegram from '../modules/telegram/catalog-metadata.json' with { type: 'json' };
-import appweave from '../modules/appweave/catalog-metadata.json' with { type: 'json' };
-import authoring from '../modules/authoring/catalog-metadata.json' with { type: 'json' };
-import automation from '../modules/automation/catalog-metadata.json' with { type: 'json' };
-import browser from '../modules/browser/catalog-metadata.json' with { type: 'json' };
-import coding from '../modules/coding/catalog-metadata.json' with { type: 'json' };
-import computer from '../modules/computer/catalog-metadata.json' with { type: 'json' };
-import connections from '../modules/connections/catalog-metadata.json' with { type: 'json' };
-import connectors from '../modules/connectors/catalog-metadata.json' with { type: 'json' };
-import conversion from '../modules/conversion/catalog-metadata.json' with { type: 'json' };
-import credentials from '../modules/credentials/catalog-metadata.json' with { type: 'json' };
-import data from '../modules/data/catalog-metadata.json' with { type: 'json' };
-import device_link from '../modules/device-link/catalog-metadata.json' with { type: 'json' };
-import directory from '../modules/directory/catalog-metadata.json' with { type: 'json' };
-import enterprise_link from '../modules/enterprise-link/catalog-metadata.json' with { type: 'json' };
-import external_agents from '../modules/external-agents/catalog-metadata.json' with { type: 'json' };
-import feishu from '../modules/feishu/catalog-metadata.json' with { type: 'json' };
-import interactions from '../modules/interactions/catalog-metadata.json' with { type: 'json' };
-import klein from '../modules/klein/catalog-metadata.json' with { type: 'json' };
-import knowledge from '../modules/knowledge/catalog-metadata.json' with { type: 'json' };
-import knowledge_subscription from '../modules/knowledge-subscription/catalog-metadata.json' with { type: 'json' };
-import linkee_community from '../modules/linkee-community/catalog-metadata.json' with { type: 'json' };
-import meeting from '../modules/meeting/catalog-metadata.json' with { type: 'json' };
-import meeting_agenda from '../modules/meeting-agenda/catalog-metadata.json' with { type: 'json' };
-import memory from '../modules/memory/catalog-metadata.json' with { type: 'json' };
-import model_routing from '../modules/model-routing/catalog-metadata.json' with { type: 'json' };
-import notifications from '../modules/notifications/catalog-metadata.json' with { type: 'json' };
-import office from '../modules/office/catalog-metadata.json' with { type: 'json' };
-import personal_todos from '../modules/personal-todos/catalog-metadata.json' with { type: 'json' };
-import projects from '../modules/projects/catalog-metadata.json' with { type: 'json' };
-import sessions from '../modules/sessions/catalog-metadata.json' with { type: 'json' };
-import skills from '../modules/skills/catalog-metadata.json' with { type: 'json' };
-import speech from '../modules/speech/catalog-metadata.json' with { type: 'json' };
-import system_calendar from '../modules/system-calendar/catalog-metadata.json' with { type: 'json' };
-import websearch from '../modules/websearch/catalog-metadata.json' with { type: 'json' };
-import whiteboard from '../modules/whiteboard/catalog-metadata.json' with { type: 'json' };
-import workflows from '../modules/workflows/catalog-metadata.json' with { type: 'json' };
+import { readFileSync } from 'node:fs';
+import {
+  localizedAsset,
+  localizedAssetTags,
+  parseResourceIcon,
+  pluginDeclarationDisplay,
+  tagListForLanguage,
+  type PluginCatalogTags
+} from '@keeco/contracts';
+import { parseManifest } from '@keeco/imports/manifest';
+import { manifestResourceDisplay } from '@keeco/imports/manifest-assembly';
+import { hostBundles } from './host-bundles.generated.js';
 
-/** Each owning plugin supplies its own catalog copy; composition only aggregates it. */
-export const pluginCatalogMetadata = new Map<
-  string,
-  { name?: string; summary?: string; tags?: string[]; english?: readonly [string, string] }
->(
-  Object.entries(
-    Object.assign(
-      {},
-      appweave,
-      authoring,
-      automation,
-      browser,
-      coding,
-      computer,
-      connections,
-      wecom,
-      wechat,
-      dingtalk,
-      telegram,
+/** Catalog copy of one Cordis entry, as its owning keeco.yaml declares it. */
+export interface CatalogCopy {
+  name: string;
+  summary: string;
+  tags: string[];
+  icon?: string;
+  /** English name and summary, when the manifest declares them. */
+  english?: readonly [string, string];
+  /** English tag labels in the same order as `tags`, when the manifest declares them. */
+  englishTags?: readonly string[];
+}
 
-      connectors,
-      github,
-      gitee,
-      tencent_meeting,
-      conversion,
-      credentials,
-      data,
-      device_link,
-      directory,
-      enterprise_link,
-      external_agents,
-      feishu,
-      interactions,
-      klein,
-      knowledge,
-      knowledge_subscription,
-      linkee_community,
-      meeting,
-      meeting_agenda,
-      memory,
-      model_routing,
-      notifications,
-      office,
-      personal_todos,
-      projects,
-      sessions,
-      skills,
-      speech,
-      system_calendar,
-      websearch,
-      whiteboard,
-      workflows
-    )
-  )
-);
-export const pluginCatalogEnglish: Readonly<Record<string, readonly [string, string]>> =
-  Object.fromEntries(
-    [...pluginCatalogMetadata].flatMap(([key, value]) =>
-      value.english ? [[key, value.english]] : []
-    )
-  );
+type Translations = Record<string, Record<string, string | undefined>> | undefined;
+function englishCopy(name = '', summary = ''): Pick<CatalogCopy, 'english'> | undefined {
+  return name && summary ? { english: [name, summary] } : undefined;
+}
+function tagLabels(tags: PluginCatalogTags | undefined, language: string): string[] {
+  if (!tags) return [];
+  return Array.isArray(tags)
+    ? tags.map((tag) => tag[language as 'zh-CN' | 'en'])
+    : tagListForLanguage(tags, language);
+}
+function englishTags(labels: string[]): Pick<CatalogCopy, 'englishTags'> | undefined {
+  return labels.length && labels.every(Boolean) ? { englishTags: labels } : undefined;
+}
+
+/** Shipped Bundles keep their copy in the sealed release, so the catalog never
+ * reads a source manifest that could differ from what a host installed. */
+export const bundleEntryCatalog = new Map<string, CatalogCopy>();
+for (const { supply, entries } of Object.values(hostBundles)) {
+  const display = pluginDeclarationDisplay(supply);
+  if (!display) continue;
+  const english = (display.i18n?.translations as Translations)?.en;
+  const copy: CatalogCopy = {
+    name: display.name,
+    summary: display.summary,
+    tags: tagLabels(display.localizedTags, 'zh-CN'),
+    ...(englishTags(tagLabels(display.localizedTags, 'en')) ?? {}),
+    ...(englishCopy(english?.name, english?.summary) ?? {})
+  };
+  for (const entry of entries) bundleEntryCatalog.set(String(entry.id), copy);
+}
+
+/** Modules the platform profile mounts without a Bundle. A Plugin document is named
+ * after the catalog key of the entry it describes and owns its further documents
+ * through spec.contains. Skill and MCP documents in the same file are members, not entries. */
+const modules = [
+  'authoring',
+  'automation',
+  'browser',
+  'coding',
+  'computer',
+  'connections',
+  'connectors',
+  'conversion',
+  'credentials',
+  'external-agents',
+  'files',
+  'interactions',
+  'knowledge',
+  'model-routing',
+  'skills',
+  'speech',
+  'websearch',
+  'workflows'
+] as const;
+const packageRoot = new URL('./', import.meta.resolve('@keeco/plugins/package.json'));
+const manifests = [
+  ...modules.map((module) => new URL(`src/modules/${module}/keeco.yaml`, packageRoot)),
+  // Services of the host and of the execution core that no module of their own declares.
+  new URL('src/composition/profiles/keeco.yaml', packageRoot)
+];
+/** Catalog keys of entries whose copy is the root document of a manifest named otherwise. */
+const aliases = [
+  // The KeeCoMem entry presents LinkeeMem's own manifest.
+  ['memory', 'src/modules/memory/keeco.yaml']
+] as const;
+
+function copyOf(metadata: Parameters<typeof manifestResourceDisplay>[0], url: URL): CatalogCopy {
+  const display = manifestResourceDisplay(metadata);
+  const english = localizedAsset(display, 'en');
+  const ref = parseResourceIcon(display.icon);
+  const icon =
+    ref &&
+    ('src' in ref
+      ? ref.src
+      : `data:${ref.mediaType};base64,${readFileSync(new URL(ref.path, url)).toString('base64')}`);
+  return {
+    name: display.name,
+    summary: display.description,
+    tags: localizedAssetTags(display, 'zh-CN').map((tag) => tag.label),
+    ...(icon ? { icon } : {}),
+    ...(englishTags(localizedAssetTags(display, 'en').map((tag) => tag.label)) ?? {}),
+    ...(englishCopy(english.name, english.description) ?? {})
+  };
+}
+
+export const moduleCatalog = new Map<string, CatalogCopy>();
+for (const url of manifests) {
+  const { resources } = parseManifest(readFileSync(url, 'utf8'));
+  for (const resource of resources.values())
+    if (resource.kind === 'Plugin')
+      moduleCatalog.set(resource.metadata.name, copyOf(resource.metadata, url));
+}
+for (const [key, path] of aliases) {
+  const url = new URL(path, packageRoot);
+  const manifest = parseManifest(readFileSync(url, 'utf8'));
+  moduleCatalog.set(key, copyOf(manifest.resources.get(manifest.root)!.metadata, url));
+}

@@ -8,8 +8,8 @@
  * `tools.ts`; nothing here constructs or replaces them.
  */
 export * from './discovery.js';
-export * from './presets.js';
 export * from './tools.js';
+export { sessionHumanInputTool } from '../interactions/human-input-tool.js';
 
 export * from '@keeco/session';
 export * from './evidence-page.js';
@@ -17,8 +17,9 @@ export * from './failure-readback.js';
 export * from './goal-completion-evidence.js';
 export * from './result-index.js';
 
-export { capabilityDiscoveryTool } from './capability-discovery.js';
+export { capabilityDiscoveryTool, sessionCatalogOwnsTool } from './capability-discovery.js';
 
 export * from './revision-tasks.js';
 
 export * from './receipt.js';
+export { assertSessionToolNamespace, sessionToolNamespaces } from './tool-namespace.js';

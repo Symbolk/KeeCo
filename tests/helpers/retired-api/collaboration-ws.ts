@@ -40,7 +40,7 @@ export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
  * session event types, and legacy renderers show generic activity for
  * unknown types (residual fidelity note, KEECO-RUNTIME-STATUS.md).
  *
- * Authentication (S2): when identity is active, the app's upgrade arbiter
+ * Authentication: when identity is active, the app's upgrade arbiter
  * requires a valid session cookie and a same-origin Origin header before any
  * frame reaches this router, and hands the verified principal plus the raw
  * session token down on the raw request — runtime commands then act as the
@@ -48,7 +48,7 @@ export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
  * unified session surface is pool-gated). Both endpoints additionally require
  * the verified principal themselves; missing identity always closes 1008.
  *
- * Connection-lifetime revocation (P01/P06): a session that was valid at
+ * Connection-lifetime revocation: a session that was valid at
  * upgrade can be revoked at any moment (logout, password change, TTL expiry,
  * account suspension). When `sessionRevalidation` is wired, every verified
  * connection runs a bounded background re-check (5s interval, 5s per-check
@@ -74,7 +74,7 @@ const MAX_SUBSCRIPTIONS = 64;
 const REPLAY_PAGE = 100;
 const PROMPT_MAX_CHARS = 65_536;
 /**
- * Session revalidation window (P01/P06). A live connection re-resolves its
+ * Session revalidation window. A live connection re-resolves its
  * session against the database every 5s, so idle sockets observe logout /
  * password-change revocation / TTL expiry / account suspension quickly; a
  * single check must settle within 5s — a hung identity store closes the
@@ -132,7 +132,7 @@ export interface CollaborationWebSocketOptions {
   compat: CollaborationCompat;
   monitor: MonitorService;
   /**
-   * Non-blocking execution kick (R09): admitted inputs kick the app's
+   * Non-blocking execution kick: admitted inputs kick the app's
    * single-flight pump instead of dispatching inline, so a slow model never
    * stalls this connection's serialized command pipeline.
    */
@@ -282,7 +282,7 @@ class SocketChannel {
 }
 
 /**
- * Connection-lifetime session watchdog (P01/P06). Owns the bounded background
+ * Connection-lifetime session watchdog. Owns the bounded background
  * re-check and the pre-command freshness gate for one verified connection.
  *
  * Freshness rule: a command is only admitted by a check that STARTED after
@@ -819,7 +819,7 @@ export function registerCollaborationWebSockets(
       return fresh && channel.isOpen;
     };
     /**
-     * Role gate (S2), same matrix as the compat REST routes. With a
+     * Role gate, same matrix as the compat REST routes. With a
      * verified session the command actor must be an active member whose
      * role admits the action. No anonymous command lane exists.
      */
@@ -1019,7 +1019,7 @@ export function registerCollaborationWebSockets(
      * the legacy protocol acks admission immediately and streams progress as
      * events, so a slow model must never stall this connection's pipeline
      * (commands are serialized). The pump funnels every kick through one
-     * dispatch/convergence pass, so overlapping kicks never stack (R09).
+     * dispatch/convergence pass, so overlapping kicks never stack.
      */
     const kick = (): void => kickExecution();
 
@@ -1137,7 +1137,7 @@ export function registerCollaborationWebSockets(
         }
       }
 
-      // Pre-command session gate (P01): a revoked, expired or disabled
+      // Pre-command session gate: a revoked, expired or disabled
       // session must not execute anything, and the verdict must come from a
       // check that started after this command arrived — a background check
       // already in flight before the command cannot vouch for it.

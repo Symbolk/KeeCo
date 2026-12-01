@@ -1,7 +1,6 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Activity, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   matchRoutes,
@@ -11,7 +10,7 @@ import {
   type Location,
   type RouteObject
 } from 'react-router-dom';
-import { ContentState, PageErrorBoundary } from '@keeco/components/basic';
+import { ContentState, OverlayLifecycleContext, PageErrorBoundary } from '@keeco/components/basic';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { useAuth } from '@keeco/shared/auth';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
@@ -21,8 +20,10 @@ import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences'
 import { normalizeManagementPathname, resolveManagementRoute } from '../../shared/menu/resolve';
 import DesktopHome from '../desktop/DesktopHome';
 import SessionLayout from '../session/SessionLayout';
+import { HomeSessionOpeningContext } from '../session/HomeSessionOpening';
 import { applicationForLocation, type DesktopApplication } from './applications';
 import { WorkspaceNavigation } from './WorkspaceNavigation';
+import { WorkspaceSidebarProvider, useWorkspaceSidebar } from './WorkspaceSidebarContext';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import {
   MaterialsMobileHead,
@@ -32,12 +33,6 @@ import {
 } from './MaterialsNavigation';
 import { LocalFoldersProvider } from './LocalFolders';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
-import {
-  homeRecentScope,
-  recentHomeApplications,
-  recordHomeUsage
-} from '@keeco/shared/systemAppearance/homeRecentUsage';
-import { applicationCatalog } from '@keeco/shared/applications/catalog';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -74,10 +69,11 @@ export default function DesktopWorkspace(props: { routes: RouteObject[] }) {
     );
   // Clear retained pages when ownership or the available product surface changes.
   return (
-    <WorkspaceHost
+    <WorkspaceSidebarProvider
       key={`${authSubjectId(user) ?? user?.id}:${user?.tenantId}:${managementEnabled}`}
-      {...props}
-    />
+    >
+      <WorkspaceHost {...props} />
+    </WorkspaceSidebarProvider>
   );
 }
 
@@ -90,16 +86,29 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   // native carrier, so web/desktop behavior stays byte-for-byte the same.
   useNativeBackIntentController();
   const current = surfaceFor(location);
-  const recentScope = homeRecentScope(user);
-  const openApplication = recentHomeApplications.find((id) => {
-    const root = applicationCatalog[id].href.split('/')[1];
-    return location.pathname === `/${root}` || location.pathname.startsWith(`/${root}/`);
-  });
-  useEffect(() => {
-    if (openApplication)
-      recordHomeUsage(recentScope, [{ kind: 'application', id: openApplication }]);
-  }, [recentScope, openApplication]);
   const homeActive = current.id === 'home' || current.id === 'session';
+  const [opening, setOpening] = useState<{
+    sourceKey: string;
+    sessionId: string;
+    text: string;
+  }>();
+  const openingDestination =
+    opening && current.id === 'session' && location.pathname === `/session/${opening.sessionId}`
+      ? opening
+      : undefined;
+  const openingFromHome = opening && current.id === 'home' && opening.sourceKey === location.key;
+  if (opening && !openingFromHome && !openingDestination) setOpening(undefined);
+  const beginOpening = useCallback(
+    (sessionId: string, text: string) => setOpening({ sourceKey: location.key, sessionId, text }),
+    [location.key]
+  );
+  const completeOpening = useCallback((sessionId: string) => {
+    setOpening((pending) => (pending?.sessionId === sessionId ? undefined : pending));
+  }, []);
+  const homeSessionOpening = useMemo(
+    () => ({ begin: beginOpening, complete: completeOpening }),
+    [beginOpening, completeOpening]
+  );
   const [surfaces, setSurfaces] = useState<Surface[]>(() =>
     current.id === 'home' ? [current] : [{ id: 'home', location: homeLocation }, current]
   );
@@ -148,24 +157,38 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
         navigation={
           <WorkspaceNavigation
             surfaces={surfaces}
+            surfaceId={current.id}
             homeActive={homeActive}
             activateApplication={activateApplication}
           />
         }
       >
-        {surfaces.map((surface) => (
-          <SurfacePanel
-            key={surface.id}
-            surface={surface}
-            active={surface.id === current.id}
-            routes={routes}
-            activateApplication={activateApplication}
-            onWarning={(warning) => {
-              if (warning) warnings.current.set(surface.id, warning);
-              else warnings.current.delete(surface.id);
-            }}
-          />
-        ))}
+        <HomeSessionOpeningContext.Provider value={homeSessionOpening}>
+          {surfaces.map((surface) => (
+            <SurfacePanel
+              key={surface.id}
+              surface={surface}
+              active={surface.id === current.id}
+              visible={openingDestination ? surface.id === 'home' : surface.id === current.id}
+              openingText={
+                surface.id === 'home' && (openingFromHome || openingDestination)
+                  ? opening?.text
+                  : undefined
+              }
+              onOpenFailed={
+                surface.id === 'session' && openingDestination
+                  ? () => completeOpening(openingDestination.sessionId)
+                  : undefined
+              }
+              routes={routes}
+              activateApplication={activateApplication}
+              onWarning={(warning) => {
+                if (warning) warnings.current.set(surface.id, warning);
+                else warnings.current.delete(surface.id);
+              }}
+            />
+          ))}
+        </HomeSessionOpeningContext.Provider>
       </SessionLayout>
     </LocalFoldersProvider>
   );
@@ -174,12 +197,18 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
 function SurfacePanel({
   surface,
   active,
+  visible,
+  openingText,
+  onOpenFailed,
   routes,
   activateApplication,
   onWarning
 }: {
   surface: Surface;
   active: boolean;
+  visible: boolean;
+  openingText?: string | undefined;
+  onOpenFailed?: (() => void) | undefined;
   routes: RouteObject[];
   activateApplication: (id: string, fallback: string) => void;
   onWarning: (warning: string | undefined) => void;
@@ -187,32 +216,32 @@ function SurfacePanel({
   useInterfaceLanguage();
   const [titlebarElement, setTitlebarElement] = useState<HTMLDivElement | null>(null);
   const compactViewport = useCompactViewport();
+  const materialsSidebar = useWorkspaceSidebar('materials');
   const home = surface.id === 'home';
-  const resources = ['files', 'highlights', 'knowledge', 'memory'].includes(surface.id);
+  const resources = surface.id === 'files';
+  const showing = active || visible;
+  const [overlay, setOverlay] = useState({ showing, generation: 0 });
+  if (overlay.showing !== showing) {
+    setOverlay({ showing, generation: overlay.generation + 1 });
+  }
   const content = (
     <>
       {!home && <div className="unified-page-toolbar" ref={setTitlebarElement} />}
       <div className="unified-surface-content">
         <PageErrorBoundary
           resetKey={surface.location.key}
+          onError={onOpenFailed}
           collectLoadFailures={!home && surface.id !== 'session'}
+          loadingScope={home || surface.id === 'session' ? 'module' : 'initial'}
           pageLabel={
             home ? interfaceCopy('会话') : (surface.application?.name ?? interfaceCopy('当前页面'))
           }
         >
-          <Suspense
-            fallback={
-              <StatusNotice as="p" tone="loading" className="unified-loading" role="status">
-                {interfaceCopy('正在打开…')}
-              </StatusNotice>
-            }
-          >
-            {home ? (
-              <DesktopHome unified />
-            ) : (
-              <RouteContent routes={routes} location={surface.location} />
-            )}
-          </Suspense>
+          {home ? (
+            <DesktopHome unified openingText={openingText} />
+          ) : (
+            <RouteContent routes={routes} location={surface.location} />
+          )}
         </PageErrorBoundary>
       </div>
     </>
@@ -220,45 +249,48 @@ function SurfacePanel({
   return (
     <section
       className="unified-surface"
-      hidden={!active}
+      hidden={!visible}
       aria-label={home ? interfaceCopy('会话') : surface.application?.name}
     >
-      <Activity mode={active ? 'visible' : 'hidden'}>
-        <DesktopWindowProvider
-          value={{
-            embedded: true,
-            navigationProvided: true,
-            capabilityNavigationProvided: !compactViewport,
-            titlebarElement,
-            foreground: active,
-            activateApplication,
-            setCloseWarning: onWarning,
-            preservesDestination: (pathname, search) =>
-              isDesktopHome({ pathname, search }) ||
-              (Boolean(matchRoutes(routes, pathname)) &&
-                applicationForLocation({ pathname, search }).id !== surface.id)
-          }}
-        >
-          {resources ? (
-            <MaterialHistory>
-              <div className="materials-shell">
-                {compactViewport ? (
-                  <MaterialsMobileHead
-                    current={materialSection(surface.location.pathname, surface.location.search)}
-                  />
-                ) : (
-                  <MaterialsNavigation
-                    current={materialSection(surface.location.pathname, surface.location.search)}
-                  />
-                )}
-                <div className="materials-shell-main">{content}</div>
-              </div>
-            </MaterialHistory>
-          ) : (
-            content
-          )}
-        </DesktopWindowProvider>
-      </Activity>
+      <OverlayLifecycleContext.Provider value={overlay.generation}>
+        <Activity mode={showing ? 'visible' : 'hidden'}>
+          <DesktopWindowProvider
+            value={{
+              embedded: true,
+              navigationProvided: true,
+              capabilityNavigationProvided: !compactViewport,
+              titlebarElement,
+              foreground: visible,
+              activateApplication,
+              setCloseWarning: onWarning,
+              preservesDestination: (pathname, search) =>
+                isDesktopHome({ pathname, search }) ||
+                (Boolean(matchRoutes(routes, pathname)) &&
+                  applicationForLocation({ pathname, search }).id !== surface.id)
+            }}
+          >
+            {resources ? (
+              <MaterialHistory>
+                <div className="materials-shell">
+                  {compactViewport ? (
+                    <MaterialsMobileHead
+                      current={materialSection(surface.location.pathname, surface.location.search)}
+                    />
+                  ) : (
+                    <MaterialsNavigation
+                      current={materialSection(surface.location.pathname, surface.location.search)}
+                      sidebar={materialsSidebar}
+                    />
+                  )}
+                  <div className="materials-shell-main">{content}</div>
+                </div>
+              </MaterialHistory>
+            ) : (
+              content
+            )}
+          </DesktopWindowProvider>
+        </Activity>
+      </OverlayLifecycleContext.Provider>
     </section>
   );
 }

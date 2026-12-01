@@ -63,6 +63,9 @@
   overflow: auto;
   background: var(--keeco-color-bg-fill);
 }
+.materials-navigation[hidden] {
+  display: none;
+}
 .materials-navigation a svg,
 .materials-place-sources svg {
   flex: none;

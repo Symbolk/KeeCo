@@ -33,6 +33,11 @@ export interface ManifestResource {
     source?: string;
     references?: import('@keeco/contracts').PluginReference[];
     icon?: string;
+    documentation?: {
+      path: string;
+      title?: string;
+      i18n?: Record<string, Record<string, string>>;
+    }[];
     purpose?: string;
     section?: string;
     annotations?: Record<string, string>;

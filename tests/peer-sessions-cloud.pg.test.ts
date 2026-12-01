@@ -122,14 +122,27 @@ it('uses one cloud node and separate account/session grants, original drafts and
       payload: { defaultModelId: catalog.json().data.id }
     });
     expect(preferred.statusCode, preferred.body).toBe(200);
-    const directory = (key: string, targetDeviceId = instanceId) =>
+    const directory = (key: string, targetDeviceId = instanceId, account = false) =>
       world.app.inject({
         method: 'POST',
-        url: '/api/v1/device-resources/sessions',
+        url: '/api/v1/device-resources/sessions' + (account ? '?scope=account' : ''),
         headers: { authorization: `Bearer ${key}` },
         payload: { targetDeviceId }
       });
-    expect((await directory(a.key)).json().sessions).toEqual([]);
+    const connected = await directory(a.key, instanceId, true);
+    expect(connected.statusCode, connected.body).toBe(200);
+    const accountPairingId: string = connected.json().accountPairingId;
+    const accountAuthority = { pairingId: accountPairingId, grantId: accountPairingId };
+    expect(connected.json().sessions).toEqual([
+      expect.objectContaining({
+        id: a.session.id,
+        ...accountAuthority,
+        actions: expect.arrayContaining(['read', 'input.submit'])
+      })
+    ]);
+    expect((await directory(a.key)).json().sessions).toEqual([
+      expect.objectContaining({ id: a.session.id, ...accountAuthority })
+    ]);
     const approve = (actor: typeof a, ids: string[], deviceId = actor.deviceId) =>
       world.app.inject({
         method: 'POST',
@@ -151,14 +164,17 @@ it('uses one cloud node and separate account/session grants, original drafts and
     expect((await directory(a.key)).json().sessions.map((s: { id: string }) => s.id)).toEqual([
       a.session.id
     ]);
-    expect((await directory(b.key)).json().sessions).toEqual([]);
+    expect((await directory(b.key)).json().sessions).toEqual([
+      expect.objectContaining({ id: b.session.id })
+    ]);
     expect((await directory(a.key, newEntityId())).statusCode).toBe(403);
     const request = (
       path: string,
       method: 'GET' | 'POST' = 'GET',
       body?: unknown,
       key = a.key,
-      sessionId = a.session.id
+      sessionId = a.session.id,
+      authority = { pairingId: grant.pairingId, grantId: grant.id }
     ) =>
       world.app.inject({
         method: 'POST',
@@ -167,8 +183,7 @@ it('uses one cloud node and separate account/session grants, original drafts and
         payload: {
           version: 1,
           targetDeviceId: instanceId,
-          pairingId: grant.pairingId,
-          grantId: grant.id,
+          ...authority,
           sessionId,
           path,
           method,
@@ -272,11 +287,91 @@ it('uses one cloud node and separate account/session grants, original drafts and
       (await world.pool.query('SELECT keeco_peer_session_allowed($1) AS allowed', [binding]))
         .rows[0].allowed
     ).toBe(false);
-    expect((await directory(a.key)).json().sessions).toEqual([]);
+    expect((await directory(a.key)).json().sessions).toEqual([
+      expect.objectContaining({ id: a.session.id, ...accountAuthority })
+    ]);
     expect(await revalidateSessionRun(world.pool, run.id)).toMatchObject({
       ok: false,
       reason: 'peer_session_authorization_revoked'
     });
+    const accountRequest = (path: string, body?: object, sessionId = a.session.id, key = a.key) =>
+      request(path, body ? 'POST' : 'GET', body, key, sessionId, accountAuthority);
+    const detailPath = `/api/v1/sessions/${a.session.id}`;
+    expect((await accountRequest(detailPath)).json()).toMatchObject({
+      status: 200,
+      body: { role: 'owner' }
+    });
+    expect((await accountRequest(detailPath, undefined, a.session.id, b.key)).statusCode).toBe(403);
+    expect(
+      (await accountRequest(`/api/v1/sessions/${b.session.id}`, undefined, b.session.id)).statusCode
+    ).toBe(403);
+    const viewerSession = await questions.createSession({
+      sessionId: newEntityId(),
+      tenantId: a.member.tenant_id,
+      workspaceId: 'default',
+      ownerType: 'human',
+      ownerId: newEntityId(),
+      title: 'Read access only',
+      now: new Date()
+    });
+    await questions.addMembership({
+      sessionId: viewerSession.id,
+      tenantId: a.member.tenant_id,
+      principalType: 'human',
+      principalId: a.member.id,
+      role: 'viewer',
+      historyGrant: true,
+      now: new Date()
+    });
+    expect((await directory(a.key, instanceId, true)).json().sessions).toContainEqual(
+      expect.objectContaining({ id: viewerSession.id, actions: ['read'] })
+    );
+    expect(
+      (
+        await accountRequest(
+          '/api/v1/session-drafts',
+          { sessionId: viewerSession.id },
+          viewerSession.id
+        )
+      ).statusCode
+    ).toBe(403);
+    const ownDraft = await accountRequest('/api/v1/session-drafts', { sessionId: a.session.id });
+    expect(ownDraft.json().status, ownDraft.body).toBe(201);
+    const ownInput = await accountRequest('/api/v1/session-inputs', {
+      submissionToken: ownDraft.json().body.submissionToken,
+      sessionId: a.session.id,
+      kind: 'context',
+      text: 'Context from my connected device'
+    });
+    expect(ownInput.json(), ownInput.body).toMatchObject({
+      status: 200,
+      body: { status: 'accepted', sessionId: a.session.id }
+    });
+    const accountInput = (
+      await world.pool.query(
+        "SELECT actor_id, authority_ceiling->'peerAccess' AS binding FROM session_inputs WHERE session_id=$1 AND kind='context'",
+        [a.session.id]
+      )
+    ).rows[0]!;
+    expect(accountInput).toMatchObject({
+      actor_id: a.member.id,
+      binding: { ...accountAuthority, authorization: 'account-device', accountId: a.accountId }
+    });
+    const stillAllowed = async () =>
+      (
+        await world.pool.query('SELECT keeco_peer_session_allowed($1) AS allowed', [
+          accountInput.binding
+        ])
+      ).rows[0].allowed;
+    expect(await stillAllowed()).toBe(true);
+    const revokeDevice = await world.app.inject({
+      method: 'POST',
+      url: `/api/v1/account/device-access/${a.deviceId}/revoke`,
+      headers: a.headers
+    });
+    expect(revokeDevice.statusCode, revokeDevice.body).toBe(200);
+    expect(await stillAllowed()).toBe(false);
+    expect((await accountRequest(detailPath)).statusCode).toBe(401);
   } finally {
     model.closeAllConnections();
     await new Promise<void>((resolve) => model.close(() => resolve()));

@@ -1,7 +1,15 @@
 /** Source port of DSH ui-chat/chat/ChatGroupSeat.tsx. The host supplies the
  * already assembled group and authorized children; disclosure, title stability
  * and capped scrolling follow the upstream Chat seat. */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
 import {
   Search,
   Pencil,
@@ -17,8 +25,7 @@ import {
   IconBrowseOutlineRegular,
   IconApiOutlineRegular,
   IconSparkleRegular,
-  IconChevronDownOutlineRegular,
-  IconChevronUpOutlineRegular
+  DisclosureChevron
 } from './process-icons';
 import { TextShimmer } from './TextShimmer';
 import { ProcessGroupContext } from './groupContext';
@@ -80,35 +87,43 @@ function useStableLiveTitle(desired: LiveTitle, active: boolean): LiveTitle {
 
 export function ChatProcessGroup({
   grouped,
+  inlineSingle = false,
   groupKey,
   disclosureKey,
   closed,
   title,
-  collapsedTitle,
+  collapsedDetail,
   activity,
   label,
   visible,
   trailing,
+  deferDetails = false,
   children
 }: {
   groupKey: string;
   grouped: boolean;
+  inlineSingle?: boolean;
   disclosureKey: string;
   closed: boolean;
   title: string;
-  /** Replaces the title while collapsed, as the file names of a change-only group.
-   * The full title stays the header once expanded and is always the spoken label. */
-  collapsedTitle?: ReactNode | undefined;
+  /** Supplemental information beside the unchanged group title while folded. */
+  collapsedDetail?: ReactNode | undefined;
   activity: string;
   label: string;
   visible: boolean;
   trailing?: ReactNode;
+  deferDetails?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useSessionDisclosure(disclosureKey, false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const bodyId = useId();
+  const detailsMounted = useRef(false);
+  const showDetails = !deferDetails || !grouped || open;
+  useLayoutEffect(() => {
+    if (showDetails) detailsMounted.current = true;
+  }, [showDetails]);
   const { edges, events, initialize } = useProcessScroll(bodyRef, contentRef, open, grouped);
   const live = useStableLiveTitle({ activity, title }, !closed);
   const toggle = useCallback(() => {
@@ -143,16 +158,14 @@ export function ChatProcessGroup({
               {icons[live.activity] ?? icons.tools}
             </span>
             <span className={css.chevron} data-step-process-chevron>
-              {open ? <IconChevronUpOutlineRegular /> : <IconChevronDownOutlineRegular />}
+              <DisclosureChevron expanded={open} />
             </span>
           </span>
-          <TextShimmer active={!closed} className={css.label}>
-            <TextShimmer className={css.labelText}>
-              {open ? live.title : (collapsedTitle ?? live.title)}
-            </TextShimmer>
-            {!open && collapsedTitle}
+          <TextShimmer active={!closed} className={css.label} contentClassName={css.labelContent}>
+            <TextShimmer className={css.labelText}>{live.title}</TextShimmer>
+            {closed && !open && collapsedDetail}
           </TextShimmer>
-          {trailing}
+          {grouped && trailing}
         </button>
       </div>
       <div
@@ -170,8 +183,16 @@ export function ChatProcessGroup({
         data-scroll-down={edges.canScrollDown || undefined}
         {...events}
       >
-        <div ref={contentRef} className={css.content} data-step-process-content data-chat-flow="">
-          <ProcessGroupContext.Provider value={grouped}>{children}</ProcessGroupContext.Provider>
+        <div
+          ref={contentRef}
+          className={inlineSingle ? `${css.content} ${css.inlineSingle}` : css.content}
+          data-step-process-content
+          data-chat-flow=""
+        >
+          {(showDetails || detailsMounted.current) && (
+            <ProcessGroupContext.Provider value={grouped}>{children}</ProcessGroupContext.Provider>
+          )}
+          {!grouped && trailing}
         </div>
       </div>
     </div>

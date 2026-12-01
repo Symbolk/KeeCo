@@ -20,7 +20,6 @@ import {
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 const historyData = vi.hoisted(() => ({
   title: '测试会话',
-  personalCompanion: false,
   scheduledTask: false,
   occurrences: [] as Array<{ id: string; scheduledAt: string }>,
   reads: 0,
@@ -71,7 +70,6 @@ vi.mock('./sessionApi', () => ({
               id: options?.cursor ?? 'one',
               title: historyData.title,
               scheduledTask: historyData.scheduledTask,
-              personalCompanion: historyData.personalCompanion,
               updatedAt: '2026-10-04',
               lifecycle: 'open'
             }
@@ -80,7 +78,7 @@ vi.mock('./sessionApi', () => ({
   }
 }));
 function Content() {
-  const { toggleHistory, openProjectFiles, setProjectFilesOpener } =
+  const { toggleHistory, openProjectFiles, setProjectFilesOpener, reportWorkspaceOpen } =
     useOutletContext<SessionLayoutContext>();
   const [project, setProject] = useState('');
   useEffect(() => {
@@ -96,6 +94,8 @@ function Content() {
         </div>
       )}
       <button onClick={toggleHistory}>打开历史</button>
+      <button onClick={() => reportWorkspaceOpen?.(true)}>打开标签页</button>
+      <button onClick={() => reportWorkspaceOpen?.(false)}>收起标签页</button>
       <textarea
         aria-label="局部编辑器"
         onKeyDown={(event) => {
@@ -140,7 +140,6 @@ afterEach(() => {
   appearance.style = 'ios';
   appearance.compact = true;
   historyData.title = '测试会话';
-  historyData.personalCompanion = false;
   historyData.scheduledTask = false;
   historyData.occurrences = [];
   historyData.reads = 0;
@@ -246,7 +245,8 @@ function installBackCarrier(): void {
       operation: string;
       payload: Record<string, unknown> | null;
     }) => {
-      backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
+      if (envelope.operation === 'navigation.back.consume')
+        backHarness.calls.push({ operation: envelope.operation, payload: envelope.payload });
       return Promise.resolve({
         kind: 'result',
         protocol: { major: 1, minor: 4 },
@@ -376,6 +376,56 @@ it('opens a fresh conversation on plain K from the sidebar surface, not from inp
   await waitFor(() => expect(locationProbe.where).toBe('/session'));
   expect(locationProbe.state).toBeNull();
 });
+it('ignores plain K inside plaintext-only and bare contenteditable surfaces while allowing contenteditable="false"', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  const locationProbe = { where: '/session/one' };
+  function EditableSurface() {
+    const location = useLocation();
+    locationProbe.where = location.pathname;
+    return (
+      <div>
+        <div contentEditable="plaintext-only" suppressContentEditableWarning>
+          <span data-testid="plaintext-child">word paragraph</span>
+        </div>
+        <div
+          data-testid="bare-editable"
+          ref={(node) => {
+            node?.setAttribute('contenteditable', '');
+          }}
+        >
+          bare editable
+        </div>
+        <div data-testid="non-editable" contentEditable={false}>
+          read only
+        </div>
+      </div>
+    );
+  }
+  render(
+    <MemoryRouter initialEntries={['/session/one']}>
+      <Routes>
+        <Route element={<SessionLayout />}>
+          <Route path="/session" element={<EditableSurface />} />
+          <Route path="/session/:id" element={<EditableSurface />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  await screen.findByRole('link', { name: '测试会话' });
+
+  fireEvent.keyDown(screen.getByTestId('plaintext-child'), { key: 'k' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('plaintext-child'), { key: 'K' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('bare-editable'), { key: 'k' });
+  expect(locationProbe.where).toBe('/session/one');
+
+  fireEvent.keyDown(screen.getByTestId('non-editable'), { key: 'k' });
+  await waitFor(() => expect(locationProbe.where).toBe('/session'));
+});
 it('keeps plain K working in the unified shell while its navigation owns Ctrl+K', async () => {
   appearance.style = 'web';
   appearance.compact = false;
@@ -466,6 +516,34 @@ it('collapses unassigned history independently without a separate search entry',
   expect(screen.queryByRole('button', { name: '搜索会话' })).toBeNull();
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+it.each([false, true])(
+  'follows workspace visibility only for the desktop history column (compact=%s)',
+  async (compact) => {
+    appearance.compact = compact;
+    render(<Fixture />);
+    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+    const history = screen.getByRole('navigation', { name: '会话历史' });
+    const link = await within(history).findByRole('link', { name: '测试会话' });
+    if (compact) fireEvent.click(screen.getByRole('button', { name: '打开历史' }));
+    else link.focus();
+
+    fireEvent.click(screen.getByRole('button', { name: '打开标签页' }));
+    expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    expect(document.activeElement).not.toBe(link);
+    if (!compact) expect(history.hasAttribute('inert')).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '收起标签页' }));
+    if (compact) {
+      expect(screen.queryByRole('navigation', { name: '会话历史' })).toBeNull();
+    } else {
+      expect(screen.getByRole('navigation', { name: '会话历史' })).toBe(history);
+      expect(within(history).getByRole('link', { name: '测试会话' })).toBe(link);
+      expect(history.hasAttribute('inert')).toBe(false);
+    }
+  }
+);
+
 it.each(['ios', 'android'])(
   'closes the %s drawer after selecting a conversation and restores the content',
   async (style) => {
@@ -768,49 +846,80 @@ describe('hardware route back (real browser history authority)', () => {
   });
 });
 
-it('resizes the history column in both directions and restores the default width', async () => {
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+}
+
+it('widens the history column with the viewport until the reader chooses a width', async () => {
   appearance.compact = false;
-  localStorage.setItem('keeco.session.history-width', '300');
-  render(<Fixture initialEntry="/session/one" />);
-  const history = await screen.findByRole('navigation', { name: '会话历史' });
-  expect(history.style.width).toBe('300px');
-  const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
-  vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
-  vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
-    width: 1200
-  } as DOMRect);
-  fireEvent.keyDown(separator, { key: 'ArrowRight' });
-  expect(history.style.width).toBe('324px');
-  fireEvent.keyDown(separator, { key: 'ArrowLeft' });
-  expect(history.style.width).toBe('300px');
-  fireEvent.keyDown(separator, { key: 'Home' });
-  expect(history.style.width).toBe('200px');
-  fireEvent.keyDown(separator, { key: 'End' });
-  expect(history.style.width).toBe('520px');
-  Object.assign(separator, {
-    setPointerCapture: vi.fn(),
-    hasPointerCapture: () => true,
-    releasePointerCapture: vi.fn()
-  });
-  vi.stubGlobal('PointerEvent', MouseEvent);
-  fireEvent.pointerDown(separator, { button: 0, clientX: 400 });
-  fireEvent.pointerMove(separator, { clientX: 500 });
-  expect(history.style.width).toBe('400px');
-  fireEvent.pointerMove(separator, { clientX: 2000 });
-  expect(history.style.width).toBe('520px');
-  fireEvent.pointerUp(separator);
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
-  fireEvent.doubleClick(separator);
-  expect(history.style.width).toBe('280px');
-  expect(localStorage.getItem('keeco.session.history-width')).toBe('280');
+  const previous = window.innerWidth;
+  setViewportWidth(1920);
+  try {
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    expect(history.style.width).toBe('422px');
+    setViewportWidth(1600);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('352px');
+    setViewportWidth(2560);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('440px');
+  } finally {
+    setViewportWidth(previous);
+  }
 });
 
-it('keeps the legacy resident session in ordinary history without a separate creation shortcut', async () => {
+it('resizes the history column in both directions and restores the default width', async () => {
   appearance.compact = false;
-  historyData.personalCompanion = true;
+  const previous = window.innerWidth;
+  setViewportWidth(1024);
+  localStorage.setItem('keeco.session.history-width', '300');
+  try {
+    render(<Fixture initialEntry="/session/one" />);
+    const history = await screen.findByRole('navigation', { name: '会话历史' });
+    expect(history.style.width).toBe('300px');
+    const separator = screen.getByRole('separator', { name: '调整会话列表宽度' });
+    vi.spyOn(history, 'getBoundingClientRect').mockReturnValue({ width: 300 } as DOMRect);
+    vi.spyOn(history.parentElement!, 'getBoundingClientRect').mockReturnValue({
+      width: 1200
+    } as DOMRect);
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(history.style.width).toBe('324px');
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(history.style.width).toBe('300px');
+    fireEvent.keyDown(separator, { key: 'Home' });
+    expect(history.style.width).toBe('200px');
+    fireEvent.keyDown(separator, { key: 'End' });
+    expect(history.style.width).toBe('520px');
+    Object.assign(separator, {
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => true,
+      releasePointerCapture: vi.fn()
+    });
+    vi.stubGlobal('PointerEvent', MouseEvent);
+    fireEvent.pointerDown(separator, { button: 0, clientX: 400 });
+    fireEvent.pointerMove(separator, { clientX: 500 });
+    expect(history.style.width).toBe('400px');
+    fireEvent.pointerMove(separator, { clientX: 2000 });
+    expect(history.style.width).toBe('520px');
+    fireEvent.pointerUp(separator);
+    expect(localStorage.getItem('keeco.session.history-width')).toBe('520');
+    fireEvent.doubleClick(separator);
+    expect(history.style.width).toBe('280px');
+    expect(localStorage.getItem('keeco.session.history-width')).toBeNull();
+    setViewportWidth(1600);
+    fireEvent(window, new Event('resize'));
+    expect(history.style.width).toBe('352px');
+  } finally {
+    setViewportWidth(previous);
+  }
+});
+
+it('keeps a stored session title in ordinary history without a separate creation shortcut', async () => {
+  appearance.compact = false;
   historyData.title = '考拉';
   const { container } = render(<Fixture initialEntry="/session/one" />);
-  const entry = await screen.findByRole('link', { name: 'KeeCo' });
+  const entry = await screen.findByRole('link', { name: '考拉' });
   expect(entry.getAttribute('href')).toBe('/session/one');
   expect(container.querySelector('a[href="/session/companion"]')).toBeNull();
   expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/session');

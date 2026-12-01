@@ -217,9 +217,7 @@ export function FrameworkSkills({
   const components = skillComponents(detail);
   if (components && !components.length) return null;
   if (targets.isError)
-    return (
-      <LoadFailure title={targets.error.message} onRetry={targets.refetch} />
-    );
+    return <LoadFailure title={targets.error.message} onRetry={targets.refetch} />;
   if (!detail && targets.isPending) return <ContentState busy title={copy('正在读取目录')} />;
   if (!detail && !targets.data?.length) return <ContentState title={copy('暂无可用的外部框架')} />;
   if (!targets.data?.length) return null;
@@ -348,7 +346,6 @@ function FrameworkActions({
     mutationFn: (operation: string) => link(operation),
     onSuccess: (result) => {
       client.setQueryData(statusKey, result);
-      void client.invalidateQueries({ queryKey: ['registered-skill-links', owner] });
     },
     onError: () => status.refetch()
   });
@@ -469,7 +466,12 @@ function FrameworkActions({
               </StatusNotice>
             )}
             {linked ? (
-              <Button danger loading={action.isPending} onClick={() => action.mutate('remove')}>
+              <Button
+                variant="outlined"
+                danger
+                loading={action.isPending}
+                onClick={() => action.mutate('remove')}
+              >
                 {copy('移除链接')}
               </Button>
             ) : (

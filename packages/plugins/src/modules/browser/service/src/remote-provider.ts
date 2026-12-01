@@ -101,7 +101,7 @@ export interface NodeBrowserExecutorOptions {
   readonly provider: BrowserDriverProvider;
   readonly broker: NodeBrokerClient;
   /**
-   * Pairing-alias translation for open specs (WP11): the control plane
+   * Pairing-alias translation for open specs: the control plane
    * addresses this node under the ALIAS its pairing granted, while the local
    * driver validates spec.providerId against its real family id. The map
    * (alias → real provider id) comes from the node's own credential claims;
@@ -530,8 +530,14 @@ export class RemoteBrowserProvider implements BrowserDriverProvider {
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
     budgetChars?: number
-  ): Promise<{ text: string; truncated: boolean; revision: number }> {
-    return await this.roundTrip<{ text: string; truncated: boolean; revision: number }>({
+  ): Promise<{ text: string; truncated: boolean; revision: number; title?: string; url?: string }> {
+    return await this.roundTrip<{
+      text: string;
+      truncated: boolean;
+      revision: number;
+      title?: string;
+      url?: string;
+    }>({
       op: 'read',
       binding,
       tee: envelope,

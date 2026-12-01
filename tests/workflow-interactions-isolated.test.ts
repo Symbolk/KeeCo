@@ -495,7 +495,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
         idempotencyKey: 'effect-reservation',
         sideEffect: 'external-unknown',
         deadlineAt: null,
-        approvalWaiver: 'persistent-grant',
+        approvalWaiver: 'resource-authorized',
         now
       });
       expect(created.outcome).toBe('created');
@@ -633,7 +633,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
             idempotencyKey: 'late-reservation',
             sideEffect: 'external-unknown',
             deadlineAt: null,
-            approvalWaiver: 'persistent-grant',
+            approvalWaiver: 'resource-authorized',
             now
           })
         ).outcome

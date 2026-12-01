@@ -17,7 +17,7 @@ metadata:
 
 按智能体创建流程确定名称、用途、指令、个人模型和需要的能力，查询实际可用技能及工具。
 
-没有可用模型时省略 modelId，先保存完整内容和技能草稿；请用户在本会话选择模型，再 revise 同一任务并测试，不得编造模型 ID。
+用户要求默认模型时，将目录返回的 defaultModelId 写入 modelId；省略 modelId 表示尚未选择模型，不代表使用默认模型。没有可用模型时省略 modelId，先保存完整内容和技能草稿；请用户在本会话选择模型，再 revise 同一任务并测试，不得编造模型 ID。
 
 有适合的技能就复用；缺失或明显不合适时主动生成 newSkills 的完整指令和测试样例。
 
@@ -29,7 +29,7 @@ metadata:
 
 网页研究使用 research.sources 显式保存用户指定的页面或栏目，scope 为 page（单页）或 prefix（以 / 结尾的目录）；不要将单页扩大为整个网站。关键词只筛选这些来源。需要可打开报告时设置 research.htmlReports，并由 report.html 保存实际成果，向用户提供真实预览链接。先补齐来源再测试，禁止反复修改提示词伪装网络或文件能力。后续修改仍保留同一个智能体和用户确认的来源范围。
 
-提交草稿后测试全部新技能及智能体；测试失败时宿主会自动调用对应优化插件修复并复测，无需用户输入优化命令；以真实回执为准。
+提交草稿后，用户只要求草稿或先审阅时停止，报告真实保存状态和未测试状态；需要继续验证时测试全部新技能及智能体。默认只测试并保留失败证据。用户允许自动修复时才设置 automaticRepair=true，由宿主调用对应优化插件修复并复测；用户要求只测试、不自动优化时设置 false。以真实回执为准。
 
 智能体及 newSkills 可以通过 authoringExecution 声明目录 execution.tools 中的 Browser、Computer Use、Coding 或已装配插件工具，并设置 maxToolCalls。Browser 测试提供 browserFixture.html；Computer Use 测试提供 computerFixture.text，可在本机专用窗口运行；Coding 使用临时文件及代码沙箱。完整参数和可用范围以目录为准，声明本身不授予权限。每个子技能只验证自身职责，不要求每个子技能交付整份报告。
 

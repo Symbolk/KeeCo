@@ -1,5 +1,5 @@
 /**
- * Playwright MCP provider (WP09 step 1) — implements the SAME
+ * Playwright MCP provider — implements the SAME
  * BrowserDriverProvider contract suite as the Playwright SDK adapter, on a
  * stateful MCP connection held by the resource owner.
  *
@@ -11,7 +11,7 @@
  * confirmation all come from the shared McpClientRuntime discipline — this
  * adapter only maps contracts, it never re-implements authority.
  *
- * Honest capability subset (design §6/L173): the semantic actions expressible
+ * Honest capability subset: the semantic actions expressible
  * through the ref-based @playwright/mcp tool face are activate / set_text
  * (replace) / select / key. scroll, pointer and drag carry coordinate
  * semantics that face cannot express faithfully — they stay unsupported and
@@ -173,7 +173,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       signal
     });
     try {
-      // Whitelist against what the server serves RIGHT NOW (R08.6), not a
+      // Whitelist against what the server serves RIGHT NOW, not a
       // prepare-time snapshot: catalog drift refuses the open.
       const tools = await mcp.listTools(activationInvocation, signal);
       const catalog = validateCatalog(tools);
@@ -538,7 +538,7 @@ export class McpBrowserProvider implements BrowserDriverProvider {
   /**
    * No download tool face exists on the reference server — downloads stay
    * `pending` forever is a lie; the capability is simply false here and the
-   * honest answer is an empty collection (A13).
+   * honest answer is an empty collection.
    */
   async collectDeliveries(): Promise<DownloadOutcome[]> {
     return [];

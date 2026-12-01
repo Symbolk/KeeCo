@@ -1,4 +1,10 @@
-import { isCompanionGreetingActor } from './companion-greeting.js';
+/** Tolerates history written by the retired companion layer. */
+function retiredCompanionGreeting(actor: { type: string; authorityCeiling?: unknown }): boolean {
+  return (
+    actor.type === 'service' &&
+    (actor.authorityCeiling as { trigger?: string } | null)?.trigger === 'companion-greeting'
+  );
+}
 /**
  * US06 context snapshots: what one Run's model request is ALLOWED to see and
  * actually PAID for, derived from authorized Product Session facts (contract
@@ -304,7 +310,7 @@ export class SessionContextService {
     // only when a run demonstrably adopted them — claim evidence, not intent.
     const visibleInputs = inputs.filter(
       (input) =>
-        !isCompanionGreetingActor({
+        !retiredCompanionGreeting({
           type: input.actorType,
           authorityCeiling: input.authorityCeiling
         }) &&
@@ -514,7 +520,7 @@ export class SessionContextService {
       }
       const documentReference =
         facts?.outcome === 'succeeded' &&
-        ['session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
+        ['office.use', 'session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
         typeof result?.documentId === 'string' &&
         result.documentId.length <= 256 &&
         typeof result?.sourceName === 'string' &&
@@ -955,8 +961,8 @@ export class SessionContextService {
         ...(afterEventSeq === undefined ? {} : { afterEventSeq }),
         ...(historyFromInputSeq ? { historyFromInputSeq } : {}),
         limit: 1000,
-        // A conversation projection reads only `trigger` off the ceiling (the
-        // companion-greeting filter below); every other consumer of these rows
+        // A conversation projection reads only `trigger` off the ceiling so a
+        // retired companion greeting is not replayed as a user turn; every other consumer of these rows
         // ignores it. The full ceiling embeds `executionBinding.tools`, which
         // for a broad catalog is ~250 KiB per input — the whole session then
         // exceeds the owner's 16 MiB per-result budget and every delivery

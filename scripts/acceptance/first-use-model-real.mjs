@@ -151,9 +151,10 @@ acceptance: try {
   report.checks.push('dark_theme_dismissal_persists_and_explicit_setup_reopens');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: '连接企业资源', exact: true }).click();
-  await page.getByLabel('企业地址或邀请链接', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '使用已有邀请' }).click();
+  await page.getByLabel('连接码或企业邀请', { exact: true }).waitFor();
   await page.screenshot({ path: join(evidence, 'enterprise-desktop.png') });
-  await page.getByLabel('企业地址或邀请链接', { exact: true }).fill('invalid-connection');
+  await page.getByLabel('连接码或企业邀请', { exact: true }).fill('invalid-connection');
   await page.getByRole('button', { name: '继续', exact: true }).click();
   await page
     .getByText('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。', { exact: true })

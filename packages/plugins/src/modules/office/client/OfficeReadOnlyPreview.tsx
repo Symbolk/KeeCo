@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -237,11 +238,7 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           {error || previewError}
         </StatusNotice>
       ) : null}
-      {!document && !error ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
-      ) : null}
+      {!document && !error ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
       {document && source && typeof inspect?.text === 'string' ? (
         <>
           <FileTextPreview
@@ -346,6 +343,7 @@ export function WordReader({
     }
     return (
       <p key={block.blockId}>
+        {block.list?.label ? <span>{`${block.list.label} `}</span> : null}
         <OfficeWordContent
           block={block}
           renderImage={
@@ -443,11 +441,7 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
     : undefined;
   return (
     <>
-      {window.loading ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
-      ) : null}
+      {window.loading ? <ContentState busy title={interfaceCopy('正在读取文件…')} /> : null}
       {window.error ? (
         <StatusNotice as="p" tone="error" role="alert">
           {window.error}
@@ -528,7 +522,9 @@ export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                 const cell = values.get(`${column}${row}`);
                 return (
                   <td key={column}>
-                    {cell?.displayValue ?? cell?.value ?? ''}
+                    {cell?.calculation === 'deferred'
+                      ? interfaceCopy('待重算')
+                      : (cell?.displayValue ?? cell?.value ?? '')}
                     {cell?.truncated ? (
                       <StatusNotice as="span" tone="info" role="status">
                         {interfaceCopy('内容未完整载入')}

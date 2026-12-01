@@ -16,67 +16,63 @@
 .plugin-capability-search {
   max-width: 16rem;
 }
-.plugin-contract-list > li {
-  border-bottom: 1px solid var(--keeco-color-split);
-}
 .plugin-group-description,
 .plugin-capability-empty {
   color: var(--keeco-color-text-secondary);
 }
 .plugin-group-description {
+  max-inline-size: 72ch;
   margin: 0 0 var(--keeco-space-2);
 }
-.plugin-action-list,
-.plugin-contract-list {
+.plugin-action-list {
+  display: grid;
+  gap: var(--keeco-space-3) var(--keeco-space-6);
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+  border-radius: var(--keeco-radius-md);
+}
+@container (min-width: 36rem) {
+  .plugin-action-list:has(> li:nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .plugin-action-list > li {
-  display: grid;
-  grid-template-columns: minmax(7em, 0.65fr) minmax(0, 2fr);
-  column-gap: var(--keeco-space-4);
-  padding: var(--keeco-space-3) var(--keeco-space-2);
-  border-top: 1px solid var(--keeco-color-split);
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 .plugin-action-list strong {
-  font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
 }
 .plugin-action-list p {
-  margin: 0;
-}
-.plugin-action-requirement,
-.plugin-operation-contract p {
-  margin-block-start: var(--keeco-space-1);
+  margin: var(--keeco-space-1) 0 0;
+  line-height: var(--keeco-leading-body);
   color: var(--keeco-color-text-secondary);
 }
-.plugin-operation-contract {
-  font-size: var(--keeco-font-caption);
+.plugin-action-requirement,
+.plugin-action-prerequisite {
+  font-size: var(--keeco-font-label);
 }
-.plugin-operation-contract code {
-  overflow-wrap: anywhere;
+.plugin-action-prerequisite {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  margin-block: var(--keeco-space-2) 0;
+  line-height: var(--keeco-leading-body);
+  color: var(--keeco-color-text-secondary);
 }
-.plugin-operation-contract pre {
-  max-height: 20rem;
-  overflow: auto;
-  padding: var(--keeco-space-3);
-  margin: 0;
-  background: var(--keeco-color-bg-fill);
-  border-radius: var(--keeco-radius-md);
+.plugin-action-prerequisite svg {
+  align-self: flex-start;
+  margin-block-start: var(--keeco-space-1);
+  flex: none;
 }
 .plugin-capability-matches h3 {
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-strong);
   margin: var(--keeco-space-4) 0 var(--keeco-space-1);
 }
-@container (max-width: 34rem) {
-  .plugin-action-list > li {
-    grid-template-columns: 1fr;
-    row-gap: var(--keeco-space-1);
-  }
-}
-
 .plugin-capability-groups {
   overflow: hidden;
   border: 1px solid var(--keeco-color-split);
@@ -85,30 +81,114 @@
 .plugin-capability-groups details + details {
   border-block-start: 1px solid var(--keeco-color-split);
 }
-/* The shared summary is an inset rounded control (8px/36px padding, chevron
-   14px from the end). These rows are the card, so the hover fill meets the
-   border while the label stays at the previous inset. */
+/* A continuous group list paints hover and focus to the row boundary. */
 .plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
   border-radius: 0;
-  padding-inline-start: calc(8px + var(--keeco-space-4));
-  padding-inline-end: calc(36px + var(--keeco-space-4));
-}
-.plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary::after {
-  inset-inline-end: calc(14px + var(--keeco-space-4));
+  padding-inline-start: var(--keeco-space-4);
 }
 .plugin-capability-groups > .keeco-disclosure > .keeco-disclosure-summary:focus-visible {
   outline-offset: -2px;
 }
 .plugin-capability-groups summary strong {
   font-weight: var(--keeco-weight-medium);
+  color: var(--keeco-color-text-heading);
 }
-.plugin-capability-groups summary small {
+.plugin-capability-group-title {
+  min-width: 0;
+}
+.plugin-capability-group-title small {
   display: block;
   margin-block-start: var(--keeco-space-1);
   color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
+  font-size: var(--keeco-font-label);
 }
-.plugin-capability-groups .plugin-action-list > li {
-  grid-template-columns: 1fr;
-  padding-inline: calc(8px + var(--keeco-space-4));
+.plugin-capability-group-count {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  white-space: nowrap;
+}
+.plugin-capability-group-body {
+  margin-inline: var(--keeco-space-4);
+  padding-block: var(--keeco-space-3);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.plugin-capability-group-body .plugin-action-list {
+  padding: 0;
+  background: transparent;
+}
+.plugin-capability-group-body .plugin-action-exchange .plugin-action-list {
+  padding: var(--keeco-space-4);
+}
+
+.plugin-action-exchange {
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.plugin-exchange-ends {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-4);
+  padding: var(--keeco-space-5) var(--keeco-space-4);
+  background: var(--keeco-color-bg-fill);
+}
+.plugin-exchange-ends > span:not(.plugin-exchange-lines) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 4em;
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.plugin-exchange-ends img {
+  display: block;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  object-fit: contain;
+}
+.plugin-exchange-lines {
+  display: grid;
+  width: min(9rem, 22%);
+  gap: var(--keeco-space-2);
+  align-self: center;
+  margin-bottom: var(--keeco-space-5);
+  color: var(--keeco-color-text-secondary);
+}
+.plugin-exchange-lines i {
+  position: relative;
+  border-top: 1px solid currentColor;
+}
+.plugin-exchange-lines i::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 0;
+  top: -3px;
+  width: 5px;
+  height: 5px;
+  border-block-start: 1px solid;
+  border-inline-end: 1px solid;
+  transform: rotate(45deg);
+}
+.plugin-exchange-lines i + i {
+  transform: rotate(180deg);
+}
+.plugin-action-exchange .plugin-action-list {
+  background: var(--keeco-color-bg-container);
+  border-block-start: 1px solid var(--keeco-color-split);
+  border-radius: 0;
+}
+.plugin-action-exchange strong {
+  display: inline-flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+}
+.plugin-action-exchange strong svg {
+  color: var(--keeco-color-primary-on-soft);
 }

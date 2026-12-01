@@ -40,8 +40,14 @@ import {
   type ServiceSubmitResult
 } from '@keeco/session/portable';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
-import { AgentRunService, type RunRecord } from '@keeco/agent-runtime/portable';
-import { meetingToolContributions, type MeetingService } from '@keeco/plugins/meeting/portable';
+import { AgentRunService } from '@keeco/agent-runtime/portable';
+import {
+  createSessionMeetingEvidenceReader,
+  createSessionMeetingTaskTools,
+  meetingServiceToolScope,
+  meetingToolContributions,
+  type MeetingService
+} from '@keeco/plugins/meeting/portable';
 import {
   createPersonalLocalModelTarget,
   createPersonalLocalModelClient,
@@ -61,7 +67,7 @@ import {
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
-import { capabilityDiscoveryTool, recordedSessionPreset } from '@keeco/plugins/sessions';
+import { capabilityDiscoveryTool } from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity/portable';
@@ -134,9 +140,6 @@ export interface TrustedChatServices {
     payload: unknown
   ) => Promise<null | (() => Promise<void>)>;
   readonly controlEntries: Map<string, TrustedEntryHandler>;
-  readonly peerControlEntries: (
-    binding: import('@keeco/session/portable').SessionPeerBinding
-  ) => Map<string, TrustedEntryHandler>;
   readonly permissions: CapabilityPermissions;
   readonly memoryCalls: MemoryCallReader | undefined;
   readonly memorySelection: Pick<ContextPolicyService, 'select'>;
@@ -313,61 +316,25 @@ export async function openTrustedChatServices(
     ledger,
     stores.sessions
   );
-  const meetingContext = async (run: RunRecord) => {
-    const localOwner = await resolveOwner();
-    const principal = run.input.principal;
-    const sessionId = run.input.sessionContext?.sessionId;
-    if (
-      !localOwner?.scope ||
-      !sessionId ||
-      principal?.subject.kind !== 'user' ||
-      principal.subject.id !== localOwner.scope.userId ||
-      run.tenantId !== localOwner.scope.tenantId ||
-      !(await stores.runs.revalidateSessionRun(run.id)).ok
-    )
-      throw new Error('meeting_session_authority_required');
+  const permissionCatalog = new SystemCapabilityCatalog();
+  const permissions = new CapabilityPermissions(
+    await SqliteCapabilityPermissionStorage.open(driver, stores.runs),
+    permissionCatalog.list
+  );
+  const requireMeeting = () => {
     const service = meeting();
     if (!service) throw new Error('会议服务暂不可用。');
-    const actor = {
-      ownerId: localOwner.ownerId,
-      tenantId: localOwner.scope.tenantId,
-      userId: localOwner.scope.userId
-    };
-    await service.get(actor, sessionId);
-    return { service, actor, sessionId };
+    return service;
   };
-  const meetingTools = meetingToolContributions(() => ({
-    meetingEvidence: async (run, query, signal) => {
-      signal?.throwIfAborted();
-      const { service, actor, sessionId } = await meetingContext(run);
-      return service.evidence(actor, sessionId, query);
-    },
-    meetingTask: {
-      next: async (run, after, signal) => {
-        const { service, actor, sessionId } = await meetingContext(run);
-        return service.next(
-          actor,
-          sessionId,
-          after,
-          signal,
-          async () => {
-            await meetingContext(run);
-          },
-          run.id
-        );
-      },
-      update: async (run, input, signal, callId) => {
-        signal.throwIfAborted();
-        const { service, actor, sessionId } = await meetingContext(run);
-        return service.update(actor, sessionId, input, {
-          runId: run.id,
-          callId,
-          modelId: run.binding?.model?.identifier ?? 'unknown'
-        });
-      }
-    }
-  }));
+  const meetingOwners = {
+    meetingEvidence: createSessionMeetingEvidenceReader(permissions, (actor, sessionId, query) =>
+      requireMeeting().evidence(actor, sessionId, query)
+    ),
+    meetingTask: createSessionMeetingTaskTools(permissions, requireMeeting)
+  };
+  const meetingTools = meetingToolContributions(() => meetingOwners);
   const tools = [
+    capabilityDiscoveryTool({ describeCapability: (id) => toolTarget.describeCapability(id) }),
     ...meetingTools,
     ...(runtimeOptions.deviceTools ?? []),
     ...(runtimeOptions.memory
@@ -377,36 +344,27 @@ export async function openTrustedChatServices(
         })
       : [])
   ];
-  const toolTarget = new PortableSessionTools(
+  const toolTarget: PortableSessionTools = new PortableSessionTools(
     stores.runs,
     tools,
     async (run, tool, args, callId) => {
       await permissions.assertCall(run, tool, args, callId);
-      if (tool.startsWith('session.meeting.')) await meetingContext(run);
-      else {
-        const live = await resolveOwner();
-        if (
-          !live?.scope ||
-          run.tenantId !== live.scope.tenantId ||
-          run.input.principal?.subject.id !== live.scope.userId ||
-          !(await stores.runs.revalidateSessionRun(run.id)).ok
-        )
-          throw new Error('session_authorization_revoked');
-      }
+      const live = await resolveOwner();
+      if (
+        !live?.scope ||
+        run.tenantId !== live.scope.tenantId ||
+        run.input.principal?.subject.id !== live.scope.userId ||
+        !(await stores.runs.revalidateSessionRun(run.id)).ok
+      )
+        throw new Error('session_authorization_revoked');
     }
-  );
-  tools.unshift(capabilityDiscoveryTool(toolTarget));
-  const permissionCatalog = new SystemCapabilityCatalog();
-  const permissions = new CapabilityPermissions(
-    await SqliteCapabilityPermissionStorage.open(driver, stores.runs),
-    permissionCatalog.list
   );
   // US06: ONE hub — the publish side is the run service's session-delta
   // callback below; the subscribe side (bridge event lane) reads the same
   // instance. Single process, so the plain hub is exactly the desktop's.
   const previewHub = new SessionPreviewHub();
-  // The cross-ABI preview tail: the hub is droppable by contract and serves
-  // live subscribers only, but the bridge lane POLLS — so the publish site
+  // The cross-ABI preview tail: the hub serves streamed text to live
+  // subscribers, but the bridge lane polls, so the publish site
   // also appends to this bounded, ordered ring (frames carry their own
   // identity for client-side dedup; a tail loss is repaired by the next
   // committed item, exactly like a dropped hub frame).
@@ -649,9 +607,12 @@ export async function openTrustedChatServices(
       runStore: stores.runs,
       workspaceId: 'personal',
       messages,
-      // Model-only target: no native tool capabilities exist on this host,
-      // and the port seals exactly what the targets declare — never more.
+      // The Session port can pin only tools contributed to the mobile runtime.
       nativeTools: tools.map((tool) => tool.id),
+      serviceToolScope: meetingServiceToolScope,
+      documentReferenceTools: tools
+        .filter((tool) => tool.sessionDocumentReferences)
+        .map((tool) => tool.id),
       session: {
         store: stores.sessions,
         admission
@@ -872,9 +833,12 @@ export async function openTrustedChatServices(
       limit: Math.min(Math.max(input.limit ?? 50, 1), 100)
     });
     const after = input.from === 'head' ? previewSeq : (input.previewSeq ?? 0);
-    const mine = previewTail.filter(
-      (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
-    );
+    const mine =
+      input.from === 'head'
+        ? previewHub.currentModelRetries(input.sessionId).map((frame) => ({ seq: after, frame }))
+        : previewTail.filter(
+            (entry) => entry.seq > after && entry.frame.sessionId === input.sessionId
+          );
     // Ordered bounded delivery from the cursor: the OLDEST pending frames go
     // first and `nextPreviewSeq` advances only past frames actually DELIVERED
     // — frames carry incremental deltas, so a newest-only slice would skip
@@ -947,7 +911,7 @@ export async function openTrustedChatServices(
 
   // The authoritative detail page the shared SessionPage loads first: the
   // SAME inputs/liveRun/eventHead the desktop GET /sessions/:id serves. Fork
-  // origin, external-agent source/history and personal companion are absent
+  // origin and external-agent source/history are absent
   // here. Project membership comes from the same authorized SQLite owner.
   const readDetail = async (input: {
     sessionId: string;
@@ -998,13 +962,6 @@ export async function openTrustedChatServices(
                 current.access.historyFromInputSeq
               )) ?? null)
             : null,
-          sessionPreset: await recordedSessionPreset(
-            admission,
-            record,
-            current.userId,
-            current.access.historyFromInputSeq,
-            lastAuthorityInput
-          ),
           projectId: projectIds[record.id] ?? null,
           title: record.title,
           lifecycle: record.lifecycle,
@@ -1190,19 +1147,6 @@ export async function openTrustedChatServices(
         return harness.memorySelection.select(...args);
       }
     },
-    peerControlEntries: (peerAccess) =>
-      buildTrustedControlEntries({
-        resolveOwner,
-        stores: () => stores,
-        now,
-        peerAccess,
-        runtime: async () => {
-          await resolveAgent();
-          return harness;
-        },
-        refresh: (tenantId, sessionId) => pump.refreshActivity({ tenantId }, sessionId),
-        kick: () => pump.kick()
-      }),
     controlEntries: new Map([
       ...buildTrustedCapabilityEntries(permissions, resolveOwnerLive),
       ...buildTrustedControlEntries({

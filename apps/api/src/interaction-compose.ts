@@ -248,7 +248,7 @@ async function liveLedgerRun(
 ): Promise<{ run: RunRecord; facts: LedgerAuthorityFacts; epoch: string } | null> {
   const run = await runStore.getRun(runId);
   if (!run?.binding || run.status !== 'running') return null;
-  // Principal-less runs prove nothing (E01 H1); neither does a principal
+  // Principal-less runs prove nothing; neither does a principal
   // whose authoritative account cannot be resolved (AGENTS.md subjectId
   // boundary — refuse, never fall back to another id space).
   const facts = await ledgerAuthorityFacts(run, directory);
@@ -281,7 +281,7 @@ export async function canResumeInteractionRun(
 }
 
 /**
- * The production AuthoritySource (§13.1): every boundary re-reads run
+ * The production AuthoritySource: every boundary re-reads run
  * liveness and session authorization from the ledger — the same checks the
  * native run resolver performs, so an agent tool call and its authority
  * admission can never disagree about which run is live.
@@ -321,7 +321,7 @@ export function createLedgerAuthoritySource(input: {
 }
 
 /**
- * WP13 step 2 (A24) — the production BrowserPreRunFacts over the SAME ledger
+ * WP13 step 2 — the production BrowserPreRunFacts over the SAME ledger
  * faces the authority source reads: run liveness, the authoritative-account
  * proof recheck (a failed account-session recheck IS the login-expiry fact —
  * temporary expiry maps to a takeover request, never silent continuation) and
@@ -556,6 +556,7 @@ export function browserNativeToolSpecs(): readonly NativeToolSpec[] {
   return BROWSER_TOOL_WHITELIST.map((tool) => ({
     id: tool.id,
     display: { provider: '浏览器', ...browserPresentation[tool.id]! },
+    ...(tool.activity ? { activity: tool.activity } : {}),
     description: tool.description,
     schema: browserModelSchema(tool),
     sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown'
@@ -626,7 +627,7 @@ export function createBrowserToolInvoker(input: {
     ownerSubjectId: string;
   }) => Promise<string | null>;
   /**
-   * WP13 step 2 (A24): pre-TASK gate at browser.open — node online, run
+   * WP13 step 2: pre-TASK gate at browser.open — node online, run
    * authority (login expiry → takeover), budget/deadline headroom. A failed
    * check raises the service's refusal WITHOUT invoking the tool:
    * no resource row is created, nothing is quarantined, and the refusal is
@@ -675,7 +676,10 @@ export function createBrowserToolInvoker(input: {
           }
         }
         if (!resourceId)
-          throw new Error('browser_resource_required: open a browser resource first');
+          throw new HarnessError(
+            'browser_resource_required: connect the current tab, or call browser.open if a fresh tab is suitable. Repeating a tab operation will not establish a connection.',
+            'browser_resource_required'
+          );
       }
     }
     if (id === 'browser.open' && preRun) {
@@ -764,7 +768,13 @@ function browserToolError(
 ): HarnessError {
   // The ledger treats failed writes conservatively. Only a refusal before
   // provisioning proves no browser or external request was started.
-  return new HarnessError(JSON.stringify(error), dispatchRefused ? 'DISPATCH_REFUSED' : error.code);
+  const code =
+    error.code === 'resource_busy' && error.recovery === 'restore_browser_connection'
+      ? 'browser_lease_unavailable'
+      : error.code === 'resource_busy' && error.recovery === 'wait_for_browser_handback'
+        ? 'browser_control_held'
+        : error.code;
+  return new HarnessError(JSON.stringify(error), dispatchRefused ? 'DISPATCH_REFUSED' : code);
 }
 
 /** Delivered entries of a browser.files result, defensively typed. */
@@ -847,6 +857,7 @@ export class BrowserToolTarget implements ExecutionTarget {
       sideEffect: tool.sideEffect === 'read' ? 'none' : 'external-unknown',
       description: tool.description,
       inputSchema: browserModelSchema(tool),
+      ...(tool.activity ? { activity: tool.activity } : {}),
       async run() {
         throw new Error('Browser tools require sealed dispatch');
       }
@@ -971,7 +982,7 @@ export const computerCapabilityIds: readonly string[] = COMPUTER_TOOL_WHITELIST.
 /**
  * The native invoke path for computer.* — the browser invoker's shape over
  * the computer whitelist: ledger facts (authoritative subjectId, §account
- * boundary), pointer routing for resourceId-less calls (§8), durable
+ * boundary), pointer routing for resourceId-less calls, durable
  * session↔resource association at computer.open. No delivery recording (no
  * file surface), no pre-run gate yet (see the block comment above).
  */

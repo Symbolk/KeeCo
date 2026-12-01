@@ -80,6 +80,8 @@ function assertCurrentPackageName(name: string) {
       'invalid_package',
       'The AppWeave MCP edition was retired. Use the shipped 灵玑•织语 plugin.'
     );
+  if (name === '@keeco/h2h' || name === 'h2h' || name === 'keeco-h2h')
+    fail('invalid_package', 'The personal companion plugin was retired.');
   if (current === '@keeco/plugins/http-request')
     fail(
       'invalid_package',
@@ -94,6 +96,7 @@ function assertCurrentPackageName(name: string) {
     fail('invalid_package', 'This builtin package was retired. Import ' + current);
 }
 function assertCurrentBundleFormat(rev: StandardRevision): void {
+  if (rev.localFilesDeleted) fail('not_found', 'Local package files were deleted');
   assertCurrentPackageName(rev.packageKey);
   if (hasUnsupportedBundleDeclaration(rev)) {
     const error = new UnsupportedManifestPluginDeclaration();
@@ -174,6 +177,11 @@ function cas(row: PluginInstallationRecord, expected: number): void {
 export interface StandardPluginServiceOptions {
   workspaceId?: string;
   artifacts: StandardArtifactPort;
+  deleteLocalFiles?(
+    tenantId: string,
+    revisions: StandardRevision[],
+    artifactIds: string[]
+  ): Promise<void>;
   authority: StandardAuthority;
   /** Explicit component owners; this service never evaluates package code or claims state-only activation. */
   owners?: Partial<Record<StandardComponent['kind'], StandardResourceOwner>>;
@@ -390,6 +398,7 @@ export class StandardPluginService {
       const existing = await this.readStandard(actor.tenantId, (state) =>
         revision(state, job.packageId!)
       );
+      if (existing.localFilesDeleted) fail('not_found', 'Local package files were deleted');
       await this.checkAssets(actor, existing.assets);
       await this.authorize(actor, 'import', { packageKey: supply.packageKey });
       if (manifestIndex && !existing.manifestIndex)
@@ -401,7 +410,10 @@ export class StandardPluginService {
     try {
       const existing = await this.readStandard(actor.tenantId, (state) =>
         state.revisions.find(
-          (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
+          (row) =>
+            !row.localFilesDeleted &&
+            row.packageKey === supply.packageKey &&
+            row.digest === supply.digest
         )
       );
       const assets: StandardAssetRecord[] = [];
@@ -440,8 +452,13 @@ export class StandardPluginService {
       return await this.store.transactStandard(actor.tenantId, (state) => {
         const current = state.imports.find((row) => row.id === job.id)!;
         const same = state.revisions.find(
-          (row) => row.packageKey === supply.packageKey && row.digest === supply.digest
+          (row) =>
+            !row.localFilesDeleted &&
+            row.packageKey === supply.packageKey &&
+            row.digest === supply.digest
         );
+        if (existing && revision(state, existing.packageId).localFilesDeleted)
+          fail('conflict', 'Package files were deleted during import; start a new import');
         let result = same && restoreManifestIndex(state, same, manifestIndex);
         if (result) {
           // Authoring names what the host's user developed: it claims a plain local import and nothing else.
@@ -452,9 +469,10 @@ export class StandardPluginService {
           )
             result.acquisition = acquisition;
         } else {
-          const head = state.revisions
+          const releases = state.revisions
             .filter((row) => row.packageKey === supply.packageKey)
-            .sort((a, b) => b.sequence - a.sequence)[0];
+            .sort((a, b) => b.sequence - a.sequence);
+          const head = releases.find((row) => !row.localFilesDeleted);
           if ((head?.digest ?? null) !== expectedHeadDigest)
             fail('conflict', 'Package head changed; review and supply its explicit digest');
           const packageId = newEntityId();
@@ -464,7 +482,7 @@ export class StandardPluginService {
             tenantId: actor.tenantId,
             packageKey: supply.packageKey,
             digest: supply.digest,
-            sequence: (head?.sequence ?? 0) + 1,
+            sequence: (releases[0]?.sequence ?? 0) + 1,
             format: supply.format,
             ...(manifestIndex ? { manifestIndex } : {}),
             originalVersion: supply.originalVersion,
@@ -781,6 +799,7 @@ export class StandardPluginService {
     await this.authorize(actor, 'install', authorizationTarget);
     const visible = await this.visibleManifestProviders(actor, target);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
+      assertCurrentBundleFormat(revision(state, target.packageId));
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
         if (
@@ -952,19 +971,17 @@ export class StandardPluginService {
         );
         record = state.audits.at(-1);
       }
-      const allowed =
-        record?.action === 'capability_granted' &&
-        record.detail.contract === contract &&
-        (!record.detail.expiresAt ||
-          Date.parse(String(record.detail.expiresAt)) > this.now().getTime());
+      const grant =
+        record?.action === 'capability_granted' && record.detail.contract === contract
+          ? record
+          : undefined;
+      const expiry = grant?.detail.expiresAt;
+      const allowed = !!grant && (!expiry || Date.parse(String(expiry)) > this.now().getTime());
       return {
-        allowed: !!allowed,
+        allowed,
         choices:
-          allowed && record
-            ? structuredClone(record.detail.choices as PluginPermissionChoice[])
-            : [],
-        expiresAt:
-          allowed && typeof record?.detail.expiresAt === 'string' ? record.detail.expiresAt : null
+          allowed && grant ? structuredClone(grant.detail.choices as PluginPermissionChoice[]) : [],
+        expiresAt: typeof expiry === 'string' ? expiry : null
       };
     };
     return change
@@ -1059,7 +1076,9 @@ export class StandardPluginService {
     await this.authorize(actor, 'read');
     return this.readStandard(actor.tenantId, (state) =>
       structuredClone(
-        state.revisions.filter((rev) => !isWithdrawnBuiltinPackage(rev.packageKey))
+        state.revisions.filter(
+          (rev) => !rev.localFilesDeleted && !isWithdrawnBuiltinPackage(rev.packageKey)
+        )
       ).sort((a, b) =>
         a.packageKey === b.packageKey
           ? b.sequence - a.sequence
@@ -1073,7 +1092,7 @@ export class StandardPluginService {
     const candidates = await this.readStandard(actor.tenantId, (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
-        if (isWithdrawnBuiltinPackage(revision.packageKey)) continue;
+        if (revision.localFilesDeleted || isWithdrawnBuiltinPackage(revision.packageKey)) continue;
         const shipped = builtinDigests.get(revision.packageKey);
         if (shipped && revision.digest !== shipped) continue;
         if (revision.sequence > (heads.get(revision.packageKey)?.sequence ?? 0))
@@ -1597,9 +1616,104 @@ export class StandardPluginService {
     actor: StandardActor,
     id: string,
     expected: number,
-    reason: string
+    reason: string,
+    removeLocalFiles = false
   ): Promise<PluginInstallationRecord> {
-    return this.release(actor, id, expected, 'revoke', null, reason);
+    return this.release(actor, id, expected, 'revoke', null, reason, undefined, removeLocalFiles);
+  }
+  canRemoveLocalFiles(
+    actor: StandardActor,
+    row: PluginInstallationRecord,
+    rev: StandardRevision
+  ): boolean {
+    return Boolean(
+      this.options.deleteLocalFiles &&
+      actor.subjectKind === 'user' &&
+      row.scopeKind === 'user' &&
+      row.scopeId === actor.subjectId &&
+      rev.acquisition?.channel === 'local' &&
+      !rev.components.some((component) => component.kind === 'session-command')
+    );
+  }
+  private checkLocalFileRemoval(state: StandardState, id: string, packageKey: string) {
+    const localIds = new Set(
+      state.revisions
+        .filter((rev) => rev.packageKey === packageKey && rev.acquisition?.channel === 'local')
+        .map((rev) => rev.packageId)
+    );
+    const live = state.installations.filter(
+      (row) => row.id !== id && row.observedState !== 'tombstoned'
+    );
+    const liveIds = new Set(live.map((row) => row.id));
+    if (
+      live.some((row) => localIds.has(row.packageId)) ||
+      state.controls.some(
+        (control) =>
+          liveIds.has(control.installationId) &&
+          (localIds.has(control.targetPackageId ?? '') ||
+            [...(control.manifestBindings ?? []), control.pendingManifestBinding].some(
+              (binding) =>
+                binding &&
+                Object.values(binding.providers).some((provider) =>
+                  localIds.has(provider.packageId)
+                )
+            ))
+      )
+    )
+      throw new StandardPluginError(
+        'conflict',
+        'Another installation uses this package',
+        'local_files_in_use'
+      );
+    return localIds;
+  }
+  private async removeLocalPackageFiles(actor: StandardActor, id: string, operationId: string) {
+    const cleanup = this.options.deleteLocalFiles;
+    if (!cleanup) return fail('owner_unavailable', 'Local package file cleanup is unavailable');
+    const plan = await this.store.transactStandard(actor.tenantId, (state) => {
+      const { row, control } = installation(state, id);
+      const pending = control.localFileRemoval;
+      if (!pending || control.operationId !== operationId)
+        return fail('cas_conflict', 'Removal superseded');
+      if (pending.packageIds && pending.artifactIds)
+        return {
+          revisions: pending.packageIds.map((packageId) => revision(state, packageId)),
+          artifactIds: pending.artifactIds
+        };
+      const current = revision(state, row.packageId);
+      const ids = this.checkLocalFileRemoval(state, id, current.packageKey);
+      const revisions = state.revisions.filter(
+        (rev) => ids.has(rev.packageId) && !rev.localFilesDeleted
+      );
+      const artifactIds = new Set<string>();
+      for (const rev of revisions) {
+        for (const asset of rev.assets) artifactIds.add(asset.artifactId);
+        rev.localFilesDeleted = true;
+        rev.assets = [];
+      }
+      state.packages = state.packages.map((record) =>
+        ids.has(record.id) ? { ...record, status: 'withdrawn' } : record
+      );
+      for (const job of state.imports) {
+        if (job.packageId && ids.has(job.packageId)) job.assets = [];
+      }
+      for (const ref of [...state.revisions, ...state.imports])
+        for (const asset of ref.assets) artifactIds.delete(asset.artifactId);
+      control.localFileRemoval = {
+        packageIds: revisions.map((rev) => rev.packageId),
+        artifactIds: [...artifactIds]
+      };
+      return { revisions, artifactIds: [...artifactIds] };
+    });
+    try {
+      await cleanup(actor.tenantId, plan.revisions, plan.artifactIds);
+    } catch {
+      throw new StandardPluginError(
+        'release_failed',
+        'Could not delete local package files',
+        'cleanup_unconfirmed'
+      );
+    }
   }
   async upgrade(
     actor: StandardActor,
@@ -1625,7 +1739,8 @@ export class StandardPluginService {
     operation: 'disable' | 'revoke' | 'upgrade',
     targetPackageId: string | null = null,
     reason: string | null = null,
-    shippedDigest?: string
+    shippedDigest?: string,
+    removeLocalFiles = false
   ): Promise<PluginInstallationRecord> {
     await this.authorize(actor, operation, { installationId: id });
     let visible = new Map<string, string>();
@@ -1650,11 +1765,19 @@ export class StandardPluginService {
       const { row, control } = installation(state, id);
       cas(row, expected);
       if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
+      if (removeLocalFiles) {
+        const current = revision(state, row.packageId);
+        if (!this.canRemoveLocalFiles(actor, row, current))
+          fail('unauthorized', 'Local package file cleanup is unavailable for this installation');
+        this.checkLocalFileRemoval(state, id, current.packageKey);
+      }
       if (control.phase === 'releasing' || control.phase === 'release_failed')
         fail('operation_pending', 'Recover the pending release first');
       if (targetPackageId) {
         const previous = revision(state, row.packageId).packageKey;
-        const next = revision(state, targetPackageId).packageKey;
+        const target = revision(state, targetPackageId);
+        assertCurrentBundleFormat(target);
+        const next = target.packageKey;
         const renamed =
           storedBuiltinPackageName(previous) === next &&
           revision(state, row.packageId).components.some((part) => part.kind === 'bundle-host') &&
@@ -1695,6 +1818,7 @@ export class StandardPluginService {
       control.operationId = operationId;
       control.targetPackageId = targetPackageId;
       control.reason = reason;
+      if (removeLocalFiles) control.localFileRemoval = {};
       this.audit(state, actor, `${operation}_requested`, row, {
         operationId,
         targetPackageId,
@@ -1798,6 +1922,8 @@ export class StandardPluginService {
               : {})
           }
         );
+      if (snapshot.control.localFileRemoval)
+        await this.removeLocalPackageFiles(actor, id, operationId);
       const activationId = newEntityId();
       const updated = await this.store.transactStandard(actor.tenantId, (state) => {
         const { row, control } = installation(state, id);
@@ -1820,6 +1946,7 @@ export class StandardPluginService {
           row.observedState = 'tombstoned';
           row.revokedAt = this.now().toISOString();
           row.revokeReason = control.reason;
+          delete control.localFileRemoval;
         } else row.observedState = 'installed_disabled';
         row.activatedAt = null;
         row.lastError = null;

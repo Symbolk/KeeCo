@@ -1,20 +1,5 @@
 import { externalAgentRunCapability } from '@keeco/contracts';
 import { catalogDelegateDigest } from '@keeco/agent-runtime';
-import {
-  meetingResearchBasisSchema,
-  MEETING_RESEARCH_TOOLS,
-  MEETING_RESEARCH_BUDGET
-} from '@keeco/contracts';
-// h2hAllows is contract data (@keeco/contracts re-export); the former
-// `import { type H2hService } from '@keeco/h2h'` pulled a Cordis/pg barrel
-// for ONE structural method. The port declares that method locally — the
-// composition's H2hService satisfies it unchanged (phase 5d portability).
-import { h2hAllows, companionTaskAllows } from '@keeco/contracts';
-import {
-  recordedSessionPreset,
-  nativeSessionPresets,
-  isCompanionGreetingActor
-} from '@keeco/plugins/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
@@ -22,9 +7,9 @@ import {
   sessionPluginSelectionKey,
   type SessionPluginHistory,
   type SessionPluginSelection,
-  type SessionDocumentReference
+  type SessionDocumentReference,
+  type SessionExecutionOptions
 } from '@keeco/contracts';
-import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
   isBindingIntact,
   effectiveApprovalMode,
@@ -54,7 +39,7 @@ import {
 import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
-import type { DocumentStore, DocumentAttachments } from '@keeco/document';
+import type { DocumentActor, DocumentAttachments } from '@keeco/document';
 import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
@@ -63,7 +48,7 @@ import {
 
 /**
  * A queued turn with an explicit empty plugin selection (`plugins: []`) is its
- * own plugin admission: it keeps the target run's preset, model, skills and
+ * own plugin admission: it keeps the target run's model, skills and
  * connector pins, but none of its Session plugin tools or composition (while
  * agent, debug and workflow bindings preserve their sealed binding). Re-seal
  * the reduced binding so the closure digest still verifies and every inherited
@@ -208,6 +193,11 @@ export function createDebugRunQuota(
 }
 
 type SourceRefreshRanges = NonNullable<RunSessionContext['sourceRefreshes']>;
+export type SessionDocumentReferenceVerifier = (
+  actor: DocumentActor,
+  references: readonly SessionDocumentReference[]
+) => Promise<SessionDocumentReference[]>;
+
 export type SessionHistoryRefresh = (input: {
   principal: ExecutionPrincipal;
   sessionId: string;
@@ -288,6 +278,21 @@ export function createAgentRunSessionExecutionPort(options: {
   >;
   workspaceId: string;
   nativeTools: readonly string[];
+  /** Discovered tools whose owners enforce the sealed document references. */
+  documentReferenceTools?: readonly string[];
+  /** Product-owned service lanes may narrow the discovered tool surface and budget. */
+  serviceToolScope?: (
+    input: Parameters<SessionExecutionPort['preflight']>[0],
+    nativeTools: readonly string[]
+  ) =>
+    | { kind: 'refused'; reason: string }
+    | {
+        kind: 'restricted';
+        tools: readonly string[];
+        budget?: NonNullable<Parameters<AgentRunService['prepareSessionExecution']>[0]['budget']>;
+      }
+    | null;
+
   /** The trusted host supplies versioned discovery context and checks use on demand. */
   onDemandPluginContext?: boolean;
   /** Host-owned defaults for fresh ordinary conversations; sealed runs keep their original bindings. */
@@ -314,10 +319,6 @@ export function createAgentRunSessionExecutionPort(options: {
   ) => Promise<import('@keeco/contracts').CatalogSkillPin[]>;
   /** Optional governed pre-binding choice; absence preserves existing explicit/default resolution. */
   modelSelection?: import('./model-selection-port.js').SessionModelSelectionPort;
-  h2h?: {
-    isSession(sessionId: string): Promise<boolean>;
-    execution?: Pick<import('@keeco/h2h').CompanionExecution, 'prepare' | 'validate'>;
-  };
   autoCompaction?: ReturnType<
     typeof import('./session-auto-compaction.js').createSessionAutoCompaction
   >;
@@ -373,7 +374,7 @@ export function createAgentRunSessionExecutionPort(options: {
   session?: {
     store: GoalExecutionStore & SessionProjectionStore;
     admission: SessionAdmissionStore;
-    documents?: Pick<DocumentStore, 'readDocument'> | null;
+    verifyDocumentReferences?: SessionDocumentReferenceVerifier;
     documentInput?: <T>(
       principal: ExecutionPrincipal,
       validate: () => Promise<void>,
@@ -397,6 +398,9 @@ export function createAgentRunSessionExecutionPort(options: {
   };
 }): SessionExecutionPort {
   const { runs, workspaceId, nativeTools } = options;
+  const scopedDocumentTools = (options.documentReferenceTools ?? []).filter((id) =>
+    nativeTools.includes(id)
+  );
   const principalOf = (actor: SessionActorRef): ExecutionPrincipal => {
     const ceiling = (actor.authorityCeiling ?? {}) as {
       tenantId?: string;
@@ -484,26 +488,8 @@ export function createAgentRunSessionExecutionPort(options: {
       // apply); an explicit empty list opts this turn out of plugin admission.
       const plugins = input.plugins ?? [];
       const pluginsOmitted = input.plugins === undefined;
-      const researchLane = input.actor.type === 'service' && input.actor.id === 'meeting-research';
-      const researchBasis = (
-        input.actor.authorityCeiling as { meetingResearch?: unknown } | undefined
-      )?.meetingResearch;
-      if (
-        (researchLane || researchBasis !== undefined) &&
-        (!researchLane ||
-          !meetingResearchBasisSchema.safeParse(researchBasis).success ||
-          !input.sessionId ||
-          input.executionOptions?.taskMode !== 'ask' ||
-          input.parentRunId ||
-          input.agentId ||
-          input.agents?.length ||
-          input.externalAgent ||
-          plugins.length ||
-          input.connectors?.length ||
-          input.skills?.length ||
-          input.runtimeMode)
-      )
-        return { ok: false, reason: 'meeting_research_authorization_invalid' };
+      const serviceScope = options.serviceToolScope?.(input, nativeTools);
+      if (serviceScope?.kind === 'refused') return { ok: false, reason: serviceScope.reason };
       const executionGoal = await authorizedExecutionGoal(
         options.session?.store,
         input,
@@ -532,67 +518,6 @@ export function createAgentRunSessionExecutionPort(options: {
       if (!selectedByUser && (plugins.length || input.connectors?.length || input.skills?.length))
         return { ok: false, reason: 'service_execution_grant_required' };
       let principal = principalOf(input.actor);
-      const isH2h = !!(input.sessionId && (await options.h2h?.isSession(input.sessionId)));
-      let companionPolicy:
-        Awaited<ReturnType<import('@keeco/h2h').CompanionExecution['prepare']>> | undefined;
-      try {
-        companionPolicy =
-          isH2h && !isCompanionGreetingActor(input.actor) && input.sessionId
-            ? await options.h2h?.execution?.prepare(
-                principal,
-                input.sessionId,
-                isGoalContinuationActor(input.actor)
-              )
-            : null;
-      } catch {
-        return { ok: false, reason: 'companion_policy_unavailable' };
-      }
-      if (isH2h && isGoalContinuationActor(input.actor)) {
-        const fence = (
-          input.actor.authorityCeiling as {
-            goalContinuation?: { goalId?: string };
-          }
-        )?.goalContinuation;
-        const goal =
-          fence?.goalId && input.sessionId
-            ? await options.session?.store.getGoal?.(
-                { tenantId: principal.tenantId },
-                input.sessionId,
-                fence.goalId
-              )
-            : null;
-        try {
-          if (
-            !goal?.authorization?.companionPolicy?.continuous ||
-            !options.h2h?.execution ||
-            !input.sessionId
-          )
-            throw new Error('missing_goal_policy');
-          await options.h2h.execution.validate(
-            principal,
-            input.sessionId,
-            goal.authorization.companionPolicy
-          );
-        } catch {
-          return { ok: false, reason: 'companion_goal_authorization_changed' };
-        }
-      }
-      const companionAllows = (capability: string) =>
-        companionPolicy
-          ? companionTaskAllows(capability, companionPolicy.delegatedTools)
-          : h2hAllows(capability);
-      if (
-        isH2h &&
-        (input.agentId ||
-          input.agents?.length ||
-          (!companionPolicy && input.skills?.length) ||
-          input.connectors?.length ||
-          plugins.length ||
-          (input.parentRunId && !companionAllows('session.delegate')) ||
-          input.runtimeMode ||
-          input.documentReferences?.length)
-      )
-        return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       const externalAgent = input.externalAgent;
       if (
         input.externalProjectGrantId &&
@@ -611,7 +536,6 @@ export function createAgentRunSessionExecutionPort(options: {
         if (
           !options.externalAgents ||
           input.actor.type !== 'human' ||
-          isH2h ||
           (input.kind !== 'advance' && input.kind !== 'queue') ||
           input.agentId ||
           input.agentDebug ||
@@ -643,7 +567,7 @@ export function createAgentRunSessionExecutionPort(options: {
       let commandBinding: unknown;
       try {
         commandBinding =
-          !isH2h && input.actor.type === 'human' && options.commands
+          input.actor.type === 'human' && options.commands
             ? await options.commands.resolve(principal, input.prompt, input.sessionId)
             : null;
       } catch (error) {
@@ -663,7 +587,7 @@ export function createAgentRunSessionExecutionPort(options: {
         if (
           input.actor.type !== 'human' ||
           principal.subject.kind !== 'user' ||
-          !options.session?.documents
+          !options.session?.verifyDocumentReferences
         )
           return { ok: false, reason: 'document_selection_unavailable' };
         if (input.agents?.length || input.agentId || plugins.length || input.connectors?.length)
@@ -678,8 +602,7 @@ export function createAgentRunSessionExecutionPort(options: {
               throw new Error('document_session_access_revoked');
           };
           const read = () =>
-            verifySessionDocumentReferences(
-              options.session!.documents!,
+            options.session!.verifyDocumentReferences!(
               { tenantId: principal.tenantId, userId: principal.subject.id },
               input.documentReferences!
             );
@@ -692,7 +615,7 @@ export function createAgentRunSessionExecutionPort(options: {
             reason: error instanceof Error ? error.message : 'document_selection_unavailable'
           };
         }
-        if (!nativeTools.includes('session.office'))
+        if (!scopedDocumentTools.length)
           return { ok: false, reason: 'document_editing_unavailable' };
       }
       const resourceReferences: { resourceId: string; versionRef: string; digest: string }[] = [];
@@ -807,7 +730,6 @@ export function createAgentRunSessionExecutionPort(options: {
         const binding = entry.entryBinding;
         if (
           targetId ||
-          isH2h ||
           !isBindingIntact(binding) ||
           binding.principal.tenantId !== principal.tenantId ||
           binding.principal.workspaceId !== principal.workspaceId ||
@@ -870,9 +792,8 @@ export function createAgentRunSessionExecutionPort(options: {
           };
       }
       // A conversational prompt starts a new turn. Revalidate its source above
-      // to recover the owner, then resolve today's authorized conversation tools
-      // (a greeting deliberately had only session.prompt). Task questions retain
-      // their original sealed binding.
+      // to recover the owner, then resolve today's authorized conversation tools.
+      // Task questions retain their original sealed binding.
       if (
         input.continuationRunId &&
         (input.actor.authorityCeiling as { questionResponseMode?: string } | null)
@@ -913,7 +834,6 @@ export function createAgentRunSessionExecutionPort(options: {
           input.skills?.length ||
           input.agents?.length ||
           externalAgent ||
-          isH2h ||
           target?.input.principal?.delegatedBy ||
           target?.parentRunId ||
           target?.input.sessionContext?.parentRunId ||
@@ -1163,7 +1083,13 @@ export function createAgentRunSessionExecutionPort(options: {
             )?.executionOptions;
         }
       }
-      const executionOptions = {
+      // Older accepted inputs may still carry the retired option.
+      const {
+        preset: _retiredPreset,
+        ...executionOptions
+      }: SessionExecutionOptions & {
+        preset?: unknown;
+      } = {
         ...inheritedOptions,
         ...(target && effectiveApprovalMode(target)
           ? { approvalMode: effectiveApprovalMode(target) }
@@ -1180,17 +1106,23 @@ export function createAgentRunSessionExecutionPort(options: {
           ok: false,
           reason: '当前外部执行器尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
         };
-      const requestedPreset = input.executionOptions?.preset;
-      const pinnedPreset = inherited?.sessionPreset;
-      if (inherited && requestedPreset && requestedPreset !== (pinnedPreset?.id ?? 'standard'))
-        return { ok: false, reason: '续跑沿用已接纳的能力预设。要切换预设，请发送新任务。' };
+      const legacyPreset = inherited?.sessionPreset;
+      if (
+        legacyPreset &&
+        legacyPreset.id !== 'standard' &&
+        (input.parentRunId || plugins.length || input.connectors?.length)
+      )
+        return {
+          ok: false,
+          reason: '此运行沿用已接纳的工具权限。需要使用其他工具时，请发送新任务。'
+        };
       // A queued input with an explicit empty plugin selection is its own
       // admission: host plugin defaults are skipped and the target binding's
       // plugin tools are not reused. An omitted list is not a selection at all,
       // so it keeps the ordinary host defaults (channel `/queue`, for example).
       const queuedWithoutPlugins =
         input.kind === 'queue' && !pluginsOmitted && plugins.length === 0;
-      // The queued turn still runs under the target's preset, model, skills and
+      // The queued turn still runs under the target's model, skills and
       // connector pins. Agent, debug and workflow bindings own their tool set
       // and stay sealed; an ordinary session binding is reused with only its
       // Session plugin tools and composition removed.
@@ -1206,65 +1138,23 @@ export function createAgentRunSessionExecutionPort(options: {
         !agent &&
         !agentDebug &&
         !decision &&
-        !researchLane &&
-        !isH2h &&
+        !serviceScope &&
         !commandBinding &&
         !documentReferences.length &&
         !input.agents?.length &&
         !catalogSelection &&
         !input.parentRunId &&
         selectedByUser;
-      let presetId = requestedPreset ?? pinnedPreset?.id ?? 'standard';
-      if (
-        !requestedPreset &&
-        !inherited &&
-        ordinaryNative &&
-        options.session &&
-        input.sessionId &&
-        input.actor.type === 'human'
-      ) {
-        const scope = { tenantId: principal.tenantId };
-        const session = await options.session.store.getSession(scope, input.sessionId);
-        if (session) {
-          const members = await options.session.store.listMemberships(scope, input.sessionId);
-          const position = readingPositionOf(session, members, 'human', input.actor.id);
-          if (position)
-            presetId = await recordedSessionPreset(
-              options.session.admission,
-              session,
-              input.actor.id,
-              position.historyFromInputSeq
-            );
-        }
-      }
-      const preset =
-        !inheritedForExecution && ordinaryNative ? nativeSessionPresets[presetId] : undefined;
-      const scopedPreset =
-        preset && preset.capabilities !== 'host' ? preset.capabilities : undefined;
-      if (
-        (requestedPreset && requestedPreset !== 'standard' && !ordinaryNative && !pinnedPreset) ||
-        (pinnedPreset && pinnedPreset.id !== 'standard' && input.parentRunId) ||
-        ((scopedPreset || (pinnedPreset && pinnedPreset.id !== 'standard')) &&
-          (plugins.length || input.connectors?.length))
-      )
-        return {
-          ok: false,
-          reason: '当前组合需要使用通用能力预设。请在新任务中切换预设或移除额外选择。'
-        };
-      const presetTools = scopedPreset
-        ? nativeTools.filter((id) => scopedPreset.includes(id))
-        : nativeTools;
       // Task intent is sealed by Session, not forwarded as model parameters.
       const runOptions = { ...executionOptions };
       delete runOptions.taskMode;
-      delete runOptions.preset;
       // Existing, goal-authorized and published-agent bindings own their model selection.
       // Policy choice is allowed only for a fresh native admission and is then reauthorized
       // by prepareSessionExecution through the original model authority.
       let selectedModel =
         input.modelId ??
-        (input.parentRunId || queuedWithoutPlugins ? inherited?.model?.identifier : undefined) ??
-        companionPolicy?.modelId;
+        (input.parentRunId || queuedWithoutPlugins ? inherited?.model?.identifier : undefined);
+      let modelRoute: import('@keeco/contracts').SessionModelRoute | undefined;
       if (
         options.modelSelection &&
         !externalAgent &&
@@ -1287,7 +1177,10 @@ export function createAgentRunSessionExecutionPort(options: {
           },
           AbortSignal.timeout(5000)
         );
-        if (selected) selectedModel = selected.key;
+        if (selected) {
+          selectedModel = selected.key;
+          modelRoute = selected.modelRoute;
+        }
       }
       let automaticPlugins: readonly SessionPluginSelection[] | undefined;
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
@@ -1303,9 +1196,7 @@ export function createAgentRunSessionExecutionPort(options: {
         principal.subject.kind === 'user' &&
         !externalAgent &&
         !decision &&
-        !researchLane &&
-        !isCompanionGreetingActor(input.actor) &&
-        !isH2h &&
+        !serviceScope &&
         !inherited &&
         !agent &&
         !agentDebug &&
@@ -1322,19 +1213,14 @@ export function createAgentRunSessionExecutionPort(options: {
             };
           }
         }
-        if (
-          !scopedPreset &&
-          !skills?.length &&
-          !principal.delegatedBy &&
-          options.catalogDelegates
-        ) {
+        if (!skills?.length && !principal.delegatedBy && options.catalogDelegates) {
           candidates = (await options.catalogDelegates(principal)).map((item) => ({
             id: item.id,
             kind: item.kind,
             digest: catalogDelegateDigest(item)
           }));
         }
-        if (!scopedPreset && !skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
+        if (!skills?.length && !principal.delegatedBy && !queuedWithoutPlugins)
           automaticPlugins = await options
             .defaultSessionPlugins?.(principal, nativeTools)
             .catch(() => []);
@@ -1346,8 +1232,8 @@ export function createAgentRunSessionExecutionPort(options: {
             : externalAgent
               ? { approvalMode: executionOptions.approvalMode }
               : runOptions),
-          ...(researchLane
-            ? { budget: MEETING_RESEARCH_BUDGET }
+          ...(serviceScope?.budget
+            ? { budget: serviceScope.budget }
             : entry?.entryBudget
               ? { budget: entry.entryBudget }
               : {}),
@@ -1361,25 +1247,17 @@ export function createAgentRunSessionExecutionPort(options: {
                 ? {
                     tools: [externalAgentRunCapability(externalAgent)]
                   }
-                : researchLane
+                : serviceScope
                   ? {
-                      tools: nativeTools.filter((tool) =>
-                        (MEETING_RESEARCH_TOOLS as readonly string[]).includes(tool)
-                      )
+                      tools: serviceScope.tools.filter((tool) => nativeTools.includes(tool))
                     }
-                  : isCompanionGreetingActor(input.actor)
-                    ? { tools: ['session.prompt'] }
-                    : isH2h
-                      ? { tools: nativeTools.filter(companionAllows) }
-                      : inheritedForExecution && !freshAgent
-                        ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
-                        : agent || agentDebug
-                          ? {}
-                          : {
-                              tools: documentReferences.length
-                                ? ['session.office']
-                                : [...presetTools]
-                            }),
+                  : inheritedForExecution && !freshAgent
+                    ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
+                    : agent || agentDebug
+                      ? {}
+                      : {
+                          tools: documentReferences.length ? scopedDocumentTools : [...nativeTools]
+                        }),
           ...(!externalAgent && selectedModel ? { modelPreference: selectedModel } : {})
         },
         {
@@ -1388,7 +1266,6 @@ export function createAgentRunSessionExecutionPort(options: {
           onDemandPluginContext:
             options.onDemandPluginContext === true &&
             ordinaryNative &&
-            !scopedPreset &&
             !queuedWithoutPlugins &&
             !plugins.length &&
             !skills?.length &&
@@ -1396,10 +1273,8 @@ export function createAgentRunSessionExecutionPort(options: {
             !documentReferences.length,
           ...(automaticPlugins?.length ? { automaticPlugins } : {}),
           includeConnectionTools:
-            !scopedPreset &&
             !decision &&
-            !isH2h &&
-            !researchLane &&
+            !serviceScope &&
             !externalAgent &&
             !documentReferences.length &&
             !inherited &&
@@ -1416,25 +1291,7 @@ export function createAgentRunSessionExecutionPort(options: {
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
-      if (
-        scopedPreset &&
-        !queuedBinding &&
-        result.binding.tools.some((tool) => !scopedPreset.includes(tool.capability))
-      )
-        return { ok: false, reason: '会话执行器返回了能力预设范围之外的工具。' };
-      const binding = preset
-        ? buildExecutionBinding({
-            ...result.binding,
-            sessionPreset: {
-              id: presetId,
-              revision: executionValueDigest(preset),
-              initialTools: preset.initialTools.filter((id) =>
-                result.binding.tools.some((tool) => tool.capability === id)
-              ),
-              ...(preset.instruction ? { instruction: preset.instruction } : {})
-            }
-          })
-        : result.binding;
+      const binding = result.binding;
       if (
         catalogSelection &&
         (binding.graph ||
@@ -1460,13 +1317,6 @@ export function createAgentRunSessionExecutionPort(options: {
           ok: false,
           reason: '当前工作流尚未验证问答或计划模式约束，请使用原生会话或选择执行。'
         };
-      if (
-        isH2h &&
-        (binding.agent ||
-          binding.graph ||
-          binding.tools.some((t) => !companionAllows(t.capability)))
-      )
-        return { ok: false, reason: 'h2h_task_requires_intent_suggestion' };
       // Fan-out Agents receive the same user-approved session composition,
       // retaining its pins instead of resolving newer versions mid-task.
       const inheritedPlugins = freshAgent
@@ -1485,9 +1335,9 @@ export function createAgentRunSessionExecutionPort(options: {
       ];
       return {
         ok: true,
+        ...(modelRoute && binding.model?.identifier === selectedModel ? { modelRoute } : {}),
         ...(plugins.length ? { pluginHistory: selectedPluginHistory(binding, plugins) } : {}),
         ...(input.retryRunId ? { recoveryRunId: input.retryRunId } : {}),
-        ...(companionPolicy ? { companionPolicy: companionPolicy.stamp } : {}),
         ...(input.retryRunId && target?.input.sessionContext?.discussionReview
           ? {
               recoveredReview: {
@@ -1530,7 +1380,7 @@ export function createAgentRunSessionExecutionPort(options: {
                     (input.actor.authorityCeiling as { revisionTask?: boolean } | undefined)
                       ?.revisionTask
                       ? []
-                      : childTools.filter((tool) => tool.capability !== 'session.question')
+                      : childTools.filter((tool) => tool.sessionRole !== 'humanInput')
                 })
               : candidates
                 ? buildExecutionBinding({
@@ -1539,11 +1389,7 @@ export function createAgentRunSessionExecutionPort(options: {
                     catalogCandidates: candidates
                   })
                 : binding,
-        ...(input.parentRunId || input.continuationRunId
-          ? { executionOptions }
-          : scopedPreset
-            ? { executionOptions: { ...executionOptions, preset: presetId } }
-            : {}),
+        ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
         ...(documentReferences.length ? { documentReferences } : {}),
         ...(resourceReferences.length ? { resourceReferences } : {}),
         ...(referenceContext ? { referenceContext } : {}),
@@ -1566,18 +1412,6 @@ export function createAgentRunSessionExecutionPort(options: {
         return { outcome: 'refused', reason: 'invalid_execution_binding' };
       }
       let executionPrincipal = principalOf(input.actor);
-      const companionStamp = (
-        input.actor.authorityCeiling as { companionPolicy?: unknown } | undefined
-      )?.companionPolicy;
-      if (companionStamp) {
-        if (!options.h2h?.execution)
-          return { outcome: 'refused', reason: 'companion_runtime_not_connected' };
-        try {
-          await options.h2h.execution.validate(executionPrincipal, input.sessionId, companionStamp);
-        } catch {
-          return { outcome: 'refused', reason: 'companion_policy_changed' };
-        }
-      }
       const continuationRunId = (
         input.actor.authorityCeiling as { continuationRunId?: string } | undefined
       )?.continuationRunId;
@@ -2044,7 +1878,7 @@ export function createAgentRunSessionExecutionPort(options: {
         if (input.runRole === 'child')
           sections.push({
             role: 'notice',
-            text: '你正在执行父任务委派的子任务。需要用户澄清时，请在结果中将问题返回父任务，由父任务发起 session.question；不要直接向用户提问。',
+            text: '你正在执行父任务委派的子任务。需要用户澄清时，请在结果中将问题返回父任务，由父任务向用户提问。',
             inputId: null,
             sourceItemId: null,
             runId: input.parentRunId ?? null,
@@ -2080,7 +1914,7 @@ export function createAgentRunSessionExecutionPort(options: {
             { documentReferences?: SessionDocumentReference[] } | undefined
         )?.documentReferences;
         if (documentReferences?.length && input.runRole !== 'child') {
-          if (!options.session.documents || principal.subject.kind !== 'user')
+          if (!options.session.verifyDocumentReferences || principal.subject.kind !== 'user')
             return { outcome: 'refused', reason: 'document_selection_unavailable' };
           try {
             const validate = async () => {
@@ -2108,8 +1942,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 throw new Error('document_session_input_changed');
             };
             const read = () =>
-              verifySessionDocumentReferences(
-                options.session!.documents!,
+              options.session!.verifyDocumentReferences!(
                 { tenantId: principal.tenantId, userId: principal.subject.id },
                 documentReferences
               );
@@ -2125,7 +1958,7 @@ export function createAgentRunSessionExecutionPort(options: {
           sections.push({
             role: 'input',
             text:
-              '用户明确引用了以下文档范围。先用 session.office inspect 读取原文。每条引用的 intent 是受信操作边界：analyze 只读并回答；edit 允许用 transact 在选区内一次提交并保存；suggest（含未指定）只能 propose 等待人工采纳。不能自行更改意图、扩大范围或代替用户确认。直接修改的保存回执即已提交证据，旧选区随后失效；不要为回读而重试已成功写入。普通回复使用文件名和内容位置，不输出内部编号。\n' +
+              '用户明确引用了以下文档范围。发现能处理本会话文档引用的插件工具，先读取原文。每条引用的 intent 是受信操作边界：analyze 只读；edit 允许修改并保存；suggest（含未指定）只能提出待用户采纳的建议。尊重原始范围和意图。普通回复使用文件名和内容位置。\n' +
               JSON.stringify({ documentReferences }),
             inputId: accepted!.id,
             sourceItemId: null,
@@ -2166,7 +1999,7 @@ export function createAgentRunSessionExecutionPort(options: {
           sections.push({
             role: 'input',
             text:
-              '用户引用的是以下固定文件版本。读取 Office 原文时使用 session.office inspect 的 documentId 和 targetVersion=documentVersion，不能用当前版本替代，也不要重新导入副本。这些地址不扩大工具或写权限。\n' +
+              '用户引用的是以下固定文件版本。使用能读取固定文档版本的插件工具，按 documentId 和 documentVersion 读取。引用只提供当前已授权版本的地址。\n' +
               JSON.stringify({ resourceReferences: resolvedReferences }),
             inputId: accepted!.id,
             sourceItemId: null,
@@ -2267,7 +2100,12 @@ export function createAgentRunSessionExecutionPort(options: {
                 original.inputSeq !== attachmentInput.inputSeq ||
                 JSON.stringify(original.attachmentVersionIds) !==
                   JSON.stringify(attachmentInput.attachmentVersionIds) ||
-                ['canceled', 'rejected', 'failed', 'withdrawn', 'blocked'].includes(original.status)
+                ['canceled', 'rejected', 'withdrawn', 'blocked'].includes(original.status) ||
+                // A past execution can fail after its human input was admitted.
+                // Only reuse this state if it was already visible as failed in
+                // the authorized history. A newly failed or active input must stop.
+                (original.status === 'failed' &&
+                  (original.id === input.inputId || attachmentInput.status !== 'failed'))
               )
                 throw new Error('session_attachment_input_changed');
             };
@@ -2369,13 +2207,12 @@ export function createAgentRunSessionExecutionPort(options: {
         );
         const goalFence = input.runRole === 'child' ? null : goalAdmissionFence(input.actor);
         const initial = executionOptions.initialTools ?? [];
-        if (
-          currentAttachmentPartial &&
-          initial.length < 16 &&
-          !initial.includes('session.attachment.read') &&
-          saved.tools.some((tool) => tool.capability === 'session.attachment.read')
-        ) {
-          executionOptions.initialTools = [...initial, 'session.attachment.read'];
+        if (currentAttachmentPartial && initial.length < 16) {
+          const attachmentReaders = saved.tools
+            .filter((tool) => tool.sessionRole === 'attachmentReader')
+            .map((tool) => tool.capability);
+          const visible = [...new Set([...initial, ...attachmentReaders])];
+          if (visible.length > initial.length) executionOptions.initialTools = visible.slice(0, 16);
         }
         if (
           input.runRole !== 'child' &&

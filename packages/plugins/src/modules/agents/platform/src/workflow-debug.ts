@@ -5,7 +5,7 @@ import { DIGEST_PATTERN } from './spec.js';
 import type { WorkflowSpec } from './workflow-spec.js';
 
 /**
- * Workflow debug compile domain (P12c batch 5), ported from the legacy
+ * Workflow debug compile domain, ported from the legacy
  * `workflow_debug_deployment.go` semantics at record level: a debug runtime
  * revision is the minted compile product of one authoring snapshot, with real
  * digests, a 24h TTL (legacy `workflowDebugRuntimeTTL`) and manual/http-only

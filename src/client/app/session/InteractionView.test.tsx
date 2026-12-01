@@ -168,6 +168,71 @@ afterEach(() => {
 });
 
 describe('InteractionView', () => {
+  it.each(['agent', 'human'] as const)(
+    'locates a background page only with human control (%s)',
+    async (mode) => {
+      installFetchRoutes({
+        transport: 'none',
+        mode,
+        waitingOn: mode === 'human' ? 'human_input' : 'agent_step'
+      });
+      const route = fetchMock.getMockImplementation()!;
+      const target = {
+        observationId: 'background-page',
+        targetRef: 'page:background',
+        revision: 7
+      };
+      fetchMock.mockImplementation((input: unknown, init?: RequestInit) =>
+        String(input).endsWith('/navigation') && init?.method !== 'POST'
+          ? Promise.resolve(
+              jsonResponse({
+                url: 'https://example.test/',
+                title: 'Current page',
+                tabs: [
+                  {
+                    targetRef: 'page:current',
+                    title: 'Current page',
+                    url: 'https://example.test/',
+                    active: true
+                  },
+                  {
+                    target,
+                    targetRef: target.targetRef,
+                    title: 'Background video',
+                    url: 'https://example.test/video',
+                    active: false
+                  }
+                ]
+              })
+            )
+          : route(input, init)
+      );
+      render(
+        <InteractionView
+          resourceId="r1"
+          resourceKind="browser"
+          layout="workspace"
+          locatePage={{ id: 'background-page', key: 'visit-one' }}
+        />
+      );
+      await waitFor(() =>
+        expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/navigation'))).toBe(
+          true
+        )
+      );
+      await act(async () => {});
+      if (mode === 'human') {
+        await waitFor(() => expect(actionBodies()).toHaveLength(1));
+        expect(actionBodies()[0]).toMatchObject({ action: { kind: 'switch_page', target } });
+      } else {
+        expect(actionBodies()).toHaveLength(0);
+      }
+      expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/takeover'))).toBe(
+        false
+      );
+    }
+  );
+
   it('连接三 lane：watch 凭票入场，帧元数据可见且逐帧 ack', async () => {
     const calls = installFetchRoutes({
       transport: 'cdp-screencast',
@@ -577,11 +642,15 @@ describe('InteractionView', () => {
     expect(screen.getByText('已记录标注：提交')).toBeTruthy();
   });
 
-  it('标注遇 409 observation_stale：重新观察并提示重选，不上抛宿主', async () => {
+  it('preserves the annotation note when a stale observation requires another selection', async () => {
     installFetchRoutes({ transport: 'none', mode: 'agent', waitingOn: 'nothing' });
+    const note = '这一步是最终提交，不要重复操作。';
+    let rejected = false;
     fetchMock.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost');
-      if (url.pathname.endsWith('/annotations') && init?.method === 'POST')
+      if (url.pathname.endsWith('/annotations') && init?.method === 'POST') {
+        if (rejected) return jsonResponse({});
+        rejected = true;
         return jsonResponse(
           {
             error: {
@@ -592,6 +661,7 @@ describe('InteractionView', () => {
           },
           409
         );
+      }
       if (url.pathname.endsWith('/state'))
         return jsonResponse({
           resourceId: 'r1',
@@ -605,13 +675,18 @@ describe('InteractionView', () => {
         });
       if (url.pathname.endsWith('/observe'))
         return jsonResponse({
-          observationId: 'obs-1',
+          observationId: rejected ? 'obs-2' : 'obs-1',
           resourceId: 'r1',
           activationId: 'a1',
           generation: 1,
           capturedAt: '2026-10-14T00:00:00Z',
           revision: 7,
-          parts: [{ mode: 'dom', nodes: [{ ref: 'dom:btn', role: 'button', name: '提交' }] }]
+          parts: [
+            {
+              mode: 'dom',
+              nodes: [{ ref: rejected ? 'dom:btn-new' : 'dom:btn', role: 'button', name: '提交' }]
+            }
+          ]
         });
       if (url.pathname.endsWith('/view'))
         return jsonResponse({
@@ -627,6 +702,7 @@ describe('InteractionView', () => {
     await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
 
     fireEvent.click(screen.getByLabelText(/提交/));
+    fireEvent.change(screen.getByLabelText('标注说明'), { target: { value: note } });
     fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
 
     await waitFor(() =>
@@ -635,6 +711,16 @@ describe('InteractionView', () => {
     expect(onAnnotate).not.toHaveBeenCalled();
     const observes = fetchMock.mock.calls.filter(([input]) => String(input).includes('/observe'));
     expect(observes.length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByLabelText(/提交/));
+    expect(screen.getByLabelText('标注说明')).toHaveProperty('value', note);
+    fireEvent.click(screen.getByRole('button', { name: '标记给智能体' }));
+    await waitFor(() =>
+      expect(onAnnotate).toHaveBeenCalledWith(
+        expect.objectContaining({ targetRef: 'dom:btn-new', observationId: 'obs-2', note })
+      )
+    );
+    expect(screen.getByLabelText('标注说明')).toHaveProperty('value', '');
   });
 
   it('交付文件列表：读取属主索引并呈现文件名与大小', async () => {
@@ -2973,4 +3059,29 @@ it('checks /navigation access and transitions to closed while slow workflow hand
     resolveHandback();
     vi.useRealTimers();
   }
+});
+
+it('desktop browsers do not request or render streamed frames even if the webview is unavailable', async () => {
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  installFetchRoutes({ transport: 'cdp-screencast', mode: 'human', waitingOn: 'nothing' });
+  render(<InteractionView resourceId="r1" layout="workspace" resourceKind="browser" />);
+  await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+  const socket = FakeWebSocket.instances[0]!;
+  act(() => socket.serverOpen());
+  expect(JSON.parse(socket.sent[0]!)).toMatchObject({ lane: 'watch', frames: false });
+  act(() => socket.receive({ wireVersion: 1, lane: 'watch_result', admitted: true }));
+  await screen.findByText('桌面浏览器未就绪，请重启 KeeCo 开发版。');
+  act(() =>
+    socket.receive({
+      wireVersion: 1,
+      lane: 'view',
+      dataRef: 'unexpected-frame',
+      frameId: 1,
+      revision: 0,
+      mimeType: 'image/jpeg',
+      byteSize: 1,
+      capturedAt: new Date().toISOString()
+    })
+  );
+  expect(document.querySelector('.sess-ix-frame-img, .browser-motion-canvas')).toBeNull();
 });

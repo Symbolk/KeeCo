@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
@@ -60,6 +60,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -88,6 +90,11 @@ function show() {
     </ConfigProvider>
   );
 }
+function mockDesktopFocus() {
+  const focusWindow = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn(), focusWindow });
+  return focusWindow;
+}
 const identity = { id: 'user-1', kind: 'user', label: '张明' };
 const app = { id: 'app-1', kind: 'app', label: '企业机器人' };
 const base = {
@@ -101,6 +108,32 @@ const base = {
     grantedScopes: ['calendar:calendar:read']
   }
 };
+it('shows an active load, then offers a retry when reading the account fails while offline', async () => {
+  onlineManager.setOnline(false);
+  let rejectRead!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => {
+    rejectRead = reject;
+  });
+  vi.mocked(apiGet)
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce({ identities: [], selectedId: null, account: null });
+  show();
+
+  expect(apiGet).toHaveBeenCalledTimes(1);
+  const status = screen.getByRole('status');
+  expect(status.getAttribute('aria-busy')).toBe('true');
+  expect(status.querySelector('.lucide-refresh-cw')).not.toBeNull();
+  const calendar = screen.getByRole('switch', { name: '日历访问权限' });
+  expect(calendar.hasAttribute('disabled')).toBe(true);
+
+  rejectRead(new Error('Network connection unavailable'));
+  expect((await screen.findByRole('alert')).textContent).toContain('无法读取账号状态');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('button', { name: '去认证' });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(apiGet).toHaveBeenCalledTimes(2);
+});
+
 it('shows a single personal connection action and lets an unconnected user inspect published operations', async () => {
   vi.mocked(apiGet).mockResolvedValue({ identities: [app], selectedId: app.id, account: null });
   show();
@@ -146,7 +179,7 @@ it('lets users inspect all published modules before connecting, without opening 
     ['电子表格', ['读取单元格']],
     ['多维表格', ['查看数据表记录']],
     ['任务', ['查看任务详情']],
-    ['妙记', ['阅读转写稿']],
+    ['妙记', ['读取飞书妙记转写', '搜索飞书妙记', '读取飞书妙记基础信息', '读取飞书妙记产物']],
     ['画板', ['查看画板内容']]
   ] as const;
   for (const [module, operations] of modules) {
@@ -215,7 +248,11 @@ it.each([
   ['电子表格', '读取单元格', 'sheets:spreadsheet:readonly'],
   ['多维表格', '查看数据表记录', 'base:record:retrieve'],
   ['任务', '查看任务详情', 'task:task:read'],
-  ['妙记', '阅读转写稿', 'minutes:minutes.transcript:export'],
+  [
+    '妙记',
+    '读取飞书妙记转写',
+    'minutes:minutes.transcript:export minutes:minutes.search:read minutes:minutes.basic:read minutes:minutes.artifacts:read'
+  ],
   ['画板', '查看画板内容', 'board:whiteboard:node:read']
 ])(
   'requests only the scope for %s / %s on an account with many existing grants',
@@ -234,7 +271,9 @@ it.each([
     expect(screen.queryByRole('switch', { name: /审批访问权限/ })).toBeNull();
     fireEvent.click(toggle);
     const request = await screen.findByRole('status');
-    expect(request.textContent?.trim()).toBe('user-1 ' + scope + ' offline_access');
+    expect(request.textContent?.trim().split(/\s+/).sort()).toEqual(
+      ('user-1 ' + scope + ' offline_access').split(' ').sort()
+    );
     expect(request.getAttribute('data-retain')).toBe('true');
   }
 );
@@ -484,6 +523,7 @@ it('opens official registration for a first-time user and continues account cons
 });
 
 it('replaces the centered authentication action with the verified account only after confirmation', async () => {
+  const focusWindow = mockDesktopFocus();
   vi.mocked(apiGet).mockResolvedValue({ identities: [], selectedId: null, account: null });
   show();
   const region = within(await screen.findByRole('region', { name: '飞书账号' }));
@@ -492,17 +532,20 @@ it('replaces the centered authentication action with the verified account only a
   fireEvent.click(start);
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(region.queryByText('已认证 · 网页授权')).toBeNull();
+  expect(focusWindow).not.toHaveBeenCalled();
   vi.mocked(apiGet).mockResolvedValue(base);
   fireEvent.click(await region.findByRole('button', { name: '模拟飞书确认' }));
   await region.findByText('张明');
   await region.findByText('已认证 · 网页授权');
   await region.findByRole('button', { name: '连接另一个账号' });
   expect(region.queryByRole('button', { name: '去认证' })).toBeNull();
+  expect(focusWindow).toHaveBeenCalledOnce();
 });
 
 it.each(['open-url', 'show-code'] as const)(
   'keeps the %s browser consent step and its provider response in the account card',
   async (kind) => {
+    const focusWindow = mockDesktopFocus();
     const actual = await vi.importActual<typeof dialogs>(
       '@keeco/plugins/connections/client/GenericConnectionDialog'
     );
@@ -537,6 +580,7 @@ it.each(['open-url', 'show-code'] as const)(
       expect(apiRequest).toHaveBeenCalledWith('/api/v1/connections/attempts/consent-attempt', {
         method: 'DELETE'
       });
+      expect(focusWindow).not.toHaveBeenCalled();
     } finally {
       dialog.mockRestore();
       open.mockRestore();

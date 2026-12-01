@@ -197,8 +197,11 @@ describe('native OmniRoute core integration', () => {
         request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
       });
       expect(result.status).toBe(200);
-      expect(f.captured.map((item) => item.path)).toEqual(['/primary/v1/messages']);
-      expect(f.captured[0]?.body.max_tokens).toBe(25_600);
+      expect(f.captured.map((item) => item.path)).toEqual([
+        '/primary/v1/models/primary-model',
+        '/primary/v1/messages'
+      ]);
+      expect(f.captured[1]?.body.max_tokens).toBe(25_600);
     }
   );
 
@@ -244,10 +247,14 @@ describe('native OmniRoute core integration', () => {
         choices: [{ message: { content: 'backup OK' } }]
       });
       expect(f.captured.map((c) => c.path)).toEqual([
+        '/primary/v1/models/primary-model',
         '/primary/v1/messages',
+        '/backup/v1/models/backup-model',
         '/backup/v1/messages'
       ]);
-      expect(f.captured.map((c) => c.body.max_tokens)).toEqual([25_600, 25_600]);
+      expect(
+        f.captured.filter((c) => c.path.endsWith('/messages')).map((c) => c.body.max_tokens)
+      ).toEqual([25_600, 25_600]);
     }
   );
 
@@ -606,6 +613,90 @@ describe('portable protocol codecs', () => {
           ]
         }
       ]
+    });
+  });
+
+  // #649：跨协议翻译必须保留工具失败语义，不能把失败降级成成功结果。
+  it('carries a failed tool receipt into the native failure field of each translated protocol', () => {
+    const error = 'Selected resource is unavailable';
+    // Canonical (OpenAI chat) failed receipt: leading marker + original text.
+    const chatBody = {
+      messages: [
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'inspect-1', type: 'function', function: { name: 'inspect', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', tool_call_id: 'inspect-1', content: `[tool_error: true]\n${error}` }
+      ]
+    };
+    const toAnthropic = translateProtocolRequest(
+      { protocol: 'openai.chat', body: chatBody },
+      'anthropic.messages',
+      'm'
+    );
+    expect(
+      (toAnthropic.body as { messages: { content: unknown }[] }).messages.at(-1)!.content
+    ).toEqual([{ type: 'tool_result', tool_use_id: 'inspect-1', is_error: true, content: error }]);
+
+    const toGemini = translateProtocolRequest(
+      { protocol: 'openai.chat', body: chatBody },
+      'gemini.generate_content',
+      'm'
+    );
+    expect((toGemini.body as { contents: { parts: unknown[] }[] }).contents.at(-1)!.parts).toEqual([
+      { functionResponse: { name: 'inspect', response: { error } } }
+    ]);
+
+    // The success path is unchanged: no marker, native success field.
+    const okBody = {
+      messages: [
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [
+            { id: 'inspect-2', type: 'function', function: { name: 'inspect', arguments: '{}' } }
+          ]
+        },
+        { role: 'tool', tool_call_id: 'inspect-2', content: 'ok' }
+      ]
+    };
+    const okAnthropic = translateProtocolRequest(
+      { protocol: 'openai.chat', body: okBody },
+      'anthropic.messages',
+      'm'
+    );
+    expect(
+      (okAnthropic.body as { messages: { content: unknown }[] }).messages.at(-1)!.content
+    ).toEqual([{ type: 'tool_result', tool_use_id: 'inspect-2', content: 'ok' }]);
+  });
+
+  it('restores the canonical failure marker when translating a Gemini error response back to Chat', () => {
+    const request = translateProtocolRequest(
+      {
+        protocol: 'gemini.generate_content',
+        body: {
+          contents: [
+            {
+              role: 'model',
+              parts: [{ functionCall: { name: 'inspect', args: {} } }]
+            },
+            {
+              role: 'user',
+              parts: [{ functionResponse: { name: 'inspect', response: { error: 'denied' } } }]
+            }
+          ]
+        }
+      },
+      'openai.chat',
+      'm'
+    );
+    const messages = (request.body as { messages: { role: string; content: string }[] }).messages;
+    expect(messages.at(-1)).toMatchObject({
+      role: 'tool',
+      content: '[tool_error: true]\ndenied'
     });
   });
 

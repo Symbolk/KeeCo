@@ -1,0 +1,11 @@
+.theme-light {
+  --keeco-brand-logo-color-scheme: light;
+}
+
+.theme-dark {
+  --keeco-brand-logo-color-scheme: dark;
+}
+
+.keeco-brand-logo-img {
+  color-scheme: var(--keeco-brand-logo-color-scheme, light dark);
+}

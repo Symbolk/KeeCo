@@ -54,7 +54,7 @@ export class InMemoryIdentityStore implements IdentityStore {
   }
 
   /**
-   * Kind of a registered tenant (D7): personal spaces are recorded by
+   * Kind of a registered tenant: personal spaces are recorded by
    * createPersonalAccount; provisioning anchors are 'organization' (the PG
    * anchor upsert never writes kind, so the 0073 default applies). Null when
    * no anchor exists — the memory twin of a missing identity_tenants row.

@@ -8,12 +8,12 @@ import { applyIdentitySqliteMigrations } from './sqlite-schema.js';
  * `HandoffGovernancePort`, `MaterialPolicyPort`, the `provenSameHuman` claim
  * input); identity cannot import that module (packages never depend on the
  * plugin composition), so every shape below is the NEUTRAL structural
- * equivalent — the composition root (A01) injects these where A03 expects the
+ * equivalent — the composition root injects these where A03 expects the
  * port. Fail-closed everywhere: unreadable facts are a denial, never "none".
  *
  * Policy classification is tenant-kind based and matches `exit-facts.ts`:
  * personal tenants own their data end to end (I02/I08 — export, move, exit);
- * organization tenants keep resources at enterprise authority (I08/I16), so
+ * organization tenants keep resources at enterprise authority, so
  * authority handoffs and material transfers out of an org tenant are refused
  * by policy, not by configuration.
  */
@@ -161,7 +161,7 @@ export class SqliteCatalogOwnerResolver {
  * - unknown or suspended tenant → deny (fail-closed, revision still reported);
  * - personal tenant → allow: the owner may move their own resource authority;
  * - organization tenant → deny `enterprise_authority`: enterprise resources
- *   keep enterprise authority (I08/I16); an enterprise-approved transfer
+ *   keep enterprise authority; an enterprise-approved transfer
  *   would arrive as an explicit enterprise surface, which does not exist yet.
  */
 export class SqliteHandoffGovernance {
@@ -195,7 +195,7 @@ export class SqliteHandoffGovernance {
 /**
  * Query executor the cloud twin reads identity facts through. Structurally
  * satisfied by the storage PG pool (and any transaction-scoped client), so
- * business SQL stays inside the domain adapter (S25) while A01 composes the
+ * business SQL stays inside the domain adapter while A01 composes the
  * executor — dialect is PostgreSQL ($n placeholders) by name and by truth.
  */
 export interface PgIdentityQueryExecutor {
@@ -211,7 +211,7 @@ export interface PgIdentityQueryExecutor {
  *   active/suspended pair today (0061 CHECK); the check is written as "only
  *   'active' allows" so any future status widening stays fail-closed;
  * - personal tenant → allow: the owner may move their own resource authority;
- * - organization tenant → deny `enterprise_authority` (I08/I16);
+ * - organization tenant → deny `enterprise_authority`;
  * - any other kind ('team' is a live value per migration 0083; legacy NULLs
  *   may predate 0073) → deny `tenant_kind_not_governed`: activation authority
  *   is granted only to a PROVEN personal tenant, never by elimination.
@@ -269,7 +269,7 @@ export class PgHandoffGovernance {
  * - nonsense retention windows (unparseable or already past) → deny;
  * - personal tenant → allow as `fixed-copy`: EC-05a moves bytes, never
  *   authority (that is EC-05c, governed above);
- * - organization tenant → deny `external-authority` (I08/I16).
+ * - organization tenant → deny `external-authority`.
  */
 export class SqliteMaterialPolicy {
   private constructor(
@@ -387,7 +387,7 @@ export class SqliteAccountClaimProofs implements AccountClaimProofPort {
    * must not trust a body-carried `provenSameHuman` boolean). The principal is
    * derived by the ROUTE from the authenticated session — the same authority a
    * live token would resolve through — so this stays a live proof while never
-   * putting a bearer token into a request body (§9.3). Identity re-verifies
+   * putting a bearer token into a request body. Identity re-verifies
    * the account facts it owns before attesting: unknown account, non-active
    * account, or an account with no linked membership in the named tenant is a
    * typed denial, never a guess. Remote-side semantics are identical to
@@ -447,7 +447,7 @@ export class SqliteAccountClaimProofs implements AccountClaimProofPort {
 }
 
 /**
- * Neutral port for the claim-plan proof gate (A03 request 2026-10-18): the
+ * Neutral port for the claim-plan proof gate: the
  * plan route derives the principal from the authenticated session and calls
  * THIS authority instead of trusting a body-carried boolean. The route uses
  * the returned `provenSameHuman` to override the DTO field; a composition

@@ -35,19 +35,12 @@ it('applies the installed sessions switch to existing sessions, aliases and proj
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
   try {
     host = await startPersonalLocal(config, { ...options, admissionRuns: false });
-    const dataOwner = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'Kee data-only' });
-    const dataActivity = await host.app.inject({
-      url: '/api/v1/kee/connections/activity',
-      headers: { host: '127.0.0.1', cookie: config.identity.cookieName + '=' + dataOwner.token }
-    });
-    expect(dataActivity.statusCode, dataActivity.body).toBe(200);
-    expect(dataActivity.json().runtime).toEqual([]);
     const trigger =
       "SELECT name FROM sqlite_master WHERE type='trigger' AND name='kee_bind_conversation_run'";
     expect((await host.runtime.context.sqliteDatabase.query(trigger)).rows).toHaveLength(0);
     await host.close();
     host = await startPersonalLocal(config, options);
-    expect((await host.runtime.context.sqliteDatabase.query(trigger)).rows).toHaveLength(1);
+    expect((await host.runtime.context.sqliteDatabase.query(trigger)).rows).toHaveLength(0);
     const boot = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'isolated' });
     const headers = {
       host: '127.0.0.1',
@@ -104,14 +97,7 @@ it('applies the installed sessions switch to existing sessions, aliases and proj
       ((await database().query(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0] as { n: number }).n;
 
     // ---- sessions.read gates every content-bearing read surface --------------------
-    const keeRoutes = [
-      '/api/v1/kee/home',
-      '/api/v1/kee/events',
-      '/api/v1/kee/connections/activity'
-    ];
-    for (const url of keeRoutes) expect((await get(url)).statusCode).toBe(200);
     await setEnabled(false);
-    for (const url of keeRoutes) expect((await get(url)).statusCode).toBe(503);
     await expectDisabled(await get('/api/v1/sessions'));
     await expectDisabled(await get(`/api/v1/sessions/${sessionId}`));
     await expectDisabled(await get(`/api/v1/sessions/${sessionId}/events`));

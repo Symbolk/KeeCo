@@ -2,7 +2,7 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { surfaceComponentSchema, type SurfaceComponent } from '@keeco/contracts';
 import { z } from 'zod';
 import { GenuiSurfaces } from './surfaces.js';
-import { companionPromptJsonl } from './companion-prompt.js';
+import { userPromptJsonl } from './user-prompt.js';
 import { GenuiInteractions } from './interactions.js';
 export * from './interactions.js';
 export * from './surfaces.js';
@@ -11,7 +11,7 @@ export * from './pg.js';
 export * from './memory.js';
 export * from './sqlite.js';
 export * from './a2ui.js';
-export * from './companion-prompt.js';
+export * from './user-prompt.js';
 
 export type GenuiSurfacePort = Pick<GenuiSurfaces, 'publish' | 'get' | 'act' | 'recoverPending'>;
 
@@ -214,7 +214,7 @@ export const userPromptProtocol: GenuiProtocol = {
   },
   compile(data) {
     const { question, choices } = promptInput.parse(data);
-    return [{ component: 'a2ui', jsonl: companionPromptJsonl(question, choices) }];
+    return [{ component: 'a2ui', jsonl: userPromptJsonl(question, choices) }];
   },
   actions: [{ actionKey: 'session.input', label: '回应', ttlMs: 900_000 }]
 };

@@ -16,9 +16,55 @@ import {
   type AutomationTaskRequest
 } from './api';
 import { ApiError } from '@keeco/shared/api/errors';
+import { adaptiveRefetchInterval } from '@keeco/shared/hooks/adaptiveRefetchInterval';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 
+function sameTaskWithoutCheckedAt(a: AutomationTask, b: AutomationTask): boolean {
+  if (a === b) return true;
+  if (a.observation?.status !== b.observation?.status) return false;
+  const strip = ({ observation, ...rest }: AutomationTask) =>
+    observation ? { ...rest, observationStatus: observation.status } : rest;
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+}
+
+const automationTasksRefetchInterval = adaptiveRefetchInterval<AutomationTask[]>({
+  activeMs: 5000,
+  maxMs: 30_000,
+  isActive: (tasks) =>
+    Boolean(
+      tasks?.some(
+        (task) =>
+          task.enabled &&
+          ((task.nextDueAt && Date.parse(task.nextDueAt) - Date.now() <= 60_000) ||
+            task.observation?.status === 'checking')
+      )
+    ),
+  isEqual: (prev, next) =>
+    Boolean(
+      prev &&
+      next &&
+      prev.length === next.length &&
+      prev.every((task, index) => sameTaskWithoutCheckedAt(task, next[index]!))
+    )
+});
+
+const automationRunsRefetchInterval = adaptiveRefetchInterval<AutomationRun[]>({
+  activeMs: 5000,
+  maxMs: 30_000,
+  isActive: (runs) =>
+    Boolean(runs?.some((run) => run.status === 'pending' || run.status === 'running'))
+});
+
 type QueryOptions<T> = Omit<UseQueryOptions<T, ApiError>, 'queryKey' | 'queryFn'>;
+
+function enabledWhileActive<T>(
+  lifetime: AbortSignal | undefined,
+  enabled: QueryOptions<T>['enabled'] = true
+): QueryOptions<T>['enabled'] {
+  // A retained view can reconnect query observers before receiving a new lifetime.
+  return (query) =>
+    !lifetime?.aborted && (typeof enabled === 'function' ? enabled(query) : enabled);
+}
 
 export function useAutomationTasks(options?: QueryOptions<AutomationTask[]>) {
   const lifetime = useSurfaceSignal();
@@ -28,8 +74,9 @@ export function useAutomationTasks(options?: QueryOptions<AutomationTask[]>) {
       automationApi.listTasks(undefined, {
         signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal
       }),
-    refetchInterval: 5000,
-    ...options
+    refetchInterval: automationTasksRefetchInterval,
+    ...options,
+    enabled: enabledWhileActive(lifetime, options?.enabled)
   });
 }
 
@@ -41,7 +88,7 @@ export function useAutomationTask(id?: string) {
       automationApi.getTask(id!, {
         signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal
       }),
-    enabled: Boolean(id),
+    enabled: () => Boolean(id) && !lifetime?.aborted,
     retry: false
   });
 }
@@ -59,8 +106,9 @@ export function useAutomationRuns(
         { taskId, runId },
         { signal: lifetime ? AbortSignal.any([signal, lifetime]) : signal }
       ),
-    refetchInterval: 5000,
-    ...options
+    refetchInterval: automationRunsRefetchInterval,
+    ...options,
+    enabled: enabledWhileActive(lifetime, options?.enabled)
   });
 }
 
@@ -147,7 +195,7 @@ export function useAutomationResourceChoices(enabled: boolean) {
     queryKey: ['automation-resource-choices', authSubjectId(user), user?.tenantId],
     queryFn: ({ signal }) =>
       automationApi.listResources(lifetime ? AbortSignal.any([signal, lifetime]) : signal),
-    enabled: enabled && Boolean(user),
+    enabled: () => enabled && Boolean(user) && !lifetime?.aborted,
     retry: false
   });
 }

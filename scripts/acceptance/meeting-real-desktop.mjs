@@ -359,26 +359,16 @@ acceptance: try {
     }
   });
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
-  const { capabilities } = await api('/api/v1/account/capability-authorizations');
-  const grants = capabilities.filter((c) =>
+  const { capabilities } = await api('/api/v1/account/permission-activity');
+  const meetingTools = capabilities.filter((c) =>
     [
       'tools.load',
-      'session.meeting.read',
-      'session.meeting.next',
-      'session.meeting.update'
+      'meeting.transcript.read',
+      'meeting.transcript.wait',
+      'meeting.notes.update'
     ].includes(c.id)
   );
-  assert.equal(grants.length, 4);
-  const configurableGrants = grants.filter((capability) => !capability.defaultAllowed);
-  if (configurableGrants.length)
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: configurableGrants.map((c) => ({
-        capability: c.id,
-        revision: c.settingsRevision,
-        definitionDigest: c.definitionDigest
-      }))
-    });
+  assert.equal(meetingTools.length, 4);
   await page.reload();
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
   if (await skip.isVisible()) await skip.click();
@@ -793,7 +783,7 @@ acceptance: try {
       () => audioBytes > priorBytes + 6400 && speech.clients.size > 0,
       'real speech reconnect in another conversation'
     );
-    // This meeting was opened directly, not delegated by Koala. Return through its session entry.
+    // Return to the recording through its session entry.
     await page.locator(`a[href="/session/${sessionId}"]`).first().click();
     await page.waitForURL((url) => url.pathname === `/session/${sessionId}`);
     report.checks.push(

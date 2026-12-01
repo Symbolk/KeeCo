@@ -1,9 +1,9 @@
 // Run with Node 24 after building the checkout and starting its normal desktop host.
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { scoreHarnessTask } from './harness-efficiency-score.mjs';
+import { scoreHarnessTask, scorePptDelivery } from './harness-efficiency-score.mjs';
 import { openOwnerDefaultInference } from './owner-default-inference.mjs';
-import { observeLocalInference } from './harness-efficiency-meter.mjs';
+import { observeLocalInference, summarizeInference } from './harness-efficiency-meter.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ const tasks = [
   {
     id: 'graph',
     prompts: [
-      '用 tools.load 加载 agent.executePlan，通过一张图核对附件。建立两个并行分支：content 的 A 读取附件、C 使用 A 返回的 resourceId 和 versionRef 再读取；version 的 B 读取同一附件的 digest。所有节点使用 session.resource.read。join 导出 content.C.text 和 version.B.digest，收到工具的终态结果后再回答。最终只返回两个值，用中文逗号隔开。件数只写数字，省略标签、单位和句号。'
+      '用 tools.load 加载 agent.executePlan，通过一张图核对附件。建立两个并行分支：content 的 A 读取附件、C 使用 A 返回的 resourceId 和 versionRef 再读取；version 的 B 读取同一附件的 digest。所有节点使用 session.resource.read。join 导出 content.C.text 和 version.B.digest，收到工具的终态结果后再回答。从 content.C.text 提取批号与件数，最终只返回批号与件数，用中文逗号隔开，不输出 digest。件数只写数字，省略标签、单位和句号。'
     ]
   },
   {
@@ -40,6 +40,12 @@ const tasks = [
     ]
   },
   {
+    id: 'core-readback',
+    prompts: [
+      '请用 session.resource.read 读取附件，再用 agent.result 读回这次读取的原始 result 回执，核对其中的批号和件数。缺少工具定义时才用 tools.load 加载。必须实际读回原始回执，不能只引用当前输入里的附件文本。最终只返回批号与件数，用中文逗号隔开，不加单位。'
+    ]
+  },
+  {
     id: 'office',
     prompts: [
       '请用 tools.load 搜索 listthemes，再实际查询 Office 的 PPTX 主题目录，从查询返回的内置主题中给我两个不同的主题 ID。只列 ID。'
@@ -49,6 +55,22 @@ const tasks = [
     id: 'readback',
     prompts: [
       '搜索 listthemes，实际查询 Office 的 PPTX 主题目录。用 agent.result 读回本次目录调用的原始回执，然后从原始回执给出一个主题 ID。'
+    ]
+  },
+  {
+    id: 'office-natural',
+    prompts: ['看看 Office 里有哪些 PPT 主题可以用，给我两个内置主题的 ID，只列 ID。']
+  },
+  {
+    id: 'office-route',
+    prompts: [
+      '请先用 catalog.search 查询本机插件，kind 填 plugin，query 填“Office 主题”。根据目录找到对应的操作，再实际读取 Office 的 PPTX 内置主题。最后只列两个查到的内置主题 ID。'
+    ]
+  },
+  {
+    id: 'office-ppt',
+    prompts: [
+      '帮我做一个 3 页的 PPT，文件名叫“三季度销售复盘”。第 1 页是标题页；第 2 页写三个要点：营收同比增长 12%、新增客户 340 家、平均回款周期 45 天；第 3 页写下一步计划：扩大华东渠道、缩短回款周期。请导出可下载的 PPTX 文件，做完后告诉我文件名和页数。'
     ]
   },
   {
@@ -62,9 +84,24 @@ const tasks = [
     ]
   }
 ];
+tasks.push({
+  ...tasks.find((task) => task.id === 'history'),
+  id: 'history-compact',
+  compactBeforeFinal: true
+});
 const output = process.argv[2];
 const selected = process.argv[3];
-assert(output && tasks.some((task) => task.id === selected), 'Pass a report path and task ID.');
+const coreTasks = ['direct', 'attachment', 'planned', 'graph', 'core-readback', 'history'];
+assert(
+  output && (selected === 'core' || tasks.some((task) => task.id === selected)),
+  'Pass a report path and task ID (or core for the application-independent suite).'
+);
+const repeats = Number(process.argv.find((arg) => arg.startsWith('--repeat='))?.split('=')[1] ?? 1);
+assert(Number.isInteger(repeats) && repeats >= 1 && repeats <= 10, 'repeat must be 1..10');
+const selectedTasks =
+  selected === 'core'
+    ? coreTasks.map((id) => tasks.find((task) => task.id === id))
+    : tasks.filter((task) => task.id === selected);
 const plansEnabled = !process.argv.includes('--without-session-plans');
 const upstream = await openOwnerDefaultInference();
 const root = await mkdtemp(join(tmpdir(), 'keeco-harness-efficiency-'));
@@ -109,7 +146,7 @@ try {
       },
       personal: { dataRoot: join(root, 'data') },
       artifacts: { directory: join(root, 'attachments') },
-      logging: { level: 'silent' }
+      logging: { level: process.argv.includes('--diagnostics') ? 'warn' : 'silent' }
     }),
     {
       admissionRuns: true,
@@ -139,20 +176,6 @@ try {
         expectedControlVersion: item.installation.controlVersion
       });
   }
-  if (selected === 'graph') {
-    const catalog = await api('/api/v1/account/capability-authorizations');
-    const grant = catalog.capabilities.find((c) => c.id === 'session.resource.read');
-    await api('/api/v1/account/capability-settings/batch', {
-      enabled: true,
-      items: [
-        {
-          capability: grant.id,
-          revision: grant.settingsRevision,
-          definitionDigest: grant.definitionDigest
-        }
-      ]
-    });
-  }
   const provider = (
     await api('/api/v1/model-providers?scope=own', {
       providerKey: 'benchmark',
@@ -177,14 +200,21 @@ try {
   await api('/api/self/v1/models/default', { defaultModelId: model.id });
   const db = host.runtime.context.sqliteDatabase;
   const query = async (sql, params = []) => (await db.query(sql, params)).rows;
-  for (const task of tasks.filter((task) => task.id === selected)) {
-    const result = { id: task.id, turns: [], passed: false };
+  for (const [sample, task] of Array.from({ length: repeats }, () => selectedTasks)
+    .flat()
+    .entries()) {
+    const result = {
+      id: task.id,
+      sample: Math.floor(sample / selectedTasks.length) + 1,
+      turns: [],
+      passed: false
+    };
     report.results.push(result);
     const [{ seq }] = await query('SELECT COALESCE(MAX(seq),0) AS seq FROM usage_events');
     const wireStart = meter.calls.length;
     const previousRuns = new Set();
     const { sessionId } = await api('/api/v1/sessions', {
-      commandKey: 'efficiency-' + task.id,
+      commandKey: 'efficiency-' + task.id + '-' + result.sample,
       title: task.id
     });
     const previewItems = new Map();
@@ -201,119 +231,138 @@ try {
     });
     const startedAt = Date.now();
     const start = performance.now();
-    for (const prompt of task.prompts) {
-      let attachmentId;
-      let reference = '';
-      if (task.id === 'attachment' || task.id === 'graph') {
-        const form = new globalThis.FormData();
-        form.append(
-          'file',
-          new globalThis.Blob(['批号 MICA-742，共 37 件。'], { type: 'text/plain' }),
-          '入库记录.txt'
-        );
-        const upload = new globalThis.Request(origin, { method: 'POST', body: form });
-        const res = await host.app.inject({
-          method: 'POST',
-          url: '/api/v1/agent-attachments',
-          headers: {
-            host: '127.0.0.1:' + port,
-            origin,
-            cookie,
-            'content-type': upload.headers.get('content-type')
-          },
-          payload: Buffer.from(await upload.arrayBuffer())
-        });
-        assert.equal(res.statusCode, 201, res.body);
-        const uploaded = res.json();
-        attachmentId = uploaded.id;
-        if (task.id === 'graph')
-          reference =
-            '\n附件 resourceId 为 artifact:' +
-            (uploaded.artifactId ?? attachmentId) +
-            '，versionRef 为 sha256:' +
-            createHash('sha256').update('批号 MICA-742，共 37 件。').digest('hex');
-      }
-      const draft = await api('/api/v1/session-drafts', {});
-      const input = await api('/api/v1/session-inputs', {
-        submissionToken: draft.submissionToken,
-        ...(sessionId ? { sessionId } : {}),
-        kind: 'advance',
-        modelId: model.id,
-        text: prompt + reference,
-        ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
-        executionOptions: {
-          approvalMode: 'full_access',
-          taskMode: ['direct', 'history'].includes(task.id) ? 'ask' : 'execute'
+    let taskError;
+    try {
+      for (const prompt of task.prompts) {
+        if (task.compactBeforeFinal && result.turns.length === task.prompts.length - 1)
+          result.compaction = await api(
+            '/api/v1/sessions/' + sessionId + '/context/compact/automatic',
+            {
+              modelId: model.id
+            }
+          );
+        let attachmentId;
+        let reference = '';
+        if (['attachment', 'graph', 'core-readback'].includes(task.id)) {
+          const form = new globalThis.FormData();
+          form.append(
+            'file',
+            new globalThis.Blob(['批号 MICA-742，共 37 件。'], { type: 'text/plain' }),
+            '入库记录.txt'
+          );
+          const upload = new globalThis.Request(origin, { method: 'POST', body: form });
+          const res = await host.app.inject({
+            method: 'POST',
+            url: '/api/v1/agent-attachments',
+            headers: {
+              host: '127.0.0.1:' + port,
+              origin,
+              cookie,
+              'content-type': upload.headers.get('content-type')
+            },
+            payload: Buffer.from(await upload.arrayBuffer())
+          });
+          assert.equal(res.statusCode, 201, res.body);
+          const uploaded = res.json();
+          attachmentId = uploaded.id;
+          if (task.id === 'graph')
+            result.fixtureResource = {
+              resourceId: 'artifact:' + (uploaded.artifactId ?? attachmentId),
+              versionRef:
+                'sha256:' + createHash('sha256').update('批号 MICA-742，共 37 件。').digest('hex')
+            };
+          if (['graph', 'core-readback'].includes(task.id))
+            reference =
+              '\n附件 resourceId 为 artifact:' +
+              (uploaded.artifactId ?? attachmentId) +
+              '，versionRef 为 sha256:' +
+              createHash('sha256').update('批号 MICA-742，共 37 件。').digest('hex');
         }
-      });
-      assert.equal(input.sessionId, sessionId);
-      const expires = performance.now() + 180000;
-      let turn;
-      do {
-        const { items } = await api('/api/v1/sessions/' + sessionId + '/items?conversation=1');
-        if (
-          items.some(
-            (x) =>
-              x.kind === 'agent_message' &&
-              x.payload.text?.trim() &&
-              !previousRuns.has(x.payload.runId)
-          )
-        )
-          firstVisibleAnswerAt ??= performance.now();
-        const children = new Set(
-          task.id === 'graph'
-            ? (
-                await query("SELECT id FROM agent_runs WHERE session_id=? AND run_role='child'", [
-                  sessionId
-                ])
-              ).map((row) => row.id)
-            : []
-        );
-        const settled = items.find(
-          (x) =>
-            x.payload.lastEventType === 'run.settled' &&
-            !previousRuns.has(x.payload.runId) &&
-            !children.has(x.payload.runId)
-        );
-        if (settled) {
-          const p = settled.payload;
-          const final = items.find((x) => x.itemId === p.resultItemId);
-          if (p.status === 'succeeded' && p.resultItemId && !final) {
-            await delay(100);
-            continue;
+        const draft = await api('/api/v1/session-drafts', {});
+        const input = await api('/api/v1/session-inputs', {
+          submissionToken: draft.submissionToken,
+          ...(sessionId ? { sessionId } : {}),
+          kind: 'advance',
+          modelId: model.id,
+          text: prompt + reference,
+          ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
+          executionOptions: {
+            approvalMode: 'full_access',
+            taskMode: ['direct', 'history', 'history-compact'].includes(task.id) ? 'ask' : 'execute'
           }
-          previousRuns.add(p.runId);
-          turn = {
-            runId: p.runId,
-            status: p.status,
-            final: final?.payload.text ?? '',
-            resultItemId: p.resultItemId,
-            intermediatePreviews: [...previewItems].filter(
-              ([itemId, runId]) => runId === p.runId && itemId !== p.resultItemId
-            ).length,
-            intermediateReplies: items.filter(
+        });
+        assert.equal(input.sessionId, sessionId);
+        const expires = performance.now() + (task.id === 'office-ppt' ? 420000 : 180000);
+        let turn;
+        do {
+          const { items } = await api('/api/v1/sessions/' + sessionId + '/items?conversation=1');
+          if (
+            items.some(
               (x) =>
                 x.kind === 'agent_message' &&
-                x.itemId !== p.resultItemId &&
-                x.payload.runId === p.runId &&
-                x.payload.text?.trim()
-            ).length,
-            publicAnswerCopies: final?.payload.text
-              ? items.filter(
-                  (x) => x.payload.runId === p.runId && x.payload.text === final.payload.text
-                ).length
-              : 0,
-            visibleSummaryChars: items
-              .filter((x) => x.payload.runId === p.runId)
-              .reduce((sum, x) => sum + (x.payload.reasoningSummary?.length ?? 0), 0),
-            ...(p.failure ? { failure: p.failure } : {})
-          };
-          break;
-        }
-        await delay(100);
-      } while (performance.now() < expires);
-      result.turns.push(turn ?? { status: 'timeout' });
-      if (!turn || turn.status !== 'succeeded') break;
+                x.payload.text?.trim() &&
+                !previousRuns.has(x.payload.runId)
+            )
+          )
+            firstVisibleAnswerAt ??= performance.now();
+          const children = new Set(
+            task.id === 'graph'
+              ? (
+                  await query("SELECT id FROM agent_runs WHERE session_id=? AND run_role='child'", [
+                    sessionId
+                  ])
+                ).map((row) => row.id)
+              : []
+          );
+          const settled = items.find(
+            (x) =>
+              x.payload.lastEventType === 'run.settled' &&
+              !previousRuns.has(x.payload.runId) &&
+              !children.has(x.payload.runId)
+          );
+          if (settled) {
+            const p = settled.payload;
+            const final = items.find((x) => x.itemId === p.resultItemId);
+            if (p.status === 'succeeded' && p.resultItemId && !final) {
+              await delay(100);
+              continue;
+            }
+            previousRuns.add(p.runId);
+            turn = {
+              runId: p.runId,
+              status: p.status,
+              final: final?.payload.text ?? '',
+              resultItemId: p.resultItemId,
+              intermediatePreviews: [...previewItems].filter(
+                ([itemId, runId]) => runId === p.runId && itemId !== p.resultItemId
+              ).length,
+              intermediateReplies: items.filter(
+                (x) =>
+                  x.kind === 'agent_message' &&
+                  x.itemId !== p.resultItemId &&
+                  x.payload.runId === p.runId &&
+                  x.payload.text?.trim()
+              ).length,
+              publicAnswerCopies: final?.payload.text
+                ? items.filter(
+                    (x) => x.payload.runId === p.runId && x.payload.text === final.payload.text
+                  ).length
+                : 0,
+              visibleSummaryChars: items
+                .filter((x) => x.payload.runId === p.runId)
+                .reduce((sum, x) => sum + (x.payload.reasoningSummary?.length ?? 0), 0),
+              ...(p.failure ? { failure: p.failure } : {})
+            };
+            break;
+          }
+          await delay(100);
+        } while (performance.now() < expires);
+        result.turns.push(turn ?? { status: 'timeout' });
+        if (!turn || turn.status !== 'succeeded') break;
+      }
+    } catch (error) {
+      taskError = error;
+      result.failure = { message: error instanceof Error ? error.message : String(error) };
     }
     unsubscribe();
     const firstAnswer = Math.min(firstTextAt ?? Infinity, firstVisibleAnswerAt ?? Infinity);
@@ -333,8 +382,13 @@ try {
       };
     });
     result.providerCalls = meter.calls.slice(wireStart);
+    result.efficiency = summarizeInference(result.providerCalls);
     result.tools = [];
-    for (const runId of previousRuns) {
+    // A timed-out task still incurred its discovery and failed-call costs.
+    const recordedRuns = await query('SELECT id,run_role FROM agent_runs WHERE session_id=?', [
+      sessionId
+    ]);
+    for (const { id: runId } of recordedRuns.filter((row) => row.run_role !== 'child')) {
       const calls = await query(
         "SELECT call_id,provider_or_tool AS name,intent,receipt,receipt_recorded_at FROM agent_call_correlations WHERE run_id=? AND kind='tool' ORDER BY intent_recorded_at",
         [runId]
@@ -356,6 +410,8 @@ try {
                 sourceCallId: value?.callId,
                 part: value?.part,
                 offset: value?.offset,
+                readbackContainsFixture:
+                  value?.content?.includes('批号 MICA-742，共 37 件。') === true,
                 idsInReadPage:
                   typeof value?.content === 'string'
                     ? [
@@ -366,6 +422,7 @@ try {
                     : []
               }
             : {}),
+          ...(c.name === 'session.resource.read' ? { sourceText: value?.text } : {}),
           ...(c.name === 'agent.executePlan'
             ? {
                 graphStatus: value?.status,
@@ -376,7 +433,12 @@ try {
                   operation
                 })),
                 observedText:
-                  value?.result && Object.values(value.result).includes('批号 MICA-742，共 37 件。')
+                  value?.result &&
+                  Object.values(value.result).includes('批号 MICA-742，共 37 件。'),
+                observedDigest:
+                  value?.result &&
+                  Object.values(value.result).includes(result.fixtureResource?.versionRef),
+                graphProposal: intent.arguments
               }
             : {}),
           ...(c.name === 'agent.plan'
@@ -395,6 +457,40 @@ try {
           receiptCharacters: typeof value === 'undefined' ? 0 : JSON.stringify(value).length,
           operation: intent.executionPin?.operation ?? intent.arguments?.operation,
           ok: rec?.outcome === 'succeeded' && rec?.result?.isError !== true,
+          ...(rec?.outcome === 'failed' || rec?.result?.isError === true
+            ? {
+                failure: {
+                  message: rec?.result?.error?.message ?? rec?.reason,
+                  arguments: intent.arguments
+                }
+              }
+            : {}),
+          ...(task.id === 'office-ppt' &&
+          value?.format === 'pptx' &&
+          Array.isArray(value.metadata?.slides)
+            ? {
+                documentView: {
+                  documentId: value.documentId,
+                  version: value.version,
+                  digest: value.digest,
+                  slides: value.metadata.slides.map((slide) =>
+                    (slide.elements ?? []).map((element) => element.text ?? '').join('\n')
+                  )
+                }
+              }
+            : {}),
+          ...(task.id === 'office-ppt' && value?.attachmentId && value?.format === 'pptx'
+            ? {
+                exportedFile: {
+                  documentId: value.documentId,
+                  version: value.version,
+                  digest: value.digest,
+                  attachmentId: value.attachmentId,
+                  name: value.name,
+                  sizeBytes: value.sizeBytes
+                }
+              }
+            : {}),
           ...((intent.executionPin?.operation ?? intent.arguments?.operation) === 'listthemes' ||
           c.name.endsWith('listthemes')
             ? {
@@ -412,7 +508,7 @@ try {
       (tool) =>
         tool.ok &&
         (tool.name === 'office.listthemes' ||
-          (tool.name === 'session.office' && tool.operation === 'listthemes'))
+          (tool.name === 'office.use' && tool.operation === 'listthemes'))
     );
     if (work >= 0)
       result.firstCatalogResult = {
@@ -420,6 +516,10 @@ try {
         elapsedMs: result.tools[work].resultElapsedMs
       };
     result.passed = scoreHarnessTask(result);
+    if (task.id === 'office-ppt') result.deliveryVerified = scorePptDelivery(result.tools);
+    result.efficiency.discoveryCalls = result.tools.filter((tool) =>
+      ['catalog.search', 'tools.load'].includes(tool.name)
+    ).length;
     await persist();
     console.log(
       JSON.stringify({
@@ -430,6 +530,7 @@ try {
       })
     );
     if (!result.passed) process.exitCode = 1;
+    if (taskError) throw taskError;
     if (result.turns.at(-1)?.status === 'timeout')
       throw Error('Timed-out run still active; do not attribute later calls to the next task');
   }

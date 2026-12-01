@@ -55,10 +55,10 @@ class TrustedWireTest {
 
     @Test
     fun roundTripsBlobMarkersAndEscapes() {
-        // Marker bytes are JSON NUMBERS: parsed back as Long (the number
-        // contract), never Int — the caller layer adapts, the wire does not.
+        // A SQLite blob larger than the node budget still crosses as one Base64 scalar.
+        val blob = ByteArray(TrustedWire.MAX_NODES + 1) { it.toByte() }
         val value = mapOf(
-            "blob" to mapOf("__blob__" to listOf(0L, 1L, 255L)),
+            "blob" to mapOf("__blob__" to java.util.Base64.getEncoder().encodeToString(blob)),
             "text" to "line\n\"quoted\"\t\\"
         )
         assertEquals(value, TrustedWire.parse(TrustedWire.write(value)))

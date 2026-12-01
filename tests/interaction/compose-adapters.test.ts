@@ -173,7 +173,7 @@ describe('createArtifactOwnedAttachmentPort', () => {
       asSubjectId: stranger
     });
     expect('refused' in strangerView && strangerView.refused).toBe('not-owner');
-    // Cross-tenant reads see nothing at all — no existence leak (A11).
+    // Cross-tenant reads see nothing at all — no existence leak.
     const otherTenantView = await port.open({
       attachmentId: written.attachmentId,
       asSubjectId: crossTenant
@@ -425,6 +425,25 @@ describe('createBrowserToolInvoker', () => {
     });
     expect(active.resourceIdFor(run.id)).toBeUndefined();
   });
+  it.each([
+    ['restore_browser_connection', 'browser_lease_unavailable'],
+    ['wait_for_browser_handback', 'browser_control_held']
+  ])('returns a distinct tool receipt for %s', async (recovery, code) => {
+    const error = { code: 'resource_busy', message: 'The browser needs intervention', recovery };
+    const activeResources = new ActiveBrowserResources();
+    const run = runRecord({ principal: principalOf('user-9') });
+    activeResources.set(run.id, 'res-9');
+    const invoke = createBrowserToolInvoker({
+      invoke: async () => ({ error }),
+      activeResources,
+      directory: directoryOf(['user-9'])
+    });
+    await expect(invoke('browser.tabs', {}, run)).rejects.toMatchObject({
+      code,
+      message: JSON.stringify(error)
+    });
+  });
+
   it('derives scope/run context from the ledger run and maintains the pointer', async () => {
     const active = new ActiveBrowserResources();
     const seen: Array<{ id: string; context: BrowserToolContext }> = [];

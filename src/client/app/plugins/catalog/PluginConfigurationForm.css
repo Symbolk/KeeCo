@@ -92,3 +92,47 @@
     gap: 0 var(--keeco-space-3);
   }
 }
+
+.plugin-online-configuration {
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.plugin-configuration-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4);
+}
+.plugin-configuration-entry h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}
+.plugin-configuration-mark {
+  display: grid;
+  place-items: center;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+.plugin-configuration-entry button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.plugin-configuration-editor {
+  padding: var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.plugin-callback-address {
+  display: grid;
+  gap: var(--keeco-space-1);
+  margin-block: 0 var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.plugin-callback-address span {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}

@@ -1,3 +1,4 @@
+import { projectFilePathSchema } from '@keeco/contracts';
 import {
   callFileCategory,
   decodeCallValue,
@@ -13,11 +14,43 @@ import type { SessionItemView } from './types';
 export interface CallFile {
   name: string;
   path: string;
-  documentId?: string;
-  resourceId?: string;
-  versionRef?: string;
-  content?: string;
+  projectChangePath?: string;
+  projectReadPath?: string;
+  documentId?: string | undefined;
+  resourceId?: string | undefined;
+  versionRef?: string | undefined;
+  content?: string | undefined;
   reportId?: string;
+}
+
+export interface SavedProjectFile {
+  path: string;
+  version: number;
+  digest: string;
+}
+
+/** Recognize the project file owner's mutation receipt, including native envelopes. */
+export function savedProjectFile(payload: unknown): SavedProjectFile | undefined {
+  const data = record(payload);
+  if (data?.externalActivity) return;
+  const tool = data?.tool ?? data?.title;
+  if (tool !== 'project.files.write' && tool !== 'project.files.edit') return;
+  const call = presentCall(payload);
+  if (call.identity !== tool || call.status !== 'succeeded' || call.error) return;
+  const file = record(record(call.callResult)?.file);
+  if (!file || file.lifecycle !== 'alive') return;
+  const { path, version, digest } = file;
+  if (
+    typeof path !== 'string' ||
+    !projectFilePathSchema.safeParse(path).success ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    typeof digest !== 'string' ||
+    !/^(?:sha256:)?[a-f0-9]{64}$/.test(digest)
+  )
+    return;
+  return { path, version, digest };
 }
 
 function string(value: unknown): string | undefined {
@@ -53,11 +86,32 @@ export function callFile(
   const documentId = office ? string(fields?.documentId ?? args?.documentId) : undefined;
   const resource = ['session.resource.read', 'session.resource.link'].includes(view.identity);
   const resourceId = resource ? string(args?.resourceId) : undefined;
+  const result = record(view.output);
+  let projectChangePath: string | undefined;
+  if (
+    ['succeeded', 'completed'].includes(view.status) &&
+    fields?.isError !== true &&
+    (['project.files.write', 'project.files.edit', 'project.files.remove'].includes(
+      view.identity
+    ) ||
+      (view.identity === 'project.files.remove_node' && result?.kind === 'file'))
+  ) {
+    projectChangePath = projectFilePathSchema.safeParse(
+      record(result?.file)?.path ?? result?.path ?? args?.path
+    ).data;
+  }
   const path =
+    projectChangePath ??
     string(fields?.path ?? fields?.filePath ?? args?.path ?? args?.filePath ?? args?.file_path) ??
     (['fileRead', 'fileWrite'].includes(view.activity?.action ?? '')
       ? string(view.activity?.target)
       : undefined);
+  const projectReadPath =
+    view.identity === 'project.files.read' &&
+    ['succeeded', 'completed'].includes(view.status) &&
+    fields?.isError !== true
+      ? projectFilePathSchema.safeParse(path).data
+      : undefined;
   const name = office
     ? (officeFileName(fields) ?? officeTargetName(item, descendants))
     : (path?.split(/[\\/]/).filter(Boolean).pop() ??
@@ -70,10 +124,15 @@ export function callFile(
     path && cwd && !/^(?:[/\\]|[a-z]:[\\/])/i.test(path)
       ? `${cwd.replace(/[\\/]$/, '')}/${path}`
       : path;
-  const text = typeof output === 'string' ? output : (fields?.text ?? fields?.content);
+  const text =
+    typeof view.output === 'string'
+      ? view.output
+      : (result?.text ?? result?.content ?? fields?.text ?? fields?.content);
   return {
     name,
     path: fullPath ?? string(fields?.sourcePath) ?? name,
+    ...(projectChangePath ? { projectChangePath } : {}),
+    ...(projectReadPath ? { projectReadPath } : {}),
     documentId,
     resourceId,
     versionRef: resource ? string(args?.versionRef) : undefined,

@@ -4,24 +4,32 @@ metadata:
   name: gitee
   version: 1.0.0
   icon: icon.svg
+  documentation:
+    - path: docs/overview.md
+      title: Gitee 插件说明
+      i18n:
+        en:
+          title: Using the Gitee plugin
   title: Gitee
-  references:
-    - label: Gitee OpenAPI
-      url: https://gitee.com/api/v5/swagger
-  description: 连接你的代码托管账号，浏览仓库与版本，按需授权分支同步、推送和合并请求。
+  description: 连接你的 Gitee 账号，在会话里浏览仓库、分支、标签和发布说明。把仓库克隆到本地项目后，可以获取远端更新、比较分支差异，并在你确认后合入提交、推送代码或创建和更新合并请求。每个写操作都先给出审阅清单，按操作逐项授权。
   purpose: integrations
   section: apps
   i18n:
     en:
       title: Gitee
-      description: Browse repositories and releases, and authorize sync, push and pull request operations.
+      description: Connect your Gitee account to browse repositories, branches, tags and release notes in a conversation. After cloning a repository into a local project, fetch updates, compare branches and, with your confirmation, integrate commits, push code or open and update pull requests. Every write shows a review first and is authorized per operation.
   tags:
     zh-CN:
       - 代码托管
-      - 仓库同步
+      - 版本控制
+      - 合并请求
     en:
       - Code hosting
-      - Repository sync
+      - Version control
+      - Pull requests
+  references:
+    - label: Gitee OpenAPI
+      url: https://gitee.com/api/v5/swagger
 spec:
   patches:
     insert:
@@ -118,7 +126,7 @@ spec:
       availability: host
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.cancel-clone
+        $ref: schemas/operations.json#/$defs/gitee.review-clone-recovery
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -436,7 +444,7 @@ spec:
       operation: repository
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+        $ref: schemas/operations.json#/$defs/gitee.repository
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -468,7 +476,7 @@ spec:
       operation: tags
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.tags
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -484,7 +492,7 @@ spec:
       operation: releases
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.releases
       permissions:
         legacy.gitee:
           resourceType: legacy.gitee
@@ -519,7 +527,7 @@ spec:
       operation: repository
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.pull-submissions
+        $ref: schemas/operations.json#/$defs/gitee.repository
       permissions:
         gitee.repository:
           resourceType: gitee.repository
@@ -557,7 +565,7 @@ spec:
       operation: tags
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.tags
       permissions:
         gitee.repository:
           resourceType: gitee.repository
@@ -576,7 +584,7 @@ spec:
       operation: releases
       effect: none
       input:
-        $ref: schemas/operations.json#/$defs/gitee.branches
+        $ref: schemas/operations.json#/$defs/gitee.releases
       permissions:
         gitee.repository:
           resourceType: gitee.repository
@@ -645,202 +653,358 @@ spec:
   publicActions:
     gitee.repositories:
       order: 1
+      requirements: 连接 Gitee 账号，并允许读取仓库。
       implementations:
         - gitee-repository.repositories
       metadata:
         i18n:
+          zh-CN:
+            title: 读取可访问的仓库
+            description: 列出当前账号可以访问的仓库。
+            requirements: 连接 Gitee 账号，并允许读取仓库。
           en:
             title: List repositories
-            description: List repositories
+            description: List the repositories your account can access.
+            requirements: Connect a Gitee account and allow reading its repositories.
     gitee.repository:
       order: 2
+      requirements: 连接 Gitee 账号，并允许读取仓库信息。
       implementations:
         - gitee-repository.repository
       metadata:
         i18n:
+          zh-CN:
+            title: 读取仓库信息
+            description: 查看一个仓库的基本信息。
+            requirements: 连接 Gitee 账号，并允许读取仓库信息。
           en:
             title: Inspect a repository
-            description: Inspect a repository
+            description: Show a repository’s basic information.
+            requirements: Connect a Gitee account and allow reading repository information.
     gitee.branches:
       order: 3
+      requirements: 连接 Gitee 账号，并允许读取仓库分支。
       implementations:
         - gitee-repository.branches
       metadata:
         i18n:
+          zh-CN:
+            title: 读取仓库分支
+            description: 列出仓库的分支。
+            requirements: 连接 Gitee 账号，并允许读取仓库分支。
           en:
             title: List branches
-            description: List branches
+            description: List the branches of a repository.
+            requirements: Connect a Gitee account and allow reading a repository’s branches.
     gitee.tags:
       order: 4
+      requirements: 连接 Gitee 账号，并允许读取版本标签。
       implementations:
         - gitee-repository.tags
       metadata:
         i18n:
+          zh-CN:
+            title: 查看版本标签
+            description: 列出仓库的版本标签。
+            requirements: 连接 Gitee 账号，并允许读取版本标签。
           en:
             title: List tags
-            description: List tags
+            description: List a repository’s version tags.
+            requirements: Connect a Gitee account and allow reading a repository’s tags.
     gitee.releases:
       order: 5
+      requirements: 连接 Gitee 账号，并允许读取发布版本。
       implementations:
         - gitee-repository.releases
       metadata:
         i18n:
+          zh-CN:
+            title: 查看发布版本
+            description: 查看仓库的发布版本和发布说明。
+            requirements: 连接 Gitee 账号，并允许读取发布版本。
           en:
             title: Read releases
-            description: Read releases
+            description: Read a repository’s releases and their notes.
+            requirements: Connect a Gitee account and allow reading a repository’s releases.
     gitee.clone:
       order: 6
+      requirements: 在支持克隆到本机文件夹的桌面宿主上使用，并先选择目标文件夹。
       metadata:
         i18n:
+          zh-CN:
+            title: 克隆仓库到已选择的本机目录
+            description: 把远端仓库下载到你选定的本机目录。
+            requirements: 在支持克隆到本机文件夹的桌面宿主上使用，并先选择目标文件夹。
           en:
             title: Clone to a folder
-            description: Clone to a folder
+            description: Download a remote repository into a local folder you choose.
+            requirements: Use a desktop host that supports cloning into a local folder, and choose the destination folder first.
     gitee.clone-project:
       order: 7
+      requirements: 当前宿主支持从仓库创建项目，并已连接 Gitee 账号。
       metadata:
         i18n:
+          zh-CN:
+            title: 从仓库创建项目
+            description: 克隆仓库，并用它新建一个 KeeCo 项目。
+            requirements: 当前宿主支持从仓库创建项目，并已连接 Gitee 账号。
           en:
             title: Clone into a project
-            description: Clone into a project
+            description: Clone a repository and create a KeeCo project from it.
+            requirements: Use a host that supports creating a project from a repository, with a Gitee account connected.
     gitee.clone-jobs:
       order: 8
+      requirements: 当前宿主接入了仓库克隆，且已有克隆任务。
       metadata:
         i18n:
+          zh-CN:
+            title: 查看仓库克隆任务
+            description: 查看正在进行的克隆任务。
+            requirements: 当前宿主接入了仓库克隆，且已有克隆任务。
           en:
             title: List clone jobs
-            description: List clone jobs
+            description: List the clone jobs in progress.
+            requirements: Use a host with repository cloning connected, with at least one clone job.
     gitee.clone-status:
       order: 9
+      requirements: 当前宿主接入了仓库克隆，且已有克隆任务。
       metadata:
         i18n:
+          zh-CN:
+            title: 查询克隆进度
+            description: 查看一个克隆任务到了哪一步。
+            requirements: 当前宿主接入了仓库克隆，且已有克隆任务。
           en:
             title: Check progress
-            description: Check progress
+            description: Show how far a clone job has progressed.
+            requirements: Use a host with repository cloning connected, with at least one clone job.
     gitee.cancel-clone:
       order: 10
+      requirements: 当前宿主接入了仓库克隆，且有尚未完成的克隆任务。
       metadata:
         i18n:
+          zh-CN:
+            title: 停止仓库克隆
+            description: 停止一个还没完成的克隆任务。
+            requirements: 当前宿主接入了仓库克隆，且有尚未完成的克隆任务。
           en:
             title: Cancel a clone
-            description: Cancel a clone
+            description: Stop a clone job that has not finished.
+            requirements: Use a host with repository cloning connected, with a clone job that has not finished.
     gitee.review-clone-recovery:
       order: 11
+      requirements: 有失败、取消或中断后保留了下载的克隆任务。
       metadata:
         i18n:
+          zh-CN:
+            title: 检查保留的仓库下载
+            description: 检查中断后保留下来的下载，确认能不能用来恢复项目。
+            requirements: 有失败、取消或中断后保留了下载的克隆任务。
           en:
             title: Inspect a retained download
-            description: Inspect a retained download
+            description: Review what an interrupted clone left behind and whether it can restore the project.
+            requirements: Have a clone job that failed, was canceled or was interrupted and kept its download.
     gitee.recover-clone:
       order: 12
+      requirements: 已检查保留的下载并取得修订号，且确认用它恢复项目。
       metadata:
         i18n:
+          zh-CN:
+            title: 从已有下载恢复项目
+            description: 用保留下来的下载继续完成克隆，不必从头下载。
+            requirements: 已检查保留的下载并取得修订号，且确认用它恢复项目。
           en:
             title: Recover a project
-            description: Recover a project
+            description: Resume a clone from the retained download instead of starting over.
+            requirements: Have inspected the retained download for its revision, and confirm restoring the project from it.
     gitee.fetch:
       order: 13
+      requirements: 项目已关联 Gitee 远端仓库，当前宿主支持项目同步，并允许获取远端更新。
       metadata:
         i18n:
+          zh-CN:
+            title: 获取远端分支更新
+            description: 获取远端分支的最新提交，供下一步比较。
+            requirements: 项目已关联 Gitee 远端仓库，当前宿主支持项目同步，并允许获取远端更新。
           en:
             title: Fetch a branch
-            description: Fetch a branch
+            description: Fetch the latest commits of a remote branch for the next comparison.
+            requirements: Use a project linked to a Gitee remote on a host that supports project synchronization, and allow fetching remote updates.
     gitee.compare:
       order: 14
+      requirements: 已获取远端分支的更新。
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅获取的文件变更
+            description: 检查获取到的更新改动了哪些内容。
+            requirements: 已获取远端分支的更新。
           en:
             title: Compare changes
-            description: Compare changes
+            description: See what the fetched updates changed.
+            requirements: Have fetched the updates of the remote branch.
     gitee.compare-file:
       order: 15
+      requirements: 已获取并比较远端分支的更新，并允许读取文件差异。
       metadata:
         i18n:
+          zh-CN:
+            title: 读取已审阅文件差异
+            description: 查看一个文件的具体差异。
+            requirements: 已获取并比较远端分支的更新，并允许读取文件差异。
           en:
             title: Read a file diff
-            description: Read a file diff
+            description: Show the exact diff of one file.
+            requirements: Have fetched and compared the updates of the remote branch, and allow reading file diffs.
     gitee.integrate-review:
       order: 16
+      requirements: 已获取并比较远端分支的更新。
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅远端合入
+            description: 合入之前，先审阅将要合入的提交。
+            requirements: 已获取并比较远端分支的更新。
           en:
             title: Review an integration
-            description: Review an integration
+            description: Review the commits that will be merged before merging them.
+            requirements: Have fetched and compared the updates of the remote branch.
     gitee.integrate:
       order: 17
+      requirements: 已审阅待合入的提交，并确认执行合入。
       metadata:
         i18n:
+          zh-CN:
+            title: 合入已审阅远端提交
+            description: 把已经审阅过的提交合入本地项目。
+            requirements: 已审阅待合入的提交，并确认执行合入。
           en:
             title: Integrate reviewed commits
-            description: Integrate reviewed commits
+            description: Merge the reviewed commits into the local project.
+            requirements: Have reviewed the commits to merge, and confirm the merge.
     gitee.push-review:
       order: 18
+      requirements: 项目已关联 Gitee 远端仓库，并为它选择了有写权限的账号。
       metadata:
         i18n:
+          zh-CN:
+            title: 审阅待推送提交
+            description: 推送之前，先审阅将要推送的提交。
+            requirements: 项目已关联 Gitee 远端仓库，并为它选择了有写权限的账号。
           en:
             title: Review outgoing commits
-            description: Review outgoing commits
+            description: Review the commits that will be pushed before pushing them.
+            requirements: Use a project linked to a Gitee remote, with a write-access account chosen for it.
     gitee.push:
       order: 19
+      requirements: 已审阅待推送的提交，并确认推送。
       metadata:
         i18n:
+          zh-CN:
+            title: 推送已审阅提交
+            description: 把已经审阅过的提交推送到远端。
+            requirements: 已审阅待推送的提交，并确认推送。
           en:
             title: Push reviewed commits
-            description: Push reviewed commits
+            description: Send the reviewed commits to the remote.
+            requirements: Have reviewed the outgoing commits, and confirm the push.
     gitee.push-submissions:
       order: 20
+      requirements: 项目已关联 Gitee 远端仓库。
       metadata:
         i18n:
+          zh-CN:
+            title: 查询自己的推送记录
+            description: 查看经 KeeCo 完成的推送记录。
+            requirements: 项目已关联 Gitee 远端仓库。
           en:
             title: List push records
-            description: List push records
+            description: List the pushes made through KeeCo.
+            requirements: Use a project linked to a Gitee remote.
     gitee.verify-push:
       order: 21
+      requirements: 有经 KeeCo 提交的推送记录。
       metadata:
         i18n:
+          zh-CN:
+            title: 核验推送的远端提交
+            description: 核对远端结果，确认推送的提交已经在远端。
+            requirements: 有经 KeeCo 提交的推送记录。
           en:
             title: Verify a push
-            description: Verify a push
+            description: Check the remote to confirm the pushed commits arrived.
+            requirements: Have a push submitted through KeeCo.
     gitee.pull-requests:
       order: 22
+      requirements: 连接 Gitee 账号，并允许读取合并请求。
       implementations:
         - gitee-repository.pull-requests
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求列表
+            description: 读取仓库的合并请求列表。
+            requirements: 连接 Gitee 账号，并允许读取合并请求。
           en:
             title: List pull requests
-            description: List pull requests
+            description: List a repository’s pull requests.
+            requirements: Connect a Gitee account and allow reading pull requests.
     gitee.pull-request:
       order: 23
+      requirements: 连接 Gitee 账号，并允许读取合并请求。
       implementations:
         - gitee-repository.pull-request
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求详情
+            description: 读取一个合并请求的详情。
+            requirements: 连接 Gitee 账号，并允许读取合并请求。
           en:
             title: Read a pull request
-            description: Read a pull request
+            description: Show the details of one pull request.
+            requirements: Connect a Gitee account and allow reading pull requests.
     gitee.pull-files:
       order: 24
+      requirements: 连接 Gitee 账号，并允许读取合并请求。
       implementations:
         - gitee-repository.pull-files
       metadata:
         i18n:
+          zh-CN:
+            title: 读取合并请求文件差异
+            description: 查看一个合并请求的文件差异。
+            requirements: 连接 Gitee 账号，并允许读取合并请求。
           en:
             title: Review changed files
-            description: Review changed files
+            description: Show the file changes of a pull request.
+            requirements: Connect a Gitee account and allow reading pull requests.
     gitee.create-pull:
       order: 25
+      requirements: 使用有写权限的 Gitee 账号，并在账号行中单独开启创建合并请求。
       metadata:
         i18n:
+          zh-CN:
+            title: 创建合并请求
+            description: 创建一个新的合并请求。
+            requirements: 使用有写权限的 Gitee 账号，并在账号行中单独开启创建合并请求。
           en:
             title: Create a pull request
-            description: Create a pull request
+            description: Open a new pull request.
+            requirements: Use a Gitee account with write access, and turn on creating pull requests in the account row.
     gitee.pull-submissions:
       order: 26
+      requirements: 连接 Gitee 账号，并允许读取仓库的提交记录。
       metadata:
         i18n:
+          zh-CN:
+            title: 查询自己的合并请求提交记录
+            description: 查看经 KeeCo 提交的合并请求记录。
+            requirements: 连接 Gitee 账号，并允许读取仓库的提交记录。
           en:
             title: List submitted requests
-            description: List submitted requests
+            description: List the pull requests submitted through KeeCo.
+            requirements: Connect a Gitee account and allow reading the repository’s submission records.
   operationGroups:
     browse:
       order: 1

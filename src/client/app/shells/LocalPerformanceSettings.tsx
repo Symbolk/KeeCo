@@ -69,7 +69,7 @@ function UsageBar({ percent, warned = false }: { percent: number; warned?: boole
     <span className="local-performance-bar" aria-hidden="true">
       <span
         className={warned ? 'is-warned' : undefined}
-        style={{ width: `${clampPercent(percent / 100)}%` }}
+        style={{ transform: `scaleX(${clampPercent(percent / 100) / 100})` }}
       />
     </span>
   );
@@ -85,7 +85,7 @@ function ProcessRow({
 }: {
   name: string;
   meta?: ReactNode;
-  cpu: string;
+  cpu: ReactNode;
   cpuPercent: number | null;
   memory: string;
 }) {
@@ -168,19 +168,7 @@ export function LocalPerformanceSettings() {
           }
         />
       )}
-      {query.isPending && <ContentState busy title={interfaceCopy('正在读取本机用量…')} />}
-      {query.isError && (
-        <ContentState
-          title={interfaceCopy('本机用量暂不可用')}
-          description={interfaceCopy('请在运行本地服务的 KeeCo 应用中查看。')}
-          actions={
-            <Button type="text" onClick={() => void query.refetch()}>
-              {interfaceCopy('重新读取')}
-            </Button>
-          }
-        />
-      )}
-      {(desktop.data || data) && (
+      {(desktop.data || data || query.isPending) && (
         <PerformanceGroup icon={Activity} title={interfaceCopy('运行占用')}>
           <table className="local-performance-processes">
             <thead>
@@ -205,7 +193,7 @@ export function LocalPerformanceSettings() {
                   memory={bytesText(desktop.data.memoryBytes)}
                 />
               )}
-              {data && (
+              {data ? (
                 <ProcessRow
                   name={interfaceCopy('本地服务')}
                   cpu={
@@ -216,10 +204,30 @@ export function LocalPerformanceSettings() {
                   cpuPercent={data.cpuPercent}
                   memory={bytesText(data.memoryBytes)}
                 />
+              ) : (
+                query.isPending && (
+                  <ProcessRow
+                    name={interfaceCopy('本地服务')}
+                    cpu={<span role="status">{interfaceCopy('正在读取…')}</span>}
+                    cpuPercent={null}
+                    memory="—"
+                  />
+                )
               )}
             </tbody>
           </table>
         </PerformanceGroup>
+      )}
+      {query.isError && (
+        <ContentState
+          title={interfaceCopy('本机用量暂不可用')}
+          description={interfaceCopy('请在运行本地服务的 KeeCo 应用中查看。')}
+          actions={
+            <Button type="text" onClick={() => void query.refetch()}>
+              {interfaceCopy('重新读取')}
+            </Button>
+          }
+        />
       )}
       {data && (
         <PerformanceGroup
@@ -253,7 +261,7 @@ export function LocalPerformanceSettings() {
               >
                 <span
                   className={disk.warned ? 'is-warned' : undefined}
-                  style={{ width: `${clampPercent(diskPercent)}%` }}
+                  style={{ transform: `scaleX(${clampPercent(diskPercent) / 100})` }}
                 />
               </span>
               <p className="local-performance-disk-stats">

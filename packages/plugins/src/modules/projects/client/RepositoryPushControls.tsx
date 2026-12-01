@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -372,6 +373,7 @@ export function RepositoryPushControls({
       {(submitted || unresolved) &&
         (!observed || ['pending', 'unknown'].includes(observed.status)) && (
           <Button
+            variant="outlined"
             disabled={busy}
             loading={busy}
             onClick={() => void verify((submitted ?? unresolved)!.commandKey)}
@@ -414,11 +416,7 @@ export function RepositoryPushControls({
               {interfaceCopy('刷新推送记录')}
             </Button>
           </div>
-          {records.isPending && (
-            <StatusNotice as="p" tone="loading" role="status">
-              {interfaceCopy('正在读取推送记录…')}
-            </StatusNotice>
-          )}
+          {records.isPending && <ContentState busy title={interfaceCopy('正在读取推送记录…')} />}
           {records.error && (
             <StatusNotice as="p" tone="error" role="alert">
               {records.error.message}
@@ -449,6 +447,7 @@ export function RepositoryPushControls({
               {['pending', 'unknown'].includes(item.status) &&
                 item.commandKey !== submitted?.commandKey && (
                   <Button
+                    type="text"
                     disabled={busy}
                     aria-label={interfaceCopy('核验 {{v0}} {{v1}}', {
                       v0: item.branch,

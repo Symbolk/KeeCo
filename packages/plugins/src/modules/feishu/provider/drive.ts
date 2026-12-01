@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { ZodError, z } from 'zod';
 import {
   ConnectionInvokeError,
   ConnectorInvokeError,
@@ -74,6 +74,11 @@ export function createFeishuDriveConnector(): ConnectorDefinition {
         return await readListFiles({ folderToken }, feishuDomainTransport(exec));
       } catch (error) {
         exec.signal.throwIfAborted();
+        if (error instanceof ZodError)
+          throw new ConnectorInvokeError(
+            'feishu_invalid_input',
+            '飞书参数或返回数据格式无效，请确认文件夹 token 或 /drive/folder/ 链接。'
+          );
         if (
           error instanceof ConnectionInvokeError ||
           error instanceof EgressError ||

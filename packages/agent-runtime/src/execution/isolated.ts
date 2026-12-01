@@ -607,13 +607,18 @@ export class IsolatedProcessTarget implements ExecutionTarget {
       session.buffer = session.buffer.slice(newline + 1);
       newline = session.buffer.indexOf('\n');
       if (!line) continue;
-      let message: HostResponse;
+      let rawMessage: unknown;
       try {
-        message = JSON.parse(line) as HostResponse;
+        rawMessage = JSON.parse(line);
       } catch {
         this.protocolViolation(session, `unparseable protocol line: ${clip(line, 80)}`);
         return;
       }
+      if (rawMessage === null || typeof rawMessage !== 'object' || Array.isArray(rawMessage)) {
+        this.protocolViolation(session, `protocol line must be a JSON object: ${clip(line, 80)}`);
+        return;
+      }
+      const message = rawMessage as HostResponse;
       if ('ready' in message) {
         const ready = message as { ready?: unknown; tools?: unknown };
         if (

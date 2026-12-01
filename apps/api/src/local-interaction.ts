@@ -45,7 +45,14 @@ export function mountLocalInteraction(
   const human = new BrowserHumanPort({ store, provider, useGuard: guard });
   const control = new ControlChannel(store, human, human);
   const frames = new BrowserFrameSource(
-    { store, provider, attachments, useGuard: guard, guardRecheckIntervalMs: 1000 },
+    {
+      store,
+      provider,
+      attachments,
+      useGuard: guard,
+      guardRecheckIntervalMs: 1000,
+      viewerDemand: hub
+    },
     hub
   );
   const binding = async (id: string) => {
@@ -130,6 +137,8 @@ export function mountLocalInteraction(
           canResumeRun: (runId) =>
             canResumeInteractionRun(runs, local.directory, runId, subjectId, local.activeBrowsers),
           authorizeResourceUse: guard,
+          nativePresentation: async (id, interactive, expiresAt) =>
+            provider.nativePresentation(await binding(id), interactive, expiresAt),
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
             const closed = await new ResourceManager({ store, provider }).close({
@@ -173,7 +182,8 @@ export function mountLocalInteraction(
           frameAvailable: (id, attachmentId) => hub.ring(id)?.hasDataRef(attachmentId) ?? false,
           openAttachment: (input) => attachments.open(input),
           currentSurfaceRevision: (id) => human.currentTransformRevision(id),
-          onFenceMoved: (id, fence, discard) => {
+          onFenceMoved: async (id, fence, discard) => {
+            await provider.inhibitNative(id);
             gateway.fenceMoved(id, fence);
             hub.fenceMoved(id, discard);
           }

@@ -195,7 +195,7 @@ it('folds a final reply’s reasoning even when it is the only process content',
     record('reply', 'agent_message', {
       runId: 'run',
       text: '核对完成',
-      reasoningSummary: '已核对来源。',
+      reasoningSummary: '已核对来源。\n\n两份记录的时间戳一致。',
       status: 'succeeded'
     }),
     record('finish', 'notice', {
@@ -214,10 +214,108 @@ it('folds a final reply’s reasoning even when it is the only process content',
   fireEvent.click(turnButton());
   expect(reasoning.closest('[data-turn-process-answer]')).toBeNull();
   expect(screen.getByText('核对完成')).toBe(answer);
-  fireEvent.click(screen.getByRole('button', { name: /^思考/ }));
-  expect(screen.getByText('已核对来源。', { selector: 'p' })).toBeTruthy();
+  // Opening the work process leaves every thinking block as the reader left it.
+  const step = screen.getByRole('button', { name: '思考' });
+  expect(step.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByText('两份记录的时间戳一致。')).toBeNull();
+  fireEvent.click(step);
+  expect(screen.getByText('两份记录的时间戳一致。', { selector: 'p' })).toBeTruthy();
   fireEvent.click(turnButton());
   expect(reasoning.closest('[data-turn-process-answer]')).not.toBeNull();
   fireEvent.click(turnButton());
-  expect(screen.getByRole('button', { name: /^思考/ }).getAttribute('aria-expanded')).toBe('true');
+  expect(step.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(step);
+  expect(screen.queryByText('两份记录的时间戳一致。')).toBeNull();
+});
+
+it('opens only the thinking block that was clicked, however the turn is disclosed', () => {
+  const thinking = (id: string, callId: string, summary: string, text: string) =>
+    record(id, 'agent_message', {
+      runId: 'run',
+      callId,
+      phase: 'commentary',
+      reasoningSummary: summary,
+      text,
+      status: 'succeeded'
+    });
+  const items = [
+    thinking('step-1', 'c1', '第一步的思考。\n\n第一步的结尾。', '先核对来源'),
+    record('tool', 'call', { runId: 'run', tool: 'files.read', status: 'succeeded' }),
+    thinking('step-2', 'c2', '第二步的思考。\n\n第二步的结尾。', '来源一致'),
+    record('reply', 'agent_message', {
+      runId: 'run',
+      phase: 'final_answer',
+      text: '核对完成',
+      reasoningSummary: '答复前的思考。\n\n答复前的结尾。',
+      status: 'succeeded'
+    }),
+    record('finish', 'notice', {
+      runId: 'run',
+      lastEventType: 'run.settled',
+      resultItemId: 'reply',
+      status: 'succeeded'
+    })
+  ];
+  render(<SessionTimeline {...props} state={snapshot(items)} />);
+  const rows = () => screen.getAllByRole('button', { name: '思考' });
+  const states = () => rows().map((row) => row.getAttribute('aria-expanded'));
+  // Folded: the reply's thinking waits beside it; the steps are out of view.
+  expect(states()).toEqual(['false']);
+  fireEvent.click(rows()[0]!);
+  expect(states()).toEqual(['true']);
+  fireEvent.click(turnButton());
+  expect(states()).toEqual(['false', 'false', 'true']);
+  fireEvent.click(rows()[0]!);
+  expect(states()).toEqual(['true', 'false', 'true']);
+  expect(screen.getByText('第一步的结尾。', { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText('第二步的结尾。')).toBeNull();
+  fireEvent.click(turnButton());
+  fireEvent.click(turnButton());
+  expect(states()).toEqual(['true', 'false', 'true']);
+});
+
+it('shows recovered lookup summaries in sequence when the completed turn is opened', () => {
+  const items = [
+    record('request', 'user_message', { text: '核对项目来源', inputSeq: 1 }),
+    record('reply', 'agent_message', {
+      runId: 'run',
+      answeringInputSeq: 1,
+      timelineAt: '2026-10-01T00:00:05.000Z',
+      text: '已完成核对。',
+      status: 'succeeded'
+    }),
+    record('finish', 'notice', {
+      runId: 'run',
+      answeringInputSeq: 1,
+      lastEventType: 'run.settled',
+      resultItemId: 'reply',
+      status: 'succeeded'
+    }),
+    ...['第二', '第一'].map((label, index) => {
+      const reasoningSummary = `${label}段摘要。\n\n${label}段摘要的结尾。`;
+      return record(`lookup-${index}`, 'agent_message', {
+        runId: 'run',
+        answeringInputSeq: 1,
+        timelineAt: `2026-10-01T00:00:0${3 - index}.000Z`,
+        reasoningSummary,
+        reasoningSummaryLength: reasoningSummary.length,
+        outputLength: 0,
+        status: 'succeeded'
+      });
+    })
+  ];
+  render(<SessionTimeline {...props} state={snapshot(items)} />);
+  expect(screen.queryByText('第一段摘要的结尾。')).toBeNull();
+  fireEvent.click(turnButton());
+  // Each summary waits behind its own row, which the reader opens one at a time.
+  const steps = screen.getAllByRole('button', { name: '思考' });
+  expect(steps.map((step) => step.textContent)).toEqual(['思考第一段摘要。', '思考第二段摘要。']);
+  for (const step of steps) fireEvent.click(step);
+  const first = screen.getByText('第一段摘要的结尾。');
+  const second = screen.getByText('第二段摘要的结尾。');
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    second.compareDocumentPosition(screen.getByText('已完成核对。')) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
 });

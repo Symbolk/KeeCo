@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
@@ -89,7 +90,7 @@ export function ExternalAgentAccessDialog({
             {copy('关闭')}
           </Button>
           {(failure || grant?.state === 'revoked') && (
-            <Button disabled={checking} onClick={() => void change('choose')}>
+            <Button variant="outlined" disabled={checking} onClick={() => void change('choose')}>
               {copy('重新检查')}
             </Button>
           )}
@@ -104,7 +105,7 @@ export function ExternalAgentAccessDialog({
             </Button>
           )}
           {grant?.state === 'active' && (
-            <Button disabled={checking} onClick={() => void change('revoke')}>
+            <Button variant="outlined" disabled={checking} onClick={() => void change('revoke')}>
               {copy('撤销目录授权')}
             </Button>
           )}
@@ -122,9 +123,7 @@ export function ExternalAgentAccessDialog({
         </p>
       )}
       {checking ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {copy('正在检查本地文件夹…')}
-        </StatusNotice>
+        <ContentState busy title={copy('正在检查本地文件夹…')} />
       ) : grant && grant.state !== 'pending' ? (
         <StatusNotice as="p" tone="info" role="status">
           {copy(grant.state === 'active' ? '目录已授权。' : '目录授权已撤销。')}

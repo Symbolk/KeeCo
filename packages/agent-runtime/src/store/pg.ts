@@ -1477,7 +1477,7 @@ export class PgRunStore implements RunStore {
       `INSERT INTO agent_calls (id, run_id, task_id, kind, status, capability_id, capability_version,
            input, idempotency_key, generation, attempt_count, side_effect, deadline_at, result, error,
            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'intended', $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, NULL, $12, $12)
+         VALUES ($1, $2, $3, $4, $13, $5, $6, $7::jsonb, $8, $9, 0, $10, $11, NULL, $14::jsonb, $12, $12)
          RETURNING *`,
       [
         input.callId,
@@ -1491,10 +1491,22 @@ export class PgRunStore implements RunStore {
         run.leaseGeneration,
         input.sideEffect,
         input.deadlineAt,
-        input.now
+        input.now,
+        input.preDispatchError ? 'failed' : 'intended',
+        input.preDispatchError ? JSON.stringify(input.preDispatchError) : null
       ]
     );
     const record = toCall(call.rows[0]!);
+    if (input.preDispatchError) {
+      await this.emit(
+        client,
+        run.id,
+        'call.failed',
+        { callId: record.id, code: input.preDispatchError.code },
+        input.now
+      );
+      return record;
+    }
     record.approval = createCallApproval(run, record, input.approvalWaiver);
     if (record.approval) {
       await client.query('UPDATE agent_calls SET approval = $2::jsonb WHERE id = $1', [
@@ -2189,7 +2201,7 @@ export class PgRunStore implements RunStore {
     if (!attempt.rows[0] || !(await revalidateSessionRun(this.database, attempt.rows[0].run_id)).ok)
       return false;
     const leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
-    // Generation-fenced renewal (O05): the attempt must still be in-flight on
+    // Generation-fenced renewal: the attempt must still be in-flight on
     // the same generation, its call still dispatched, its run still running,
     // and the old lease not yet expired (an expired lease belongs to the
     // recovery scan — renewal never revives it).
@@ -2502,7 +2514,7 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'checkpoint-foreign' } satisfies RewindResult;
       const nextGeneration = num(runRow.lease_generation) + 1;
       // Old in-flight attempts stay open: their late receipts must be archived
-      // as facts (F2), not silently discarded as duplicates.
+      // as facts, not silently discarded as duplicates.
       await client.query(
         `UPDATE agent_calls SET status = 'canceled', updated_at = $2
          WHERE run_id = $1 AND status IN ('intended', 'dispatched')`,

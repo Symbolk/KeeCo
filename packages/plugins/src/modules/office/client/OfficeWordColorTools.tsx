@@ -253,6 +253,7 @@ export function OfficeWordColorTool({
           </div>
           <div className="office-word-custom-color">
             <ColorInput
+              inline
               placement="rightTop"
               aria-label={interfaceCopy('{{v0}}更多颜色', { v0: label })}
               value={explicit || (shading ? '#FFFF00' : '#263445')}

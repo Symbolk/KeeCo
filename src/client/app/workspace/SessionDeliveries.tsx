@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -5,6 +6,7 @@ import type { SessionResourceLink } from '@keeco/contracts';
 import { Button } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { apiGet } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { ArtifactPreview } from '../session/ArtifactPreview';
@@ -137,10 +139,8 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
           )
         }
       />
-      {result.isFetching ? (
-        <StatusNotice as="p" tone="loading" role="status">
-          {interfaceCopy('正在读取文件…')}
-        </StatusNotice>
+      {result.isPending ? (
+        <ContentState busy title={interfaceCopy('正在读取文件…')} />
       ) : failed ? (
         <StatusNotice as="p" tone="error" role="alert">
           {result.error?.message || interfaceCopy('无法读取会话产物')}{' '}
@@ -165,9 +165,10 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
 
 export function useSessionDeliveries(enabled: boolean) {
   const { user } = useAuth();
+  const supported = useHostFeature('sessionResourceDeliveries');
   return useInfiniteQuery({
     queryKey: ['material-deliveries', authSubjectId(user), user?.tenantId],
-    enabled,
+    enabled: enabled && supported,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) => resultPage(pageParam, signal),
     getNextPageParam: (page) => page.nextCursor,

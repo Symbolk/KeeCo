@@ -660,9 +660,11 @@ class TrustedHttpFacilityInstrumentedTest {
                     )
                     sources.forEachIndexed { index, text -> call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "append", "captureId" to capture, "position" to index + 1, "elapsedMs" to index * 10000, "text" to text))) }
                     call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "state", "status" to "ended", "captureId" to capture, "durationMs" to 30000)))
-                    val cap = (call(f, "capability.authorizations.list", emptyMap())["capabilities"] as List<*>).filterIsInstance<Map<*, *>>().first { it["id"] == "session.meeting.update" }
+                    val cap = (call(f, "permission.activity.list", emptyMap())["capabilities"] as List<*>).filterIsInstance<Map<*, *>>().first { it["id"] == "meeting.notes.update" }
                     val setting = mapOf("capability" to cap["id"], "definitionDigest" to cap["definitionDigest"], "revision" to cap["settingsRevision"], "mode" to "ask")
-                    assertNotEquals(false, call(f, "capability.mode.set", setting)["ok"])
+                    val retired = call(f, "capability.mode.set", setting)
+                    assertEquals(410, (retired["status"] as Number).toInt())
+                    assertEquals("capability_settings_retired", retired["code"])
                     call(f, "meeting.command", mapOf("sessionId" to id, "command" to mapOf("action" to "analyze", "modelId" to config.getString("modelId"))))
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(180)
                     var finished = false; var approvalVerified = false
@@ -672,7 +674,7 @@ class TrustedHttpFacilityInstrumentedTest {
                         if(runId != null) {
                             val pending = (call(f, "run.approvals", mapOf("runId" to runId))["approvals"] as List<*>).filterIsInstance<Map<*, *>>().firstOrNull { it["status"] == "pending" }
                             if(pending != null) {
-                                assertEquals("session.meeting.update", pending["capabilityId"])
+                                assertEquals("meeting.notes.update", pending["capabilityId"])
                                 if(!approvalVerified) {
                                     f.host.close().get(60, TimeUnit.SECONDS); f = boot()
                                     val wrong = call(f, "run.approval.decide", mapOf("runId" to runId, "callId" to pending["callId"], "requestDigest" to "f".repeat(64), "decision" to "approved"))

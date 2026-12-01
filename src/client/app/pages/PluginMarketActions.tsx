@@ -1,5 +1,5 @@
 import { Dropdown, IconButton, type MenuProps } from '@keeco/components/basic';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { PluginUninstallConfirmation } from './PluginUninstallConfirmation';
 import { marketDetailOrigin } from '@keeco/components/advanced/market/MarketDetailBack';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -29,6 +29,7 @@ export function PluginMarketActions({
   installations = [],
   busy,
   onDetail,
+  detailLabel = copy('查看详情'),
   triggerRef,
   onManage,
   manageLabel,
@@ -39,6 +40,7 @@ export function PluginMarketActions({
   installations?: CatalogInstall[] | undefined;
   busy: boolean;
   onDetail(): void;
+  detailLabel?: string;
   triggerRef?: Ref<HTMLButtonElement | HTMLAnchorElement>;
   onManage?: () => void;
   manageLabel?: string;
@@ -86,7 +88,7 @@ export function PluginMarketActions({
             onClick: () => go('/session', { state: { launchPrompt: trial } })
           }
         : null,
-      { key: 'detail', label: copy('查看详情'), icon: <BookOpen size={16} />, onClick: onDetail },
+      { key: 'detail', label: detailLabel, icon: <BookOpen size={16} />, onClick: onDetail },
       onManage
         ? { key: 'manage', label: manageLabel, icon: <Settings2 size={16} />, onClick: onManage }
         : null,
@@ -125,7 +127,8 @@ export function PluginMarketActions({
   };
   if (!removable.length) return menu();
   return (
-    <ConfirmActionButton
+    <PluginUninstallConfirmation
+      localFilesRemovable={Boolean(targetCurrent && targetCurrent.localFilesRemovable)}
       renderTrigger={menu}
       confirmTitle={copy('卸载「{{name}}」？', { name })}
       confirmLabel={copy('卸载')}
@@ -141,10 +144,10 @@ export function PluginMarketActions({
       }
       disabled={!targetCurrent || !canRemove(targetCurrent)}
       describeError={standardPluginActionFailure}
-      onConfirm={async () => {
+      onConfirm={async (removeLocalFiles) => {
         if (!targetCurrent || !canRemove(targetCurrent)) return;
         try {
-          await revokePluginInstallation(targetCurrent);
+          await revokePluginInstallation(targetCurrent, removeLocalFiles);
         } finally {
           await refreshPluginInstallations(client, [
             'standard-plugin-management',

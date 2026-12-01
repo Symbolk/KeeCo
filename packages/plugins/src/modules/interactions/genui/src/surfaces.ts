@@ -15,6 +15,8 @@ import { contentVisible, readingPositionOf } from '@keeco/session';
 import { validateA2uiJsonl } from './a2ui.js';
 import type { SessionStore, SessionTenantScope } from '@keeco/session';
 
+const historicalPromptRenderers = new Set(['companion.prompt', 'genui:user.prompt@1.0.0']);
+
 /**
  * US09 surfaces (contract §8.2/§12.4): whitelisted component schemas only —
  * `unknown` degrades to a readable table/text, never arbitrary HTML and
@@ -240,7 +242,7 @@ export class GenuiSurfaces {
     const existing = await this.surfaces.getSurface(scope, surfaceId);
     // Historical prompts stay readable/replayable, but all new questions are
     // owned by SessionDelegation. A raw surface cannot recreate the old path.
-    if (!existing && ['companion.prompt', 'genui:user.prompt@1.0.0'].includes(input.rendererKey))
+    if (!existing && historicalPromptRenderers.has(input.rendererKey))
       return {
         outcome: 'refused',
         code: 'invalid_request',
@@ -418,9 +420,8 @@ export class GenuiSurfaces {
         ...(executed.inputRef !== undefined ? { inputRef: executed.inputRef } : {})
       };
     }
-    // Finish already accepted intents after a restart; never mint a fresh
-    // response through a retired prompt's session.input action.
-    if (!intent && ['companion.prompt', 'genui:user.prompt@1.0.0'].includes(surface.rendererKey))
+    // Existing intents may be checked for a recorded response.
+    if (!intent && historicalPromptRenderers.has(surface.rendererKey))
       return { outcome: 'rejected' };
     // Expiry closes NEW authorization, not confirmation of an accepted intent.
     if (!intent && new Date(admitted.expiresAt).getTime() <= this.now().getTime())
@@ -541,9 +542,13 @@ export class GenuiSurfaces {
     const action = surface?.actions.find(
       (candidate) => candidate.actionToken === intent.actionToken
     );
-    if (!action || new Date(action.expiresAt) <= this.now()) {
-      // An expired pending intent is never fresh authorization. Unknown
-      // effects keep their pending evidence; safe owners can refuse it.
+    if (
+      !surface ||
+      historicalPromptRenderers.has(surface.rendererKey) ||
+      !action ||
+      new Date(action.expiresAt) <= this.now()
+    ) {
+      // Keep unresolved effects pending unless their owner can safely rule out a replay.
       if (!handler.replaySafe) throw new Error('expired_action_outcome_unknown');
       await this.surfaces.recordExecution({ ...intent, outcome: 'rejected', now: this.now() });
       await this.publishActionOutcome(intent, { outcome: 'rejected' });

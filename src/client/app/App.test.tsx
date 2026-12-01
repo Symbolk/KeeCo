@@ -6,6 +6,11 @@ import AppRoot from './App';
 import { useAppSitePreferences } from './sitePreferences';
 
 // This suite isolates appearance preferences; onboarding has its own identity/router tests.
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
+  return { ...actual, useAuth: () => ({ user: null }) };
+});
+
 vi.mock('./onboarding/ModelSetupGuide', () => ({ default: () => null }));
 
 vi.mock('./session/SessionCommandCatalog', () => ({
@@ -95,13 +100,34 @@ describe('AppRoot site preferences', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['light', 'dark'])('applies the same %s appearance in Web and desktop', (mode) => {
+    function mountAppearance() {
+      window.localStorage.clear();
+      window.localStorage.setItem('tlaic.app.themeMode', mode);
+      const view = renderRoot();
+      const root = view.container.querySelector<HTMLElement>('.app-root')!;
+      expect(root.classList.contains(`theme-${mode}`)).toBe(true);
+      expect(root.style.getPropertyValue('--keeco-font-body')).toBe('14px');
+      expect(root.style.getPropertyValue('--keeco-color-bg-container')).toBeTruthy();
+      const styles = Object.fromEntries(
+        Array.from(root.style, (name) => [name, root.style.getPropertyValue(name)])
+      );
+      view.unmount();
+      return styles;
+    }
+
+    const web = mountAppearance();
+    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+    expect(mountAppearance()).toEqual(web);
+  });
+
   it('persists theme package, font and size preferences and drops the legacy palette keys', async () => {
     window.localStorage.setItem('tlaic.app.themePalette', '{"primary":"#7C3AED"}');
     window.localStorage.setItem('tlaic.app.themePaletteVersion', 'login-violet-v1');
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:deepsea:#3264d6:yahei:2')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('system:black:#3264d6:yahei:2')).toBeTruthy());
     expect(window.localStorage.getItem('tlaic.app.themePalette')).toBeNull();
     expect(window.localStorage.getItem('tlaic.app.themePaletteVersion')).toBeNull();
 
@@ -113,6 +139,19 @@ describe('AppRoot site preferences', () => {
     expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('deepsea');
     expect(window.localStorage.getItem('tlaic.app.fontId')).toBe('songti');
     expect(window.localStorage.getItem('tlaic.app.fontSize')).toBe('3');
+
+    cleanup();
+    renderRoot();
+    await waitFor(() => expect(screen.getByText('system:deepsea:#3264d6:songti:3')).toBeTruthy());
+  });
+
+  it.each(['deepsea', 'rainbow'])('migrates a legacy %s preference to black', async (id) => {
+    window.localStorage.setItem('tlaic.app.themePackageId', id);
+
+    renderRoot();
+
+    await waitFor(() => expect(screen.getByText('system:black:#3264d6:yahei:2')).toBeTruthy());
+    expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('black');
   });
 
   it('restores a stored theme package and coerces dark-only packages in light mode', async () => {
@@ -120,8 +159,8 @@ describe('AppRoot site preferences', () => {
 
     renderRoot();
 
-    await waitFor(() => expect(screen.getByText('system:deepsea:#3264d6:yahei:2')).toBeTruthy());
-    expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('deepsea');
+    await waitFor(() => expect(screen.getByText('system:black:#3264d6:yahei:2')).toBeTruthy());
+    expect(window.localStorage.getItem('tlaic.app.themePackageId')).toBe('black');
 
     cleanup();
     window.localStorage.setItem('tlaic.app.themePackageId', 'forest');

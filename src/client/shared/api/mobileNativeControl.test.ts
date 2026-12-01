@@ -135,32 +135,47 @@ describe('native permission and decision transport', () => {
       {}
     );
   });
-  it('preserves explicit ask and batch allow as separate owner commands', async () => {
+  it('reads permission activity through the current native owner', async () => {
+    const activity = { capabilities: [], records: [], taskDelegations: [] };
+    const { owner, request } = bridge(activity);
+    const response = await mobileNativeControlResponse(
+      owner,
+      'GET',
+      '/api/v1/account/permission-activity',
+      undefined,
+      undefined,
+      new URLSearchParams({ scope: 'all' })
+    );
+    expect(await response!.json()).toEqual(activity);
+    expect(request).toHaveBeenCalledWith('permission.activity.list', { scope: 'all' }, {});
+  });
+  it('returns retired permission routes without invoking the native owner', async () => {
     const { owner, request } = bridge({ ok: true });
-    const value = {
-      capability: 'session.meeting.update',
-      revision: 0,
-      definitionDigest: digest,
-      mode: 'unset'
-    };
-    await mobileNativeControlResponse(
-      owner,
-      'POST',
-      '/api/v1/account/capability-settings/mode',
-      value
-    );
-    expect(request).toHaveBeenLastCalledWith('capability.mode.set', value, {});
-    const batch = {
-      enabled: false,
-      items: [{ capability: value.capability, revision: 1, definitionDigest: digest }]
-    };
-    await mobileNativeControlResponse(
-      owner,
-      'POST',
-      '/api/v1/account/capability-settings/batch',
-      batch
-    );
-    expect(request).toHaveBeenLastCalledWith('capability.settings.batch', batch, {});
+    for (const path of [
+      'capability-settings',
+      'capability-settings/mode',
+      'capability-settings/batch',
+      'capability-authorizations',
+      'capability-authorizations/old-grant/revoke'
+    ]) {
+      const response = await mobileNativeControlResponse(
+        owner,
+        'POST',
+        '/api/v1/account/' + path,
+        {}
+      );
+      expect(response?.status).toBe(410);
+      expect(await response?.json()).toEqual({ error: { code: 'capability_settings_retired' } });
+    }
+    for (const [method, path] of [
+      ['GET', '/api/v1/account/capability-authorizations'],
+      ['GET', `/api/v1/runs/${id}/approvals/a-call/persistent-offer`],
+      ['POST', `/api/v1/runs/${id}/approvals/a-call/remember`]
+    ] as const) {
+      const response = await mobileNativeControlResponse(owner, method, path, undefined);
+      expect(response?.status).toBe(410);
+    }
+    expect(request).not.toHaveBeenCalled();
   });
   it('uses the same memory owner for project documents and recall preview', async () => {
     const { owner, request } = bridge({

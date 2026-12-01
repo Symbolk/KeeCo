@@ -1,12 +1,12 @@
 /**
- * Database provider catalog ↔ DSH governed LLM routes (handoff B04, C08).
+ * Database provider catalog ↔ DSH governed LLM routes.
  *
  * Every catalog provider row becomes one adapter route (`catalog:<id>`) on
  * the process's harness generation, and every route dispatches through the
  * SAME governed ModelClient the KeeCo run loop uses — one authorization,
  * quota, metering and trace pipeline for native `ctx.llm` calls and Run
- * calls alike (C08.3/C08.4). Credentials never leave the governed client:
- * the mapping carries only route identity and display names (C08.7).
+ * calls alike. Credentials never leave the governed client:
+ * the mapping carries only route identity and display names.
  */
 
 import type { ProviderRecord } from '@keeco/model-gateway';
@@ -16,7 +16,7 @@ import type { RunLedgerPort } from '@keeco/harness';
 import type { GovernedInvocationResolver, GovernedRouteRegistration } from './bootstrap.js';
 
 /**
- * The lean run facts the trusted resolver needs (R03.1): identity scope and
+ * The lean run facts the trusted resolver needs: identity scope and
  * the sealed execution binding. Entries already holding a full run store
  * adapt trivially; the worker satisfies it with one targeted query.
  */
@@ -57,7 +57,7 @@ export function buildCatalogRouteMapping(
  * The governed client factory for catalog routes: ONE governed client
  * instance serves every route — per-call authorization, model resolution and
  * credential selection happen inside it from the trusted invocation context,
- * so the adapter never re-selects a provider or model (C08.4).
+ * so the adapter never re-selects a provider or model.
  */
 export function governedCatalogClientFactory(client: ModelClient): (route: string) => ModelClient {
   return () => client;

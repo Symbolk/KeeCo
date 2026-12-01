@@ -8,6 +8,31 @@
 .repository-authorization-permissions dd {
   margin: 0;
 }
+.repository-authorization-selection {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  gap: var(--keeco-space-2);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  padding: var(--keeco-space-3);
+}
+.repository-authorization-selection legend {
+  margin: 0;
+  padding-inline: var(--keeco-space-1);
+  font-weight: 600;
+}
+.repository-authorization-selection p {
+  margin: 0;
+}
+.repository-authorization-repositories {
+  display: grid;
+  gap: var(--keeco-space-2);
+  max-height: min(38vh, 20rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--keeco-space-1);
+}
 .repository-authorization-permissions {
   border: 1px solid var(--keeco-color-split);
   border-radius: var(--keeco-radius-lg);

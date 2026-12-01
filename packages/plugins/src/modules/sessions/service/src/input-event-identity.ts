@@ -1,8 +1,15 @@
 import { answerContinuationOf, type SessionInputRecord } from './admission.js';
-import { isCompanionGreetingActor } from './companion-greeting.js';
 
 /** Updates retain the same semantic seat as input.accepted. In particular,
  * an internal question continuation must never become a second human turn. */
+function retiredCompanionGreeting(actor: { type: string; authorityCeiling?: unknown }): boolean {
+  // Tolerates history written by the retired companion layer.
+  return (
+    actor.type === 'service' &&
+    (actor.authorityCeiling as { trigger?: string } | null)?.trigger === 'companion-greeting'
+  );
+}
+
 export function inputEventIdentity(input: SessionInputRecord) {
   const actor = {
     type: input.actorType,
@@ -21,7 +28,7 @@ export function inputEventIdentity(input: SessionInputRecord) {
           continuationRunId: answer.runId,
           responseMode: answer.responseMode
         }
-      : isCompanionGreetingActor(actor)
+      : retiredCompanionGreeting(actor)
         ? { origin: 'companion-greeting' }
         : {})
   };

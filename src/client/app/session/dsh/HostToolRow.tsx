@@ -5,12 +5,14 @@ import clsx from 'clsx';
 import { TextShimmer } from '@keeco/components/advanced/conversation/dsh/TextShimmer';
 import css from '@keeco/components/advanced/conversation/dsh/ToolRow.module.css';
 import { toolIcon } from '../tool-presentation/toolIcon';
+import { ToolPermissionRecord } from './ToolPermissionRecord';
 import '@keeco/components/advanced/conversation/dsh/host.css';
 
 /** The DSH disclosure owns keyboard, expansion and running presentation. */
 export default function HostToolRow({
   label,
   title,
+  descriptionId,
   hint,
   errorSummary,
   resultTone,
@@ -24,6 +26,7 @@ export default function HostToolRow({
   failed,
   stopped,
   providerLink,
+  permissionNotice,
   subject,
   fileLink,
   diffCount,
@@ -31,6 +34,7 @@ export default function HostToolRow({
 }: {
   label: string;
   title?: string;
+  descriptionId?: string | undefined;
   hint?: string;
   errorSummary?: string;
   resultTone?: 'error' | 'warning';
@@ -44,8 +48,8 @@ export default function HostToolRow({
   failed?: boolean;
   stopped?: boolean;
   providerLink?: ReactNode;
-  /** What the action acted on, right after its verb and before any separator: the file it
-   * touched, or else the command it ran. It replaces the summary's first part. */
+  permissionNotice?: string | undefined;
+  /** The file, query or command that follows the verb. */
   subject?: ReactNode;
   /** A delivered report, document or resource kept beside the summary. */
   fileLink?: ReactNode;
@@ -56,54 +60,41 @@ export default function HostToolRow({
 }) {
   const Icon = toolIcon(category);
   const failureLine = failed ? errorSummary?.split(/\r?\n/, 1)[0] : undefined;
-  const summaryText = failureLine || summary || status;
+  const detail = failureLine || summary || status;
   const tone = clsx(
     (failed || resultTone === 'error') && css.errorSummary,
     (stopped || resultTone === 'warning') && css.stoppedSummary
   );
-  const separator = <span className={css.sep} aria-hidden data-shimmer-decoration />;
-  const statusSuffix =
-    status && summaryText !== status && !failed && !stopped ? (
-      <TextShimmer className={clsx(css.summarySuffix, tone)}>{status}</TextShimmer>
-    ) : null;
-  // After the subject: what the action found, or how it ended. A plain success adds nothing.
-  const detail = failureLine ?? summary ?? status;
-  const collapsedContent = subject ? (
+  const subjectText = typeof subject === 'string' ? subject : undefined;
+  const collapsedContent = (
     <>
-      <span className="sess-tool-subject">{subject}</span>
+      {subject && (
+        <span
+          className={clsx('sess-tool-subject', subjectText && 'sess-tool-subject-text')}
+          title={subjectText}
+        >
+          {subject}
+        </span>
+      )}
       {diffCount}
-      {detail ? (
-        <>
-          {separator}
-          <TextShimmer className={clsx(css.summary, tone)}>{detail}</TextShimmer>
-        </>
-      ) : null}
-      {statusSuffix}
+      {detail && <TextShimmer className={clsx(css.summary, tone)}>{detail}</TextShimmer>}
+      {status && detail !== status && !failed && !stopped && (
+        <TextShimmer className={clsx(css.summarySuffix, tone)}>{status}</TextShimmer>
+      )}
     </>
-  ) : (
-    (summaryText || diffCount) && (
-      <>
-        {summaryText ? (
-          <>
-            {separator}
-            <TextShimmer className={clsx(css.summary, tone)}>{summaryText}</TextShimmer>
-          </>
-        ) : null}
-        {diffCount}
-        {statusSuffix}
-      </>
-    )
   );
   return (
     <DisclosureRow
       className={`sess-dsh ${css.root}`}
       rowClassName={css.row}
+      contentLayoutClassName={css.content}
       leadingClassName={css.leading}
       titleClassName={css.title}
       chevronClassName={css.chevron}
       icon={<Icon aria-hidden />}
       title={title ?? label}
       ariaLabel={label}
+      ariaDescribedBy={descriptionId}
       hint={hint}
       open={open}
       expandable
@@ -115,11 +106,12 @@ export default function HostToolRow({
       trailingChevron={grouped}
       collapsedContent={collapsedContent}
       headerAccessory={
-        fileLink || providerLink || enterpriseProvided ? (
+        fileLink || providerLink || enterpriseProvided || permissionNotice ? (
           <span className="sess-dsh-tool-accessory">
-            <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
-            {providerLink}
             {fileLink}
+            {providerLink}
+            <EnterpriseResourceMark enterprise={enterpriseProvided === true} />
+            {permissionNotice && <ToolPermissionRecord notice={permissionNotice} />}
           </span>
         ) : undefined
       }

@@ -1,26 +1,21 @@
 import { z } from 'zod';
-import { toolApprovalModes } from '@keeco/permission-control-policy';
+import { toolApprovalModes } from './permission-control-policy.js';
 export {
   allowedToolEffectsForMode,
   modeRequiresToolApproval,
   permissionDisposition,
+  taskDraftCoversOperation,
   toolPermissionRule,
   toolReviewApprovalPrefix,
+  type TaskDraftProof,
+  type TaskDraftRevision,
   type ToolApprovalMode
-} from '@keeco/permission-control-policy';
+} from './permission-control-policy.js';
 
 export const toolApprovalModeSchema = z.enum(toolApprovalModes);
 /** User task intent. Authorization and approval policy remain independent. */
 export const sessionTaskModeSchema = z.enum(['ask', 'plan', 'execute']);
 export type SessionTaskMode = z.infer<typeof sessionTaskModeSchema>;
-
-export const sessionPresetIdSchema = z.enum([
-  'standard',
-  'code-review',
-  'development',
-  'web-development'
-]);
-export type SessionPresetId = z.infer<typeof sessionPresetIdSchema>;
 
 export const modelParameterSelectionsSchema = z
   .record(
@@ -38,7 +33,6 @@ export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
 /** Shared by Session admission and the existing Run execution path. */
 export const sessionExecutionOptionsSchema = z.strictObject({
   taskMode: sessionTaskModeSchema.optional(),
-  preset: sessionPresetIdSchema.optional(),
   /** Task-scoped schema visibility only; never grants tool or resource access. */
   initialTools: z.array(z.string().min(1).max(256)).max(16).optional(),
   approvalMode: toolApprovalModeSchema.optional(),

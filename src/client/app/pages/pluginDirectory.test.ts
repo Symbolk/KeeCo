@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { arrangePluginShelves, pluginShelf } from './pluginDirectory';
+import type { PluginPackage } from './pluginLibraryPresentation';
+
+function plugin(
+  name: string,
+  fields: Partial<PluginPackage> & Pick<PluginPackage, 'packageKey'>
+): {
+  name: string;
+  pkg: PluginPackage;
+} {
+  return {
+    name,
+    pkg: {
+      packageId: name,
+      digest: 'digest',
+      originalVersion: '1.0.0',
+      components: [],
+      ...fields
+    }
+  };
+}
+
+describe('plugin directory shelves', () => {
+  it('keeps purpose filters out of the shelf layout and orders each shelf', () => {
+    const shelves = arrangePluginShelves(
+      [
+        plugin('Cursor', {
+          packageKey: '@keeco/plugins/cursor',
+          hostKey: 'cursor',
+          section: 'builtin'
+        }),
+        plugin('GitHub', { packageKey: '@keeco/plugins/github', hostKey: 'github' }),
+        plugin('飞书', { packageKey: '@keeco/plugins/feishu', hostKey: 'feishu', section: 'apps' }),
+        plugin('灵玑拓镜', { packageKey: '@keeco/plugins/klein', hostKey: 'klein' }),
+        plugin('灵玑织数', {
+          packageKey: '@keeco/plugins/data',
+          hostKey: 'data',
+          section: 'linkee'
+        }),
+        plugin('灵玑织语', {
+          packageKey: '@keeco/plugins/appweave',
+          hostKey: 'appweave',
+          section: 'linkee'
+        }),
+        plugin('KeeCo 权限许可', {
+          packageKey: '@keeco/plugins/permission-control',
+          hostKey: 'permission-control'
+        }),
+        plugin('KeeCo 模型路由', {
+          packageKey: '@keeco/plugins/model-routing',
+          hostKey: 'model-routing'
+        }),
+        plugin('KeeCo 内容订阅', {
+          packageKey: '@keeco/plugins/knowledge-subscription',
+          hostKey: 'knowledge-subscription'
+        }),
+        plugin('企业连接', {
+          packageKey: '@keeco/plugins/enterprise-link',
+          hostKey: 'enterprise-link'
+        }),
+        plugin('设备连接', {
+          packageKey: '@keeco/plugins/device-link',
+          hostKey: 'device-link',
+          section: 'builtin'
+        }),
+        plugin('KeeCo Office', {
+          packageKey: '@keeco/plugins/documents',
+          hostKey: 'documents',
+          section: 'builtin'
+        }),
+        plugin('会议', {
+          packageKey: '@keeco/plugins/meeting',
+          hostKey: 'meeting',
+          section: 'builtin'
+        }),
+        plugin('日程', {
+          packageKey: '@keeco/plugins/agenda',
+          hostKey: 'agenda',
+          section: 'builtin'
+        }),
+        plugin('灵玑社区', {
+          packageKey: '@keeco/plugins/linkee-community',
+          hostKey: 'linkee-community',
+          section: 'linkee'
+        }),
+        plugin('灵玑众忆', { packageKey: 'linkeemem', builtin: 'memory' }),
+        plugin('KeeCo 创作', {
+          packageKey: '@keeco/plugins/authoring',
+          platformState: 'active'
+        }),
+        plugin('计划', { packageKey: 'keeco-command-plan', command: '/plan' }),
+        plugin('压缩', { packageKey: 'keeco-command-compact', command: '/compact' }),
+        plugin('记事', { packageKey: 'notes', authored: true }),
+        plugin('Plane', { packageKey: 'plane', generatedBy: 'Klein' }),
+        plugin('站点', { packageKey: 'site', generatedBy: 'AppWeave' }),
+        plugin('外来工具', { packageKey: 'external-tool' }),
+        plugin('社区作品', {
+          packageKey: 'shared-board',
+          origin: 'community',
+          section: 'apps'
+        })
+      ],
+      'zh-CN'
+    );
+    const names = (label: string) =>
+      shelves.find((shelf) => shelf.label === label)!.rows.map((row) => row.name);
+
+    expect(shelves.map((shelf) => shelf.label)).toEqual([
+      '灵玑OS',
+      'KeeCo 内置',
+      '应用集成',
+      '生成作品',
+      '社区',
+      '其他'
+    ]);
+    expect(names('灵玑OS')).toEqual(['灵玑社区', '灵玑众忆', '灵玑拓镜', '灵玑织语', '灵玑织数']);
+    expect(names('KeeCo 内置')).toEqual([
+      '企业连接',
+      '设备连接',
+      'KeeCo 创作',
+      'KeeCo 权限许可',
+      'KeeCo 模型路由',
+      'KeeCo Office',
+      'KeeCo 内容订阅',
+      '会议',
+      '日程',
+      '计划',
+      '压缩'
+    ]);
+    expect(names('应用集成')).toEqual(['飞书', 'GitHub', 'Cursor']);
+    expect(names('生成作品')).toEqual(['记事', 'Plane', '站点']);
+    expect(names('社区')).toEqual(['社区作品']);
+    expect(names('其他')).toEqual(['外来工具']);
+    expect(
+      pluginShelf({
+        ...plugin('飞书', { packageKey: '@keeco/plugins/feishu', hostKey: 'feishu' }).pkg,
+        purpose: 'content'
+      })
+    ).toBe('apps');
+  });
+});

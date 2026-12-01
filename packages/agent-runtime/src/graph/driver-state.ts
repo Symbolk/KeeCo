@@ -99,7 +99,7 @@ export interface GraphDriverState {
         requestKey: string;
         ready?: boolean | undefined;
         /**
-         * Attachment-sourced supplement parts (WP09 §10.3 step 4), shaped by
+         * Attachment-sourced supplement parts, shaped by
          * the checkpoint's own strict schema below — the persisted form is
          * authoritative.
          */
@@ -155,7 +155,7 @@ const frame = z.discriminatedUnion('kind', [
   })
 ]);
 /**
- * Steer supplement parts (WP09 §10.3 step 4): the attachment-only subset the
+ * Steer supplement parts: the attachment-only subset the
  * delivery seam prepares. Strict on purpose — a checkpoint is durable, so
  * everything it admits must round-trip byte-exact.
  */

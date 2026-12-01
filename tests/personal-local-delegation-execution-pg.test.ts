@@ -1,5 +1,5 @@
 /**
- * EC-06b (W5-N1): the cloud/PG execution twin of the target-side delegation
+ * EC-06b: the cloud/PG execution twin of the target-side delegation
  * port. What this suite pins (no database needed — the twin is store-agnostic
  * and the PG store shape is the same structural interface):
  *

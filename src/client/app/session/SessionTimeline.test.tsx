@@ -21,12 +21,16 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SessionTimeline from './SessionTimeline';
+import { SessionStatusRow } from './SessionStatusRow';
 import { SessionAccessProvider, remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { externalAgentNames } from '@keeco/contracts';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
+import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionDetail, SessionItemView } from './types';
+import type { ApprovalRequest } from '../../shared/pluginUI/permissionControl';
 import * as sessionApi from './sessionApi';
+import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 
 afterEach(() => {
   cleanup();
@@ -79,6 +83,132 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
     items: projectSessionFixture(items)
   });
 }
+
+function renderStatusRow(
+  scrollHint: React.ReactNode,
+  runningTurn: React.ComponentProps<typeof SessionStatusRow>['runningTurn']
+) {
+  return (
+    <SessionStatusRow
+      scrollHint={scrollHint}
+      runningTurn={runningTurn}
+      plan={null}
+      members={[]}
+      tasks={[]}
+      onOpenMember={vi.fn()}
+      onOpenTasks={vi.fn()}
+    />
+  );
+}
+
+it('shows task preparation inline and keeps the running clock above the composer', async () => {
+  const message = item('u', 'user_message', { text: '你好', inputId: 'input', inputSeq: 1 });
+  const model = item('model', 'call', {
+    runId: 'r1',
+    inputSeq: 1,
+    tool: 'model.generate',
+    status: 'running'
+  });
+  const props = {
+    draft: false,
+    onSurfaceApplied: vi.fn(),
+    tail: renderStatusRow
+  };
+  const accepted = stateWith([message], {
+    inputs: [
+      {
+        id: 'input',
+        inputSeq: 1,
+        kind: 'advance',
+        status: 'accepted',
+        targetRunId: null,
+        claim: null,
+        blockedReason: null,
+        createdAt: '2026-09-29T00:00:00Z'
+      }
+    ]
+  });
+  const view = render(<SessionTimeline {...props} state={accepted} />);
+  const expectProgress = (label?: string) => {
+    expect(screen.getAllByText('你好')).toHaveLength(1);
+    const reply = screen.getByRole('article', { name: 'KeeCo 的回复' });
+    expect(within(reply).queryByRole('status')?.textContent).toBe(label);
+    if (!label) expect(reply.querySelector('.sess-live')).toBeNull();
+    expect(reply.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
+    const statusRow = screen.getByRole('group', { name: '会话状态' });
+    expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
+    expect(within(statusRow).getByRole('status').textContent).toBe('运行中');
+    expect(statusRow.querySelector('.sess-status-run .sess-live-elapsed')).toBeTruthy();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
+  };
+  expectProgress('准备开始任务');
+  view.rerender(
+    <SessionTimeline {...props} state={stateWith([message], { liveRun: { id: 'r1' } })} />
+  );
+  expectProgress();
+  const thinking = stateWith([message, model], { liveRun: { id: 'r1' } });
+  view.rerender(<SessionTimeline {...props} state={thinking} />);
+  expectProgress();
+  const summary = {
+    ...thinking,
+    previews: {
+      reply: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'attempt',
+        streamEpoch: 'epoch',
+        chunks: { 0: '先回应问候。' },
+        chunkKinds: { 0: 'reasoning_summary' as const }
+      }
+    }
+  };
+  view.rerender(<SessionTimeline {...props} state={summary} />);
+  expect(screen.getByRole('button', { name: '思考' }).textContent).toContain('先回应问候。');
+  expectProgress();
+  view.rerender(<SessionTimeline {...props} state={summary} presentation="assistant" />);
+  expect(screen.queryByRole('button', { name: '思考' })).toBeNull();
+  expectProgress();
+  view.rerender(
+    <SessionTimeline
+      {...props}
+      state={{
+        ...summary,
+        previews: {
+          reply: {
+            ...summary.previews.reply,
+            chunks: { 0: '先回应问候。', 1: '很高兴见到你。' },
+            chunkKinds: { 0: 'reasoning_summary', 1: 'text' }
+          }
+        }
+      }}
+    />
+  );
+  expectProgress();
+  expect(await screen.findByText('很高兴见到你。')).toBeTruthy();
+  view.rerender(
+    <SessionTimeline
+      {...props}
+      state={stateWith([
+        message,
+        item('reply', 'agent_message', {
+          runId: 'r1',
+          inputSeq: 1,
+          text: '很高兴见到你。',
+          phase: 'final_answer'
+        }),
+        item('settled', 'notice', {
+          runId: 'r1',
+          inputSeq: 1,
+          lastEventType: 'run.settled',
+          status: 'succeeded'
+        })
+      ])}
+    />
+  );
+  expect(screen.getAllByText('很高兴见到你。')).toHaveLength(1);
+  expect(view.container.querySelector('.sess-live')).toBeNull();
+  expect(view.container.querySelector('.sess-status-run')).toBeNull();
+});
 
 it('reveals the executing revision and only links the visible human request for that Run', () => {
   const source = {
@@ -199,12 +329,87 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
-  const progressHint = '你可以直接说「继续」，也可以补充新的要求。';
-  const retryHint = '你可以稍后在这段对话里说「再试一次」，不用重新输入刚才的请求。';
-  function expectFailureCard(card: HTMLElement, title: string, description: string) {
-    expect(within(card).getByText(title)).toBeTruthy();
-    expect(within(card).getByText(description)).toBeTruthy();
-  }
+  it.each([false, true])('keeps the last tool error scoped to its run (steered: %s)', (steered) => {
+    const busy = (message: string) => ({
+      error: JSON.stringify({ code: 'resource_busy', message, recovery: 'retry' })
+    });
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('call:tabs', 'call', {
+            runId: 'r1',
+            tool: 'browser.tabs',
+            status: 'failed',
+            title: '管理标签页',
+            receipt: busy('no active lease on the resource')
+          }),
+          ...(steered
+            ? [
+                item('steer', 'user_message', { text: '继续处理', inputSeq: 2 }),
+                item('follow-up', 'call', {
+                  runId: 'r1',
+                  tool: 'browser.tabs',
+                  status: 'succeeded'
+                })
+              ]
+            : []),
+          item('run:r1', 'notice', {
+            runId: 'r1',
+            status: 'failed',
+            lastEventType: 'run.settled',
+            failure: {
+              code: 'bridge_settled_failed',
+              message: 'decision_blocked:tool_recovery_exhausted'
+            }
+          }),
+          item('call:other', 'call', {
+            runId: 'r2',
+            tool: 'browser.act',
+            status: 'failed',
+            receipt: busy(
+              'a human controller holds this resource; agent input resumes after handback'
+            )
+          })
+        ])}
+      />
+    );
+    const card = screen.getByText('操作重试已停止').closest('.sess-failure') as HTMLElement;
+    expect(card.textContent).toContain('当前标签页的连接已失效。请重新连接该标签页后继续。');
+    expect(card.textContent).not.toContain('浏览器正在由人工控制');
+    expect(card.textContent).not.toContain('请查看最后一条错误');
+  });
+
+  it.each([
+    ['provider_timeout', '模型服务响应超时', true],
+    ['provider_rate_limited', '模型服务限流', true],
+    ['provider_quota_exceeded', '模型服务额度不足', false]
+  ])('shows one final model status after automatic retries for %s', (code, reason, inCapsule) => {
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('run:retry', 'notice', {
+            runId: 'retry',
+            status: 'failed',
+            lastEventType: 'run.settled',
+            failure: {
+              code,
+              retryCount: 10
+            }
+          })
+        ])}
+      />
+    );
+    const error = screen.getByRole('status');
+    expect(error.classList.contains('sess-model-error')).toBe(true);
+    expect(error.querySelector('svg')).not.toBeNull();
+    expect(error.textContent).toBe(reason);
+    expect(error.classList.contains('sess-model-status')).toBe(inCapsule);
+    expect(screen.queryByText(/正在重试|已自动重试/)).toBeNull();
+  });
 
   it('renders the accepted application version and selected functions without looking up current installations', () => {
     const fetch = vi.fn();
@@ -234,6 +439,10 @@ describe('SessionTimeline', () => {
     ]);
     const view = render(<SessionTimeline {...props} state={snapshot} />);
     const summary = screen.getByText('本轮应用 · 文件');
+    expect(
+      summary.compareDocumentPosition(screen.getByText('查看项目资料')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(summary.closest('details')?.open).toBe(false);
     fireEvent.click(summary);
     expect(screen.getByText('发送时选择的功能，实际调用见过程记录。')).toBeTruthy();
@@ -277,16 +486,26 @@ describe('SessionTimeline', () => {
   });
 
   it('renders only the bound plugin operations from a saved input', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Attachment unavailable')));
     const snapshot = stateWith([
       item('input:one', 'user_message', {
         inputSeq: 1,
         excerpt: '@REPORT 查看报告',
-        plugins: [{ name: 'Report', version: '1.0', operations: ['read'] }]
+        plugins: [{ name: 'Report', version: '1.0', operations: ['read'] }],
+        attachmentVersionIds: ['report-attachment']
       })
     ]);
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const reference = screen.getByRole('button', { name: '插件：Report' });
-    expect(reference.closest('.sess-message-bubble')?.textContent).toBe('REPORT 查看报告');
+    const body = screen.getByText('@REPORT 查看报告');
+    const attachments = screen.getByLabelText('消息附件');
+    expect(reference.closest('.sess-message-bubble')).toBeNull();
+    expect(
+      reference.compareDocumentPosition(attachments) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      attachments.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     fireEvent.click(reference);
     fireEvent.click(await screen.findByRole('button', { name: '查看详情' }));
     expect(screen.getByRole('dialog', { name: '插件详情' })).toBeTruthy();
@@ -295,7 +514,7 @@ describe('SessionTimeline', () => {
     expect(screen.queryByText('write')).toBeNull();
   });
 
-  it('adds a sealed plugin logo inside the message when no mention was typed', () => {
+  it('places the sealed plugin logo above the unchanged message when no mention was typed', () => {
     const snapshot = stateWith([
       item('input:plugins', 'user_message', {
         excerpt: '发给 a@Reports.example',
@@ -316,13 +535,14 @@ describe('SessionTimeline', () => {
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const chip = screen.getByRole('button', { name: '插件：Reports' });
     expect(chip.querySelector('img')?.getAttribute('src')).toBe('/assets/reports.svg');
+    expect(chip.closest('.sess-message-bubble')).toBeNull();
     expect(
-      chip.closest('.sess-message-bubble')?.querySelector('.session-message-plugin-body')
-        ?.textContent
-    ).toBe('发给 a@Reports.example');
+      chip.compareDocumentPosition(screen.getByText('发给 a@Reports.example')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
-  it('fits a prefix and its overflow button in two rows while keeping inline references in the body', async () => {
+  it('fits all plugin references and their overflow button in two rows above the original text', async () => {
     const measure = HTMLElement.prototype.getBoundingClientRect;
     const rect = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
@@ -354,13 +574,14 @@ describe('SessionTimeline', () => {
       const strip = within(screen.getByRole('group', { name: '本轮插件' }));
       expect(strip.getAllByRole('button').map((button) => button.textContent)).toEqual([
         '知识订阅',
+        'Office',
         '待办',
-        'LinkeeMem',
-        '+2'
+        '+3'
       ]);
-      expect(screen.getByRole('button', { name: '插件：Office' }).parentElement?.textContent).toBe(
-        '用 Office 整理简报'
-      );
+      expect(
+        screen.getByRole('button', { name: '插件：Office' }).closest('.sess-message-bubble')
+      ).toBeNull();
+      expect(screen.getByText('用 @Office 整理简报').closest('.sess-message-bubble')).toBeTruthy();
       const more = strip.getByRole('button', { name: '查看全部 6 个本轮插件' });
       fireEvent.click(more);
       const list = await screen.findByRole('dialog', { name: '本轮插件' });
@@ -402,9 +623,13 @@ describe('SessionTimeline', () => {
     expect(screen.queryByText('伪造')).toBeNull();
   });
 
-  it.each(['task_blocked', 'bridge_settled_failed'])(
-    'distinguishes a saved blocked answer from an interrupted reply (%s)',
-    (code) => {
+  it.each([
+    { code: 'task_blocked', executionFault: false },
+    { code: 'bridge_settled_failed', executionFault: false },
+    { code: 'bridge_settled_failed', executionFault: true }
+  ])(
+    'keeps a saved task report separate from execution errors ($code, fault=$executionFault)',
+    ({ code, executionFault }) => {
       const summary = '已保留大纲，但文件生成受阻。';
       render(
         <SessionTimeline
@@ -434,21 +659,45 @@ describe('SessionTimeline', () => {
               runId: 'r1',
               lastEventType: 'run.settled',
               status: 'failed',
-              failure: { code, message: summary }
+              failure: {
+                code,
+                message: executionFault ? 'provider_authentication_failed' : summary
+              }
             })
           ])}
         />
       );
-      expectFailureCard(
-        screen.getByRole('status'),
-        '任务未完成',
-        '你可以补充相关信息，或告诉 KeeCo 换一种做法。'
-      );
+      expect(screen.queryByText('任务未完成')).toBeNull();
       expect(screen.queryByText('这次回复未完成')).toBeNull();
-      expect(screen.queryByText('本次执行未完成，请检查运行记录后重新发送。')).toBeNull();
+      if (executionFault) {
+        expect(screen.getByRole('status').textContent).toBe('模型服务认证失败');
+      } else {
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.queryByText('执行遇到问题')).toBeNull();
+      }
       expect(screen.getByText(summary)).toBeTruthy();
     }
   );
+  it('shows a recorded task blocker when the separate reply is unavailable', () => {
+    const message = '需要先选择招聘网站标签。';
+    render(
+      <SessionTimeline
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        state={stateWith([
+          item('run:r1', 'notice', {
+            runId: 'r1',
+            lastEventType: 'run.settled',
+            status: 'failed',
+            failure: { code: 'task_blocked', message }
+          })
+        ])}
+      />
+    );
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText('执行遇到问题')).toBeNull();
+  });
   it('summarizes page narration only when a matching tool call saved the page', () => {
     const records = [
       item('narration', 'agent_message', {
@@ -547,12 +796,88 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    // The lone read is its own row: opening the turn already shows it.
+    expect(screen.getByRole('button', { name: '已读取，已完成' })).toBeTruthy();
     assertProcess();
     expect(Object.keys(settled.items)).toEqual(
       expect.arrayContaining(traces.map((row) => row.itemId))
     );
   });
+
+  it('shows the applied route once before other task steps and preserves its details on reload', () => {
+    const start = '2026-09-29T00:00:00Z';
+    const later = '2026-09-29T00:00:01Z';
+    const task = item('input:route', 'user_message', {
+      inputSeq: 1,
+      runId: 'r1',
+      excerpt: '读取资料',
+      timelineAt: start
+    });
+    const route = item('model-route:route', 'notice', {
+      runId: 'r1',
+      sourceInputSeq: 1,
+      status: 'succeeded',
+      title: '自动选用',
+      lastEventType: 'model.routing.applied',
+      modelRoute: {
+        defaultModel: 'Default chat',
+        selectedModel: 'Candidate chat',
+        reason: 'priority'
+      },
+      timelineAt: start
+    });
+    const read = item('read', 'call', {
+      runId: 'r1',
+      sourceInputSeq: 1,
+      tool: 'files.read',
+      status: 'succeeded',
+      timelineAt: later
+    });
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const active = stateWith([task, read, route], {
+      session: { ...detail.session, mainRunId: 'r1' },
+      liveRun: { id: 'r1' }
+    });
+    const view = render(<SessionTimeline {...props} state={active} />);
+    const summary = () =>
+      within(screen.getByRole('region', { name: '处理过程' })).getByText(
+        'Candidate chat · 自动选用'
+      );
+    const readRow = () => document.querySelector('[data-process-item-id="read"]')!;
+    expect(
+      summary().compareDocumentPosition(readRow()) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(summary().closest('details')?.open).toBe(false);
+    fireEvent.click(summary());
+    expect(summary().closest('details')?.open).toBe(true);
+    expect(screen.getByText('默认模型').nextElementSibling?.textContent).toBe('Default chat');
+    expect(screen.getByText('选用原因').nextElementSibling?.textContent).toBe('按候选顺序');
+
+    view.unmount();
+    const settled = stateWith([
+      task,
+      read,
+      item('reply', 'agent_message', {
+        runId: 'r1',
+        sourceInputSeq: 1,
+        text: '已读完资料。',
+        timelineAt: later
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        timelineAt: later
+      }),
+      route
+    ]);
+    render(<SessionTimeline {...props} state={JSON.parse(JSON.stringify(settled))} />);
+    expect(screen.getAllByText('Candidate chat · 自动选用')).toHaveLength(1);
+    expect(
+      summary().compareDocumentPosition(screen.getByText('已读完资料。')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it('keeps answer receipts before resumed work through streaming, settlement, folding and reload', async () => {
     const base = [
       item('ask', 'call', {
@@ -740,8 +1065,7 @@ describe('SessionTimeline', () => {
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    // The lone read has no group header of its own once the turn is open.
-    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    expect(screen.getByRole('button', { name: '读取文件，执行失败' })).toBeTruthy();
     expect(screen.getByText('已完成核对。')).toBeTruthy();
     expect(view.container.querySelector('[data-process-item-id="read"]')).toBe(toolNode);
     view.unmount();
@@ -869,7 +1193,7 @@ describe('SessionTimeline', () => {
     const current = item('current', 'agent_message', { text: '当前内容' });
     const state = stateWith([current]);
     const props = { state, draft: false, onSurfaceApplied: vi.fn() };
-    render(<SessionTimeline {...props} tail={<p>会话状态</p>} />);
+    render(<SessionTimeline {...props} tail={() => <p>会话状态</p>} />);
     const scroll = screen.getByLabelText('会话时间线');
     const tail = scroll.querySelector(':scope > .sess-scroll-tail');
     expect(tail?.textContent).toBe('会话状态');
@@ -879,6 +1203,34 @@ describe('SessionTimeline', () => {
     const bare = render(<SessionTimeline {...props} />);
     const bareScroll = within(bare.container).getByLabelText('会话时间线');
     expect(bareScroll.querySelector('.sess-scroll-tail')?.childElementCount).toBe(0);
+  });
+
+  it('keeps the latest question fully visible when only the bottom padding would clip it', () => {
+    const state = stateWith([
+      item('prompt', 'user_message', { text: '最近的问题' }),
+      item('reply', 'agent_message', { text: '最近的回复' })
+    ]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    let roundHeight = 532;
+    Object.defineProperties(scroll, {
+      clientHeight: { value: 542 },
+      scrollHeight: { get: () => roundHeight + 64 }
+    });
+    const round = scroll.querySelector('[data-timeline-anchor="prompt"]')!;
+    vi.spyOn(round, 'getBoundingClientRect').mockImplementation(() => {
+      const top = 32 - scroll.scrollTop;
+      return { top, bottom: top + roundHeight, height: roundHeight } as DOMRect;
+    });
+
+    view.rerender(<SessionTimeline {...props} bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(32);
+    expect(round.getBoundingClientRect().top).toBe(0);
+
+    roundHeight = 700;
+    view.rerender(<SessionTimeline {...props} bottomRequest={2} />);
+    expect(scroll.scrollTop).toBe(222);
   });
 
   it('avoids duplicate positioning and preserves manual disclosure and reading positions', () => {
@@ -968,7 +1320,130 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
   });
-  it('loads history near the top without a button or concurrent duplicate requests', async () => {
+
+  it('loads pages without a scroll gesture until there is a screen of earlier history', async () => {
+    let finish!: () => void;
+    let resize!: () => void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const onLoadOlder = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const reply = item('recent', 'agent_message', { text: '最新回复' });
+    const props = { draft: false, onSurfaceApplied: vi.fn(), onLoadOlder };
+    const recent = stateWith([reply]);
+    const view = render(<SessionTimeline {...props} state={recent} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    let viewportHeight = 400;
+    let transcriptHeight = 260;
+    Object.defineProperties(scroll, {
+      clientHeight: { get: () => viewportHeight },
+      scrollHeight: { get: () => Math.max(viewportHeight, transcriptHeight) }
+    });
+
+    view.rerender(<SessionTimeline {...props} state={recent} hasOlder />);
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    view.rerender(<SessionTimeline {...props} state={recent} hasOlder loadingOlder />);
+    act(() => resize());
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    await act(async () => finish());
+    const prompt = item('prompt', 'user_message', { text: '最新回复对应的问题' });
+    const partialHistory = stateWith([prompt, reply]);
+    // The question is restored, but there is still little content above the viewport.
+    transcriptHeight = 620;
+    view.rerender(<SessionTimeline {...props} state={partialHistory} hasOlder />);
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('最新回复对应的问题')).toBeTruthy();
+
+    await act(async () => finish());
+    const previous = item('previous', 'user_message', { text: '更早的问题' });
+    const scrollableHistory = stateWith([previous, prompt, reply]);
+    transcriptHeight = 900;
+    view.rerender(<SessionTimeline {...props} state={scrollableHistory} hasOlder />);
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+    expect(scroll.scrollTop).toBe(500);
+
+    viewportHeight = 800;
+    act(() => resize());
+    expect(onLoadOlder).toHaveBeenCalledTimes(3);
+    await act(async () => finish());
+    view.rerender(<SessionTimeline {...props} state={scrollableHistory} />);
+    act(() => resize());
+    expect(onLoadOlder).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['admitted input', 'admitted input without run', 'recorded sequence'])(
+    'restores the question of a scrollable round from %s',
+    async (source) => {
+      const input = {
+        id: 'prompt',
+        inputSeq: 7,
+        kind: 'advance' as const,
+        status: 'processed' as const,
+        targetRunId: null,
+        claim: source === 'admitted input' ? { claimedByRun: 'run' } : null,
+        blockedReason: null,
+        createdAt: ''
+      };
+      const reply = item('recent', 'agent_message', { runId: 'run', text: '近期回复' });
+      const historyReply =
+        source === 'recorded sequence'
+          ? item('recent', 'agent_message', { runId: 'run', inputSeq: 7, text: '近期回复' })
+          : reply;
+      const inputs = source === 'recorded sequence' ? [] : [input];
+      const prompt = item('input:prompt', 'user_message', {
+        inputId: input.id,
+        inputSeq: input.inputSeq,
+        text: '同一轮的提问'
+      });
+      const onLoadOlder = vi.fn().mockResolvedValue(undefined);
+      const props = { draft: false, onSurfaceApplied: vi.fn(), onLoadOlder };
+      const view = render(<SessionTimeline {...props} state={stateWith([reply])} />);
+      const scroll = screen.getByLabelText('会话时间线');
+      Object.defineProperties(scroll, {
+        clientHeight: { value: 400 },
+        scrollHeight: { value: 840 }
+      });
+      let roundTop = -450;
+      vi.spyOn(
+        scroll.querySelector('[data-timeline-anchor="lead"]')!,
+        'getBoundingClientRect'
+      ).mockImplementation(() => ({ top: roundTop, bottom: 360 }) as DOMRect);
+
+      view.rerender(<SessionTimeline {...props} state={stateWith([reply])} hasOlder />);
+      view.rerender(
+        <SessionTimeline {...props} state={stateWith([historyReply], { inputs })} hasOlder />
+      );
+      expect(onLoadOlder).not.toHaveBeenCalled();
+      roundTop = -32;
+      await act(async () => {
+        view.rerender(
+          <SessionTimeline {...props} state={stateWith([historyReply], { inputs })} hasOlder />
+        );
+      });
+      expect(onLoadOlder).toHaveBeenCalledOnce();
+      expect(onLoadOlder).toHaveBeenCalledWith('question');
+      view.rerender(
+        <SessionTimeline
+          {...props}
+          state={stateWith([prompt, historyReply], { inputs })}
+          hasOlder
+        />
+      );
+      expect(screen.getByText('同一轮的提问')).toBeTruthy();
+      expect(screen.getByText('近期回复')).toBeTruthy();
+      expect(onLoadOlder).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('prefetches history only while scrolling toward the top, without duplicate requests', async () => {
     let finish!: () => void;
     const loadOlder = vi.fn(
       () =>
@@ -986,28 +1461,48 @@ describe('SessionTimeline', () => {
     });
     expect(screen.queryByRole('button', { name: /加载.*消息/ })).toBeNull();
     expect(loadOlder).not.toHaveBeenCalled();
-    scroll.scrollTop = 241;
+    scroll.scrollTop = 120;
     fireEvent.scroll(scroll);
     expect(loadOlder).not.toHaveBeenCalled();
-    scroll.scrollTop = 240;
+    scroll.scrollTop = 401;
+    fireEvent.scroll(scroll);
+    expect(loadOlder).not.toHaveBeenCalled();
+    scroll.scrollTop = 400;
     // Near both ends of a short viewport, browsing history takes priority over bottom-follow.
-    Object.defineProperty(scroll, 'scrollHeight', { value: 700, configurable: true });
+    Object.defineProperty(scroll, 'scrollHeight', { value: 850, configurable: true });
     fireEvent.scroll(scroll);
     fireEvent.scroll(scroll);
     expect(loadOlder).toHaveBeenCalledTimes(1);
-    expect(scroll.scrollTop).toBe(240);
+    expect(scroll.scrollTop).toBe(400);
     expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
     await act(async () => finish());
     view.rerender(<SessionTimeline {...props} hasOlder loadingOlder />);
     fireEvent.scroll(scroll);
     expect(screen.getByRole('status').textContent).toBe('正在加载历史消息…');
     expect(loadOlder).toHaveBeenCalledTimes(1);
-    view.rerender(<SessionTimeline {...props} hasOlder={false} />);
+
+    const firstPage = sessionViewReducer(state, {
+      type: 'olderItemsLoaded',
+      items: [item('older', 'user_message', { text: '较早的问题' })]
+    });
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1000, configurable: true });
+    view.rerender(<SessionTimeline {...props} state={firstPage} hasOlder />);
+    expect(scroll.scrollTop).toBe(550);
+    expect(loadOlder).toHaveBeenCalledTimes(2);
+
+    await act(async () => finish());
+    const secondPage = sessionViewReducer(firstPage, {
+      type: 'olderItemsLoaded',
+      items: [item('earlier', 'user_message', { text: '更早的问题' })]
+    });
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1400, configurable: true });
+    view.rerender(<SessionTimeline {...props} state={secondPage} hasOlder />);
     fireEvent.scroll(scroll);
-    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(scroll.scrollTop).toBe(950);
+    expect(loadOlder).toHaveBeenCalledTimes(2);
   });
 
-  it('loads and retries at the top on upward trackpad input without a scroll event', async () => {
+  it('loads at the top on upward trackpad input and offers a local retry on failure', async () => {
     let finish!: () => void;
     const onLoadOlder = vi.fn(
       () =>
@@ -1036,8 +1531,12 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(1);
     expect(scroll.scrollTop).toBe(0);
     await act(async () => finish());
-    // A handled failure can leave the same page and position; another gesture retries.
+    view.rerender(<SessionTimeline {...props} olderHistoryFailed />);
     fireEvent.wheel(scroll, { deltaY: -0.5 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('status').textContent).toBe('历史消息加载失败');
+    expect(screen.getByText('当前内容')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
     await act(async () => finish());
     view.rerender(<SessionTimeline {...props} loadingOlder />);
@@ -1045,6 +1544,44 @@ describe('SessionTimeline', () => {
     view.rerender(<SessionTimeline {...props} hasOlder={false} />);
     fireEvent.wheel(scroll, { deltaY: -1 });
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores momentum from the same trackpad gesture after the earlier page returns', async () => {
+    const onLoadOlder = vi.fn().mockResolvedValue(undefined);
+    const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    render(
+      <SessionTimeline
+        state={state}
+        draft={false}
+        hasOlder
+        onLoadOlder={onLoadOlder}
+        onSurfaceApplied={vi.fn()}
+      />
+    );
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 300;
+    fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -10 });
+    scroll.scrollTop = 230;
+    await act(async () => fireEvent.scroll(scroll));
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(1040);
+    fireEvent.wheel(scroll, { deltaY: -10 });
+    scroll.scrollTop = 0;
+    fireEvent.scroll(scroll);
+    fireEvent.wheel(scroll, { deltaY: -2 });
+    expect(onLoadOlder).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(1400);
+    await act(async () => fireEvent.wheel(scroll, { deltaY: -12 }));
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+    clock.mockRestore();
   });
 
   it('preserves the reading anchor when history arrives alongside a growing reply', () => {
@@ -1080,6 +1617,57 @@ describe('SessionTimeline', () => {
     view.rerender(<SessionTimeline {...props} state={history} />);
     expect(scroll.scrollTop).toBe(340);
     expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
+  });
+
+  it('keeps the same visible message when prepended history moves it into a different round', () => {
+    const supplement = item('supplement', 'notice', {
+      text: '较早的会话通知',
+      historical: true,
+      historicalAt: '2026-01-01'
+    });
+    const reply = item('reading', 'agent_message', {
+      text: '正在阅读的回复',
+      historical: true,
+      historicalAt: '2026-01-03'
+    });
+    const initial = stateWith([supplement, reply]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initial} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    let transcriptHeight = 1000;
+    let replyOffset = 60;
+    Object.defineProperties(scroll, {
+      scrollHeight: { get: () => transcriptHeight },
+      clientHeight: { value: 400 }
+    });
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element
+    ) {
+      if (this.matches('[data-process-item-id="reading"], [data-item-id="reading"]')) {
+        const top = replyOffset - scroll.scrollTop;
+        return { top, bottom: top + 150 } as DOMRect;
+      }
+      if (this.matches('[data-timeline-anchor]'))
+        return { top: -scroll.scrollTop, bottom: 1000 - scroll.scrollTop } as DOMRect;
+      return { top: 0, bottom: 0 } as DOMRect;
+    });
+    const original = scroll.querySelector('[data-item-id="reading"]')!;
+    scroll.scrollTop = 40;
+    fireEvent.scroll(scroll);
+
+    const question = item('earlier', 'user_message', {
+      text: '该回复对应的问题',
+      historical: true,
+      historicalAt: '2026-01-02'
+    });
+    const history = sessionViewReducer(initial, { type: 'olderItemsLoaded', items: [question] });
+    // The already hydrated notice still sorts first. The growth below the reply is unrelated.
+    replyOffset = 360;
+    transcriptHeight = 1500;
+    view.rerender(<SessionTimeline {...props} state={history} />);
+    expect(original.isConnected).toBe(false);
+    expect(scroll.scrollTop).toBe(340);
+    expect(scroll.querySelector('[data-item-id="reading"]')?.getBoundingClientRect().top).toBe(20);
   });
 
   it('follows content at the bottom but does not pull a reader back after scrolling up', () => {
@@ -1249,7 +1837,7 @@ describe('SessionTimeline', () => {
     expect(receipt!.closest('.sess-process')).toBeNull();
   });
 
-  it('shows an unknown model failure once without presenting automatic termination as recovery', () => {
+  it('shows an unavailable connected model as a status without adding a reply', () => {
     const items = [
       item('input1', 'user_message', { text: '分析这份需求', inputSeq: 1 }),
       item('model1', 'call', {
@@ -1282,8 +1870,11 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expectFailureCard(within(turn).getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(turn.textContent).toBe('模型没能完成这次回复' + retryHint);
+    const status = within(turn).getByRole('status');
+    expect(status.textContent).toBe(
+      '所选企业模型当前不可用。请查看企业资源与授权，或选择其他模型。'
+    );
+    expect(turn.textContent).toBe(status.textContent);
     expect(turn.querySelector('button, details')).toBeNull();
   });
 
@@ -1327,13 +1918,25 @@ describe('SessionTimeline', () => {
   );
 
   it.each([
-    { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
-    { code: 'provider_authentication_failed' },
-    { code: 'model provider HTTP 401' },
-    { code: 'model_unavailable', message: 'model provider HTTP 401' },
-    { code: 'bridge_settled_failed', message: 'model provider HTTP 400' },
-    { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' }
-  ])('shows one model error card for live and historical provider failures (%j)', (failure) => {
+    [
+      { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
+      '模型服务认证失败'
+    ],
+    [{ code: 'provider_authentication_failed' }, '模型服务认证失败'],
+    [{ code: 'model provider HTTP 401' }, '模型服务认证失败'],
+    [{ code: 'model_unavailable', message: 'model provider HTTP 401' }, '模型服务认证失败'],
+    [{ code: 'bridge_settled_failed', message: '模型服务额度不足。' }, '模型服务额度不足'],
+    [{ code: 'provider_quota_exceeded' }, '模型服务额度不足'],
+    [{ code: 'provider_http_error', message: 'model provider HTTP 429' }, '模型服务限流'],
+    [
+      { code: 'bridge_settled_failed', message: 'model provider HTTP 400' },
+      '模型服务拒绝了请求（HTTP 400）'
+    ],
+    [
+      { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' },
+      '模型请求参数有误（HTTP 400，服务代码 1210）'
+    ]
+  ])('shows the specific model error for live and historical failures (%j)', (failure, reason) => {
     const items = [
       item('run1', 'notice', {
         runId: 'r1',
@@ -1344,8 +1947,8 @@ describe('SessionTimeline', () => {
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(screen.queryByText(/HTTP|1210|复制问题信息|查看详情/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(reason);
+    expect(screen.queryByText(/复制问题信息|查看详情/)).toBeNull();
   });
 
   it('explains when a reply reached the output limit', () => {
@@ -1422,15 +2025,61 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getByText('已返回的正文')).toBeTruthy();
     expect(screen.queryByText('回复中断，以上为部分内容。')).toBeNull();
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', progressHint);
+    const error = screen.getByRole('status');
+    expect(error.textContent).toBe('模型服务响应超时');
+    expect(
+      screen.getByText('已返回的正文').compareDocumentPosition(error) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(JSON.stringify([partial, settlement])).toBe(before);
   });
+  it('keeps the published summary above the error after a reasoning-only interruption', () => {
+    const state = stateWith([
+      item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
+      item('message:r1:c1', 'agent_message', {
+        runId: 'r1',
+        callId: 'c1',
+        sourceInputSeq: 3,
+        reasoning: 'Provider continuity',
+        reasoningSummary: '已核对两份资料。',
+        status: 'failed',
+        interrupted: true,
+        lastEventType: 'agent.message.interrupted'
+      }),
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        sourceInputSeq: 3,
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code: 'provider_stream_interrupted' }
+      })
+    ]);
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toBe('模型输出中断');
+    const reasoning = screen.getByRole('button', { name: '思考' });
+    expect(reasoning.textContent).toContain('已核对两份资料。');
+    fireEvent.click(reasoning);
+    expect(screen.getByText('已核对两份资料。')).toBeTruthy();
+    expect(screen.queryByText('Provider continuity')).toBeNull();
+  });
   it.each([
-    ['provider_empty_completion', 'model provider finished without an answer or tool call'],
-    [undefined, 'model provider response carried no message'],
-    ['provider_invalid_response', 'model provider response carried no message'],
-    ['provider_stream_interrupted', 'model provider stream ended before the completion finished']
-  ])('shows only the card for a reasoning-only model failure (%s)', (code, message) => {
+    [
+      'provider_empty_completion',
+      'model provider finished without an answer or tool call',
+      '模型没有返回内容'
+    ],
+    [undefined, 'model provider response carried no message', '模型服务响应格式异常'],
+    [
+      'provider_invalid_response',
+      'model provider response carried no message',
+      '模型服务响应格式异常'
+    ],
+    [
+      'provider_stream_interrupted',
+      'model provider stream ended before the completion finished',
+      '模型输出中断'
+    ]
+  ])('shows the error for a reasoning-only model failure (%s)', (code, message, reason) => {
     const state = stateWith([
       item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
       item('message:r1:c1', 'agent_message', {
@@ -1459,15 +2108,14 @@ describe('SessionTimeline', () => {
         onRestore={vi.fn()}
       />
     );
-    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
-    expect(screen.getByRole('status').textContent).not.toMatch(/已自动重试|只给出了思考/);
+    expect(screen.getByRole('status').textContent).toBe(reason);
     expect(screen.queryByText(message)).toBeNull();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
     expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
     expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
   });
   it.each(['full', 'assistant'] as const)(
-    'replaces the process with one card only after an incomplete turn settles (%s)',
+    'shows a safe failure status when a run settles without a public explanation (%s)',
     (presentation) => {
       const steps = [
         item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
@@ -1496,13 +2144,13 @@ describe('SessionTimeline', () => {
           runId: 'r1',
           lastEventType: 'run.settled',
           status: 'failed',
-          failure: { code: 'bridge_settled_failed' }
+          failure: { code: 'bridge_settled_failed', message: 'Internal execution diagnostic' }
         })
       ]);
       view.rerender(<SessionTimeline {...props} state={state} />);
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-      expectFailureCard(within(turn).getByRole('status'), '这次回复未完成', retryHint);
-      expect(turn.textContent).toBe('这次回复未完成' + retryHint);
+      expect(within(turn).getByRole('status').textContent).toBe('这次回复未完成');
+      expect(turn.textContent).not.toContain('Internal execution diagnostic');
       expect(turn.querySelector('button, details')).toBeNull();
     }
   );
@@ -1580,10 +2228,8 @@ describe('SessionTimeline', () => {
         />
       );
       const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-      // The completed step under the failed parent is its own row, above all that followed.
-      const progress = within(turn).getByRole('button', { name: /^查看可用能力/ });
+      const progress = within(turn).getByRole('button', { name: '查看可用能力，已完成' });
       expect(progress.getAttribute('aria-expanded')).toBe('false');
-      fireEvent.click(progress);
       expect(turn.querySelectorAll('[data-process-item-id="child"]')).toHaveLength(1);
       expect(turn.querySelector('[data-process-item-id="parent"]')).toBeNull();
       // The plugin's row is its tag: the mark and the plugin's name, without the verb of its title.
@@ -1591,11 +2237,7 @@ describe('SessionTimeline', () => {
       const message = within(turn).getByText('已整理目录。');
       const file = await within(turn).findByRole('button', { name: /目录\.txt/ });
       const failure = within(turn).getByRole('status');
-      expectFailureCard(
-        failure,
-        '模型没能完成这次回复',
-        '文件已经生成，可以先打开看看。需要调整的话，告诉我想改哪里就好。'
-      );
+      expect(failure.textContent).toBe('模型输出中断');
       const order = [progress, plugin, message, file, failure];
       for (const [index, element] of order.slice(1).entries()) {
         expect(
@@ -1604,14 +2246,48 @@ describe('SessionTimeline', () => {
       }
     }
   );
-  it('explains a recorded supplement refusal without exposing its internal code', () => {
+  it('refreshes the recorded reason when a settled failure notice is revised', () => {
+    const failure = (code: string) =>
+      item('settled', 'notice', {
+        runId: 'r1',
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { code }
+      });
+    const state = stateWith([
+      item('request', 'user_message', { inputSeq: 1, text: '处理文件' }),
+      item('step', 'call', { runId: 'r1', tool: 'project.files.read', status: 'succeeded' }),
+      failure('provider_stream_interrupted'),
+      item('next', 'user_message', { inputSeq: 2, text: '继续' })
+    ]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline state={state} {...props} />);
+    expect(screen.getByText('模型输出中断')).toBeTruthy();
+    const revised = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [{ ...failure('provider_quota_exceeded'), revision: 2 }]
+    });
+    view.rerender(<SessionTimeline state={revised} {...props} />);
+    expect(screen.getByText('模型服务额度不足')).toBeTruthy();
+    expect(screen.queryByText('模型输出中断')).toBeNull();
+  });
+  it.each([
+    ['steer_not_supported', '当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。'],
+    [
+      'plugin_operation_revoked',
+      '所选插件或操作已不可用。请在输入框的 / 菜单打开「插件」，检查会话组合后重新发送。'
+    ],
+    ['skill_revoked', '所选技能当前不可用。请从技能目录重新选择后发送。'],
+    ['delivery_attempt_5:missing_service', '服务暂时不可用，请稍后重试'],
+    ['private diagnostic', '该输入未被接纳']
+  ])('presents a recorded refusal %s without exposing its diagnostics', (reason, message) => {
     render(
       <SessionTimeline
         state={stateWith([
           item('user', 'user_message', {
             text: '补充来源',
             rejected: true,
-            reason: 'steer_not_supported'
+            reason
           })
         ])}
         draft={false}
@@ -1619,10 +2295,8 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('补充来源')).toBeTruthy();
-    expect(
-      screen.getByText('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-    ).toBeTruthy();
-    expect(screen.queryByText('steer_not_supported')).toBeNull();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(reason)).toBeNull();
   });
   it('shows one named file card that opens the version in the artifact panel', async () => {
     vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -1658,6 +2332,118 @@ describe('SessionTimeline', () => {
     expect(onOpenArtifact).toHaveBeenCalledWith('document:private-doc-id', 'v1');
     expect(download).not.toHaveBeenCalled();
   });
+  it('carries the saved project revision when opening a file from the answer or files section', () => {
+    const path = 'docs/拆分设计方案.md';
+    const saved = {
+      path,
+      version: 2,
+      digest: 'sha256:' + 'a'.repeat(64),
+      sizeBytes: 32,
+      updatedAt: '2026-11-27T00:00:00Z',
+      lifecycle: 'alive' as const
+    };
+    const openProjectFile = vi.fn();
+    const project = {
+      openProjectFile,
+      openGit: vi.fn(),
+      openEnvironment: vi.fn()
+    };
+    const call = (tool: string, file: typeof saved, status = 'succeeded') => ({
+      runId: 'r1',
+      tool,
+      status,
+      receipt: { output: { isError: false, value: { file } } }
+    });
+    const state = stateWith(
+      [
+        item('request', 'user_message', { text: '写方案' }),
+        item('write', 'call', call('project.files.write', { ...saved, version: 1 })),
+        item('edit', 'call', call('project.files.edit', saved)),
+        item(
+          'failed',
+          'call',
+          call('project.files.write', { ...saved, path: '失败.md' }, 'failed')
+        ),
+        item('read', 'call', call('project.files.read', { ...saved, path: '只读.md' })),
+        item('answer', 'agent_message', {
+          runId: 'r1',
+          phase: 'final_answer',
+          text: `方案已写入 \`${path}\`。另有 \`只在正文出现.md\`。\n\n[\`${path}\`](https://example.org)\n\n\`\`\`\n${path}\n\`\`\``
+        }),
+        item('settled', 'notice', {
+          runId: 'r1',
+          status: 'succeeded',
+          lastEventType: 'run.settled'
+        })
+      ],
+      { session: { ...detail.session, projectId: 'project-1' } }
+    );
+    const openFile = () => false;
+    const onSurfaceApplied = vi.fn();
+    const timeline = (current: typeof state) => (
+      <FileOpenProvider openFile={openFile} project={project}>
+        <SessionTimeline
+          state={current}
+          presentation="assistant"
+          draft={false}
+          onSurfaceApplied={onSurfaceApplied}
+        />
+      </FileOpenProvider>
+    );
+    const view = render(timeline(state));
+    const files = screen.getByRole('list', { name: '文件' });
+    const card = within(files).getByRole('button', { name: `打开文件 ${path}` });
+    expect(within(files).getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: path })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /只在正文出现|失败\.md|只读\.md/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: path }));
+    fireEvent.click(card);
+    const options = { preview: true, revision: { version: 2, digest: 'a'.repeat(64) } };
+    expect(openProjectFile.mock.calls).toEqual([
+      ['project-1', path, options],
+      ['project-1', path, options]
+    ]);
+    view.rerender(timeline({ ...state, session: { ...detail.session, projectId: 'project-2' } }));
+    fireEvent.click(screen.getByRole('button', { name: `打开文件 ${path}` }));
+    expect(openProjectFile).toHaveBeenLastCalledWith('project-2', path, options);
+  });
+  it.each([5, 6])(
+    'shows %i files as full conversation results without a heading',
+    async (count) => {
+      vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
+        name: '交付.md',
+        contentLength: 20,
+        digest: 'sha256:d'
+      });
+      render(
+        <SessionTimeline
+          state={stateWith([
+            item('request', 'user_message', { text: '写方案' }),
+            item('answer', 'agent_message', {
+              runId: 'r1',
+              phase: 'final_answer',
+              text: '方案已写好。'
+            }),
+            ...Array.from({ length: count }, (_, i) =>
+              item(`file-${i}`, 'artifact_version', {
+                runId: 'r1',
+                resourceId: `resource-${i}`,
+                versionRef: 'v1'
+              })
+            )
+          ])}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          onOpenArtifact={vi.fn()}
+        />
+      );
+      const files = screen.getByRole('list', { name: '文件' });
+      expect(screen.queryByText('本轮文件')).toBeNull();
+      expect(within(files).getAllByRole('listitem')).toHaveLength(count);
+      expect(await within(files).findAllByRole('button', { name: /交付\.md/ })).toHaveLength(count);
+      expect(files.hasAttribute('data-list')).toBe(count > 5);
+    }
+  );
   it('pins an earlier turn’s file card to its own revision', async () => {
     const onOpenArtifact = vi.fn();
     const described = vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
@@ -1820,13 +2606,18 @@ describe('SessionTimeline', () => {
         runId: 'r2',
         answeringInputSeq: 1,
         lastEventType: 'run.settled',
-        status: 'failed'
+        status: 'failed',
+        failure: {
+          code: 'recovery_unavailable',
+          message: '会话记录无法恢复（session_checkpoint_budget_exceeded），请重新发送消息。'
+        }
       })
     );
     const settled = stateWith(items);
     view.rerender(<SessionTimeline {...props} state={settled} />);
     const plan = screen.getByRole('region', { name: '计划' });
-    expect(plan.textContent).toContain('2/3 · 澄清主题');
+    expect(within(plan).getByText('2/3')).toBeTruthy();
+    expect(within(plan).getByText('澄清主题')).toBeTruthy();
     expect(plan.hasAttribute('data-live')).toBe(false);
     fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
     expect(
@@ -1835,7 +2626,8 @@ describe('SessionTimeline', () => {
         .map((step) => step.textContent)
     ).toEqual(['已完成读取目录', '已完成澄清主题']);
     expect(screen.queryByText('执行测试')).toBeNull();
-    expectFailureCard(screen.getByRole('status'), '这次回复未完成', progressHint);
+    expect(screen.getByRole('status').textContent).toBe('这次回复未完成');
+    expect(screen.queryByText('你可以直接说「继续」，也可以补充新的要求。')).toBeNull();
     expect(settled.items['plan:r2']).toMatchObject({ payload: items.at(-2)!.payload });
   });
   it('gives a sent message an author while the reply has not produced any step', () => {
@@ -1849,8 +2641,8 @@ describe('SessionTimeline', () => {
       />
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
-    expect(turn.textContent).toContain('正在思考');
-    expect(turn.lastElementChild?.className).toBe('sess-live');
+    expect(turn.querySelector('.sess-live-elapsed')).toBeTruthy();
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
   });
   it('uses the main agent supplied by the conversation before the first processing step', () => {
     const profile = { name: '研究助手' };
@@ -1921,8 +2713,7 @@ describe('SessionTimeline', () => {
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     const process = within(turn).getByRole('region', { name: '处理过程' });
-    // One call on each side of the plan: each is its own row, with no group header.
-    expect(within(turn).queryByRole('button', { name: /操作组/ })).toBeNull();
+    expect(within(turn).getByRole('button', { name: '已搜索，已完成' })).toBeTruthy();
     const plan = within(turn).getByRole('region', { name: '计划' });
     expect(process.contains(plan)).toBe(true);
     expect(plan.getAttribute('data-live')).toBe('true');
@@ -1937,7 +2728,7 @@ describe('SessionTimeline', () => {
       )
     ).toEqual(['c1', 'plan:r1', 'c2']);
   });
-  it('leaves the running checklist to the status row and keeps it as the record once the turn ends', async () => {
+  it('keeps the active tool timer above the composer and retains the completed checklist', async () => {
     const items = [
       item('u', 'user_message', { text: '规划行程', sourceInputSeq: 1 }),
       item('plan:r1', 'plan', {
@@ -1955,7 +2746,12 @@ describe('SessionTimeline', () => {
         status: 'running'
       })
     ];
-    const props = { draft: false, onSurfaceApplied: vi.fn(), hoistLivePlan: true };
+    const props = {
+      draft: false,
+      onSurfaceApplied: vi.fn(),
+      hoistLivePlan: true,
+      tail: renderStatusRow
+    };
     const view = render(
       <SessionTimeline {...props} state={stateWith(items, { liveRun: { id: 'r1' } })} />
     );
@@ -1963,6 +2759,15 @@ describe('SessionTimeline', () => {
     expect(within(turn).queryByRole('region', { name: '计划' })).toBeNull();
     expect(turn.textContent).not.toContain('排行程');
     expect(turn.querySelector('[data-process-item-id="c2"]')).toBeTruthy();
+    expect(turn.querySelector('.sess-live')).toBeNull();
+    expect(turn.querySelector('.sess-live-dot, .sess-live-elapsed')).toBeNull();
+    const statusRow = screen.getByRole('group', { name: '会话状态' });
+    expect(statusRow.parentElement?.className).toBe('sess-scroll-tail');
+    expect(within(statusRow).getByRole('status').textContent).toBe('运行中');
+    expect(statusRow.querySelector('.sess-live-dot')).toBeTruthy();
+    expect(statusRow.querySelector('.sess-live-elapsed')).toBeTruthy();
+    expect(statusRow.querySelector('.sess-status-run .sess-live-elapsed')).toBeTruthy();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     items.push(
       item('run:r1', 'notice', {
         runId: 'r1',
@@ -1972,12 +2777,65 @@ describe('SessionTimeline', () => {
       })
     );
     view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
+    expect(screen.queryByRole('group', { name: '会话状态' })).toBeNull();
     const toggle = screen.getByRole('button', { name: '工作过程' });
     if (toggle.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle);
     const plan = await screen.findByRole('region', { name: '计划' });
     expect(plan.textContent).toContain('1/2');
     expect(plan.hasAttribute('data-live')).toBe(false);
   });
+  it.each(['office.use', 'plugin.keeco-office', 'office.edit', 'session.office'])(
+    'shows the confirmed filename from an earlier round while streaming an existing Office edit with %s',
+    (toolName) => {
+      const receipt = (key: string, name: string) =>
+        item(key, 'call', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          tool: 'office.use',
+          status: 'succeeded',
+          receipt: { provider: 'office', operation: 'read', output: { documentId: 'doc-1', name } }
+        });
+      let state = stateWith([
+        item('q1', 'user_message', { text: '打开文档', inputSeq: 1 }),
+        receipt('prior', '会议纪要.docx'),
+        { ...receipt('foreign', '另一会话.docx'), sessionId: 's2' },
+        item('q2', 'user_message', { text: '修改文档', inputSeq: 2 }),
+        item('model', 'call', {
+          runId: 'r2',
+          sourceInputSeq: 2,
+          tool: 'model.generate',
+          callId: 'm2',
+          status: 'running'
+        })
+      ]);
+      state = sessionViewReducer(state, {
+        type: 'envelope',
+        envelope: {
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r2',
+            itemId: 'draft',
+            anchorItemId: 'model',
+            attemptId: 'a',
+            streamEpoch: 'e',
+            chunkIndex: 0,
+            contentKind: 'tool',
+            toolName,
+            delta: '{"operation":"transact","arguments":{"documentId":"doc-1","replacement":"正文'
+          }
+        }
+      });
+      render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+      for (const toggle of document.querySelectorAll<HTMLButtonElement>(
+        '[data-turn-process][aria-expanded="false"]'
+      ))
+        fireEvent.click(toggle);
+      const card = screen.getByRole('region', { name: /正在准备/ });
+      expect(card.textContent).toContain('会议纪要.docx');
+      expect(card.textContent).not.toContain('另一会话.docx');
+    }
+  );
   it('shows a file as it is being written, then hands over to the recorded call', () => {
     const args = JSON.stringify({
       operation: 'transact',
@@ -2013,7 +2871,7 @@ describe('SessionTimeline', () => {
           chunkIndex: 0,
           delta: partial,
           contentKind: 'tool',
-          toolName: 'session.office'
+          toolName: 'office.use'
         }
       }
     });
@@ -2028,9 +2886,11 @@ describe('SessionTimeline', () => {
     expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     const card = screen.getByRole('region', { name: /正在准备写入/ });
     expect(card.textContent).not.toContain('<h1>上海三日游');
-    expect(card.textContent).toMatch(/\d+ B · 3 行/);
+    expect(within(card).getByText(/^\d+ B$/)).toBeTruthy();
+    expect(within(card).getByText('3 行')).toBeTruthy();
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
+    expect(turn.querySelector('.sess-live-label')).toBeNull();
     expect(turn.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(turn.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
     const recorded = sessionViewReducer(state, {
@@ -2039,7 +2899,7 @@ describe('SessionTimeline', () => {
         item('native-call:r1:tool:t1', 'call', {
           runId: 'r1',
           sourceInputSeq: 1,
-          tool: 'session.office',
+          tool: 'office.use',
           status: 'running'
         })
       ]
@@ -2047,7 +2907,7 @@ describe('SessionTimeline', () => {
     rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在准备写入/ })).toBeNull();
   });
-  it('keeps public thinking collapsed until expanded and preserves the reader’s choice while streaming', async () => {
+  it('preserves a public summary’s disclosure through streaming, saving and reopening', async () => {
     const model = item('model', 'call', { runId: 'r1', tool: 'model.generate', status: 'running' });
     const state = stateWith([model], { liveRun: { id: 'r1' } });
     state.previews = {
@@ -2063,11 +2923,14 @@ describe('SessionTimeline', () => {
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
+    const reasoningRow = () => view.container.querySelector('[data-variant="think"]');
     expect(details()?.getAttribute('aria-expanded')).toBe('false');
-    expect(
-      view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
-    ).toBe(true);
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('running');
+    expect(reasoningRow()?.hasAttribute('data-preview')).toBe(true);
     expect(screen.getByText('核对')).toBeTruthy();
+    expect(screen.queryByText('正在思考')).toBeNull();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
+    expect(details()?.querySelector('[data-summary-chevron]')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
@@ -2103,22 +2966,151 @@ describe('SessionTimeline', () => {
       />
     );
     expect(await screen.findByText('答复')).toBeTruthy();
+    expect(reasoningRow()?.getAttribute('data-state')).toBe('ok');
     expect(details()?.getAttribute('aria-expanded')).toBe('true');
-    view.unmount();
     const finished = stateWith([
       item('message', 'agent_message', {
         runId: 'r1',
         text: '答复',
-        reasoningSummary: '核对条件。'
+        reasoningSummary: '核对条件。\n\n已确认范围。'
       })
     ]);
+    view.rerender(<SessionTimeline {...props} state={finished} />);
+    expect(details()?.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('已确认范围。')).toBeTruthy();
+    view.unmount();
     const restored = render(<SessionTimeline {...props} state={finished} />);
     const summary = restored.getByRole('button', { name: '思考' });
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(summary);
     expect(summary.getAttribute('aria-expanded')).toBe('false');
     expect(summary.textContent).toBe('思考核对条件。');
-    fireEvent.click(summary);
-    expect(summary.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('核对条件。')).toBeTruthy();
+    expect(screen.queryByText('已确认范围。')).toBeNull();
+  });
+  it('shows the current model retry and reason, then removes it when the retry clears', () => {
+    const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    let state = stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } });
+    const view = render(<SessionTimeline {...props} state={state} />);
+    const update = (chunkIndex: number, modelRetry: SessionModelRetry | null) => {
+      state = sessionViewReducer(state, {
+        type: 'envelope',
+        envelope: {
+          kind: 'preview',
+          frame: {
+            sessionId: 's1',
+            runId: 'r1',
+            itemId: 'model-retry:r1:attempt',
+            anchorItemId: 'model',
+            streamEpoch: 'attempt',
+            attemptId: 'attempt',
+            chunkIndex,
+            modelRetry,
+            delta: ''
+          }
+        }
+      });
+      view.rerender(<SessionTimeline {...props} state={state} />);
+    };
+    const service: SessionModelRetry = {
+      attempt: 1,
+      maxRetries: 10,
+      reason: 'provider_service_unavailable'
+    };
+    update(0, service);
+    expect(screen.getByText('正在重试 1/10，模型服务暂时不可用').getAttribute('role')).toBe(
+      'status'
+    );
+    update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+    const capsule = view.container.querySelector('.sess-model-retry');
+    expect(view.container.querySelectorAll('.sess-model-retry')).toHaveLength(1);
+    expect(capsule?.textContent).toBe('正在重试 3/10，模型服务限流');
+    expect(
+      capsule?.querySelector('.sess-live-elapsed, .sess-live-model, .sess-live-tokens')
+    ).toBeNull();
+    expect(screen.queryByText('正在思考')).toBeNull();
+
+    state = sessionViewReducer(state, { type: 'connection', value: 'offline' });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    update(2, { ...service, attempt: 3, reason: 'provider_rate_limited' });
+    expect(screen.getByText('正在重试 3/10，模型服务限流')).toBeTruthy();
+
+    update(3, null);
+    update(1, { ...service, attempt: 2 });
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    expect(view.container.querySelectorAll('.sess-live-elapsed')).toHaveLength(1);
+    expect(view.container.querySelector('.sess-live-label')).toBeNull();
+
+    update(4, { ...service, attempt: 4, reason: 'provider_quota_exceeded' });
+    expect(screen.getByText('正在重试 4/10，模型服务额度不足')).toBeTruthy();
+    update(5, { ...service, attempt: 10, reason: 'connected_model_unavailable' });
+    expect(screen.getByText('正在重试 10/10，模型服务暂时不可用')).toBeTruthy();
+    const statusRow = view.container.querySelector('.sess-turn-model-status');
+    state = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [item('model', 'call', { ...model, status: 'failed' })]
+    });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(screen.getByText('正在重试 10/10，模型服务暂时不可用')).toBeTruthy();
+    expect(screen.queryByText('正在思考')).toBeNull();
+    state = sessionViewReducer(state, {
+      type: 'itemsLoaded',
+      items: [
+        item('run:r1', 'notice', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          modelMessageProjection: true,
+          status: 'failed',
+          failure: { code: 'connected_model_unavailable', retryCount: 10 }
+        })
+      ]
+    });
+    view.rerender(<SessionTimeline {...props} state={state} />);
+    expect(view.container.querySelector('.sess-turn-model-status')).toBe(statusRow);
+    expect(screen.queryByText(/正在重试/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('所选企业模型当前不可用');
+    expect(screen.getByRole('status').textContent).toContain('已自动重试 10 次');
+  });
+
+  it('does not claim a reply is being loaded when a model call succeeds without a message', () => {
+    const model = { runId: 'r1', tool: 'model.generate', status: 'running' };
+    const frame = {
+      sessionId: 's1',
+      runId: 'r1',
+      itemId: 'message',
+      anchorItemId: 'model',
+      streamEpoch: 'epoch',
+      attemptId: 'attempt',
+      chunkIndex: 0,
+      contentKind: 'reasoning_summary' as const,
+      delta: '先核对可用工具。'
+    };
+    const active = sessionViewReducer(
+      stateWith([item('model', 'call', model)], { liveRun: { id: 'r1' } }),
+      { type: 'envelope', envelope: { kind: 'preview', frame } }
+    );
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={active} />);
+    expect(screen.getByText(frame.delta)).toBeTruthy();
+
+    const settled = sessionViewReducer(active, {
+      type: 'itemsLoaded',
+      items: [item('model', 'call', { ...model, status: 'succeeded' })]
+    });
+    view.rerender(<SessionTimeline {...props} state={settled} />);
+    expect(screen.getByText(frame.delta)).toBeTruthy();
+    expect(screen.queryByText('正在读取已保存的回复。')).toBeNull();
+
+    const retracted = sessionViewReducer(settled, {
+      type: 'envelope',
+      envelope: {
+        kind: 'preview',
+        frame: { ...frame, streamEpoch: 'epoch:retracted', contentKind: 'text', delta: '' }
+      }
+    });
+    view.rerender(<SessionTimeline {...props} state={retracted} />);
+    expect(screen.queryByText(frame.delta)).toBeNull();
   });
   it('shows the answer once when the published reasoning summary is the same text', async () => {
     const state = stateWith([
@@ -2140,7 +3132,6 @@ describe('SessionTimeline', () => {
     const state = stateWith([plugin, model], { liveRun: { id: 'r1' } });
     const props = { draft: false, onSurfaceApplied: vi.fn() };
     const view = render(<SessionTimeline {...props} state={state} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
     expect(view.container.querySelectorAll('.sess-live-dot')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
     state.previews = {
@@ -2154,10 +3145,7 @@ describe('SessionTimeline', () => {
       }
     };
     view.rerender(<SessionTimeline {...props} state={{ ...state }} />);
-    expect(screen.getByText('正在思考')).toBeTruthy();
-    expect(screen.queryByText('正在回复')).toBeNull();
-    const thinking = view.container.querySelector('.sess-reasoning') as HTMLDetailsElement;
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     const answering = {
       ...state,
       previews: {
@@ -2170,8 +3158,7 @@ describe('SessionTimeline', () => {
     };
     view.rerender(<SessionTimeline {...props} state={answering} />);
     expect(await screen.findByText('你好！')).toBeTruthy();
-    expect(screen.getByText('正在回复')).toBeTruthy();
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     expect(screen.queryByText('Checking the request.')).toBeNull();
     const finished = stateWith([
       plugin,
@@ -2188,8 +3175,7 @@ describe('SessionTimeline', () => {
       })
     ]);
     view.rerender(<SessionTimeline {...props} state={finished} />);
-    expect(view.container.querySelector('.sess-reasoning')).toBe(thinking);
-    expect(thinking).toBeNull();
+    expect(view.container.querySelector('.sess-reasoning')).toBeNull();
     view.unmount();
     const reload = render(<SessionTimeline {...props} state={finished} />);
     expect(reload.container.querySelector('.sess-live-dot')).toBeNull();
@@ -2278,21 +3264,71 @@ describe('SessionTimeline', () => {
     );
     expect(screen.getAllByRole('region', { name: '处理过程' })).toHaveLength(2);
     expect(screen.getByText('第一轮完成')).toBeTruthy();
-    // Each turn holds one call: it is its own row, closed until opened in place.
-    expect(screen.getByRole('button', { name: /规范化文本/ }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    const normalize = screen.getByRole('button', { name: '规范化文本，已完成' });
+    expect(normalize.getAttribute('aria-expanded')).toBe('false');
     for (const turn of document.querySelectorAll<HTMLButtonElement>(
       '[data-turn-process][aria-expanded="false"]'
     ))
       fireEvent.click(turn);
-    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /规范化文本/ }).getAttribute('aria-expanded')).toBe(
-      'false'
-    );
+    expect(screen.getByRole('button', { name: '读取记忆，已完成' })).toBeTruthy();
+    expect(normalize.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('region', { name: '结果' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /规范化文本/ }));
+    fireEvent.click(normalize);
     expect(screen.getByRole('region', { name: '执行输出' }).textContent).toContain('hello');
+  });
+
+  it('shows an individual plugin call between replies in live work and after reload', () => {
+    const compile = item('compile', 'call', {
+      runId: 'r1',
+      tool: 'klein.compile',
+      status: 'succeeded',
+      toolDisplay: { provider: 'Klein', operation: '编译项目' }
+    });
+    const entries = [
+      item('progress', 'agent_message', {
+        runId: 'r1',
+        phase: 'commentary',
+        text: '开始编译。'
+      }),
+      compile
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const live = render(
+      <SessionTimeline {...props} state={stateWith(entries, { liveRun: { id: 'r1' } })} />
+    );
+    const step = screen.getByRole('button', { name: '编译项目，已完成' });
+    expect(step.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: /操作组/ })).toBeNull();
+    fireEvent.click(step);
+    expect(step.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(step);
+    live.unmount();
+
+    render(
+      <SessionTimeline
+        {...props}
+        state={stateWith([
+          ...entries,
+          item('result', 'agent_message', {
+            runId: 'r1',
+            text: '已核对回执。',
+            phase: 'final_answer'
+          }),
+          item('settled:r1', 'notice', {
+            runId: 'r1',
+            lastEventType: 'run.settled',
+            status: 'succeeded'
+          })
+        ])}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '工作过程' }));
+    const historicalStep = screen.getByRole('button', { name: '编译项目，已完成' });
+    expect(historicalStep.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      historicalStep.compareDocumentPosition(screen.getByText('已核对回执。')) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
   });
 
   it('renders semantic items in natural alternation from the one store', () => {
@@ -2376,7 +3412,7 @@ describe('SessionTimeline', () => {
     );
     expect(screen.queryByText('使用哪个数据源？')).toBeNull();
     expect(screen.queryByRole('button', { name: '批准' })).toBeNull();
-    expect(screen.getByRole('button', { name: /阅读网页 · 等待确认/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /阅读网页，等待确认/ })).toBeTruthy();
   });
 
   it('keeps answered questions as ordered question-and-answer receipts without repeated status headings', () => {
@@ -2696,6 +3732,180 @@ describe('SessionTimeline rounds and branching', () => {
     expect(within(previous).getByLabelText('输出 234 tokens')).toBeTruthy();
     const current = screen.getAllByRole('group', { name: '回复操作' })[1];
     expect(within(current).queryByText('tokens')).toBeNull();
+  });
+
+  it('keeps one task status, one usage total and the original clock when a live run takes a steer', () => {
+    vi.useFakeTimers();
+    try {
+      const started = '2026-10-04T00:00:00Z';
+      vi.setSystemTime(new Date('2026-10-04T00:00:40Z'));
+      const original = item('original', 'user_message', {
+        text: '写一份复盘',
+        inputSeq: 1,
+        timelineAt: started
+      });
+      const receipt = (seq: number, promptTokens: number, completionTokens: number) =>
+        item(`receipt:${seq}`, 'call', {
+          runId: 'r1',
+          answeringInputSeq: seq,
+          tool: 'model.generate',
+          status: 'succeeded',
+          receipt: { usage: { promptTokens, completionTokens } }
+        });
+      const first = receipt(1, 1000, 40);
+      const previous = item('previous', 'agent_message', {
+        runId: 'r1',
+        answeringInputSeq: 1,
+        phase: 'commentary',
+        text: '已经整理好数据。',
+        reasoningSummary: '核对了原始数据。'
+      });
+      const steer = item('steer', 'user_message', {
+        text: '再加一节风险。',
+        inputSeq: 2,
+        kind: 'steer',
+        timelineAt: '2026-10-04T00:00:40Z'
+      });
+      const current = item('current', 'call', {
+        runId: 'r1',
+        answeringInputSeq: 2,
+        tool: 'model.generate',
+        status: 'running'
+      });
+      const renderInteraction = vi.fn((_id: string) => null);
+      const props = {
+        draft: false,
+        onSurfaceApplied: vi.fn(),
+        tail: renderStatusRow,
+        renderInteraction
+      };
+      const live = {
+        liveRun: { runId: 'r1' },
+        inputs: [
+          {
+            id: 'original',
+            inputSeq: 1,
+            kind: 'advance' as const,
+            status: 'runtime_received' as const,
+            targetRunId: null,
+            claim: { claimedByRun: 'r1' },
+            blockedReason: null,
+            createdAt: started
+          }
+        ]
+      };
+      const history = [
+        original,
+        first,
+        item('historical-read', 'call', {
+          runId: 'r1',
+          answeringInputSeq: 1,
+          tool: 'files.read',
+          status: 'succeeded',
+          receipt: { parameters: { path: '记录.txt' } }
+        }),
+        previous
+      ];
+      const view = render(<SessionTimeline {...props} state={stateWith([original], live)} />);
+      const clock = () => view.container.querySelector('.sess-status-run .sess-live-elapsed');
+      const initialClock = clock();
+      expect(initialClock?.textContent).toBe('40 秒');
+      view.rerender(<SessionTimeline {...props} state={stateWith([original, steer], live)} />);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
+      expect(clock()?.textContent).toBe('40 秒');
+      view.rerender(<SessionTimeline {...props} state={stateWith([...history, steer], live)} />);
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
+      expect(screen.getAllByLabelText('输入 1,000 tokens')).toHaveLength(1);
+
+      const active = stateWith([...history, steer, receipt(2, 250, 10), current], live);
+      view.rerender(
+        <SessionTimeline
+          {...props}
+          state={{
+            ...active,
+            connection: 'live',
+            previews: {
+              summary: {
+                runId: 'r1',
+                anchorItemId: current.itemId,
+                attemptId: 'attempt',
+                streamEpoch: 'epoch',
+                chunks: { 0: '正在梳理风险。' },
+                chunkKinds: { 0: 'reasoning_summary' }
+              }
+            }
+          }}
+        />
+      );
+      expect(screen.getAllByText('运行中')).toHaveLength(1);
+      expect(view.container.querySelector('.sess-live-label')).toBeNull();
+      expect(screen.getAllByRole('button', { name: '思考' })).toHaveLength(2);
+      expect(screen.getByText('已经整理好数据。')).toBeTruthy();
+      const activeRound = screen.getByText('再加一节风险。').closest('.sess-round') as HTMLElement;
+      expect(within(activeRound).getByRole('button', { name: '思考' }).textContent).toContain(
+        '正在梳理风险。'
+      );
+      expect(within(activeRound).getByLabelText('输入 1,250 tokens')).toBeTruthy();
+      expect(within(activeRound).getByLabelText('输出 50 tokens')).toBeTruthy();
+      expect(view.container.querySelectorAll('.sess-live-tokens')).toHaveLength(1);
+      expect(clock()).toBe(initialClock);
+      act(() => vi.advanceTimersByTime(2000));
+      expect(clock()?.textContent).toBe('42 秒');
+
+      const historicalRenders = () =>
+        renderInteraction.mock.calls.filter(([id]) => id === 'historical-read').length;
+      let streaming = active;
+      view.rerender(<SessionTimeline {...props} state={streaming} />);
+      const before = historicalRenders();
+      expect(before).toBeGreaterThan(0);
+      for (const [chunkIndex, delta] of ['{"name":"风险清单.docx","content":"首', '次'].entries()) {
+        streaming = sessionViewReducer(streaming, {
+          type: 'envelope',
+          envelope: {
+            kind: 'preview',
+            frame: {
+              sessionId: 's1',
+              runId: 'r1',
+              itemId: 'draft',
+              anchorItemId: current.itemId,
+              attemptId: 'a',
+              streamEpoch: 'e',
+              chunkIndex,
+              contentKind: 'tool',
+              toolName: 'office.use',
+              delta
+            }
+          }
+        });
+        view.rerender(<SessionTimeline {...props} state={streaming} />);
+      }
+      expect(historicalRenders()).toBe(before);
+      expect(
+        within(activeRound).getByRole('region', { name: /正在准备写入 风险清单.docx/ }).textContent
+      ).toContain('6 B');
+
+      const settled = stateWith([
+        ...history,
+        steer,
+        receipt(2, 250, 10),
+        item('answer', 'agent_message', { runId: 'r1', answeringInputSeq: 2, text: '复盘如下。' }),
+        item('settled', 'notice', {
+          runId: 'r1',
+          answeringInputSeq: 2,
+          lastEventType: 'run.settled',
+          status: 'succeeded',
+          resultItemId: 'answer'
+        })
+      ]);
+      view.rerender(<SessionTimeline {...props} state={settled} />);
+      expect(screen.queryByText('正在思考')).toBeNull();
+      expect(clock()).toBeNull();
+      expect(screen.getAllByLabelText('输入 1,250 tokens')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports a refused clipboard instead of claiming a copy', async () => {
@@ -3291,7 +4501,7 @@ it('folds only the designated background run and its plan while keeping replies 
       item('call:bg', 'call', {
         runId: 'bg-run',
         sourceInputSeq: 1,
-        tool: 'session.meeting.next',
+        tool: 'meeting.transcript.wait',
         status: 'running'
       }),
       item('plan:bg', 'plan', {
@@ -3352,7 +4562,7 @@ it('renders automatic meeting continuations as one collapsed shared process', ()
     item('call:first', 'call', {
       runId: 'r1',
       answeringInputSeq: 1,
-      tool: 'session.meeting.read',
+      tool: 'meeting.transcript.read',
       timelineAt: '2026-10-27T02:01:00Z',
       status: 'succeeded'
     }),
@@ -3366,7 +4576,7 @@ it('renders automatic meeting continuations as one collapsed shared process', ()
     item('call:next', 'call', {
       runId: 'r2',
       answeringInputSeq: 2,
-      tool: 'session.meeting.next',
+      tool: 'meeting.transcript.wait',
       status: 'running'
     })
   ]);
@@ -3575,7 +4785,7 @@ it('keeps a human continuation visible when its existing run is contributed as b
     item('background-call', 'call', {
       runId: 'meeting-run',
       sourceInputSeq: 1,
-      tool: 'session.meeting.next',
+      tool: 'meeting.transcript.wait',
       status: 'succeeded'
     }),
     item('human-followup', 'user_message', {
@@ -4029,7 +5239,7 @@ it('rerenders a settled historical round when itemsLoaded delivers a newer item 
   expect(screen.queryByText('旧版本答复')).toBeNull();
 });
 
-it('updates AgentAnswerSource original-request search params reactively inside MemoryRouter', () => {
+it('links the original request without carrying forward an artifact snapshot target', () => {
   const source = {
     ...item('input:req', 'user_message', { inputSeq: 1, text: '核对摘要' }),
     requestedExecution: { runId: 'run-a', actorId: 'editor-id' }
@@ -4061,7 +5271,11 @@ it('updates AgentAnswerSource original-request search params reactively inside M
     );
   }
   render(
-    <MemoryRouter initialEntries={['/session/s1?comparison=1&keep=yes']}>
+    <MemoryRouter
+      initialEntries={[
+        '/session/s1?comparison=1&keep=yes&highlightResource=artifact-1&highlightVersion=version-1'
+      ]}
+    >
       <Routes>
         <Route path="/session/s1" element={<NavHarness />} />
       </Routes>
@@ -4071,10 +5285,597 @@ it('updates AgentAnswerSource original-request search params reactively inside M
   const href1 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href1).toContain('comparison=1');
   expect(href1).toContain('highlightItem=input%3Areq');
+  expect(new URLSearchParams(href1).has('highlightResource')).toBe(false);
+  expect(new URLSearchParams(href1).has('highlightVersion')).toBe(false);
 
   fireEvent.click(screen.getByRole('button', { name: '切换路由参数' }));
   const href2 = screen.getByRole('link', { name: '查看原始请求' }).getAttribute('href') ?? '';
   expect(href2).toContain('keep=yes');
   expect(href2).not.toContain('comparison=1');
   expect(href2).toContain('highlightItem=input%3Areq');
+});
+
+it('skips re-rendering settled historical rounds when items arrive in a later round, while updating a settled round when its own dependency arrives', () => {
+  const histCallRenderCount = vi.fn();
+  const tailCallRenderCount = vi.fn();
+  const histChildRenderCount = vi.fn();
+  const renderExtension = (itemId: string) => {
+    if (itemId === 'call:hist') histCallRenderCount();
+    if (itemId === 'call:tail') tailCallRenderCount();
+    if (itemId === 'call:hist-child') histChildRenderCount();
+    return null;
+  };
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮问题' }),
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'succeeded',
+      input: { path: 'a.txt' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮问题' }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'file.read',
+      status: 'running',
+      input: { path: 'b.txt' }
+    })
+  ]);
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(1);
+
+  // Appending a new answer item and an unrelated Office call receipt in round 2 must NOT re-render settled round 1.
+  const round2Progressed = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office', 'call', {
+        runId: 'run-r2',
+        tool: 'office.create',
+        status: 'succeeded',
+        receipt: {
+          output: { documentId: 'doc-unrelated', name: '无关文档.docx' }
+        }
+      }),
+      item('msg:r2', 'agent_message', {
+        runId: 'run-r2',
+        answeringInputSeq: 2,
+        status: 'succeeded',
+        text: '第二轮完成'
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round2Progressed}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(1);
+  expect(tailCallRenderCount).toHaveBeenCalledTimes(2);
+
+  // Attaching a direct child call from a DIFFERENT runId to settled call:hist MUST re-render settled round 1 and surface the child.
+  const childForSettled = {
+    ...item('call:hist-child', 'call', {
+      runId: 'run-r1-child',
+      tool: 'files.read',
+      status: 'succeeded',
+      receipt: { parameters: { path: 'child.txt' } }
+    }),
+    parentItemId: 'call:hist'
+  };
+  const round1ChildArrived = sessionViewReducer(round2Progressed, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([childForSettled])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={round1ChildArrived}
+      draft={false}
+      onSurfaceApplied={vi.fn()}
+      renderInteraction={renderExtension}
+    />
+  );
+  expect(histCallRenderCount).toHaveBeenCalledTimes(2);
+  expect(histChildRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('child.txt')).toBeTruthy();
+});
+
+it('updates settled rounds when matching Office names, automation catalogs, or plugin records arrive later and ignores empty Office names', () => {
+  const initial = stateWith([
+    item('input:r1', 'user_message', { inputSeq: 1, text: '第一轮请求' }),
+    item('call:r1-office', 'call', {
+      runId: 'run-r1',
+      tool: 'office.edit',
+      status: 'succeeded',
+      receipt: {
+        provider: 'office',
+        operation: 'edit',
+        parameters: { documentId: 'doc-shared' }
+      }
+    }),
+    item('call:r1-auto', 'call', {
+      runId: 'run-r1',
+      callId: 'call-r1-auto',
+      tool: 'automation.update',
+      status: 'succeeded',
+      receipt: {
+        parameters: {
+          taskId: 'task-shared',
+          expectedDefinitionDigest: 'dig-1',
+          changes: { name: '新名字', agentId: 'agent-shared' }
+        }
+      },
+      approval: {
+        status: 'approved',
+        decidedBy: 'user-1',
+        requestDigest: 'req-auto-1'
+      }
+    }),
+    item('call:r1-plug', 'call', {
+      runId: 'run-r1',
+      tool: 'custom.search',
+      status: 'succeeded',
+      toolDisplay: { provider: 'pkg-know', name: '检索条目' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      text: '第一轮完成'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled'
+    }),
+    item('input:r2', 'user_message', { inputSeq: 2, text: '第二轮请求' })
+  ]);
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Initial = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandInitial = round1Initial.querySelector('button[aria-expanded]');
+  if (expandInitial?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandInitial);
+  expect(within(round1Initial).queryByText(/预算报告\.docx/)).toBeNull();
+  expect(within(round1Initial).queryByText(/每日晨报/)).toBeNull();
+  expect(
+    round1Initial.querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon')
+  ).toBeNull();
+
+  // Round 2 introduces a matching Office doc receipt, automation.get receipt, and plugin.applied record.
+  const enriched = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-named', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '预算报告.docx' }
+        }
+      }),
+      item('call:r2-auto-get', 'call', {
+        runId: 'run-r2',
+        tool: 'automation.get',
+        status: 'succeeded',
+        receipt: {
+          output: {
+            task: { id: 'task-shared', definitionDigest: 'dig-1', name: '每日晨报' }
+          }
+        }
+      }),
+      item('call:r2-plugin-load', 'call', {
+        runId: 'run-r2',
+        lastEventType: 'plugin.applied',
+        pluginLifecycle: {
+          revision: 1,
+          state: 'mounted',
+          at: '2026-11-27T01:00:00.000Z',
+          pluginId: 'plug-know',
+          installationId: 'inst-know',
+          controlVersion: 1,
+          packageVersion: '1.2.0',
+          product: {
+            sourceNamespace: 'marketplace',
+            packageKey: 'pkg-know',
+            name: '知识订阅',
+            publisher: 'KeeCo',
+            icon: 'https://example.com/know.png'
+          },
+          dependencies: [],
+          effects: { provided: ['search'], capabilities: 1 }
+        }
+      })
+    ])
+  });
+  view.rerender(<SessionTimeline state={enriched} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1Enriched = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const expandEnriched = round1Enriched.querySelector('button[aria-expanded]');
+  if (expandEnriched?.getAttribute('aria-expanded') === 'false') fireEvent.click(expandEnriched);
+  const group = within(round1Enriched).getByRole('button', { name: /^操作组/ });
+  if (group.getAttribute('aria-expanded') === 'false') fireEvent.click(group);
+  expect(within(round1Enriched).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+  expect(within(round1Enriched).getAllByText(/每日晨报/).length).toBeGreaterThan(0);
+  expect(
+    round1Enriched
+      .querySelector('[data-process-item-id="call:r1-plug"] .plugin-identity-icon img')
+      ?.getAttribute('src')
+  ).toBe('https://example.com/know.png');
+
+  // A later succeeded Office receipt with an empty name must NOT shadow the earlier confirmed name.
+  const emptyNameLater = sessionViewReducer(enriched, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:r2-office-empty', 'call', {
+        runId: 'run-r2',
+        tool: 'office.read',
+        status: 'succeeded',
+        receipt: {
+          provider: 'office',
+          operation: 'read',
+          output: { documentId: 'doc-shared', name: '' }
+        }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline state={emptyNameLater} draft={false} onSurfaceApplied={vi.fn()} />
+  );
+  const round1AfterEmpty = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(within(round1AfterEmpty).getAllByText(/预算报告\.docx/).length).toBeGreaterThan(0);
+});
+
+it('keeps settled rounds memoized across shared steer runs, memberArrival objects, and pending tail approvals', () => {
+  const histApprovalRenderCount = vi.fn();
+  const renderApproval = (approvals: readonly ApprovalRequest[]) => {
+    const first = approvals[0]!;
+    if (first.itemId === 'call:hist') histApprovalRenderCount();
+    return <div data-approval-item={first.itemId}>{first.action}</div>;
+  };
+
+  const requestItem = {
+    ...item('input:r1', 'user_message', {
+      inputSeq: 1,
+      text: '第一轮',
+      timelineAt: '2026-11-27T01:00:00.000Z'
+    }),
+    requestedExecution: { runId: 'run-r1', actorId: 'writer' }
+  };
+  const initial = stateWith([
+    requestItem,
+    item('call:hist', 'call', {
+      runId: 'run-r1',
+      tool: 'file.read',
+      status: 'running',
+      timelineAt: '2026-11-27T01:00:00.000Z',
+      input: { path: 'a.txt' },
+      approval: { status: 'pending', requestDigest: 'dig-hist' }
+    }),
+    item('msg:r1', 'agent_message', {
+      runId: 'run-r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      timelineAt: '2026-11-27T01:00:01.000Z',
+      text: '第一轮回答'
+    }),
+    item('run:run-r1', 'notice', {
+      runId: 'run-r1',
+      status: 'succeeded',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:02.000Z'
+    }),
+    item('input:r2', 'user_message', {
+      inputSeq: 2,
+      text: '第二轮追问',
+      timelineAt: '2026-11-27T02:00:00.000Z'
+    }),
+    item('call:tail', 'call', {
+      runId: 'run-r2',
+      tool: 'shell.exec',
+      status: 'running',
+      timelineAt: '2026-11-27T02:00:01.000Z',
+      approval: { status: 'pending', requestDigest: 'dig-tail' }
+    })
+  ]);
+
+  const members1 = [
+    {
+      participantKey: 'm1',
+      name: '协作者',
+      source: 'enterprise' as const,
+      task: '请协作检查',
+      state: 'joined' as const,
+      item: requestItem,
+      runId: 'run-m1',
+      parentRunId: 'run-r1',
+      startedAt: '2026-11-27T01:00:00.000Z'
+    }
+  ];
+  const histApproval: ApprovalRequest = {
+    itemId: 'call:hist',
+    runId: 'run-r1',
+    callId: 'c-hist',
+    requestDigest: 'dig-hist',
+    action: '读取历史文件',
+    category: 'read',
+    reason: '需要确认',
+    changes: ['a.txt'],
+    more: 0
+  };
+  const tailApproval: ApprovalRequest = {
+    itemId: 'call:tail',
+    runId: 'run-r2',
+    callId: 'c-tail',
+    requestDigest: 'dig-tail',
+    action: '运行命令',
+    category: 'shell',
+    reason: '需要确认',
+    changes: ['echo hi'],
+    more: 0
+  };
+  const approvalsMap1 = new Map<string, readonly ApprovalRequest[]>([
+    ['call:hist', [histApproval]],
+    ['call:tail', [tailApproval]]
+  ]);
+
+  const view = render(
+    <SessionTimeline
+      state={initial}
+      draft={false}
+      collaboration={{ members: members1, onOpen: vi.fn() }}
+      approvalsByItemId={approvalsMap1}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('运行命令')).toBeTruthy();
+
+  // Rerender with rebuilt memberArrival, structurally identical hist approval, updated tail approval,
+  // a shared steer call, and a trajectory-only model call (no modelName/usage).
+  const steeredTrajectory = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-unrelated', 'call', {
+        runId: 'run-r1',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.000Z',
+        input: { path: 'steer.txt' }
+      }),
+      item('call:steer-trajectory', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:02.500Z'
+      }),
+      item('call:tail-2', 'call', {
+        runId: 'run-r2',
+        tool: 'file.read',
+        status: 'succeeded',
+        timelineAt: '2026-11-27T02:00:03.000Z',
+        input: { path: 'tail.txt' }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={
+        new Map([
+          ['call:hist', [{ ...histApproval }]],
+          ['call:tail', [{ ...tailApproval, action: '确认新命令' }]]
+        ])
+      }
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('确认新命令')).toBeTruthy();
+
+  // Removing the tail approval drops its production approval card without invalidating Round 1.
+  view.rerender(
+    <SessionTimeline
+      state={steeredTrajectory}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('确认新命令')).toBeNull();
+
+  // Attribute the shared run to the later turn, keeping the earlier approval memoized.
+  const steeredWithUsage = sessionViewReducer(steeredTrajectory, {
+    type: 'itemsLoaded',
+    items: projectSessionFixture([
+      item('call:steer-usage', 'call', {
+        runId: 'run-r1',
+        tool: 'model.generate',
+        kind: 'model',
+        status: 'succeeded',
+        modelName: 'gpt-5',
+        timelineAt: '2026-11-27T02:00:04.000Z',
+        receipt: { kind: 'model', usage: { promptTokens: 120, completionTokens: 45 } }
+      })
+    ])
+  });
+  view.rerender(
+    <SessionTimeline
+      state={steeredWithUsage}
+      draft={false}
+      collaboration={{ members: [{ ...members1[0]! }], onOpen: vi.fn() }}
+      approvalsByItemId={new Map([['call:hist', [{ ...histApproval }]]])}
+      renderApprovalInteraction={renderApproval}
+      onSurfaceApplied={vi.fn()}
+    />
+  );
+  const [earlier, later] = view.container.querySelectorAll<HTMLElement>('.sess-round');
+  expect(histApprovalRenderCount).toHaveBeenCalledTimes(1);
+  expect(within(earlier!).queryByText('↑ 120')).toBeNull();
+  expect(within(later!).getByText('gpt-5')).toBeTruthy();
+  expect(within(later!).getByText('↑ 120')).toBeTruthy();
+  expect(within(later!).getByText('↓ 45')).toBeTruthy();
+});
+
+it('rerenders a settled multi-run round when a backfill event closes an earlier run in process.runStates', () => {
+  const input1 = item('input:r1', 'user_message', {
+    inputSeq: 1,
+    text: '第一轮任务',
+    timelineAt: '2026-11-27T01:00:00.000Z'
+  });
+  const call2a = item('call:r2-a', 'call', {
+    runId: 'run-2',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:01.000Z',
+    input: { path: 'three.txt' }
+  });
+  const call1a = item('call:r1-a', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'succeeded',
+    timelineAt: '2026-11-27T01:00:02.000Z',
+    input: { path: 'one.txt' }
+  });
+  const call1b = item('call:r1-b', 'call', {
+    runId: 'run-1',
+    inputSeq: 1,
+    tool: 'file.read',
+    status: 'running',
+    timelineAt: '2026-11-27T01:00:03.000Z',
+    input: { path: 'two.txt' }
+  });
+  const run1Ctrl = item('ctrl:run-1', 'notice', {
+    runId: 'run-1',
+    inputSeq: 1,
+    status: 'succeeded',
+    lastEventType: 'run.settled',
+    endedAt: '2026-11-27T01:00:04.000Z',
+    timelineAt: '2026-11-27T01:00:04.000Z'
+  });
+  const run2Ctrl: SessionItemView = {
+    ...item('run:run-2', 'notice', {
+      runId: 'run-2',
+      inputSeq: 1,
+      status: 'unknown',
+      lastEventType: 'run.settled',
+      timelineAt: '2026-11-27T01:00:05.000Z'
+    }),
+    process: {
+      version: 1,
+      kind: 'run',
+      role: 'control',
+      status: 'unknown',
+      title: '运行状态',
+      runId: 'run-2',
+      inputSeq: 1
+    }
+  };
+  const input2 = item('input:r2', 'user_message', {
+    inputSeq: 2,
+    text: '第二轮',
+    timelineAt: '2026-11-27T02:00:00.000Z'
+  });
+
+  const allItems = projectSessionFixture([
+    input1,
+    call2a,
+    call1a,
+    call1b,
+    run1Ctrl,
+    run2Ctrl,
+    input2
+  ]).map((entry) =>
+    entry.itemId === 'run:run-2' ? { ...entry, process: run2Ctrl.process } : entry
+  );
+  const eventFor = (
+    seq: number,
+    src: SessionItemView,
+    type: string
+  ): NonNullable<typeof initial.conversationEvents>[number] => ({
+    eventId: `evt-${seq}`,
+    seq: String(seq),
+    type,
+    itemId: src.itemId,
+    occurredAt: '2026-11-27T01:00:00.000Z',
+    process: (() => {
+      const {
+        title: _t,
+        summary: _s,
+        nextStep: _n,
+        ...rest
+      } = (src.process ?? projectSessionProcess(src)!) as NonNullable<SessionItemView['process']>;
+      return rest;
+    })()
+  });
+
+  const baseEvents = [
+    eventFor(1, allItems[0]!, 'user.message'),
+    eventFor(2, allItems[1]!, 'call.settled'),
+    eventFor(3, allItems[2]!, 'call.settled'),
+    eventFor(4, allItems[3]!, 'call.settled'),
+    eventFor(6, allItems[5]!, 'run.unknown'),
+    eventFor(7, allItems[6]!, 'user.message')
+  ];
+  const initial = sessionViewReducer(initialSessionViewState, {
+    type: 'detailLoaded',
+    detail,
+    items: allItems,
+    conversationEvents: baseEvents
+  });
+
+  const view = render(<SessionTimeline state={initial} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1 = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  const disclosure = round1.querySelector('button[aria-expanded]');
+  if (disclosure?.getAttribute('aria-expanded') === 'false') fireEvent.click(disclosure);
+  expect(
+    within(round1).getByRole('button', { name: '操作组：正在使用工具 file.read' })
+  ).toBeTruthy();
+
+  // Event-only backfill reveals the already-hydrated ctrl:run-1 item without changing item refs.
+  const backfilled = sessionViewReducer(initial, {
+    type: 'itemsLoaded',
+    items: [],
+    conversationEvents: [
+      ...baseEvents.slice(0, 4),
+      eventFor(5, allItems[4]!, 'run.settled'),
+      ...baseEvents.slice(4)
+    ]
+  });
+  view.rerender(<SessionTimeline state={backfilled} draft={false} onSurfaceApplied={vi.fn()} />);
+  const round1After = view.container.querySelectorAll('.sess-round')[0] as HTMLElement;
+  expect(
+    within(round1After).getByRole('button', { name: '操作组：1 项进行中，调用 1 次工具' })
+  ).toBeTruthy();
 });

@@ -10,6 +10,7 @@ export type { CommunityOptions } from './sites.js';
 
 import {
   canAccessCommunityMarkets,
+  linkeePublicationStatementVersion,
   type LinkeeCommunityStatus as CommunityStatus,
   type LinkeeCommunityAuthorization as CommunityAuthorization
 } from '@keeco/contracts';
@@ -17,12 +18,14 @@ import {
 export const communityPackage = '@keeco/plugins/linkee-community';
 const communityCredentialNamespace = 'linkee-community';
 export type CommunityActor = { tenantId: string; subjectId: string };
+const communityTeam = z.object({ id: z.uuid(), name: z.string().min(1) });
 const session = z.object({
   connectionId: z.uuid(),
   expiresAt: z.iso.datetime({ offset: true }),
   accessToken: z.string().regex(/^lkaccess_[0-9a-f]{64}$/),
   refreshToken: z.string().regex(/^lkrefresh_[0-9a-f]{64}$/),
   accessExpiresAt: z.iso.datetime({ offset: true }),
+  team: communityTeam.optional(),
   user: z.object({ id: z.uuid(), username: z.string().min(1) })
 });
 const revocation = session
@@ -61,10 +64,24 @@ const catalog = z
       catalogMetadata: z.object({ tags: z.array(z.string().max(256)).max(128).nullish() }).nullish()
     })
   )
-  .max(10000);
+  .max(10_000);
+const catalogResponse = z.union([
+  catalog,
+  z
+    .object({ items: catalog, total: z.number().int().nonnegative() })
+    .transform(({ items }) => items)
+]);
 export const capabilitySubmission = z.strictObject({
   expectedPublisherId: z.uuid(),
+  expectedTeamId: z.uuid().optional(),
   kind: z.enum(['agent', 'plugin']),
+  sourceId: z.string().min(1).max(256).optional(),
+  authorization: z
+    .strictObject({
+      agreed: z.literal(true),
+      statementVersion: z.literal(linkeePublicationStatementVersion)
+    })
+    .optional(),
   key: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
   name: z.string().trim().min(1).max(100),
   protocol: z.enum(['native', 'http', 'mcp', 'agent', 'genui']),
@@ -90,10 +107,30 @@ type PublishPath =
   | '/api/keeco/identity'
   | '/api/keeco/skills'
   | `/api/keeco/skills/versions?id=${string}`
+  | `/api/keeco/submissions?id=${string}&version=${string}`
   | '/api/keeco/capabilities';
+
+const contributionReceipt = z.object({
+  id: z.uuid(),
+  reviewStatus: z.string(),
+  isListed: z.boolean().optional(),
+  key: z.string().optional(),
+  version: z.string().optional()
+});
+const remoteSubmission = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  kind: z.enum(['agent', 'plugin', 'skill']),
+  version: z.string(),
+  reviewStatus: z.enum(['draft', 'pending', 'approved', 'rejected', 'unavailable']),
+  reviewNote: z.string(),
+  isListed: z.boolean(),
+  publishedVersion: z.string().nullable()
+});
 
 const verifiedIdentity = z.object({
   user: session.shape.user,
+  team: communityTeam.optional(),
   token: z.object({ scopes: z.array(z.string()).max(128) }),
   canPublish: z.boolean()
 });
@@ -195,7 +232,7 @@ export class LinkeeCommunity {
     });
     try {
       const { data, site } = await this.catalogRequest(actor, '/api/capabilities', query);
-      return catalog
+      return catalogResponse
         .parse(data)
         .filter((item) =>
           category === 'agents'
@@ -377,7 +414,11 @@ export class LinkeeCommunity {
         const identity = verifiedIdentity.safeParse(
           await this.publish(actor, '/api/keeco/identity', undefined, grant.user.id)
         );
-        if (identity.success && identity.data.user.id === grant.user.id) {
+        if (
+          identity.success &&
+          identity.data.user.id === grant.user.id &&
+          identity.data.team?.id === grant.team?.id
+        ) {
           verifiedAccount = identity.data.user;
           authorization = {
             state: 'verified',
@@ -405,6 +446,16 @@ export class LinkeeCommunity {
       enabled: true,
       authorization,
       settingsUrl: this.authorizationUrl(site.publishOrigin),
+      ...(bound && verifiedAccount
+        ? {
+            submissionsUrl: new URL(
+              saved?.session?.team
+                ? '/admin/publish/mine?face=enterprise:' + encodeURIComponent(saved.session.team.id)
+                : '/admin/publish/mine?face=personal',
+              bound.publishOrigin
+            ).href
+          }
+        : {}),
       authorizationRequest:
         saved?.attempt && this.sites.some((item) => item.publishOrigin === saved.attempt?.origin)
           ? {
@@ -415,9 +466,10 @@ export class LinkeeCommunity {
       authorizationNotice: saved?.notice ?? null,
       reconnectRequired: !!saved?.session && (!bound || saved.invalid),
       account: bound && !saved?.invalid ? (verifiedAccount ?? saved?.session?.user ?? null) : null,
+      ...(bound && saved?.session?.team ? { team: saved.session.team } : {}),
       expiresAt: bound && !saved?.invalid ? (saved?.session?.expiresAt ?? null) : null,
       credentialStorage: !!this.vault,
-      attribution: `KeeCo用户<${actor.subjectId}>`
+      attribution: saved?.session?.team?.name ?? `KeeCo用户<${actor.subjectId}>`
     };
   }
   private authorizationUrl(origin: string, requestId?: string) {
@@ -426,7 +478,7 @@ export class LinkeeCommunity {
     return url.href;
   }
 
-  async beginAuthorization(actor: CommunityActor) {
+  async beginAuthorization(actor: CommunityActor, enterprise = false) {
     const { vault, key } = this.storage(actor);
     // Persist the signing seed before the first network call, even if opening the site fails.
     await vault.modifyRecord(actor.tenantId, key, (raw) =>
@@ -456,7 +508,7 @@ export class LinkeeCommunity {
         // A primary site can accept a request even when its response is lost.
         const token = 'lkdevice_' + randomBytes(32).toString('hex');
         const exchange = {
-          grantType: 'authorization_request',
+          grantType: enterprise ? 'enterprise_authorization_request' : 'authorization_request',
           token,
           keecoUserId: actor.subjectId,
           ...(saved.session ? { expectedUserId: saved.session.user.id } : {}),
@@ -506,7 +558,7 @@ export class LinkeeCommunity {
     const { authorize, force, expectedUserId, rejectedAccess } = options;
     const { vault, key } = this.storage(actor);
     let rejection: CommunityError | undefined;
-    let access: { token: string; origin: string; userId: string } | undefined;
+    let access: { token: string; origin: string; userId: string; teamId?: string } | undefined;
     await vault.modifyRecord(actor.tenantId, key, async (raw) => {
       if (!raw) throw new CommunityError(409, '请先关联灵玑社区账号。');
       const saved = record.parse(raw);
@@ -533,7 +585,12 @@ export class LinkeeCommunity {
         Date.parse(current.expiresAt) > Date.now() &&
         Date.parse(current.accessExpiresAt) > Date.now() + 60_000
       ) {
-        access = { token: current.accessToken, origin, userId: current.user.id };
+        access = {
+          token: current.accessToken,
+          origin,
+          userId: current.user.id,
+          ...(current.team ? { teamId: current.team.id } : {})
+        };
         return undefined;
       }
       const token = attempt?.secret ?? current?.refreshToken;
@@ -579,6 +636,8 @@ export class LinkeeCommunity {
       }
       if (current && next.user.id !== current.user.id)
         throw new CommunityError(502, '社区账号与当前授权不一致。');
+      if (!attempt && current && next.team?.id !== current.team?.id)
+        throw new CommunityError(502, '社区团队与当前授权不一致。');
       const pending = saved.pending.filter((item) => item.connectionId !== next.connectionId);
       if (attempt && current && next.connectionId !== current.connectionId)
         pending.push({
@@ -587,7 +646,12 @@ export class LinkeeCommunity {
           refreshToken: current.refreshToken,
           expiresAt: current.expiresAt
         });
-      access = { token: next.accessToken, origin, userId: next.user.id };
+      access = {
+        token: next.accessToken,
+        origin,
+        userId: next.user.id,
+        ...(next.team ? { teamId: next.team.id } : {})
+      };
       return {
         ...saved,
         origin,
@@ -627,22 +691,24 @@ export class LinkeeCommunity {
   }
   async submitCapability(
     actor: CommunityActor,
-    { expectedPublisherId, ...input }: z.infer<typeof capabilitySubmission>
+    {
+      expectedPublisherId,
+      expectedTeamId,
+      sourceId,
+      ...input
+    }: z.infer<typeof capabilitySubmission>
   ) {
     const { vault } = this.storage(actor);
     const access = await this.token(actor, { expectedUserId: expectedPublisherId });
-    const receiptKey = credentialKey(
-      communityCredentialNamespace,
-      'submission-' +
-        createHash('sha256')
-          .update(
-            JSON.stringify([actor.subjectId, access.origin, access.userId, input.kind, input.key])
-          )
-          .digest('hex')
-    );
+    if (access.teamId !== expectedTeamId)
+      throw new CommunityError(409, '社区发布身份已变更，请重新确认。');
+    const sourceKey = sourceId && this.submissionKey(actor, access, input.kind, 'work:' + sourceId);
+    const receiptKey = this.submissionKey(actor, access, input.kind, input.key);
+    const previousWork = sourceKey && (await vault.readRecord(actor.tenantId, sourceKey));
+    if (previousWork && contributionReceipt.parse(previousWork).key !== input.key)
+      throw new CommunityError(409, '已关联的社区投稿标识不能更改。');
     const prior = await vault.readRecord(actor.tenantId, receiptKey);
-    const receipt = z.object({ id: z.uuid(), reviewStatus: z.string() });
-    const result = receipt.parse(
+    const result = contributionReceipt.parse(
       await this.sendAuthorized(
         actor,
         access,
@@ -650,13 +716,114 @@ export class LinkeeCommunity {
         {
           ...input,
           publishSource: 'community',
-          ...(prior ? { capabilityId: receipt.parse(prior).id } : {})
+          ...(prior ? { capabilityId: contributionReceipt.parse(prior).id } : {})
         },
         access.userId
       )
     );
-    await vault.modifyRecord(actor.tenantId, receiptKey, () => result);
+    const saved = { ...result, key: input.key, version: input.version };
+    await vault.modifyRecord(actor.tenantId, receiptKey, () => saved);
+    if (sourceKey) await vault.modifyRecord(actor.tenantId, sourceKey, () => saved);
     return result;
+  }
+  private submissionKey(
+    actor: CommunityActor,
+    access: { origin: string; userId: string; teamId?: string },
+    kind: 'agent' | 'plugin' | 'skill',
+    key: string
+  ) {
+    return credentialKey(
+      communityCredentialNamespace,
+      'submission-' +
+        createHash('sha256')
+          .update(
+            JSON.stringify([
+              actor.subjectId,
+              access.origin,
+              access.userId,
+              kind,
+              key,
+              ...(access.teamId ? [access.teamId] : [])
+            ])
+          )
+          .digest('hex')
+    );
+  }
+
+  async capabilityReview(
+    actor: CommunityActor,
+    kind: 'agent' | 'plugin' | 'skill',
+    sourceId: string,
+    key?: string
+  ) {
+    const { vault } = this.storage(actor);
+    const access = await this.token(actor);
+    const record =
+      (await vault.readRecord(
+        actor.tenantId,
+        this.submissionKey(actor, access, kind, 'work:' + sourceId)
+      )) ??
+      (key
+        ? await vault.readRecord(actor.tenantId, this.submissionKey(actor, access, kind, key))
+        : null);
+    if (!record) return null;
+    const saved = contributionReceipt.parse(record);
+    return this.readSubmission(actor, saved.id, saved.version, access.userId);
+  }
+
+  async submitEnterpriseSkill(
+    actor: CommunityActor,
+    sourceId: string,
+    payload: {
+      slug: string;
+      version: string;
+      name: string;
+      summary: string;
+      description: string;
+      files: unknown;
+      compatibility: unknown;
+      catalogMetadata: { tags: string[] };
+      authorization: unknown;
+    },
+    expectedPublisherId: string,
+    expectedTeamId: string
+  ) {
+    const { vault } = this.storage(actor);
+    const access = await this.token(actor, { expectedUserId: expectedPublisherId });
+    if (access.teamId !== expectedTeamId) throw new CommunityError(403, '请先关联企业团队。');
+    const key = this.submissionKey(actor, access, 'skill', 'work:' + sourceId);
+    const raw = await vault.readRecord(actor.tenantId, key);
+    const prior = raw ? contributionReceipt.parse(raw) : null;
+    if (prior?.key && prior.key !== payload.slug)
+      throw new CommunityError(409, '已关联的社区技能标识不能更改。');
+    const body = { ...payload, source: 'upload', publishSource: 'community' };
+    const idempotencyKey = createHash('sha256')
+      .update(JSON.stringify([access.userId, access.teamId, sourceId, body]))
+      .digest('hex');
+    const path = prior
+      ? (`/api/keeco/skills/versions?id=${encodeURIComponent(prior.id)}` as const)
+      : '/api/keeco/skills';
+    const result = contributionReceipt.parse(
+      await this.sendAuthorized(actor, access, path, { ...body, idempotencyKey }, access.userId)
+    );
+    await vault.modifyRecord(actor.tenantId, key, () => ({
+      ...result,
+      key: body.slug,
+      version: payload.version
+    }));
+    return result;
+  }
+
+  async readSubmission(
+    actor: CommunityActor,
+    id: string,
+    version: string | undefined,
+    expectedUserId: string
+  ) {
+    const query = { id, ...(version ? { version } : {}) };
+    const path =
+      `/api/keeco/submissions?id=${encodeURIComponent(query.id)}&version=${encodeURIComponent(query.version ?? '')}` as const;
+    return remoteSubmission.parse(await this.publish(actor, path, undefined, expectedUserId));
   }
   async publish(actor: CommunityActor, path: PublishPath, body?: unknown, expectedUserId?: string) {
     const access = await this.token(actor, { expectedUserId });

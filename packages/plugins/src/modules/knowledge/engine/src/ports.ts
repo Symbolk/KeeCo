@@ -1,5 +1,5 @@
 /**
- * Knowledge ports (P16 batch 3), ported from the legacy Go
+ * Knowledge ports, ported from the legacy Go
  * `knowledge/service/ports.go` and `engine.go`: consumer-owned persistence and
  * engine contracts. The engine adapter standardizes only what is
  * engine-agnostic; engine-specific tuning passes through opaque config maps.

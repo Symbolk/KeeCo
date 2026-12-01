@@ -24,7 +24,7 @@ import { shippedDeclaration } from '@keeco/plugins/composition';
 import { feishuCredential, readFeishuGrantedScopes } from '@keeco/plugins/feishu';
 import { feishuTenantToken } from '@keeco/plugins/feishu/channels';
 import { registerFeishuPersonalAppRoute } from '@keeco/plugins/feishu/host/personal-app-registration';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
@@ -146,7 +146,13 @@ function features(
   return [...result.values()];
 }
 
-async function readSources(o: Options, principal: Owner, installationId: string, hostname: string) {
+async function readSources(
+  o: Options,
+  principal: Owner,
+  installationId: string,
+  hostname: string,
+  includeApplications: boolean
+) {
   const { tenantId, userId } = principal.scope;
   const { auth, management, registry } = o.connections;
   const provider = registry.providerOf('feishu');
@@ -169,14 +175,14 @@ async function readSources(o: Options, principal: Owner, installationId: string,
       !provider.hooks.credentialSourceAllowed?.(row)
     )
       continue;
-    const external = await o.core.externalAccountOf(row.externalAccountId);
     const kind = provider.hooks.credentialIdentityKind?.(row);
+    if (!kind || (!includeApplications && kind === 'app')) continue;
+    const external = await o.core.externalAccountOf(row.externalAccountId);
     if (
       !external?.tenantKey ||
       !external.subject ||
       external.providerId !== 'feishu' ||
       external.providerAppId !== app.appId ||
-      !kind ||
       (kind === 'app'
         ? external.subject !== 'app:' + app.clientId ||
           !row.grantedScopes.includes('tenant:tenant:readonly')
@@ -254,7 +260,7 @@ async function readSources(o: Options, principal: Owner, installationId: string,
       active: view.status === 'active' && record.status === 'active' && value.expiresAt > Date.now()
     });
   }
-  if (await o.channel?.(principal)) {
+  if (includeApplications && (await o.channel?.(principal))) {
     const grant = channelGrantFromPayload(
       await o.credentials.readRecord(tenantId, channelCredentialKey('feishu'))
     );
@@ -270,7 +276,7 @@ async function readSources(o: Options, principal: Owner, installationId: string,
         active: true
       });
   }
-  const directory = await o.directory?.(principal.scope, hostname);
+  const directory = includeApplications ? await o.directory?.(principal.scope, hostname) : null;
   if (directory)
     sources.push({
       id: 'directory',
@@ -302,7 +308,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
     const change = moduleChange.safeParse(request.body);
     if (!id.success || !change.success) return reply.code(400).send();
     const verify = await o.capture(principal, id.data);
-    const sources = await readSources(o, principal, id.data, request.hostname.toLowerCase());
+    const sources = await readSources(o, principal, id.data, request.hostname.toLowerCase(), false);
     const { connectionId, module, enabled } = change.data;
     const source = sources.find((row) => row.id === connectionId && row.kind === 'user');
     if (!source) return reply.code(404).send();
@@ -324,7 +330,20 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
     );
     return reply.code(204).send();
   });
-  app.get(path, async (request, reply) => {
+  const logAccountRead = async (request: FastifyRequest, reply: FastifyReply) => {
+    if ((request.query as { view?: unknown } | undefined)?.view !== 'account') return;
+    if (!o.principalOf(request) || (reply.statusCode < 400 && reply.elapsedTime < 5_000)) return;
+    app.log.warn(
+      {
+        event: 'feishu.account_status.read',
+        requestId: request.id,
+        statusCode: reply.statusCode,
+        durationMs: Math.round(reply.elapsedTime)
+      },
+      'Feishu account status read failed or was slow'
+    );
+  };
+  app.get(path, { onResponse: logAccountRead }, async (request, reply) => {
     reply.header('Cache-Control', 'private, no-store');
     const principal = o.principalOf(request);
     if (!principal) return reply.code(401).send();
@@ -337,7 +356,8 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
       return reply.code(403).send();
     const hostname = request.hostname.toLowerCase();
     const verify = await o.capture(principal, id.data);
-    const load = () => readSources(o, principal, id.data, hostname);
+    const accountView = query.data.view === 'account';
+    const load = () => readSources(o, principal, id.data, hostname, !accountView);
     const sources = await load();
     const users = sources.filter((row) => row.kind === 'user');
     const apps = sources.filter((row) => row.kind === 'app');
@@ -370,7 +390,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
             apps.find((row) => row.configured === 'channel' && row.clientId === selected.clientId));
     const report: FeishuPermissionReport = {
       identities: sources.map(({ id, label, kind, clientId, tenantKey, active }) => ({
-        ...(query.data.view === 'account' && kind === 'user'
+        ...(accountView && kind === 'user'
           ? { status: active ? ('active' as const) : ('expired' as const) }
           : {}),
         id,
@@ -387,7 +407,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
       ...(platform?.binding ? { appBinding: platform.binding } : {}),
       ...(selected?.binding ? { providerAppId: selected.binding.appId } : {}),
       selectedId: selected?.id ?? null,
-      features: query.data.view === 'account' ? [] : features(o, actions),
+      features: accountView ? [] : features(o, actions),
       scopeTitles: Object.fromEntries(
         Object.entries(o.connections.registry.providerOf('feishu')?.scopes ?? {}).map(
           ([scope, value]) => [scope, value.title]
@@ -409,7 +429,7 @@ export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options)
         : null,
       platform: { status: !selected && sources.length ? 'select' : 'unconnected' }
     };
-    if (platform?.active && query.data.view !== 'account') {
+    if (platform?.active) {
       try {
         report.platform = await observePlatform(
           o,

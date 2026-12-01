@@ -1,5 +1,5 @@
 /**
- * Wire schemas for the live channels (WP06, design §12.1).
+ * Wire schemas for the live channels.
  *
  * One WSS connection per client carries three frame kinds: view frames
  * (gateway → viewer, bounded, ack-credited), acks (viewer → gateway) and
@@ -79,6 +79,8 @@ export type ControlResultMessage = z.infer<typeof controlResultMessageSchema>;
 export const watchRequestMessageSchema = z.strictObject({
   wireVersion: z.literal(VIEW_WIRE_VERSION),
   lane: z.literal('watch'),
+  /** Native desktop guests watch authority/fences without requesting pixels. */
+  frames: z.boolean().optional(),
   resourceId: z.string().min(1).max(128),
   /** From POST /view (negotiateView) — short-lived, bound to fence/account. */
   ticketRef: z.string().min(1).max(128),

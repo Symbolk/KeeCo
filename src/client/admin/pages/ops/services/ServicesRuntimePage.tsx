@@ -290,7 +290,7 @@ export function ServicesRuntimePage(): ReactElement {
           title="服务清单加载失败"
           description="当前无法获取服务信息。请稍后重试。"
           actions={
-            <Button type="text" onClick={() => void monitor.refetch()}>
+            <Button type="primary" onClick={() => void monitor.refetch()}>
               重试
             </Button>
           }
@@ -435,7 +435,10 @@ export function ServicesRuntimePage(): ReactElement {
                         }
                         actions={
                           range.from !== null ? (
-                            <Button type="text" onClick={() => setRange(DEFAULT_MONITOR_RANGE)}>
+                            <Button
+                              variant="outlined"
+                              onClick={() => setRange(DEFAULT_MONITOR_RANGE)}
+                            >
                               调整时间范围
                             </Button>
                           ) : undefined

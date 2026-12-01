@@ -19,15 +19,51 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP06 ClientPort composition (§3.2) — the object the API routes drive,
+ * WP06 ClientPort composition — the object the API routes drive,
  * built from the real store/lease/gateway/control components. Verifies the
  * full client-facing surface: state facts with resync fields, cursor-paged
  * events, view tickets, the takeover→resume→stale-token sequence, honest
- * refusals when a fact is not derivable (A28), and stop semantics (A08).
+ * refusals when a fact is not derivable, and stop semantics.
  */
 
 const RUN_A = { kind: 'run' as const, runId: '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8192' };
 const ACCOUNT_A = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
+
+it('locates background playback through owner-bound sessions and drops stale or denied activity', async () => {
+  const { store, resource, makePort } = await setup();
+  const sessionId = newEntityId();
+  await store.associateSessionResource({
+    sessionId,
+    resourceId: resource.id,
+    ownerSubjectId: ACCOUNT_A,
+    now: new Date()
+  });
+  const page = {
+    targetRef: 'page:test',
+    title: 'Playing',
+    url: 'https://example.test/',
+    media: { audio: false, video: true },
+    activity: { kind: 'click', fence: Number(resource.fence) - 1, transformRevision: 1 }
+  };
+  let denied = false;
+  const extra = {
+    pageInfo: async () => ({ url: page.url, title: page.title, tabs: [page] }),
+    authorizeResourceUse: async () => (denied ? { refused: { message: 'revoked' } } : {})
+  };
+  const port = makePort(ACCOUNT_A, extra);
+  expect(await port.browserActivity()).toMatchObject([
+    { resourceId: resource.id, sessionIds: [sessionId], pages: [{ media: { video: true } }] }
+  ]);
+  expect((await port.browserActivity())[0]!.pages[0]!.activity).toBeUndefined();
+  expect(await makePort(newEntityId(), extra).browserActivity()).toEqual([]);
+  expect(await store.listResourceSessions(newEntityId(), resource.id)).toEqual([]);
+  page.media.video = false;
+  expect(await port.browserActivity()).toEqual([]);
+  page.activity.fence = Number(resource.fence);
+  expect((await port.browserActivity())[0]!.pages[0]!.activity?.kind).toBe('click');
+  denied = true;
+  expect(await port.browserActivity()).toEqual([]);
+});
 
 function receipt(): ActionReceipt {
   return {
@@ -549,7 +585,7 @@ describe('WP06 ClientPortService (§3.2)', () => {
   it('refuses unwired capabilities precisely instead of faking them', async () => {
     const { resource, makePort } = await setup();
     const port = makePort(ACCOUNT_A);
-    // Deliveries/annotations are real faces now (WP09 step 4): unknown ids
+    // Deliveries/annotations are real faces now: unknown ids
     // and shape violations refuse precisely — never a fake record.
     await expect(port.receiveFiles('d1')).rejects.toMatchObject({
       code: 'delivery_not_found'
@@ -802,4 +838,33 @@ describe('tab control and live-frame boundaries', () => {
       })
     ).rejects.toMatchObject({ code: 'resource_not_found' });
   });
+});
+
+it('authorizes native presentation with the same owner, controller and handback fence', async () => {
+  const { resource, makePort } = await setup();
+  const calls: boolean[] = [];
+  let inhibited: boolean;
+  const port = makePort(ACCOUNT_A, {
+    nativePresentation: async (_id: string, interactive: boolean, expiresAt: number) => {
+      calls.push(interactive);
+      return { token: 'n'.repeat(64), interactive, expiresAt };
+    },
+    onFenceMoved: async () => {
+      await Promise.resolve();
+      inhibited = true;
+    }
+  });
+  await expect(makePort(newEntityId()).nativePresentation(resource.id)).rejects.toBeInstanceOf(
+    ClientPortError
+  );
+  expect((await port.nativePresentation(resource.id))?.interactive).toBe(false);
+  await port.takeover(resource.id);
+  const token = await port.controllerToken(resource.id);
+  expect((await port.nativePresentation(resource.id, token))?.interactive).toBe(true);
+  await expect(port.nativePresentation(resource.id, 'unknown')).rejects.toThrow();
+  inhibited = false;
+  await port.resume(resource.id);
+  expect(inhibited).toBe(true);
+  await expect(port.nativePresentation(resource.id, token)).rejects.toThrow();
+  expect(calls).toEqual([false, true]);
 });

@@ -22,7 +22,7 @@ import { projectReferenceAssembly, ReferenceMaterialChangedError } from './conte
 import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
-import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
+import { runBudgetSchema, splitSessionPreviewText, toolApprovalModeSchema } from '@keeco/contracts';
 import {
   assertSteerParts,
   defaultAgentDriver,
@@ -132,8 +132,9 @@ export interface SessionModelDelta {
   runId: string;
   callId: string;
   attemptId: string;
+  streamEpoch?: string;
   chunkIndex: number;
-  contentKind?: 'text' | 'reasoning' | 'tool';
+  contentKind?: 'text' | 'reasoning' | 'reasoning_summary' | 'tool';
   /** `tool` deltas: the tool call's position in this response and its name. */
   toolCall?: { index: number; name?: string };
   delta: string;
@@ -1361,6 +1362,9 @@ export class AgentRunService {
           ).map((call) => call.idempotencyKey)
         );
         const sealedTools = run.binding?.tools ?? [];
+        const declared = new Set(
+          run.binding ? sealedTools.map((tool) => tool.capability) : run.input.tools
+        );
         const pending = action.tools
           .map((tool) => {
             // A model may emit the provider-sanitized wire name for a sealed
@@ -1370,6 +1374,7 @@ export class AgentRunService {
             return {
               tool,
               capabilityId,
+              declared: declared.has(capabilityId),
               prepared: prepareToolInput(
                 { ...tool, name: capabilityId },
                 state.iteration,
@@ -1382,8 +1387,8 @@ export class AgentRunService {
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
           const waivers = await Promise.all(
-            pending.map(({ capabilityId, prepared }) =>
-              this.approvalWaiverOf(run, capabilityId, prepared.input)
+            pending.map(({ capabilityId, prepared, declared }) =>
+              declared ? this.approvalWaiverOf(run, capabilityId, prepared.input) : null
             )
           );
           // Trusted correlation metadata first, the verbatim model payload under
@@ -1395,7 +1400,7 @@ export class AgentRunService {
             expectedGeneration: run.leaseGeneration,
             patch: { driverState: state },
             now: this.now(),
-            calls: pending.map(({ prepared, capabilityId, idempotencyKey }, index) => ({
+            calls: pending.map(({ prepared, capabilityId, idempotencyKey, declared }, index) => ({
               callId: this.makeId('call'),
               kind: 'tool',
               capabilityId,
@@ -1411,6 +1416,14 @@ export class AgentRunService {
                 run.binding?.targetRequirements ?? null
               ),
               approvalWaiver: waivers[index] ?? null,
+              ...(!declared
+                ? {
+                    preDispatchError: {
+                      code: 'tool_not_allowed',
+                      message: `Tool ${capabilityId} is not in the run's allowed tool set`
+                    }
+                  }
+                : {}),
               deadlineAt: null
             }))
           });
@@ -1875,7 +1888,13 @@ export class AgentRunService {
     );
     const tools =
       !selectedTools && isDriverState(run.driverState)
-        ? discoveredModelTools(availableTools, run.driverState)
+        ? discoveredModelTools(
+            availableTools,
+            run.driverState,
+            sealedTools
+              ?.filter((tool) => tool.sessionRole === 'humanInput')
+              .map((tool) => tool.capability) ?? []
+          )
         : availableTools;
     let modelCapacity: ContextModelCapacity | null = null;
     if (this.modelCapacity && binding?.model?.modelCatalogId) {
@@ -2832,13 +2851,18 @@ export class AgentRunService {
       sessionPublish &&
       Array.isArray(offered) &&
       offered.some((tool) => typeof tool?.id === 'string' && canIssueRoutineLookup(tool.id));
-    const lookupPreview = deferLookupText
-      ? new SessionLookupPreview(
-          lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
-        )
-      : undefined;
     if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
-    let chunkIndex = 0;
+    const lookupTurn = deferLookupText
+      ? lookupPreviewTurn((claim.call.input['transcript'] ?? []) as DriverTranscriptEntry[])
+      : null;
+    const previewState = (streamEpoch: string) => ({
+      streamEpoch,
+      chunkIndex: 0,
+      lookup: lookupTurn === null ? undefined : new SessionLookupPreview(lookupTurn)
+    });
+    let preview = previewState(claim.attempt.id);
+    let resets = 0;
+    const dispatch = { runId: claim.run.id, callId: claim.call.id, attemptId: claim.attempt.id };
     const round = claim.call.input['round'];
     const turn = typeof round === 'number' && Number.isSafeInteger(round) && round >= 1 ? round : 1;
     const publication = {
@@ -2847,7 +2871,8 @@ export class AgentRunService {
       turn
     };
     let pending = '';
-    let pendingChannel: ModelOutputPublication['channel'] = 'answer';
+    type OutputChannel = ModelOutputPublication['channel'] | 'reasoning_summary';
+    let pendingChannel: OutputChannel = 'answer';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let chain = Promise.resolve();
     // Coalesce queued fragments while the previous publication is in flight.
@@ -2876,26 +2901,29 @@ export class AgentRunService {
       const text = pending;
       pending = '';
       const channel = pendingChannel;
-      enqueue(`text:${channel}`, text, async (text) => {
+      const epoch = preview;
+      enqueue(`text:${epoch.streamEpoch}:${channel}`, text, async (text) => {
         try {
-          if (publish && contextId) await publish({ ...publication, contextId, channel, text });
+          if (publish && contextId && channel !== 'reasoning_summary')
+            await publish({ ...publication, contextId, channel, text });
         } catch {
           /* Transient output cannot fail a durable dispatch. */
         }
         try {
-          if (sessionPublish && sessionId && channel === 'answer') {
-            text = lookupPreview?.text(text) ?? text;
-            const index = chunkIndex;
-            chunkIndex += Math.ceil(text.length / 8192);
-            for (let offset = 0; offset < text.length; offset += 8192)
+          if (sessionPublish && sessionId && channel !== 'reasoning') {
+            const contentKind = channel === 'answer' ? 'text' : 'reasoning_summary';
+            if (channel === 'answer') text = epoch.lookup?.text(text) ?? text;
+            const index = epoch.chunkIndex;
+            const chunks = [...splitSessionPreviewText(text)];
+            epoch.chunkIndex += chunks.length;
+            for (const [offset, delta] of chunks.entries())
               await sessionPublish({
+                ...dispatch,
                 sessionId,
-                runId: claim.run.id,
-                callId: claim.call.id,
-                attemptId: claim.attempt.id,
-                chunkIndex: index + offset / 8192,
-                contentKind: 'text',
-                delta: text.slice(offset, offset + 8192)
+                streamEpoch: epoch.streamEpoch,
+                chunkIndex: index + offset,
+                contentKind,
+                delta
               });
           }
         } catch {
@@ -2903,7 +2931,7 @@ export class AgentRunService {
         }
       });
     };
-    const append = (channel: ModelOutputPublication['channel'], text: string): void => {
+    const append = (channel: OutputChannel, text: string): void => {
       if (!text) return;
       if (pending && pendingChannel !== channel) flushPending();
       pendingChannel = channel;
@@ -2919,7 +2947,32 @@ export class AgentRunService {
       signal,
       beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
+        if (delta.reset && sessionPublish && sessionId) {
+          flushPending();
+          const previous = preview;
+          const epoch = previewState(`${claim.attempt.id}:retry:${++resets}`);
+          preview = epoch;
+          enqueue(`reset:${epoch.streamEpoch}`, '', async () => {
+            if (!previous.chunkIndex) return;
+            // The replacement may emit no public content. Clear the old view
+            // as soon as its queued chunks have been delivered.
+            try {
+              await sessionPublish({
+                ...dispatch,
+                sessionId,
+                streamEpoch: epoch.streamEpoch,
+                chunkIndex: epoch.chunkIndex++,
+                contentKind: 'text',
+                delta: ''
+              });
+            } catch {
+              /* The committed message repairs missed previews. */
+            }
+          });
+        }
         if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
+        if (delta.reasoningSummary && sessionPublish)
+          append('reasoning_summary', delta.reasoningSummary);
         if (typeof delta.text === 'string') append('answer', delta.text);
         if (delta.toolCall?.name && sessionPublish && sessionId) {
           const { index, name } = delta.toolCall;
@@ -2929,10 +2982,8 @@ export class AgentRunService {
           enqueue(`tool:${index}`, '', async () => {
             try {
               await sessionPublish({
+                ...dispatch,
                 sessionId,
-                runId: claim.run.id,
-                callId: claim.call.id,
-                attemptId: claim.attempt.id,
                 chunkIndex: 0,
                 contentKind: 'tool',
                 toolCall: { index, name },
@@ -3086,11 +3137,13 @@ export class AgentRunService {
     // capability authority. A current explicit denial or failed authority read
     // still fences dispatch through the original policy port.
     const live = await this.approvalWaiverOf(claim.run, claim.call.capabilityId, claim.call.input);
+    const decidedBy = claim.call.approval?.decidedBy;
+    // Older ledger rows carry the same revalidation requirement under their original marker.
+    const recheckResource =
+      decidedBy === 'policy:resource-authorized' || decidedBy === 'policy:persistent-grant';
     if (
       live === 'authorization-denied' ||
-      (claim.call.approval?.decidedBy === 'policy:persistent-grant' &&
-        live !== 'persistent-grant' &&
-        live !== 'session-owned')
+      (recheckResource && live !== 'resource-authorized' && live !== 'session-owned')
     )
       return failed(
         'capability_grant_revoked',
@@ -3346,9 +3399,13 @@ export class AgentRunService {
           succeeded: false,
           output: 'tool result unavailable'
         };
+      const sessionRole = run.binding?.tools.find(
+        (tool) => tool.capability === call.capabilityId
+      )?.sessionRole;
       return {
         toolCallId: pending.toolCallId,
         succeeded: call.status === 'succeeded',
+        ...(sessionRole ? { sessionRole } : {}),
         output:
           call.status === 'succeeded'
             ? this.toolOutputText(call)

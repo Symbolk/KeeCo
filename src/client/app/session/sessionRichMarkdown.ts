@@ -33,8 +33,13 @@ export function articleLink(node?: Element) {
 }
 
 export function sourceEntry(node?: Element) {
-  if (node?.tagName !== 'li' || node.children.length !== 2) return;
-  const [prefix, anchor] = node.children;
+  if (node?.tagName !== 'li') return;
+  const blocks = node.children.filter((child) => child.type !== 'text' || child.value.trim());
+  const paragraph = blocks.length === 1 ? blocks[0] : undefined;
+  const content =
+    paragraph?.type === 'element' && paragraph.tagName === 'p' ? paragraph.children : node.children;
+  if (content.length !== 2) return;
+  const [prefix, anchor] = content;
   if (prefix?.type !== 'text' || anchor?.type !== 'element') return;
   const meta = /^([^·\n]+) · (\d{4}-\d{2}-\d{2}) · (.+) · $/.exec(prefix.value);
   const link = articleLink(anchor);
@@ -46,7 +51,7 @@ export function rehypeSessionMedia() {
   return (tree: Root) => {
     const sources = new Map<string, NonNullable<ReturnType<typeof sourceEntry>>>();
     const links: Element[] = [];
-    function visit(parent: Root | Element) {
+    function visit(parent: Root | Element, inLinkOrCode = false) {
       let group: Element | undefined;
       const children = [];
       for (const child of parent.children) {
@@ -54,7 +59,8 @@ export function rehypeSessionMedia() {
           if (child.tagName === 'a') links.push(child);
           const source = sourceEntry(child);
           if (source) sources.set(JSON.stringify([source.key, source.href]), source);
-          visit(child);
+          if (child.tagName === 'code' && !inLinkOrCode) child.properties.dataInlineCode = true;
+          visit(child, inLinkOrCode || child.tagName === 'a' || child.tagName === 'pre');
           if (paragraphImages(child).length) {
             if (group) {
               group.children.push(...child.children);

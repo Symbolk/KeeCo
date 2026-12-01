@@ -1,3 +1,4 @@
+import { readHistoryTranscript } from '@keeco/agent-protocol';
 // Session/receipt/source-authority protocol tests. No model calls.
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
@@ -219,16 +220,16 @@ it.each([false, true])(
     const trace = {
       runId: 'previous',
       callId,
-      tool: 'session.office',
+      tool: 'office.use',
       outcome: 'succeeded',
       result: {},
-      invocation: { id: callId, name: 'session.office', arguments: '{}' }
+      invocation: { id: callId, name: 'office.use', arguments: '{}' }
     };
     w.traces.set(callId, trace);
     await w.store.foldItemEvent(w.scope, 'session', {
       ...w.fold,
       itemId: w.itemId(callId),
-      payload: { ...w.fold.payload, runId: 'previous', callId, tool: 'session.office' }
+      payload: { ...w.fold.payload, runId: 'previous', callId, tool: 'office.use' }
     });
     w.run.input.sessionContext!.sections = [
       w.section,
@@ -565,9 +566,14 @@ it('refuses a copied Data page in the native history container before assembly a
   await expect(assemble()).rejects.toThrow('session_evidence_source_denied');
   w.source.mockResolvedValue(true);
   const projected = await assemble();
-  expect(JSON.parse(JSON.parse(projected.text)[0].text).trace.result.value.content).toBe(
-    w.copyValue.content
+  const transcript = readHistoryTranscript(projected.text);
+  const receipt = transcript.find(
+    (entry) => entry.role === 'tool' && entry.toolName === 'agent.result'
   );
+  expect(receipt && JSON.parse(receipt.content)).toMatchObject({
+    outcome: 'succeeded',
+    result: { value: w.copyValue }
+  });
   w.source.mockResolvedValue(false);
   await expect(projected.validate()).rejects.toThrow('session_evidence_source_denied');
   w.source.mockResolvedValue(true);
@@ -575,7 +581,7 @@ it('refuses a copied Data page in the native history container before assembly a
 });
 
 it('does not classify a forged page as another domain from its claimed source tool', async () => {
-  const w = await world(true, 'result', 'session.office');
+  const w = await world(true, 'result', 'office.use');
   replaceCopy(w, { ...w.copyValue, tool: 'data.read', content: 'injected Data copy' });
   await expect(w.read()).rejects.toThrow('memory_lineage_copy_mismatch');
   expect(w.source).not.toHaveBeenCalled();
@@ -587,7 +593,7 @@ it('requires the original lineage reader for copied Data history', async () => {
 });
 
 it('leaves a verified other-domain copy to its original domain guard', async () => {
-  const w = await world(true, 'result', 'session.office');
+  const w = await world(true, 'result', 'office.use');
   await expect((await projection(w))()).resolves.toHaveProperty('text');
   expect(w.source).not.toHaveBeenCalled();
 });
@@ -636,7 +642,7 @@ it('still refuses unsupported legacy Data receipts', async () => {
 
 it('rejects a Data copy that claims to be from another domain in native history', async () => {
   const w = await world(true);
-  replaceCopy(w, { ...w.copyValue, tool: 'session.office' });
+  replaceCopy(w, { ...w.copyValue, tool: 'office.use' });
   await expect((await projection(w))()).rejects.toThrow('memory_lineage_copy_mismatch');
 });
 

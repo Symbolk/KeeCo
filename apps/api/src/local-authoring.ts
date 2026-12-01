@@ -1,4 +1,4 @@
-import { assetLocalization } from '@keeco/contracts';
+import { assetLocalization, keecoCreationPlugin } from '@keeco/contracts';
 import { createLocalAuthoringBrowser } from './local-authoring-browser.js';
 import {
   createLocalAuthoringComputer,
@@ -13,7 +13,9 @@ import type { ArtifactService } from '@keeco/artifacts';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   SqliteModelPublicationRevisionStore,
-  PersonalLocalModelAccessPolicy
+  PersonalLocalModelAccessPolicy,
+  resolveAuthorizedModelById,
+  resolveDefaultModelIdentifier
 } from '@keeco/model-gateway';
 import type { SessionStore } from '@keeco/plugins/sessions';
 import {
@@ -32,9 +34,14 @@ import { createSkillOptimizerPlugin, skillOptimizerContribution } from '@keeco/s
 import { SqliteOptimizationStore } from './local-optimization-store.js';
 import { SqliteAkoStore } from './local-ako-store.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
-import { createAgentCreatorPlugin, agentCreatorContribution } from '@keeco/agent-creator';
+import {
+  createAgentCreatorPlugin,
+  agentCreatorContribution,
+  creatorAgentSpec
+} from '@keeco/agent-creator';
 import { createSkillCreatorPlugin, skillCreatorContribution } from '@keeco/skill-creator';
 import {
+  ownKeeCoCreationTools,
   createCreatorNativeTools,
   creatorSessionOwnedTools,
   createOptimizationNativeTools
@@ -56,11 +63,37 @@ import { SqliteSkillPublicationStore } from '@keeco/plugins/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { workflowAuthoringTools } from '@keeco/plugins/workflows';
-import type { Composition } from '@keeco/plugins';
+import type {
+  Composition,
+  PluginRegistration,
+  RuntimePluginControls
+} from '@keeco/plugins/composition';
+import { sessionCapabilityModule } from '@keeco/plugin-metadata';
 import { retainedAuthoringMounts } from './local-authoring-mounts.js';
+import { registerKeeCoCreationRoutes } from './keeco-creation.js';
+import { keecoCreationPublisher } from './keeco-creation-publisher.js';
+import { creationGuidance } from './keeco-creation-materials.js';
+import {
+  creationOutputParameters,
+  parseCreationOutput,
+  creationAgentDraftSchema,
+  materializeCreationAgent,
+  materializeCreationSkill,
+  materializeCreationWorkflow
+} from './keeco-creation-generation.js';
+import { z } from 'zod';
+import {
+  compactWorkflowExample,
+  creationPluginExample,
+  creationWorkflowExample
+} from './keeco-creation-templates.js';
+import { workflowEditingCatalog } from '@keeco/plugins/agents';
+import { isConnectedModel, type LocalConnectedModels } from './local-connected-models.js';
 
 export async function openLocalAuthoring(options: {
   composition: Composition;
+  controls: RuntimePluginControls;
+  publishCreationTools(tools: ReturnType<typeof ownKeeCoCreationTools>): void;
   app: FastifyInstance;
   db: SqliteDatabase;
   artifacts: ArtifactService;
@@ -82,11 +115,300 @@ export async function openLocalAuthoring(options: {
   creationProofActive?: Parameters<typeof createPersonalCreatorServices>[0]['creationProofActive'];
   creation?: Parameters<typeof createCreatorNativeTools>[0]['creation'];
   modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  creationWorkspace?: {
+    workspaceId: string;
+    connectedModels: Pick<LocalConnectedModels, 'completeText'>;
+    plugins(): import('@keeco/plugin-platform').StandardPluginService;
+  };
   additionalTestModels?: Parameters<
     typeof createPersonalCreatorServices
   >[0]['additionalTestModels'];
 }) {
   const { app, db } = options;
+  let creationTools: ReturnType<typeof ownKeeCoCreationTools> = [];
+  const creationAvailable = () =>
+    options.composition
+      .snapshot()
+      .some((row) => row.id === keecoCreationPlugin.entryId && row.active);
+  if (options.creationWorkspace) {
+    const { connectedModels, ...workspace } = options.creationWorkspace;
+    const publisher = keecoCreationPublisher({
+      skills: options.skills.service,
+      agents: options.agents,
+      artifacts: options.artifacts,
+      ...workspace
+    });
+    const policy = new PersonalLocalModelAccessPolicy(options.catalog, async (principal) => [
+      principal
+    ]);
+    const ownsSession = async (actor: { tenantId: string; userId: string }, sessionId: string) => {
+      const current = await options.actor();
+      if (current?.tenantId !== actor.tenantId || current.userId !== actor.userId) return false;
+      const session = await options.sessions.getSession(actor, sessionId);
+      return (
+        session?.ownerType === 'human' &&
+        session.ownerId === actor.userId &&
+        session.lifecycle === 'open'
+      );
+    };
+    const creationService = await registerKeeCoCreationRoutes({
+      app,
+      db,
+      publisher,
+      actor: async (request) => {
+        const actor = request.localActor;
+        const current = await options.actor();
+        return actor && current?.tenantId === actor.tenantId && current.userId === actor.userId
+          ? actor
+          : null;
+      },
+      available: creationAvailable,
+      ownsSession,
+      generate: async ({
+        actor,
+        sessionId,
+        kind,
+        targetKind,
+        mode,
+        brief,
+        files,
+        requestId,
+        diagnostic,
+        memberTarget,
+        signal,
+        onUsage
+      }) => {
+        const guidance = creationGuidance({ kind: targetKind, packageKind: kind, mode });
+        const identifier =
+          (await resolveDefaultModelIdentifier(options.catalog, policy, actor)) ??
+          (!(await options.catalog.getCatalogDefault(actor.tenantId))
+            ? await options.additionalTestModels?.defaultIdentifier({ ...actor, sessionId })
+            : null);
+        if (!identifier) throw Error('请先在能力中心配置可用的默认模型。');
+        const binding = isConnectedModel(identifier)
+          ? null
+          : await resolveAuthorizedModelById(options.catalog, policy, actor, identifier);
+        // Connection models can generate text, but Agent releases require a local model revision.
+        if (!binding && targetKind === 'Agent' && mode === 'create')
+          throw Error('创建智能体需要可固定版本的本地模型。请在能力中心添加模型并设为默认后重试。');
+        const compactAgent = kind === 'Agent' && mode === 'create' && !memberTarget;
+        const compactSkill = kind === 'Skill' && mode === 'create';
+        const compactWorkflow =
+          kind === 'Workflow' &&
+          mode === 'create' &&
+          !/自定义图|循环|并行|以事件触发|定时触发|Webhook|子工作流|\b(?:SubWorkflow|ModelCall|Loop|Parallel)\b/iu.test(
+            brief
+          );
+        let agentModel: { id: string; catalogId: string; revisionDigest: string } | undefined;
+        const example: { agent?: unknown; workflow?: unknown; plugin?: unknown } = {};
+        const templateKind = mode === 'create' ? targetKind : undefined;
+        const bundledAgent =
+          kind === 'Plugin' && mode === 'create' && /智能体|\bagents?\b/iu.test(brief);
+        const bundledWorkflow =
+          kind === 'Plugin' && mode === 'create' && /工作流|\bworkflow/iu.test(brief);
+        if (binding && (templateKind === 'Agent' || bundledAgent)) {
+          const pin = await options.agents.models.capture(actor, binding.model.id);
+          agentModel = {
+            id: pin.modelId,
+            catalogId: pin.catalogId,
+            revisionDigest: pin.revisionDigest
+          };
+          const graphTemplate = creatorAgentSpec({
+            key: 'my-agent',
+            content: {
+              name: '我的智能体',
+              description: '',
+              instruction: '根据用户输入执行已声明的任务。',
+              existingSkillIds: [],
+              pluginSelections: [],
+              sandbox: false
+            },
+            resources: {
+              model: {
+                id: pin.modelId,
+                catalogId: pin.catalogId,
+                revisionDigest: pin.revisionDigest
+              },
+              skills: [],
+              plugins: []
+            },
+            newSkills: [],
+            output: 'text'
+          });
+          example.agent = compactAgent
+            ? {
+                preferredOutput: z.toJSONSchema(creationAgentDraftSchema),
+                ...(/自定义图|执行图|\bgraph\b/iu.test(brief) ? { graphTemplate } : {})
+              }
+            : graphTemplate;
+        }
+        if (compactWorkflow) example.workflow = compactWorkflowExample();
+        else if (templateKind === 'Workflow' || bundledWorkflow)
+          example.workflow = {
+            nodeKinds: workflowEditingCatalog().nodeKinds,
+            example: creationWorkflowExample()
+          };
+        if (kind === 'Plugin' && mode === 'create') example.plugin = creationPluginExample();
+        const instructions = compactSkill
+          ? [
+              '只返回一个 JSON 对象 {"skill":{"key":"小写英文短名","name":"名称","description":"适用场景","instruction":"技能正文"}}。四个值都是字符串，Markdown 的换行和引号按 JSON 转义。宿主生成清单和 frontmatter。',
+              guidance.instructions[0]!
+            ]
+          : compactWorkflow
+            ? [
+                '返回一个与 example.workflow 同形状的 JSON 对象。构建手动、确定性的文本处理和顺序分支。宿主生成 workflow.json、清单及原生执行图。',
+                'input/output 各用 string、integer、number、boolean 或字段到类型的对象。steps 可省略，支持 trim、upper、lower。$ref 是 input、input.字段或已定义的步骤名。branches 按数组顺序只命中第一个，when.ref 不带 $，op 支持 eq、ne、lt、lte、gt、gte；otherwise 用于未命中。所有 result（包括 otherwise）都要符合 output。只有不同逻辑需要不同节点，不要修改或凭空加业务字段。',
+                '保留 brief 的优先级和不允许的副作用。不要照搬示例业务。超出简写能力时按 KeeCo 原生图返回完整 files，定义正文必须是 JSON 而非 YAML。diagnostic 非空时修复指出的问题。'
+              ]
+            : [
+                compactAgent
+                  ? '返回 {"agent":{"key":"英文小写短名","name":"名称","description":"用途","instruction":"完整业务指令和示例"}}。宿主使用已授权模型组装图，并原样返回智能体文本。用户要求 JSON 时，在指令中列出所需字段、类型、枚举和缺失值，要求输出可解析的 JSON。自定义图才按提供的 graphTemplate 返回完整 files。模型与授权引用由宿主提供。'
+                  : '你是 KeeCo-Creation 的候选产物生成器。仅返回 JSON 对象 {"files":[{"path":"keeco.yaml","text":"…"}]}，包含完整可编辑文本文件。不得发起工具调用、声明测试通过、安装或发布。',
+                '保留 brief 的业务范围及原话所表达的限制。例子只用于验证规则，不能据此增加默认人名、期限、分类、字段或副作用。只分析实现所需的决策，输出一份精简候选。',
+                '完整文件模式的 keeco.yaml 使用 keeco.dev/v1alpha1，kind 与请求一致，metadata 声明 DNS name、version、title。独立资源仅包含清单和 spec.path 指向的定义；Agent/Workflow 定义必须是 JSON 正文，metadata.name 与清单标题一致。',
+                ...(kind === 'Plugin'
+                  ? [
+                      '原生模块由 package.json 提供真实入口，用 spec.patches.insert 和 spec.operations 声明模块、输入输出、副作用和权限。存在成员时用多文档 keeco.yaml、spec.contains 声明归属、spec.uses 声明实际引用；纯代码插件无需成员。'
+                    ]
+                  : []),
+                '如果收到 diagnostic，修复校验错误并返回完整替代候选。',
+                ...(mode === 'optimize'
+                  ? [
+                      '保留根资源名、包名、现有行为与授权引用，只修改需求范围内的文件。版本未改时由宿主递增，不需要专门修改 keeco.yaml。',
+                      '局部改进优先返回 {"edits":[{"path":"已有文件路径","find":"唯一且完全匹配的原文片段","replace":"新片段"}]}。宿主按顺序应用，保留其他原文。find 是字面片段，缩进换行都必须匹配。不重复未修改文件。新增、删除文件或重构全包时可以返回完整 files。'
+                    ]
+                  : []),
+                ...(memberTarget
+                  ? [
+                      'memberTarget 限定本次操作。返回完整根插件包，保留根标识和其他成员及文件。除必须更新的根版本外，不修改共享发布配置、权限和依赖声明。',
+                      'create 仅在 parentKey 下添加一个指定 kind 的直接成员及其确实需要的子成员。保留已有成员，仅补该父级的 contains 和必要的 uses。optimize 只更新 memberKey 的定义和专属文件，保持成员身份及包内归属。',
+                      '新成员文件放在其声明的 spec.path 或专属目录。约定目录为 plugins、agents、workflows 或 skills 下的成员名称，非默认命名空间放在名称前。共享文件需要用户选择改进整包。'
+                    ]
+                  : []),
+                ...guidance.instructions
+              ];
+        const prompt = JSON.stringify({
+          skill: guidance.key,
+          kind,
+          brief,
+          ...(files.length ? { files } : {}),
+          ...(Object.keys(example).length ? { example } : {}),
+          diagnostic,
+          memberTarget
+        });
+        const beforeDispatch = async () => {
+          signal?.throwIfAborted();
+          const current = await options.actor();
+          if (
+            current?.tenantId !== actor.tenantId ||
+            current.userId !== actor.userId ||
+            !(await ownsSession(actor, sessionId)) ||
+            !creationAvailable()
+          )
+            throw Error('当前会话已不可创作。');
+        };
+        let result: string | null | undefined;
+        if (binding) {
+          const response = await options.modelCall({
+            tenantId: actor.tenantId,
+            userId: actor.userId,
+            modelIdentifier: binding.model.id,
+            ingressProtocol: binding.route.protocol,
+            generate: {
+              instructions,
+              transcript: [{ role: 'user', content: prompt }],
+              tools: [],
+              auditRequestId: `keeco-creation:${guidance.key}:${sessionId}:${requestId}`,
+              // The gateway assembles the final response while stream chunks keep its idle timer alive.
+              stream: true,
+              ...(signal ? { signal } : {}),
+              ...creationOutputParameters(binding.route.protocol),
+              beforeDispatch
+            }
+          });
+          onUsage({ modelId: binding.model.id, ...response.usage });
+          result = response.content;
+        } else {
+          result = await connectedModels.completeText(actor, identifier, {
+            instruction: instructions.join('\n'),
+            prompt,
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(180_000)])
+              : AbortSignal.timeout(180_000),
+            beforeDispatch
+          });
+          onUsage({ modelId: identifier });
+        }
+        if (compactSkill) return materializeCreationSkill(result);
+        if (compactWorkflow) return materializeCreationWorkflow(result);
+        return compactAgent && agentModel
+          ? materializeCreationAgent(result, agentModel)
+          : parseCreationOutput(result, files);
+      }
+    });
+    const registration = {
+      name: keecoCreationPlugin.packageName,
+      projection: {
+        key: keecoCreationPlugin.uiKey,
+        version: keecoCreationPlugin.version,
+        uiService: 'keecoCreation',
+        management: {
+          name: 'KeeCo 创作',
+          consequence: '停用后，会话暂停使用创作工具。重新启用后可以继续审阅已有候选。',
+          href: '/market/plugins?plugin=' + encodeURIComponent(keecoCreationPlugin.packageName)
+        }
+      },
+      plugin: {
+        name: keecoCreationPlugin.entryId,
+        session: sessionCapabilityModule(
+          'keeco-creation-session',
+          [
+            'creation.catalog',
+            'creation.read',
+            'creation.import',
+            'creation.generate',
+            'creation.edit'
+          ],
+          ['creation.catalog']
+        ),
+        apply(ctx) {
+          ctx.provide('keecoCreation', { available: true });
+          const tools = ownKeeCoCreationTools(ctx, {
+            service: creationService,
+            async actor(run) {
+              const principal = run.input.principal;
+              const sessionId = run.input.sessionContext?.sessionId;
+              const current = await options.actor();
+              if (
+                !principal ||
+                principal.subject.kind !== 'user' ||
+                !sessionId ||
+                principal.tenantId !== run.tenantId ||
+                current?.tenantId !== run.tenantId ||
+                current.userId !== principal.subject.id ||
+                !(await ownsSession(current, sessionId))
+              )
+                throw new CreatorError('creator_unauthorized');
+              return {
+                ...current,
+                ownerId: (await options.ownerId?.(current)) ?? current.userId,
+                sessionId
+              };
+            }
+          });
+          creationTools = tools;
+          ctx.effect(() => () => {
+            creationTools = [];
+            options.publishCreationTools([]);
+          });
+          options.publishCreationTools(tools);
+        }
+      }
+    } satisfies PluginRegistration;
+    await options.composition.mount(
+      options.controls.registration(keecoCreationPlugin.uiKey, registration)
+    );
+  }
   // Runtime code is a host cache, not a user's uploaded material or a second human account.
   await db.migrate('authoring-code-owner', 1, [
     {
@@ -483,6 +805,9 @@ export async function openLocalAuthoring(options: {
   return {
     ...host,
     ...development,
+    ...(options.creationWorkspace
+      ? { commands: { ...development.commands, resolve: async () => null } }
+      : {}),
     async contextNotices(principal: ExecutionPrincipal, sessionId: string) {
       if (principal.subject.kind !== 'user') return [];
       // An ordinary chat has no authoring context. Check existence before opening
@@ -500,6 +825,7 @@ export async function openLocalAuthoring(options: {
     registry,
     optimization,
     tools: [
+      ...creationTools,
       ...workflowTools,
       ...createCreatorNativeTools(
         {
@@ -513,6 +839,7 @@ export async function openLocalAuthoring(options: {
       ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize'])
     ],
     sessionOwnedTools: () => [
+      ...creationTools.map((tool) => tool.id),
       ...creatorSessionOwnedTools(registry),
       ...createOptimizationNativeTools(optimization, ['skill-optimize', 'agent-optimize']).map(
         (t) => t.id

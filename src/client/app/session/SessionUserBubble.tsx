@@ -1,4 +1,3 @@
-import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { ReactNode } from 'react';
 import { UserMessageBubble } from '@keeco/components/advanced/conversation/dsh/UserMessageBubble';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -33,7 +32,13 @@ export function SessionUserMessage({
   );
 }
 
-export function PendingFirstMessage({ text }: { text: string }) {
+export function PendingFirstMessage({
+  text,
+  accepted = false
+}: {
+  text: string;
+  accepted?: boolean;
+}) {
   useInterfaceLanguage();
   return (
     <div className="sess-scroll">
@@ -41,13 +46,11 @@ export function PendingFirstMessage({ text }: { text: string }) {
         <SessionUserMessage>
           <SessionUserBubble>{text}</SessionUserBubble>
         </SessionUserMessage>
-        {/* Same row as TurnLiveStatus: .sess-live spaces its flex children, so the dot
-            must stay beside the notice instead of inside .status-notice-content. */}
-        <div className="sess-live">
+        <div className="sess-live" aria-busy="true">
           <span className="sess-live-dot" aria-hidden />
-          <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
-            <span className="sess-live-label">{interfaceCopy('发送中')}</span>
-          </StatusNotice>
+          <span className="sess-live-label" role="status">
+            {interfaceCopy(accepted ? '准备开始任务' : '正在创建会话')}
+          </span>
         </div>
       </div>
     </div>

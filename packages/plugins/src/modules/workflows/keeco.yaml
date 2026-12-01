@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: workflow-runs
+  title: 工作流运行
+  description: 工作流运行负责执行工作流的各个步骤，保存运行状态，并处理执行中的等待和中断恢复。
+  i18n:
+    en:
+      title: Workflow runtime
+      description: The workflow runtime executes the steps of a workflow, keeps its run state, and handles waiting and recovery after an interruption.
+  tags:
+    zh-CN:
+      - 工作流
+      - 运行
+    en:
+      - Workflows
+      - Runtime

@@ -9,6 +9,7 @@ import AutomationPage from './AutomationPage';
 import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
 import { fromAutomationTaskWire } from '@keeco/plugins/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import type {
   AutomationEnablementRequest,
   AutomationTask,
@@ -23,6 +24,8 @@ const tenant = {
   resources: [] as import('@keeco/automation/contracts').AutomationResourceChoice[],
   tasks: [] as AutomationTask[],
   runs: [] as AutomationRun[],
+  tasksLoading: false,
+  runsLoading: false,
   created: [] as AutomationTaskRequest[],
   updated: [] as { id: string; body: AutomationTaskRequest }[],
   enablement: [] as AutomationEnablementRequest[],
@@ -289,8 +292,15 @@ vi.mock('@keeco/plugins/automation/client/hooks', () => ({
     error: null,
     refetch: refetchTasks
   }),
-  useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
-  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAutomationTasks: () => ({
+    data: tenant.tasksLoading ? undefined : tenant.tasks,
+    isLoading: tenant.tasksLoading,
+    refetch: refetchTasks
+  }),
+  useAutomationRuns: () => ({
+    data: tenant.runsLoading ? undefined : tenant.runs,
+    isLoading: tenant.runsLoading
+  }),
   useAgentExecutionResult: (executionId: string) => ({
     data: {
       executionId,
@@ -445,6 +455,22 @@ function LocationProbe() {
   );
 }
 
+function AutomationRoutes() {
+  const { key } = useLocation();
+  return (
+    <PageErrorBoundary resetKey={key}>
+      <Routes>
+        <Route path="/automations" element={<AutomationPage />} />
+        <Route path="/automations/new" element={<AutomationPage />} />
+        <Route path="/automations/edit" element={<AutomationPage />} />
+        <Route path="/automations/:taskId" element={<AutomationPage />} />
+        <Route path="/" element={<LocationProbe />} />
+        <Route path="/session/:id" element={<LocationProbe />} />
+      </Routes>
+    </PageErrorBoundary>
+  );
+}
+
 async function renderAutomation(initialEntry = '/automations') {
   const rendered = render(
     <QueryClientProvider
@@ -452,14 +478,7 @@ async function renderAutomation(initialEntry = '/automations') {
     >
       <AntdApp>
         <MemoryRouter initialEntries={[initialEntry]}>
-          <Routes>
-            <Route path="/automations" element={<AutomationPage />} />
-            <Route path="/automations/new" element={<AutomationPage />} />
-            <Route path="/automations/edit" element={<AutomationPage />} />
-            <Route path="/automations/:taskId" element={<AutomationPage />} />
-            <Route path="/" element={<LocationProbe />} />
-            <Route path="/session/:id" element={<LocationProbe />} />
-          </Routes>
+          <AutomationRoutes />
         </MemoryRouter>
       </AntdApp>
     </QueryClientProvider>
@@ -493,6 +512,8 @@ describe('AutomationPage interactions', () => {
     tenant.tasks = [];
     tenant.resources = [];
     tenant.runs = [];
+    tenant.tasksLoading = false;
+    tenant.runsLoading = false;
     tenant.created = [];
     tenant.updated = [];
     tenant.enablement = [];
@@ -525,6 +546,41 @@ describe('AutomationPage interactions', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps task tabs and filters available while the list is loading', async () => {
+    tenant.tasksLoading = true;
+    await renderAutomation('/automations?q=简报');
+
+    expect(screen.getByRole('heading', { name: '自动化任务' })).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: '搜索任务' }).value).toBe(
+      '简报'
+    );
+    fireEvent.click(screen.getByRole('tab', { name: '已开启' }));
+    expect(
+      within(screen.getByRole('tabpanel', { name: '已开启' })).getByRole('heading', {
+        name: '读取中'
+      })
+    ).toBeTruthy();
+  });
+
+  it('keeps task controls and navigation available while loading run history', async () => {
+    tenant.tasks = [task()];
+    tenant.runsLoading = true;
+    await renderAutomation('/automations?filter=enabled&q=简报');
+
+    fireEvent.click(screen.getByRole('link', { name: '每日简报' }));
+    expect(screen.getByRole('heading', { name: '每日简报' })).toBeTruthy();
+    const recent = within(screen.getByRole('region', { name: '最近运行' }));
+    expect(recent.getByRole('heading', { name: '读取中' })).toBeTruthy();
+
+    fireEvent.click(recent.getByRole('link', { name: '运行记录' }));
+    expect(screen.getByRole('tab', { name: '运行记录', selected: true })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '已开启' }));
+    expect(screen.getByRole('link', { name: '每日简报' })).toBeTruthy();
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: '搜索任务' }).value).toBe(
+      '简报'
+    );
   });
 
   it('shows the referenced plan in task details and preserves it while editing a schedule', async () => {
@@ -927,6 +983,41 @@ describe('AutomationPage interactions', () => {
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(
         expect.objectContaining({ name: '我的修改', definitionDigest: 'reviewed' })
+      )
+    );
+  });
+
+  it('saves a timezone-only edit for an overdue pending one-shot', async () => {
+    const save = vi.fn();
+    const runAt = '2001-01-02T01:00:00.000Z';
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AntdApp>
+          <AutomationEditorPage
+            mode="edit"
+            task={fromAutomationTaskWire(
+              task({
+                nextDueAt: runAt,
+                schedule: { kind: 'once', runAt, timezone: 'Asia/Shanghai' }
+              })
+            )}
+            onCancel={() => {}}
+            onSave={save}
+          />
+        </AntdApp>
+      </QueryClientProvider>
+    );
+    const zone = screen.getByRole('combobox', { name: '时区' });
+    fireEvent.mouseDown(zone);
+    fireEvent.mouseUp(zone);
+    fireEvent.click(await screen.findByText('东京'));
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          patchFields: ['schedule'],
+          frequency: expect.objectContaining({ runAt, timezone: 'Asia/Tokyo' })
+        })
       )
     );
   });

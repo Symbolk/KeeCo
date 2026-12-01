@@ -1,5 +1,5 @@
 /**
- * Typed ClientPort caller (WP06, design §3.2) — the shape every form adapter
+ * Typed ClientPort caller — the shape every form adapter
  * (React web, desktop, mobile native via schema) drives. This module holds
  * NO transport of its own: the adapter injects a `ClientTransport` (fetch,
  * WSS, native bridge). It validates every response with the shared contract
@@ -9,7 +9,7 @@
  * Authority asymmetry: the client may pre-check (fence/revision freshness)
  * for fast feedback, but every admission decision is the server's — a client
  * refusal is UX, a server refusal is truth. Late input from a superseded
- * controller is rejected by the NODE, not by disabling a button (A26).
+ * controller is rejected by the NODE, not by disabling a button.
  */
 
 import { z } from 'zod';

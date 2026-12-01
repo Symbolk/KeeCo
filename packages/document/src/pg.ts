@@ -26,7 +26,7 @@ import type { DocumentStore, DocumentTransaction, DocumentIdentityAlias } from '
 import { identityAliases, existingIdentity } from './identity-aliases.js';
 
 /**
- * PostgreSQL document store (P14 batch 1), ported from the legacy Go
+ * PostgreSQL document store, ported from the legacy Go
  * `document/repository/postgres/store.go`. Serialization per (tenant, owner,
  * document) uses pg_advisory_xact_lock keyed by the first 8 bytes of
  * sha256(tenant  owner  document) exactly like the legacy store.
@@ -581,7 +581,7 @@ export class PgDocumentStore implements DocumentStore {
   }
 
   /**
-   * Legacy ReadRevisionMetadata (P14 batch 4): exact-version commit evidence
+   * Legacy ReadRevisionMetadata: exact-version commit evidence
    * without content bytes. The digest must decode as a 32-byte hex sha256 and
    * the recorded row must match the requested version, else document_invalid.
    */

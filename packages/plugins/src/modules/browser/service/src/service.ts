@@ -1,12 +1,12 @@
 /**
- * Browser-use service (WP05) — composes the WP03 resource/lease/operation
+ * Browser-use service — composes the WP03 resource/lease/operation
  * runtime, the WP04 four-boundary authority and a browser driver provider
  * into the surface the fixed tool whitelist exposes. Every tool path runs
  * the same discipline: authority facts from the ledger-backed source, facts
  * re-checked at dequeue and publish, actions through the operation ledger,
  * media through the owner-scoped attachment port.
  *
- * This service is form-factor independent by construction (design §3.1):
+ * This service is form-factor independent by construction:
  * it never sees a client kind, only grants and run context.
  */
 
@@ -62,7 +62,7 @@ export interface BrowserUseServiceDeps {
    * tabs/read, act pre-submit/dequeue/publish) re-asks live, so an
    * enterprise exit, a revoked device row, a revoked node credential or a
    * cross-enterprise grant change reaches in-flight and recovered work with
-   * no frozen binding to outlive it (A23). Omitted in compositions that
+   * no frozen binding to outlive it. Omitted in compositions that
    * never serve remote nodes; a REMOTE resource under an omitted resolver
    * fails closed exactly like a sealed attach endpoint without its registry.
    */
@@ -326,7 +326,7 @@ export class BrowserUseService {
     let attachTenantId: string | undefined;
     if (input.attachRef !== undefined) {
       // The enterprise overlay resolves first, LIVE — membership at this open
-      // is the entitlement (A23). A miss falls through to the host config
+      // is the entitlement. A miss falls through to the host config
       // registry, so personal/config behavior is byte-identical.
       let enterpriseEndpoint: EnterpriseAttachEndpoint | null = null;
       if (this.deps.enterpriseAttach) {
@@ -512,7 +512,7 @@ export class BrowserUseService {
   }
 
   /**
-   * Remote-node use-boundary recheck (WP12 step 2): a resource whose PROVIDER
+   * Remote-node use-boundary recheck: a resource whose PROVIDER
    * ALIAS routes to a remote node re-verifies the live entitlement set before
    * every content-bearing use. The persisted binding carries the composition's
    * own node id (spec.nodeId is this node by construction) — the dispatch
@@ -599,7 +599,7 @@ export class BrowserUseService {
       resourceId: input.resourceId
     });
     if ('refused' in guarded) return { error: guarded.refused };
-    // Admit against the provider that OWNS this resource (WP11): a remote
+    // Admit against the provider that OWNS this resource: a remote
     // alias resource is checked by the remote's capabilities, not the local
     // driver's — which may not even be installed on this host.
     const capabilities = await this.capabilitiesOf(claimed.binding.providerId);
@@ -774,7 +774,7 @@ export class BrowserUseService {
         }
       };
 
-    // Publish boundary: revocation withholds the result (§13.1). The
+    // Publish boundary: revocation withholds the result. The
     // enterprise use-boundary withholds the same way — the action already
     // reached the page, so the receipt settles in the ledger (the honest
     // record of what the world saw) but is not returned to the caller.
@@ -957,8 +957,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; close resumes after handback',
-          recovery: 'retry'
+          message:
+            'A human is controlling this browser. Ask them to hand it back before closing the resource.',
+          recovery: 'wait_for_browser_handback'
         }
       };
     const stop = await this.operations.stop(input.resourceId, input.reason);
@@ -1059,8 +1060,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'no active lease on the resource',
-          recovery: 'retry'
+          message:
+            'This browser connection has no active lease. Restore the connection to the current tab, or open a fresh resource if the task can use a different tab. Do not repeat the same call until the connection changes.',
+          recovery: 'restore_browser_connection'
         }
       };
     // A07 no-interleaving: while a human controller holds the resource, the
@@ -1072,8 +1074,9 @@ export class BrowserUseService {
       return {
         error: {
           code: 'resource_busy',
-          message: 'a human controller holds this resource; agent input resumes after handback',
-          recovery: 'retry'
+          message:
+            'A human is controlling this browser. Ask them to hand it back before continuing page input. Read-only observation is still available.',
+          recovery: 'wait_for_browser_handback'
         }
       };
     const activation = await this.deps.store.currentActivation(resourceId);

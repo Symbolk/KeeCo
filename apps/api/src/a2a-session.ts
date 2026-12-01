@@ -25,7 +25,7 @@ import {
  * The A2A conversation's alias source key: agent endpoint + peer + context.
  * The intent's contextId is peer-chosen when supplied, so it is qualified by
  * the endpoint and peer composite — the namespace stays independent of every
- * other entry's keys (US11 item 1) and two peers can never collide on a
+ * other entry's keys and two peers can never collide on a
  * contextId of their own choosing.
  */
 export function a2aConversationSourceId(

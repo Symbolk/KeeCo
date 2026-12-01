@@ -14,7 +14,7 @@ export type InstalledMcpPrincipal = InvocationContext['principal'];
  * bundle's declared URL/headers are NEVER the approval: the operator supplies
  * endpoint, resolved addresses, tool allow-list and outbound credential, and
  * the row is bound to the artifact bytes the configuration was derived from.
- * A stdio approval (B06/V89) names the operator-approved executable identity
+ * A stdio approval names the operator-approved executable identity
  * instead of an endpoint: url stays '' and the sealed material is the child's
  * environment map, not wire headers.
  */

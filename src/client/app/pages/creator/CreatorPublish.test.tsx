@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { ConfigProvider } from 'antd';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { apiGet } from '@keeco/shared/api/client';
 import { CreatorPublish, pluginListing, type PublishTarget } from './CreatorPublish';
 
 const community = vi.hoisted(() => ({
@@ -14,6 +16,8 @@ const community = vi.hoisted(() => ({
   skill: null as Record<string, unknown> | null,
   capability: null as Record<string, unknown> | null
 }));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: null }) }));
+vi.mock('@keeco/shared/api/client', () => ({ apiGet: vi.fn() }));
 vi.mock('@keeco/plugins/linkee-community/client', () => ({
   useCommunityConnection: () => ({
     data: community.status,
@@ -38,6 +42,7 @@ vi.mock('@keeco/plugins/skills/client', () => ({
 const linked = {
   enabled: true,
   attribution: '周鹏',
+  submissionsUrl: 'https://ops.example.test/admin/publish/mine?face=personal',
   account: { id: 'account-one', username: 'zhpeng' }
 };
 const skill: PublishTarget = { kind: 'skills', skillId: '01900000-0000-7000-8000-000000000953' };
@@ -56,18 +61,21 @@ function Path() {
 function mount(target: PublishTarget | null) {
   const onClose = vi.fn();
   const view = render(
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <MemoryRouter initialEntries={['/market/creator']}>
-        <CreatorPublish target={target} onClose={onClose} />
-        <Path />
-      </MemoryRouter>
-    </ConfigProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter initialEntries={['/market/creator']}>
+          <CreatorPublish target={target} onClose={onClose} />
+          <Path />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
   );
   return { onClose, ...view };
 }
 const drawer = () => within(screen.getByRole('dialog'));
 
 beforeEach(() => {
+  vi.mocked(apiGet).mockResolvedValue({ review: null });
   community.status = undefined;
   community.pending = false;
   community.failed = false;
@@ -125,11 +133,49 @@ it('says the community is not enabled and offers the one step that changes it', 
 });
 
 it('says an account has to be linked and allowed to submit', async () => {
-  community.status = linked;
+  community.status = { enabled: true, account: null };
   community.allowed = false;
   mount(skill);
   expect((await drawer().findByRole('status')).textContent).toBe('请先启用灵玑社区并关联账号。');
   expect(community.skill).toBeNull();
+});
+
+it('keeps the submission list available for a linked account without posting permission', async () => {
+  community.status = linked;
+  community.allowed = false;
+  mount(skill);
+  expect((await drawer().findByRole('status')).textContent).toBe(
+    '当前社区账号暂不可提交此类作品。'
+  );
+  expect(drawer().getByRole('link', { name: '查看社区投稿' }).getAttribute('href')).toBe(
+    linked.submissionsUrl
+  );
+  expect(community.skill).toBeNull();
+});
+
+it('shows the return reason for an update and keeps the live version visible', async () => {
+  community.status = linked;
+  community.allowed = false;
+  vi.mocked(apiGet).mockResolvedValue({
+    review: {
+      id: 'receipt-one',
+      key: 'code-review',
+      version: '2.0.0',
+      publishedVersion: '1.0.0',
+      isListed: true,
+      reviewStatus: 'rejected',
+      reviewNote: '请补充新版说明'
+    }
+  });
+  mount(skill);
+  expect(await drawer().findByText('请补充新版说明')).toBeTruthy();
+  expect(drawer().getByText('当前上架版本 v1.0.0')).toBeTruthy();
+  expect(vi.mocked(apiGet)).toHaveBeenCalledWith(
+    '/api/v1/skills/hub/contributions',
+    expect.objectContaining({
+      query: { skillId: skill.skillId }
+    })
+  );
 });
 
 it('offers a retry when the status cannot be read', async () => {
@@ -143,7 +189,11 @@ it('offers a retry when the status cannot be read', async () => {
 it('publishes a skill through the community drawer, opened on that skill', () => {
   community.status = linked;
   const { onClose } = mount(skill);
-  expect(community.skill).toMatchObject({ skillId: skill.skillId, open: true });
+  expect(community.skill).toMatchObject({
+    skillId: skill.skillId,
+    open: true,
+    submissionsUrl: linked.submissionsUrl
+  });
   (community.skill!.onClose as () => void)();
   expect(onClose).toHaveBeenCalledOnce();
   expect(community.capability).toBeNull();
@@ -156,6 +206,7 @@ it('offers a plugin as a listing that starts from the work, signed by the linked
     kind: 'plugins',
     publisherId: 'account-one',
     attribution: '周鹏',
+    submissionsUrl: linked.submissionsUrl,
     open: true,
     defaults: {
       name: '团队工具',

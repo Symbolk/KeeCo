@@ -82,10 +82,21 @@ function escapeHtml(value: string) {
 }
 
 /** The native DOM is an input buffer, not another visible text renderer. */
-function inputHtml(text: string) {
-  return text
-    .split('\n')
-    .map((line) => `<div data-office-paragraph="true">${escapeHtml(line) || '<br>'}</div>`)
+function inputHtml(element: OfficeElement) {
+  const sourceText = element.paragraphs.map((paragraph) => paragraph.text).join('\n');
+  if (sourceText !== element.text || !element.paragraphs.length)
+    return element.text
+      .split('\n')
+      .map((line) => `<div data-office-paragraph="true">${escapeHtml(line) || '<br>'}</div>`)
+      .join('');
+  return element.paragraphs
+    .map((paragraph) => {
+      const content = escapeHtml(paragraph.text).replaceAll(
+        '\n',
+        '<br data-office-soft-break="true">'
+      );
+      return `<div data-office-paragraph="true">${content || '<br>'}</div>`;
+    })
     .join('');
 }
 
@@ -143,6 +154,18 @@ export function editorText(root: HTMLElement) {
   const chunks: string[] = [];
   appendNodeText(root, chunks);
   return chunks.join('');
+}
+
+function editorSoftBreakOffsets(root: HTMLElement, text = editorText(root)) {
+  return [...root.querySelectorAll<HTMLBRElement>('br[data-office-soft-break]')]
+    .map((softBreak) => {
+      const parent = softBreak.parentNode;
+      if (!parent) return undefined;
+      const offset = logicalOffset(root, parent, [...parent.childNodes].indexOf(softBreak));
+      return offset === undefined ? undefined : scalarOffset(text, offset);
+    })
+    .filter((offset): offset is number => offset !== undefined)
+    .sort((left, right) => left - right);
 }
 
 function logicalOffset(root: HTMLElement, target: Node, targetOffset: number): number | undefined {
@@ -263,11 +286,12 @@ interface Props {
   autoFocus?: boolean;
   initialPoint?: { x: number; y: number };
   disabled?: boolean;
-  onInput: (text: string) => void;
+  onInput: (text: string, softBreakOffsets: number[]) => void;
+  onSoftBreak: (offset: number, text: string, softBreakOffsets: number[]) => void;
   onSelect: (range?: TextRange) => void;
   onBlur: (event: FocusEvent<HTMLDivElement>) => void;
   onCompositionStart: () => void;
-  onCompositionEnd: (text: string) => void;
+  onCompositionEnd: (text: string, softBreakOffsets: number[]) => void;
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
@@ -281,6 +305,7 @@ export function OfficePptTextEditor({
   initialPoint,
   disabled,
   onInput,
+  onSoftBreak,
   onSelect,
   onBlur,
   onCompositionStart,
@@ -302,7 +327,7 @@ export function OfficePptTextEditor({
   const affinity = useRef<number | undefined>(undefined);
   const autoFocusedElement = useRef('');
   const previousHtml = useRef<string | undefined>(undefined);
-  const html = useMemo(() => inputHtml(element.text), [element.text]);
+  const html = useMemo(() => inputHtml(element), [element]);
   const localInput = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -612,8 +637,9 @@ export function OfficePptTextEditor({
         }}
         onInput={(event) => {
           const text = editorText(event.currentTarget);
+          const softBreakOffsets = editorSoftBreakOffsets(event.currentTarget, text);
           localInput.current = text;
-          onInput(text);
+          onInput(text, softBreakOffsets);
           refresh.current();
         }}
         onCopy={copySelection}
@@ -646,13 +672,42 @@ export function OfficePptTextEditor({
         onCompositionEnd={(event) => {
           composing.current = false;
           const text = editorText(event.currentTarget);
+          const softBreakOffsets = editorSoftBreakOffsets(event.currentTarget, text);
           localInput.current = text;
-          onCompositionEnd(text);
+          onCompositionEnd(text, softBreakOffsets);
           refresh.current();
         }}
         onKeyDown={(event) => {
           onKeyDown(event as KeyboardEvent<HTMLDivElement>);
           if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter' && event.shiftKey) {
+            const root = ref.current;
+            const selection = root?.ownerDocument.getSelection();
+            if (!root || !selection?.rangeCount || !selection.isCollapsed) return;
+            event.preventDefault();
+            const range = selection.getRangeAt(0);
+            const from = range.startContainer;
+            const utf16Offset = logicalOffset(root, from, range.startOffset);
+            if (utf16Offset === undefined) return;
+            const beforeText = editorText(root);
+            const offset = scalarOffset(beforeText, utf16Offset);
+            range.deleteContents();
+            const softBreak = root.ownerDocument.createElement('br');
+            softBreak.dataset.officeSoftBreak = 'true';
+            range.insertNode(softBreak);
+            range.setStartAfter(softBreak);
+            range.collapse(true);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const text = editorText(root);
+            const softBreakOffsets = editorSoftBreakOffsets(root, text);
+            localInput.current = text;
+            onInput(text, softBreakOffsets);
+            onSoftBreak(offset, text, softBreakOffsets);
+            refresh.current();
+            publishSelection();
+            return;
+          }
           const geometry = overlay.geometry;
           const current = caret;
           if (

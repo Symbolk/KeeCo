@@ -80,6 +80,7 @@ export function authorizationRequestDigest(request: AuthorizationRequest): strin
       projectId: request.context?.projectId ?? null,
       dataClasses: [...(request.context?.dataClasses ?? [])].sort(),
       operation: request.context?.operation ?? null,
+      backgroundScan: request.context?.backgroundScan === true,
       capabilityId: request.context?.capabilityId ?? null,
       operationVersion: request.context?.operationVersion ?? null,
       callId: request.context?.callId ?? null,

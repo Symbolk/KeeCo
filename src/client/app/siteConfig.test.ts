@@ -15,11 +15,13 @@ import {
 const lavenderWash = /#f7f4fb|#faf8fc|#0c0a14|#15122a|#1e1a32/i;
 
 describe('app chrome surfaces', () => {
-  it('keeps the deep blue default independent of the website branding color', () => {
+  it('keeps the black default independent of website branding in both modes', () => {
     for (const mode of ['light', 'dark'] as const) {
       const palette = resolveAppThemePalette(defaultThemePackageId, '#3264d6', mode, '#3264D6');
-      expect(palette.primary).toBe(mode === 'light' ? '#0369a1' : '#38bdf8');
-      expect(palette).toEqual(themePackagePalette('deepsea', mode));
+      expect(palette.primary).toBe(mode === 'light' ? '#171717' : '#ededed');
+      expect(palette).toEqual(themePackagePalette('black', mode));
+      const style = createAppChromeStyle(palette, mode);
+      expect(style['--keeco-color-tag']).toBe(mode === 'light' ? '#3d6193' : '#9cb9e2');
     }
   });
 
@@ -30,7 +32,7 @@ describe('app chrome surfaces', () => {
     expect(createAppChromeStyle(palette, 'light')['--app-primary']).toBe('#123456');
   });
 
-  it('applies a saved website theme color to the default package only', () => {
+  it('applies a saved website theme color to the legacy blue package', () => {
     const saved = resolveAppThemePalette('default', '#3264d6', 'light', '#aa3311');
     const unchanged = resolveAppThemePalette('default', '#3264d6', 'light', '#3264D6');
     const custom = resolveAppThemePalette('custom', '#123456', 'light', '#aa3311');

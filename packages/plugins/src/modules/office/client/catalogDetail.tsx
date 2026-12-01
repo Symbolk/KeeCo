@@ -1,53 +1,47 @@
 import type { CatalogDetailProvider } from '@keeco/shared/pluginUI/catalogDetail';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { officeActions } from './officeActions';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@keeco/components/basic';
+import { useId } from 'react';
+import { useHref, useLinkClickHandler, useLocation } from 'react-router-dom';
+import './OfficeCatalogTemplates.css';
 
 function TemplateLibrary({ href, active }: { href: string; active: boolean }) {
+  const headingId = useId();
   const location = useLocation();
-  return active ? (
-    <>
-      <PluginSurface slot="plugin.detail" id="office-template-preview" />
-      <Link to={href} state={{ officePluginReturn: location.pathname + location.search }}>
-        {copy('打开模板库')}
-      </Link>
-    </>
-  ) : (
-    <p>{copy('启用 KeeCo-Office 后可打开模板库。')}</p>
+  const to = useHref(href);
+  const openLibrary = useLinkClickHandler(href, {
+    state: { officePluginReturn: location.pathname + location.search }
+  });
+  return (
+    <section className="office-catalog-templates" aria-labelledby={headingId}>
+      <header className="office-catalog-templates-header">
+        <h2 id={headingId}>{copy('模板库')}</h2>
+        {active && (
+          <Button href={to} onClick={openLibrary} variant="outlined">
+            {copy('打开模板库')}
+          </Button>
+        )}
+      </header>
+      {active ? (
+        <PluginSurface slot="plugin.detail" id="office-template-preview" />
+      ) : (
+        <p className="office-catalog-template-message">
+          {copy('启用 KeeCo-Office 后可打开模板库。')}
+        </p>
+      )}
+    </section>
   );
 }
 export const officeCatalogDetail: CatalogDetailProvider = ({ pkg, active }) => {
-  if ((pkg.hostKey ?? pkg.builtin) !== 'documents' || !pkg.contents) return;
-  const { templateLibrary, tools } = pkg.contents;
+  const templateLibrary = pkg.contents?.templateLibrary;
+  if ((pkg.hostKey ?? pkg.builtin) !== 'documents' || !templateLibrary) return;
   return {
-    sections: [
-      ...(templateLibrary
-        ? [
-            {
-              key: 'templates',
-              label: copy('模板库'),
-              children: <TemplateLibrary href={templateLibrary} active={active} />
-            }
-          ]
-        : []),
-      ...(tools.length
-        ? [
-            {
-              key: 'tools',
-              label: copy('内置 MCP 工具（{{count}}）', { count: tools.length }),
-              children: (
-                <ul className="plugin-tool-list">
-                  {tools.map((op) => (
-                    <li key={op}>
-                      {officeActions[op] ? copy(officeActions[op]!) : op} <code>office.{op}</code>
-                    </li>
-                  ))}
-                </ul>
-              )
-            }
-          ]
-        : [])
+    leadingSections: [
+      {
+        key: 'templates',
+        children: <TemplateLibrary href={templateLibrary} active={active} />
+      }
     ]
   };
 };

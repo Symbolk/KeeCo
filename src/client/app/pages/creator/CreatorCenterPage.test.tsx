@@ -3,7 +3,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { ConfigProvider } from 'antd';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { apiCommand as pluginApiCommand, apiGet as pluginApiGet } from '@keeco/shared/api/client';
+import {
+  apiCommand as pluginApiCommand,
+  apiGet as pluginApiGet,
+  apiRequest
+} from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import CapabilitiesPage from '../CapabilitiesPage';
 import type { InstalledSkillEntry } from '@keeco/contracts';
@@ -41,7 +45,8 @@ vi.mock('@keeco/shared/api', async (importOriginal) => ({
 vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/api/client')>()),
   apiGet: vi.fn(),
-  apiCommand: vi.fn()
+  apiCommand: vi.fn(),
+  apiRequest: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => auth }));
 vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
@@ -159,7 +164,7 @@ const importedSkill: InstalledSkillEntry = {
 };
 
 /** What this host holds: two developed things per kind at most, and several the user only imported. */
-function developedWorks() {
+function developedWorks(connections = { enterprise: true, community: true }) {
   auth.user.id = id(950);
   const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
   vi.mocked(pluginApiGet).mockImplementation((path, options) => {
@@ -224,7 +229,7 @@ function developedWorks() {
           writtenPlugin,
           connector
         ],
-        connections: { enterprise: true, community: true }
+        connections
       } as never);
     if (path === '/api/v1/standard-plugins/installations')
       return Promise.resolve([
@@ -262,6 +267,8 @@ beforeEach(() => {
       return { packages: [], connections: { enterprise: false, community: false } } as never;
     if (path === '/api/v1/standard-plugins/installations') return [] as never;
     if (path === '/api/v1/standard-plugins/updates') return { packageKeys: [] } as never;
+    if (path === '/api/self/v1/creator-reviews')
+      return { targets: [], reviews: [], nextCursor: null, desktop: true } as never;
     if (path === '/api/v1/standard-plugins/capabilities')
       return { import: true, catalog: true } as never;
     throw new Error(`Unexpected plugin request: ${path}`);
@@ -301,11 +308,16 @@ it('sits last in the capabilities sidebar and lists only what the user developed
     within(skill)
       .getAllByRole('button')
       .map((button) => button.textContent)
-  ).toEqual(['编辑', '发布', '导出']);
+  ).toEqual(['导出', '发布']);
 
   // Every stored release of a plugin is one work, shown at its highest version.
   const plugin = list.getByRole('link', { name: 'Ruoyi' });
-  expect(within(plugin).getByText('插件')).toBeTruthy();
+  expect(
+    within(plugin)
+      .getByText('插件')
+      .closest('.creator-work-heading')
+      ?.contains(within(plugin).getByText('Ruoyi'))
+  ).toBe(true);
   expect(within(plugin).getByText('版本 0.10.0')).toBeTruthy();
   // What was written by hand is a work by the host's record, not by anything the package says.
   const written = list.getByRole('link', { name: '团队工具' });
@@ -330,8 +342,8 @@ it('sits last in the capabilities sidebar and lists only what the user developed
     within(agent)
       .getAllByRole('button')
       .map((button) => button.textContent)
-  ).toEqual(['编辑', '发布', '导出']);
-  fireEvent.click(within(agent).getByRole('button', { name: '编辑' }));
+  ).toEqual(['导出', '发布']);
+  fireEvent.keyDown(agent, { key: 'Enter' });
   await waitFor(() =>
     expect(screen.getByLabelText('location').textContent).toBe('/market/agent?id=' + id(951))
   );
@@ -426,25 +438,20 @@ it('brings a new agent back to the creator center with the filter that was set',
   });
 });
 
-it('publishes each kind of work the way that kind is published', async () => {
+it('offers the enabled community from the publish menu on each kind of work', async () => {
   developedWorks();
   await openCreatorCenter();
-  // An agent is published by its release, which runs its checks in the editor.
   const agent = await screen.findByRole('link', { name: '周报助手' });
   fireEvent.click(within(agent).getByRole('button', { name: '发布' }));
-  await waitFor(() =>
-    expect(screen.getByLabelText('location').textContent).toBe(
-      '/market/agent?id=' + id(951) + '&publish=1'
-    )
-  );
-  expect(JSON.parse(screen.getByLabelText('navigation-state').textContent ?? 'null')).toEqual({
-    marketReturnTo: { pathname: '/market/creator', search: '', state: null }
-  });
+  fireEvent.click(await screen.findByRole('menuitem', { name: '灵玑社区' }));
+  expect(published.target).toMatchObject({ kind: 'agents', sourceId: id(951) });
+  expect(screen.getByLabelText('location').textContent).toBe('/market/creator');
 
   cleanup();
   await openCreatorCenter();
   const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
   fireEvent.click(within(skill).getByRole('button', { name: '发布' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '灵玑社区' }));
   expect(published.target).toEqual({ kind: 'skills', skillId: id(953) });
 
   published.target = null;
@@ -453,8 +460,9 @@ it('publishes each kind of work the way that kind is published', async () => {
     within(plugin)
       .getAllByRole('button')
       .map((button) => button.textContent)
-  ).toEqual(['打开', '发布']);
+  ).toEqual(['发布']);
   fireEvent.click(within(plugin).getByRole('button', { name: '发布' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '灵玑社区' }));
   expect(published.target).toEqual({
     kind: 'plugins',
     name: 'Ruoyi',
@@ -462,6 +470,109 @@ it('publishes each kind of work the way that kind is published', async () => {
     version: '0.10.0',
     summary: '若依用户管理中按登录名称查询'
   });
+});
+
+it('opens the selected enterprise directly and shows its returned version with a status badge', async () => {
+  developedWorks();
+  const called = vi.mocked(pluginApiGet).getMockImplementation()!;
+  const enterprise = { id: 'link-a/' + id(980), name: '企业甲' };
+  const other = { id: 'link-b/' + id(981), name: '企业乙' };
+  const returned = {
+    id: id(982),
+    tenantId: enterprise.id,
+    tenantName: enterprise.name,
+    kind: 'plugin',
+    workId: writtenPlugin.packageKey,
+    decision: 'returned',
+    delivery: null,
+    sourceVersion: '2',
+    reason: '请补充插件说明',
+    submittedAt: '2026-11-27T00:00:00Z'
+  };
+  vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+    path === '/api/self/v1/creator-reviews'
+      ? Promise.resolve({
+          desktop: true,
+          targets: [enterprise, other],
+          reviews: [returned],
+          nextCursor: null
+        } as never)
+      : called(path, options)
+  );
+  vi.mocked(apiRequest).mockResolvedValue(returned);
+  await openCreatorCenter();
+  const plugin = await screen.findByRole('link', { name: '团队工具' });
+  expect(
+    (await within(plugin).findByText('企业甲 · 已退回修改')).closest('.creator-review-badge')
+  ).toBeTruthy();
+  fireEvent.click(within(plugin).getByRole('button', { name: '发布' }));
+  const popup = within(await screen.findByRole('menu'));
+  expect(popup.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    '灵玑社区',
+    '企业甲',
+    '企业乙'
+  ]);
+  fireEvent.click(popup.getByRole('menuitem', { name: '企业甲' }));
+  const panel = within(await screen.findByRole('dialog'));
+  expect(await panel.findByText('请补充插件说明')).toBeTruthy();
+  expect(panel.getByText('已退回修改').closest('.creator-review-badge')).toBeTruthy();
+  expect(panel.queryByRole('combobox')).toBeNull();
+  expect(panel.queryByText(other.name)).toBeNull();
+  fireEvent.click(panel.getByRole('button', { name: '提交更新审核' }));
+  await waitFor(() =>
+    expect(apiRequest).toHaveBeenCalledWith('/api/self/v1/creator-reviews', {
+      body: { tenantId: enterprise.id, kind: 'plugin', sourceId: writtenPlugin.packageId },
+      inheritTenantScope: false
+    })
+  );
+});
+
+it('hides publication when the desktop connection plugins are disabled', async () => {
+  developedWorks({ enterprise: false, community: false });
+  const called = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+    path === '/api/self/v1/creator-reviews'
+      ? Promise.resolve({
+          desktop: true,
+          targets: [{ id: id(980), name: '已连接的企业' }],
+          reviews: [],
+          nextCursor: null
+        } as never)
+      : called(path, options)
+  );
+  await openCreatorCenter();
+  const authored = await screen.findByRole('link', { name: '团队工具' });
+  expect(within(authored).queryByRole('button', { name: '发布' })).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('offers a connection settings action when a listed enterprise becomes unavailable', async () => {
+  developedWorks({ enterprise: true, community: false });
+  const called = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation((path, options) =>
+    path === '/api/self/v1/creator-reviews'
+      ? Promise.resolve({
+          desktop: true,
+          targets: options?.query?.workId ? [] : [{ id: id(980), name: '企业甲' }],
+          reviews: [],
+          nextCursor: null
+        } as never)
+      : called(path, options)
+  );
+  await openCreatorCenter();
+  const plugin = await screen.findByRole('link', { name: '团队工具' });
+  fireEvent.click(within(plugin).getByRole('button', { name: '发布' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '企业甲' }));
+  const panel = within(await screen.findByRole('dialog'));
+  const notice = (await panel.findByText('企业连接暂不可用')).closest<HTMLElement>(
+    '[role="status"]'
+  )!;
+  expect(notice.querySelector('svg')).toBeTruthy();
+  expect(panel.queryByRole('button', { name: '提交企业审核' })).toBeNull();
+  fireEvent.click(within(notice).getByRole('button', { name: '管理企业连接' }));
+  expect(screen.getByLabelText('location').textContent).toBe(
+    '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/enterprise-link')
+  );
 });
 
 it('opens a plugin written by hand on the directory picker and its starter', async () => {
@@ -472,6 +583,15 @@ it('opens a plugin written by hand on the directory picker and its starter', asy
   const editor = within(await screen.findByRole('dialog'));
   await editor.findByText('新建插件');
   expect((editor.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(false);
+  expect(
+    editor.getByRole('button', { name: '选择插件目录' }).classList.contains('ant-btn-variant-solid')
+  ).toBe(true);
+  expect(
+    editor.getByRole('button', { name: '下载' }).classList.contains('ant-btn-variant-outlined')
+  ).toBe(true);
+  expect(
+    editor.getByRole('button', { name: '取消' }).classList.contains('ant-btn-variant-text')
+  ).toBe(true);
   expect(editor.getByText('起始模板')).toBeTruthy();
   expect(screen.queryByRole('menu')).toBeNull();
 });
@@ -576,7 +696,7 @@ it('edits a skill the user made and publishes the change as its next revision', 
   });
   await openCreatorCenter();
   const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
-  fireEvent.click(within(skill).getByRole('button', { name: '编辑' }));
+  fireEvent.click(skill);
   expect(await dialog().findByText('编辑技能')).toBeTruthy();
   const entry = dialog().getByRole('textbox', { name: '指令' }) as HTMLTextAreaElement;
   await waitFor(() => expect(entry.value).toBe('按项目列出进展。'));
@@ -624,7 +744,7 @@ it('keeps the editor open and explains when the skill changed elsewhere', async 
   vi.mocked(pluginApiCommand).mockRejectedValue(new ApiError(409, 'This skill changed.'));
   await openCreatorCenter();
   const skill = (await screen.findByText('周报写作')).closest<HTMLElement>('.keeco-list-row')!;
-  fireEvent.click(within(skill).getByRole('button', { name: '编辑' }));
+  fireEvent.click(skill);
   const entry = dialog().getByRole('textbox', { name: '指令' }) as HTMLTextAreaElement;
   await waitFor(() => expect(entry.value).toBe('按项目列出进展。'));
   fireEvent.change(entry, { target: { value: '我的修改' } });

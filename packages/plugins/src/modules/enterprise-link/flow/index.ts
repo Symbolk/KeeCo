@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { isEntityId, isAccountReferenceIncludingLegacy } from '@keeco/ids';
 import { decodeBase64Text } from '@keeco/contracts/base64';
 import { pairingConsumedSchema } from '@keeco/contracts/connection-transport';
+import type { AccountResourceCommand, AccountResourceResult } from '@keeco/contracts';
 import type {
   AccountConnection,
   OutboundCredentialPort,
@@ -110,6 +111,27 @@ export function authorizationOrigin(value: string) {
   return url.origin;
 }
 
+async function readRemoteText(response: Response, limit: number, overflow: string) {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  let text = '',
+    bytes = 0;
+  const decoder = new TextDecoder();
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > limit) throw new Error(overflow);
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel();
+  }
+  return text;
+}
+
 /** Public issuer metadata is checked before an existing secret leaves its bound connection. */
 export async function verifyConnectionInstance(
   connection: { baseUrl: string; instanceId?: string },
@@ -122,26 +144,120 @@ export async function verifyConnectionInstance(
     signal: AbortSignal.timeout(5000)
   });
   if (!response.ok || !response.body) throw new Error('connection_instance_unavailable');
-  const reader = response.body.getReader();
-  let text = '',
-    bytes = 0;
-  const decoder = new TextDecoder();
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 4096) throw new Error('connection_instance_invalid');
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-    text += decoder.decode();
-  } finally {
-    await reader.cancel();
-  }
+  const text = await readRemoteText(response, 4096, 'connection_instance_invalid');
   const identity = z
     .strictObject({ protocolVersion: z.literal(1), instanceId: entity })
     .parse(JSON.parse(text));
   if (identity.instanceId !== connection.instanceId) throw new Error('connection_instance_changed');
+}
+
+export async function requestAccountResource(
+  deps: {
+    links: Pick<SqliteAccountConnections, 'list' | 'finish'>;
+    credentials: Pick<OutboundCredentialPort, 'outboundCredentialOf'>;
+    owner: () => Promise<string | null>;
+    fetchImpl?: typeof fetch;
+  },
+  { connectionId, action, input }: AccountResourceCommand
+): Promise<AccountResourceResult> {
+  const failure = (status: number, code: string, message: string): AccountResourceResult => ({
+    status,
+    body: { error: { code, message } }
+  });
+  const unavailable = () =>
+    failure(
+      403,
+      'device_access_revoked',
+      '此设备的远端授权已停止，请在 Web 重新授权。本机使用不受影响。'
+    );
+  const ownerId = await deps.owner();
+  if (!ownerId) return failure(401, 'unauthenticated', '没有有效会话');
+  const findConnection = async () =>
+    (await deps.links.list(ownerId)).find(
+      (item) => item.ownerId === ownerId && item.id === connectionId && item.state === 'connected'
+    );
+  const connection = await findConnection();
+  if (!connection?.deviceId) return unavailable();
+
+  const readOnly = action === 'catalog' || action === 'summary' || action === 'result';
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  try {
+    const origin = authorizationOrigin(connection.baseUrl);
+    const credential = await deps.credentials.outboundCredentialOf(connection.targetScope);
+    if (
+      credential?.kind !== 'ok' ||
+      authorizationOrigin(credential.baseUrl) !== origin ||
+      (credential.accountLink &&
+        (credential.accountLink.linkId !== connection.id ||
+          credential.accountLink.accountId !== connection.accountId ||
+          credential.accountLink.deviceId !== connection.deviceId))
+    )
+      return unavailable();
+
+    const stillAuthorized = async () => {
+      if ((await deps.owner()) !== ownerId) return false;
+      const live = await findConnection();
+      if (
+        !live ||
+        live.deviceId !== connection.deviceId ||
+        live.accountId !== connection.accountId ||
+        live.targetScope !== connection.targetScope ||
+        live.baseUrl !== connection.baseUrl ||
+        live.instanceId !== connection.instanceId
+      )
+        return false;
+      const current = await deps.credentials.outboundCredentialOf(live.targetScope);
+      return (
+        current?.kind === 'ok' &&
+        current.generation === credential.generation &&
+        current.deviceKey === credential.deviceKey
+      );
+    };
+    await verifyConnectionInstance(connection, fetchImpl);
+    if (!(await stillAuthorized())) return unavailable();
+    const response = await fetchImpl(`${origin}/api/v1/device-resources/${action}`, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(action === 'model' ? 120_000 : 30_000),
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${credential.deviceKey}`
+      },
+      body: JSON.stringify(input)
+    });
+    if (response.status === 401 || response.status === 404 || response.status >= 500) {
+      await response.body?.cancel();
+      if (response.status === 401) {
+        if (await stillAuthorized()) await deps.links.finish(connection);
+        return unavailable();
+      }
+      if (response.status === 404)
+        return failure(
+          503,
+          'resource_service_unavailable',
+          '此服务尚未开放设备资源使用，请联系服务维护者更新。'
+        );
+      return failure(
+        503,
+        'resource_execution_unavailable',
+        readOnly
+          ? '暂时无法读取企业资源，请稍后刷新。'
+          : '所选企业资源暂未完成请求，请先核对用量或任务记录。不会自动改用其他模型。'
+      );
+    }
+    const text = await readRemoteText(response, 2_000_000, 'resource_response_too_large');
+    // A request already in flight cannot return data through a replaced grant or login.
+    if (!(await stillAuthorized())) return unavailable();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  } catch {
+    return failure(
+      503,
+      'resource_service_unavailable',
+      readOnly
+        ? '暂时无法读取远端资源，请稍后重试。'
+        : '暂未收到执行结果，请先查看用量或任务记录，避免重复提交。'
+    );
+  }
 }
 
 export interface DeviceAuthorizationFlowDeps {

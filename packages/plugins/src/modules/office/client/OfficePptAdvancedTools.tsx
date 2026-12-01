@@ -17,6 +17,7 @@ import {
   PaintRoller,
   Eraser,
   LayoutTemplate,
+  List,
   FilePlus,
   Printer,
   WandSparkles,
@@ -159,6 +160,16 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  zoom,
+  onZoom,
+  snap,
+  onToggleSnap,
+  ruler,
+  onToggleRuler,
+  guides,
+  onToggleGuides,
+  grid,
+  onToggleGrid,
   toolbarContainer
 }: {
   session: OfficeSession;
@@ -187,6 +198,21 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  /** Whether drags snap to the slide centre lines; a drawing aid only. */
+  snap?: boolean;
+  onToggleSnap?: () => void;
+  /** Whether the slide ruler is shown; toggling is view-only. */
+  ruler?: boolean;
+  onToggleRuler?: () => void;
+  /** Whether centre guides overlay the slide; toggling is view-only. */
+  guides?: boolean;
+  onToggleGuides?: () => void;
+  /** Whether the drawing grid overlays the slide; toggling is view-only. */
+  grid?: boolean;
+  onToggleGrid?: () => void;
   toolbarContainer?: HTMLElement | null;
 }) {
   useInterfaceLanguage();
@@ -344,6 +370,16 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                zoom={zoom}
+                onZoom={onZoom}
+                snap={snap}
+                onToggleSnap={onToggleSnap}
+                ruler={ruler}
+                onToggleRuler={onToggleRuler}
+                guides={guides}
+                onToggleGuides={onToggleGuides}
+                grid={grid}
+                onToggleGrid={onToggleGrid}
               />
             ) : null}
           </OfficeToolbarTabs>
@@ -426,12 +462,17 @@ export function OfficePptAdvancedTools({
 
 export function OfficePptPageActions({
   session,
-  slide
+  slide,
+  slides = [],
+  onSelectSlide
 }: {
   session: OfficeSession;
   slide: OfficeSlide;
+  slides?: OfficeSlide[];
+  onSelectSlide?: (index: number) => void;
 }) {
   useInterfaceLanguage();
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -501,6 +542,51 @@ export function OfficePptPageActions({
           </span>
         </Tooltip>
       ) : null}
+      <Popover
+        trigger="click"
+        placement="topLeft"
+        open={outlineOpen}
+        onOpenChange={setOutlineOpen}
+        title={interfaceCopy('大纲')}
+        content={
+          <nav aria-label={interfaceCopy('幻灯片大纲')} className="office-slide-outline-popover">
+            <ol>
+              {slides.map((item, index) => {
+                const title = item.elements.find((element) => element.text)?.text;
+                return (
+                  <li key={item.slideId}>
+                    <TextButton
+                      type="text"
+                      aria-current={item.slideId === slide.slideId ? 'page' : undefined}
+                      onClick={() => {
+                        onSelectSlide?.(index);
+                        setOutlineOpen(false);
+                      }}
+                    >
+                      <span className="office-slide-outline-copy">
+                        <strong>
+                          {index + 1}. {title || interfaceCopy('幻灯片')}
+                        </strong>
+                        <small>
+                          {item.elements
+                            .filter((element) => element.text && element.text !== title)
+                            .map((element) => element.text)
+                            .join(' · ')}
+                        </small>
+                      </span>
+                    </TextButton>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        }
+      >
+        <TextButton type="text" aria-expanded={outlineOpen}>
+          <List size={14} aria-hidden />
+          {interfaceCopy('大纲')}
+        </TextButton>
+      </Popover>
     </div>
   );
 }

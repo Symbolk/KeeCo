@@ -10,7 +10,7 @@ import {
 import { DEPENDENCY_KINDS, DIGEST_PATTERN, TRIGGER_KINDS, type ValidationIssue } from './spec.js';
 
 /**
- * WorkflowSpec model + canonicalization (P12c batch 1). The legacy contract
+ * WorkflowSpec model + canonicalization. The legacy contract
  * (`workflow_spec.go`): same envelope as AgentSpec with instructions,
  * conversation and experience intentionally absent — a Workflow is
  * presentation-free and source-neutral. Identity constants

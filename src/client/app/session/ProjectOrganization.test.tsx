@@ -131,7 +131,7 @@ it('never infers grouping from duplicate project names or client paths', async (
   });
   nav();
   await waitFor(() =>
-    expect(screen.getAllByRole('link', { name: 'existing-project' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'existing-project' })).toHaveLength(2)
   );
 });
 it('does not reassign a session dropped into its own folder group', async () => {
@@ -143,7 +143,7 @@ it('does not reassign a session dropped into its own folder group', async () => 
     session: { id: 'old', title: '已有会话', projectId: 'b', revision: 1, lifecycle: 'open' }
   });
   nav();
-  const row = (await screen.findByRole('link', { name: '项目a' })).closest(
+  const row = (await screen.findByRole('button', { name: '项目a' })).closest(
     '.sess-project-tree-row'
   )!;
   fireEvent.drop(row, { dataTransfer: transfer(SESSION_DRAG_TYPE, 'old') });
@@ -177,10 +177,16 @@ it('finds a grouped member by its name and restores member pins and active expan
   );
   const child = await screen.findByRole('link', { name: '会话b' });
   expect(child.getAttribute('aria-current')).toBe('page');
-  expect(
-    within(screen.getByRole('region', { name: '置顶项目' })).getByRole('link', { name: '项目a' })
-  ).toBeTruthy();
-  expect(screen.getByRole('button', { name: '收起项目 项目a' })).toBeTruthy();
+  const pinned = within(screen.getByRole('region', { name: '置顶项目' }));
+  const projectButton = pinned.getByRole('button', { name: '项目a' });
+  expect(pinned.getByRole('link', { name: '会话b' })).toBe(child);
+  expect(projectButton.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.getAllByRole('button', { name: '项目a' })).toHaveLength(1);
+
+  fireEvent.click(projectButton);
+  expect(pinned.queryByRole('link', { name: '会话b' })).toBeNull();
+  fireEvent.click(projectButton);
+  expect(await pinned.findByRole('link', { name: '会话b' })).toBeTruthy();
 });
 it('reports a grouped member load failure instead of silently showing an incomplete group', async () => {
   api.list.mockResolvedValue({
@@ -213,7 +219,7 @@ it('withdraws read failures for collapsed projects and retries only the expanded
   api.sessions.mockRejectedValue(new Error('暂时无法连接'));
   nav();
   await screen.findByText('有 2 项内容加载失败');
-  fireEvent.click(screen.getByRole('button', { name: '收起项目 项目a' }));
+  fireEvent.click(screen.getByRole('button', { name: '项目a' }));
   await waitFor(() => expect(screen.queryByText('项目a 的会话')).toBeNull());
   expect(within(screen.getByRole('alert')).getByText('项目b 的会话')).toBeTruthy();
   api.sessions.mockClear().mockResolvedValue({ sessions: [] });
@@ -229,7 +235,7 @@ it('drops a session into a project with a fresh revision without touching its dr
   ];
   saveSessionAttachmentRefs('owner', 'session:old', refs);
   nav();
-  const row = (await screen.findByRole('link', { name: '项目a' })).closest(
+  const row = (await screen.findByRole('button', { name: '项目a' })).closest(
     '.sess-project-tree-row'
   )!;
   fireEvent.drop(row, { dataTransfer: transfer(SESSION_DRAG_TYPE, 'old') });
@@ -240,25 +246,25 @@ it('drops a session into a project with a fresh revision without touching its dr
 });
 it('retains project section collapse across rerenders', async () => {
   const view = nav();
-  await screen.findByRole('link', { name: '项目a' });
+  await screen.findByRole('button', { name: '项目a' });
   const toggle = screen.getByRole('button', { name: '项目与会话' });
   fireEvent.click(toggle);
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(screen.queryByRole('link', { name: '项目a' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '项目a' })).toBeNull();
   fireEvent.click(toggle);
-  expect(screen.getByRole('link', { name: '项目a' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '项目a' })).toBeTruthy();
   fireEvent.click(toggle);
   view.rerender(
     <MemoryRouter>
       <ProjectNavigation onOpen={() => {}} />
     </MemoryRouter>
   );
-  expect(screen.queryByRole('link', { name: '项目a' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '项目a' })).toBeNull();
 });
 it('ignores files and another account’s drag and explains rejected assignments', async () => {
   api.assign.mockRejectedValue(new Error('当前任务未结束'));
   nav();
-  const row = (await screen.findByRole('link', { name: '项目a' })).closest(
+  const row = (await screen.findByRole('button', { name: '项目a' })).closest(
     '.sess-project-tree-row'
   )!;
   fireEvent.drop(row, { dataTransfer: transfer(SESSION_DRAG_TYPE, 'old', 'another:owner') });
@@ -270,7 +276,7 @@ it('ignores files and another account’s drag and explains rejected assignments
 });
 it('persists project drag order and restores it when the sidebar remounts', async () => {
   const fixture = nav();
-  const row = (await screen.findByRole('link', { name: '项目a' })).closest(
+  const row = (await screen.findByRole('button', { name: '项目a' })).closest(
     '.sess-project-tree-row'
   )!;
   fireEvent.drop(row, { dataTransfer: transfer(PROJECT_DRAG_TYPE, 'b') });
@@ -279,7 +285,7 @@ it('persists project drag order and restores it when the sidebar remounts', asyn
   ).toMatchObject({ sort: 'manual', order: ['b', 'a'] });
   fixture.unmount();
   nav();
-  await screen.findByRole('link', { name: '项目b' });
+  await screen.findByRole('button', { name: '项目b' });
   const names = [...document.querySelectorAll('.sess-project-tree-name')].map(
     (node) => node.textContent
   );
@@ -322,14 +328,14 @@ it('resolves pinned sessions outside the recent page and retains pins after a re
   expect(screen.queryByRole('region', { name: '置顶会话' })).toBeNull();
 });
 
-it('opens a project context menu and pinned shortcut menu without navigating', async () => {
+it('opens a project context menu and pinned project menu without navigating', async () => {
   nav();
-  const project = await screen.findByRole('link', { name: '项目a' });
+  const project = await screen.findByRole('button', { name: '项目a' });
   fireEvent.contextMenu(project);
   await screen.findByRole('menuitem', { name: '重命名项目' });
   fireEvent.click(screen.getByRole('menuitem', { name: '置顶项目' }));
   const pinned = within(screen.getByRole('region', { name: '置顶项目' }));
-  fireEvent.keyDown(pinned.getByRole('link', { name: '项目a' }), { key: 'F10', shiftKey: true });
+  fireEvent.keyDown(pinned.getByRole('button', { name: '项目a' }), { key: 'F10', shiftKey: true });
   fireEvent.click(await screen.findByRole('menuitem', { name: '取消置顶' }));
   expect(screen.queryByRole('region', { name: '置顶项目' })).toBeNull();
 });
@@ -337,7 +343,7 @@ it('opens a project context menu and pinned shortcut menu without navigating', a
 it('opens mobile projects in place and keeps the authoritative new-session destination', async () => {
   viewport.compact = true;
   nav();
-  const project = await screen.findByRole('link', { name: '项目a' });
+  const project = await screen.findByRole('button', { name: '项目a' });
   expect(project.getAttribute('aria-expanded')).toBe('false');
   expect(api.sessions).not.toHaveBeenCalled();
   fireEvent.click(project);

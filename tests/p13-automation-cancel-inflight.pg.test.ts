@@ -184,6 +184,29 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
     expect((await runById(pendingId)).reason).toBe('task_paused');
   });
 
+  it('preserves an admitted one-shot on edit replay and still honors an explicit pause', async () => {
+    const execution = fakeExecution(async () => 'canceling');
+    const host = await mountHost(execution);
+    const runAt = '2026-09-22T01:00:00.000Z';
+    const task = await host.write(actor, {
+      ...command,
+      schedule: { kind: 'once', runAt, timezone: 'UTC' }
+    });
+    now = new Date(runAt);
+    const edit: TaskCommand = { name: 'Edited', patchFields: ['name'], idempotencyKey: 'rename' };
+    await host.write(actor, edit, task.id);
+    expect(await store.materializeDue()).toBe(1);
+    const work = (await store.claim())!;
+    expect(await store.savePrepared(work, {})).toBe(true);
+    expect(await store.started(work, 'exe_admitted')).toBe(true);
+
+    expect((await host.write(actor, edit, task.id)).enabled).toBe(false);
+    expect(execution.canceled).toEqual([]);
+    expect((await runById(work.run.id)).status).toBe('running');
+    await host.setEnabled(actor, task.id, false);
+    expect(execution.canceled.map((run) => run.id)).toEqual([work.run.id]);
+  });
+
   it('a live lease-holding worker keeps ownership: the stop is recorded, the row is not stolen', async () => {
     const task = await store.write(actor, command);
     const execution = fakeExecution(async () => 'canceling');

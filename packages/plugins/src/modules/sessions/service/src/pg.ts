@@ -1061,7 +1061,7 @@ export class PgSessionStore
     sessionId: string,
     expectedStopEpoch: number,
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date,
     dispatchPaused = false
   ): Promise<StopEpochOutcome> {
@@ -1338,7 +1338,7 @@ export class PgSessionStore
     scope: SessionTenantScope,
     input: RunBindingInput,
     // Kept for the shared store port; this host stamps `updated_at` from the
-    // database clock (S16).
+    // database clock.
     _now: Date
   ): Promise<BindRunOutcome> {
     const client = await this.pool.connect();
@@ -1393,10 +1393,11 @@ export class PgSessionStore
                 sections: []
               })
             : null;
+        // Replaying a binding also preserves its original execution fence.
         const updated = await client.query(
           `UPDATE agent_runs
            SET session_id = $3, run_role = $4, parent_run_id = $5, sealed_strategy = $6,
-               session_stop_epoch = $7,
+               session_stop_epoch = CASE WHEN session_id IS NULL THEN $7 ELSE session_stop_epoch END,
                input = CASE WHEN $8::jsonb IS NULL THEN input
                             ELSE jsonb_set(input, '{sessionContext}', $8::jsonb) END
            WHERE id = $1 AND tenant_id = $2
@@ -1610,7 +1611,7 @@ export class PgSessionStore
     return Math.max(0, num(requiredRow(result.rows[0]).next_event_seq) - 1);
   }
 
-  // ---- Item projection (US06) --------------------------------------------------------
+  // ---- Item projection --------------------------------------------------------
 
   async foldItemEvent(
     scope: SessionTenantScope,
@@ -1727,6 +1728,7 @@ export class PgSessionStore
       afterSeq?: number;
       beforeSeq?: number;
       actionableOnly?: boolean;
+      activePluginsOnly?: boolean;
       attentionOnly?: boolean;
       compactedOnly?: boolean;
       itemIds?: readonly string[];
@@ -1748,6 +1750,11 @@ export class PgSessionStore
          AND (NOT $8::boolean OR payload->>'compacted'='true')
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))
+         ${
+           options?.activePluginsOnly
+             ? "AND kind='call' AND payload->'pluginLifecycle'->>'state' IN ('pending','mounting','mounted','releasing')"
+             : ''
+         }
          ${options?.attentionOnly ? `AND ${attentionSql('pg', 'session_items')}` : ''}
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
        LIMIT $4`,
@@ -1875,7 +1882,7 @@ export class PgSessionStore
     }
   }
 
-  // ---- Goals (US06) --------------------------------------------------------------------
+  // ---- Goals --------------------------------------------------------------------
 
   async createGoal(
     scope: SessionTenantScope,
@@ -2127,8 +2134,6 @@ export class PgSessionStore
     const result = await this.pool.query<GoalRow>(
       `SELECT * FROM session_goals
        WHERE keeco_owns_execution(execution_scope) AND status = 'active' AND next_wake IS NOT NULL AND next_wake <= $1
-         AND NOT EXISTS (SELECT 1 FROM companion_goal_migrations m WHERE m.goal_id=session_goals.id AND m.session_id=session_goals.session_id
-           AND m.tenant_id=session_goals.tenant_id AND m.state='activating')
        ORDER BY next_wake ASC
        LIMIT $2`,
       [now, limit]
@@ -2494,7 +2499,7 @@ export class PgSessionStore
     // IS an active claim — the count needs no state join. Read-only, no
     // transaction. Lets cloud compositions (PgSessionStore IS the delegation
     // substrate) wire the exit-facts port for real instead of passing null
-    // and reading a false zero (A03 request, 2026-10-18).
+    // and reading a false zero.
     const result = await this.pool.query<{ count: string | number }>(
       `SELECT count(*) AS count FROM session_delegation_resources
        WHERE tenant_id=$1 AND resource_key=$2 AND released_at IS NULL`,

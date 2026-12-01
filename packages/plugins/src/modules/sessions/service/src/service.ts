@@ -1,4 +1,3 @@
-import type { PersonalDataOwner } from '@keeco/identity/portable';
 import { inputEventIdentity } from './input-event-identity.js';
 import { readPlanForReview, reviewedPlanPrompt, turnTaskModeOf } from './plan-review.js';
 import { parseLeadingSessionCommand, type SessionCommandDefinition } from '@keeco/contracts';
@@ -7,7 +6,6 @@ import type {
   SessionPlanReference,
   SessionPlanReview
 } from '@keeco/contracts';
-import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf, isPromotedInput } from './admission.js';
 import { inputPluginHistory } from './plugin-history.js';
 import { steerTextOf, validateSteerAnnotations } from './steer-annotations.js';
@@ -29,7 +27,7 @@ import type { SessionAction } from './domain.js';
 import type { SessionStore } from './ports.js';
 
 /**
- * Unified Session service (US03): T1 admission, T2 evidence and T3 control.
+ * Unified Session service: T1 admission, T2 evidence and T3 control.
  * It orchestrates the session/admission stores and delegates ALL execution to
  * the injected port — no model calls, no second engine. The same logic backs
  * the HTTP routes, the dispatch loop's resume pass and (later) worker/ACP.
@@ -38,7 +36,7 @@ import type { SessionStore } from './ports.js';
 export type SessionExecutionOptions = import('@keeco/contracts').SessionExecutionOptions;
 
 export interface SessionExecutionPort {
-  /** Preflight model admission; a refusal must NOT consume the draft (S02). */
+  /** Preflight model admission; a refusal must NOT consume the draft. */
   preflight(input: {
     kind?: 'advance' | 'steer' | 'queue' | 'context';
     idempotencyKey: string;
@@ -91,8 +89,8 @@ export interface SessionExecutionPort {
         recoveryRunId?: string;
         recoveredReview?: { inputId: string; policyRevision: number; originalRequestId: string };
         executionBinding?: unknown;
+        modelRoute?: import('@keeco/contracts').SessionModelRoute;
         pluginHistory?: import('@keeco/contracts').SessionPluginHistory;
-        companionPolicy?: PersonalDataOwner & { revision: number };
         commandBinding?: unknown;
         debugRunLimit?: number;
         historyFromInputSeq?: number;
@@ -137,7 +135,7 @@ export interface SessionExecutionPort {
     runId: string
   ): Promise<{ ok: true } | { ok: false; reason: string }>;
 
-  /** Ledger fact for delegation recovery (US07). Optional so ports without a
+  /** Ledger fact for delegation recovery. Optional so ports without a
    * run reader still typecheck; absence is reported honestly, never guessed. */
   runStatus?(
     tenantId: string,
@@ -218,11 +216,6 @@ export interface SessionServiceOptions {
 
 /** What the goal engine supplies to submission: a natural goal starts from the person's accepted text. */
 export interface SessionGoalHooks {
-  refuseLaunch(
-    scope: { tenantId: string },
-    actor: SessionActorRef,
-    sessionId: string
-  ): Promise<string | null>;
   launchGoal(
     scope: { tenantId: string },
     actor: SessionActorRef,
@@ -424,11 +417,13 @@ export class SessionService {
       };
     if (body.sessionId) {
       const session = await this.store.getSession(scope, body.sessionId);
-      const refusal =
-        session?.lifecycle === 'open' && session.dispatchPaused
-          ? '会话已暂停，请先继续会话再设置目标。'
-          : await this.goals.refuseLaunch(scope, actor, body.sessionId);
-      if (refusal) return { ok: false, code: 'goal_launch_refused', status: 422, message: refusal };
+      if (session?.lifecycle === 'open' && session.dispatchPaused)
+        return {
+          ok: false,
+          code: 'goal_launch_refused',
+          status: 422,
+          message: '会话已暂停，请先继续会话再设置目标。'
+        };
     }
     return {
       input: routedInput(body, 'context', command.argument, 'execute'),
@@ -562,7 +557,7 @@ export class SessionService {
     );
   }
 
-  // ---- Submit (T1) ---------------------------------------------------------------
+  // ---- Submit ---------------------------------------------------------------
 
   async submit(
     scope: { tenantId: string; workspaceId: string },
@@ -732,7 +727,7 @@ export class SessionService {
     const payloadDigest = digestOf(submissionFacts);
 
     // Preflight admission BEFORE consuming anything: a refusal leaves the
-    // draft usable and writes no session facts (S02).
+    // draft usable and writes no session facts.
     const prior = await this.admission.getSubmission(
       scope.tenantId,
       actor.id,
@@ -1004,8 +999,8 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
+          ...(preflight.modelRoute ? { modelRoute: preflight.modelRoute } : {}),
           ...(preflight.pluginHistory?.length ? { pluginHistory: preflight.pluginHistory } : {}),
-          ...(preflight.companionPolicy ? { companionPolicy: preflight.companionPolicy } : {}),
           ...(preflight.commandBinding === undefined
             ? {}
             : { commandBinding: preflight.commandBinding }),
@@ -1077,7 +1072,7 @@ export class SessionService {
     if (accepted.outcome === 'replay') return this.replayedGoal(scope, actor, body, mapped);
     if (goalLaunch)
       return this.startGoal(scope, actor, mapped, goalLaunch.hooks, goalLaunch.objective, body);
-    if (!debugAgentOf(acceptedActor.authorityCeiling) && !isCompanionGreetingActor(acceptedActor))
+    if (!debugAgentOf(acceptedActor.authorityCeiling))
       this.onInputAccepted?.(scope, mapped.sessionId, {
         inputId: mapped.inputId,
         inputSeq: mapped.inputSeq,
@@ -1167,7 +1162,7 @@ export class SessionService {
   /**
    * Submit the run intent for an accepted input and bind it as root /
    * continuation. A live-root race re-queues the input instead of forcing a
-   * second mainline run (F03/S03); a ledger refusal records honest evidence.
+   * second mainline run; a ledger refusal records honest evidence.
    */
   private async deliver(
     scope: { tenantId: string },
@@ -1543,7 +1538,7 @@ export class SessionService {
     return true;
   }
 
-  // ---- Control (T3) -----------------------------------------------------------------
+  // ---- Control -----------------------------------------------------------------
 
   async control(
     scope: { tenantId: string },

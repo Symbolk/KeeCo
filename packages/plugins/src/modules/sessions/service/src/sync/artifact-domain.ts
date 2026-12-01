@@ -5,7 +5,7 @@
  * EC-05a material transfer. Rows are visible to their creator inside a tenant
  * (service principals see the whole tenant). A soft-deleted row travels as a
  * delete change; the cached copy is NEVER wiped on a sync stop or a channel
- * switch, only on an explicit delete fact or tombstone expiry (S21).
+ * switch, only on an explicit delete fact or tombstone expiry.
  *
  * S16: reads stop at `dbNow - maxTransactionDurationMs` and the cursor
  * watermark never passes that bound (`watermark-window.ts`), so a row whose
@@ -53,7 +53,7 @@ export type ArtifactSyncQueryFn = (
 export interface ArtifactSyncDomainOptions extends SyncHorizonOptions {
   placeholder?: (index: number) => string;
   projectionGeneration?: string;
-  /** Explicit id/time selection (S09); artifacts have no workspace column. */
+  /** Explicit id/time selection; artifacts have no workspace column. */
   selection?: SyncSelection;
 }
 

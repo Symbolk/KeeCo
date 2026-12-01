@@ -1,4 +1,4 @@
-import { ArrowUpRight, FileText } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, FileText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -9,7 +9,10 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { omitPluginImplementationSections, pluginUsageFiles } from './pluginUsageDocumentation';
 import './PluginDocumentation.css';
+
+const usagePlugins = [omitPluginImplementationSections];
 
 const ResourceFrontmatter = lazy(
   () => import('@keeco/components/advanced/resourceDocument/ResourceFrontmatter')
@@ -41,19 +44,24 @@ export function resolvePluginDocument(
 }
 
 export function PluginDocumentation({
-  files,
+  files: providedFiles,
   markdown,
   documentTitle,
   initialPath = 'README.md',
-  presentation = 'files'
+  presentation = 'files',
+  resourceKind = 'plugin'
 }: {
   files: PluginDocumentationFile[];
   markdown?: string;
   documentTitle?: string;
   initialPath?: string;
   presentation?: 'files' | 'reading';
+  resourceKind?: 'plugin' | 'skill';
 }) {
   const { i18n } = useTranslation();
+  const usageGuide = presentation === 'reading' && resourceKind === 'plugin';
+  const label = interfaceCopy(resourceKind === 'skill' ? '技能说明' : '插件说明');
+  const files = usageGuide ? pluginUsageFiles(providedFiles) : providedFiles;
   const locale = i18n.language.startsWith('en') ? 'en' : 'zh';
   const [selected, setSelected] = useState(initialPath);
   const article = useRef<HTMLElement>(null);
@@ -69,13 +77,14 @@ export function PluginDocumentation({
     article.current?.focus({ preventScroll: true });
   }, [selected, presentation]);
   const requested = files.find((file) => file.path === selected);
-  const logicalPath = requested?.documentPath ?? selected;
+  const logicalPath =
+    requested?.documentPath ?? requested?.path ?? files[0]?.documentPath ?? files[0]?.path;
   const localized = files.find(
     (file) => (file.documentPath ?? file.path) === logicalPath && file.language === locale
   );
   const current = localized ?? requested ?? files[0];
   const content = current?.content ?? markdown ?? '';
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
+  const frontmatter = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
   const markdownBody = frontmatter ? content.slice(frontmatter[0].length) : content;
   const body = (
     <>
@@ -83,11 +92,9 @@ export function PluginDocumentation({
         ref={article}
         tabIndex={-1}
         className="plugin-documentation-content"
-        aria-label={
-          localizedAssetField(current, 'title', i18n.language) || interfaceCopy('插件说明')
-        }
+        aria-label={localizedAssetField(current, 'title', i18n.language) || label}
       >
-        {frontmatter && (
+        {frontmatter && presentation === 'files' && (
           <Suspense
             fallback={
               <p className="plugin-documentation-source">{interfaceCopy('正在读取技能信息…')}</p>
@@ -102,8 +109,9 @@ export function PluginDocumentation({
           </pre>
         ) : (
           <ResourceDocument
-            showContents={presentation !== 'reading'}
+            className={presentation === 'reading' ? 'plugin-documentation-prose' : undefined}
             markdown={markdownBody}
+            remarkPlugins={usageGuide ? usagePlugins : undefined}
             documentTitle={documentTitle}
             components={{
               a({ href, children }) {
@@ -159,7 +167,10 @@ export function PluginDocumentation({
             files.find((candidate) => (candidate.documentPath ?? candidate.path) === logical);
     });
     return (
-      <section className="plugin-documentation" aria-label={interfaceCopy('插件文档')}>
+      <section
+        className="plugin-documentation"
+        aria-label={resourceKind === 'plugin' ? interfaceCopy('插件文档') : undefined}
+      >
         {body}
         {documents.length > 1 && (
           <Disclosure className="plugin-documentation-related">
@@ -168,18 +179,28 @@ export function PluginDocumentation({
               {interfaceCopy('相关文档')}
             </Disclosure.Summary>
             <ul>
-              {documents.map((file) => (
-                <li key={file.path}>
-                  <ControlButton
-                    htmlType="button"
-                    aria-current={file.path === current?.path ? 'page' : undefined}
-                    onClick={() => openDocument(file.path)}
-                  >
-                    {localizedAssetField(file, 'title', i18n.language) || file.path}
-                    <span className="plugin-documentation-path">{file.path}</span>
-                  </ControlButton>
-                </li>
-              ))}
+              {documents.map((file) => {
+                const selected = file.path === current?.path;
+                return (
+                  <li key={file.path}>
+                    <ControlButton
+                      className="plugin-documentation-file"
+                      htmlType="button"
+                      aria-current={selected ? 'page' : undefined}
+                      color={selected ? 'primary' : 'default'}
+                      variant={selected ? 'filled' : 'outlined'}
+                      onClick={() => openDocument(file.path)}
+                    >
+                      <FileText size={16} aria-hidden />
+                      <span>
+                        {localizedAssetField(file, 'title', i18n.language) ||
+                          interfaceCopy('插件说明')}
+                      </span>
+                      <ChevronRight size={16} aria-hidden />
+                    </ControlButton>
+                  </li>
+                );
+              })}
             </ul>
           </Disclosure>
         )}

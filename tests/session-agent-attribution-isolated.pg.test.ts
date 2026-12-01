@@ -38,7 +38,7 @@ describe.skipIf(!existsSync(descriptor))(
       await pool.query(`CREATE TABLE agent_runs (id text, tenant_id text, session_id text, output text, status text, failure jsonb, input jsonb, binding jsonb, run_role text default 'root');
       CREATE TABLE agent_revisions (id text, tenant_id text, agent_id text, revision_digest text, canonical_spec jsonb);
       CREATE TABLE agent_call_correlations (run_id text, call_id text, kind text, dispatch_state text, receipt jsonb, intent jsonb);
-      CREATE TABLE agent_calls (run_id text, id text, kind text, status text, result jsonb, error jsonb)`);
+      CREATE TABLE agent_calls (run_id text, id text, kind text, status text, result jsonb, error jsonb, idempotency_key text, created_at timestamptz default now())`);
       await pool.query('INSERT INTO agent_revisions VALUES ($1,$2,$3,$4,$5)', [
         revisionId,
         tenantId,
@@ -63,6 +63,60 @@ describe.skipIf(!existsSync(descriptor))(
       } finally {
         await pool.end();
       }
+    });
+    it('recovers a legacy settlement reference even when the receipt is on another page', async () => {
+      const id = newEntityId();
+      const callId = newEntityId();
+      const output = '普通回复';
+      await pool!.query(
+        `INSERT INTO agent_runs (id, tenant_id, session_id, output, status)
+         VALUES ($1,$2,$3,$4,'succeeded')`,
+        [id, tenantId, sessionId, output]
+      );
+      await pool!.query(
+        `INSERT INTO agent_calls (id, run_id, kind, status, result, idempotency_key)
+         VALUES ($1,$2,'model','succeeded',$3,$4)`,
+        [callId, id, { content: output, toolCalls: [] }, `${id}:model:g1:0`]
+      );
+      const settlement: SessionItemView = {
+        itemId: 'run:' + id,
+        sessionId,
+        kind: 'agent_message',
+        revision: 1,
+        throughCursor: '2',
+        audience: 'members',
+        parentItemId: null,
+        payload: {
+          runId: id,
+          status: 'succeeded',
+          lastEventType: 'run.settled',
+          conversation: {
+            version: 1,
+            kind: 'assistant',
+            role: 'answer',
+            status: 'succeeded',
+            title: '回复',
+            runId: id
+          }
+        }
+      };
+      const read = async () =>
+        (
+          await hydratePgSessionItems(pool!, { tenantId }, [settlement], {
+            admission: { getInput: async () => null },
+            resources: { getSurface: async () => null }
+          })
+        )[0]!;
+      expect((await read()).process).toMatchObject({
+        role: 'answer',
+        resultItemId: `message:${id}:${callId}`
+      });
+      // The same text in an earlier dispatch cannot identify a tool's final output.
+      await pool!.query(
+        `INSERT INTO agent_calls (id, run_id, kind, status) VALUES ($1,$2,'tool','succeeded')`,
+        [newEntityId(), id]
+      );
+      expect((await read()).process).not.toHaveProperty('resultItemId');
     });
     it('reads the immutable name for processing and final replies without crossing tenant/session boundaries', async () => {
       const item: SessionItemView = {

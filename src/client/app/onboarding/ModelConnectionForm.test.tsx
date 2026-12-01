@@ -9,6 +9,7 @@ import {
 } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
 import { i18n } from '@keeco/shared/i18n';
+import { ApiError } from '@keeco/shared/api/errors';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
 
@@ -89,6 +90,34 @@ it('validates connection fields before saving or discovering', async () => {
   expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
 });
 
+it('rejects a base URL that includes a concrete endpoint path', async () => {
+  mount('custom');
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://api.kimi.com/coding/v1/chat/completions' }
+  });
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+  load();
+  await screen.findByText(
+    '请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径'
+  );
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
+it('rejects an endpoint path that only differs by a trailing slash', async () => {
+  mount('custom');
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://api.kimi.com/coding/v1/chat/completions/' }
+  });
+  fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+  load();
+  await screen.findByText(
+    '请填写基础地址（如 https://api.example.com/v1），不要包含 /chat/completions 等具体接口路径'
+  );
+  expect(selfMaasProvidersApi.create).not.toHaveBeenCalled();
+  expect(selfMaasProvidersApi.discoverModels).not.toHaveBeenCalled();
+});
+
 it('shows the Zhipu connection fields and validation in English', async () => {
   await i18n.changeLanguage('en-US');
   try {
@@ -103,6 +132,16 @@ it('shows the Zhipu connection fields and validation in English', async () => {
     mount('custom');
     fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
     expect(await screen.findByText('Enter the API URL.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('API URL'), {
+      target: { value: 'https://api.kimi.com/coding/v1/chat/completions' }
+    });
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'not-a-real-key' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load models' }));
+    expect(
+      await screen.findByText(
+        'Enter a base URL such as https://api.example.com/v1, without an endpoint path like /chat/completions.'
+      )
+    ).toBeTruthy();
   } finally {
     cleanup();
     await i18n.changeLanguage('zh-CN');
@@ -178,14 +217,17 @@ it('uses the visible protocol choice for discovery and verification without losi
     'anthropic.messages'
   );
   fireEvent.click(screen.getByText('Friendly · model-a'));
-  // Stop at catalog creation. This test only checks the submitted configuration.
-  vi.mocked(selfMaasCatalogApi.create).mockRejectedValueOnce(new Error('catalog unavailable'));
+  vi.mocked(selfMaasCatalogApi.create).mockRejectedValueOnce(
+    new ApiError(503, 'catalog unavailable')
+  );
   fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
   await waitFor(() =>
     expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
       expect.objectContaining({ protocol: 'anthropic.messages', upstreamModelId: 'model-a' })
     )
   );
+  await screen.findByText(/添加模型.*HTTP 503/);
+  expect(checkModelReadiness).not.toHaveBeenCalled();
 });
 
 it('shows an empty directory distinctly and leaves manual entry available', async () => {
@@ -438,6 +480,36 @@ it('shows a clicked provider as a connection panel with its known models', async
   expect(created).not.toHaveProperty('protocolCapabilities');
 });
 
+it('verifies the enabled model from the provider panel without a model input field', async () => {
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
+  vi.mocked(checkModelReadiness).mockResolvedValueOnce({ status: 'unavailable' } as ModelReadiness);
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          chatSetup
+          fixedChoice="custom"
+          embedded
+          existingProvider={provider}
+          storageKey="provider-panel-chat"
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('switch', { name: '启用 model-b' }));
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  await waitFor(() => expect(checkModelReadiness).toHaveBeenCalledWith('catalog-1'));
+  expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+    expect.objectContaining({ upstreamModelId: 'model-b' })
+  );
+});
+
 it('updates switch state on a saved connection without creating another provider', async () => {
   vi.spyOn(selfMaasCatalogApi, 'update').mockResolvedValue({
     id: 'updated'
@@ -512,8 +584,8 @@ it('updates switch state on a saved connection without creating another provider
 it('refreshes the model list from the provider and leaves new rows switched off', async () => {
   vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
     data: [
-      { id: 'kimi-k2.6', contextLength: 262144, vision: true },
-      { id: 'kimi-refresh', contextLength: 1000000, reasoning: true }
+      { id: 'kimi-k2.6', contextLength: 262144, providerCapabilities: ['image-input'] },
+      { id: 'kimi-refresh', contextLength: 1000000, providerCapabilities: ['reasoning'] }
     ]
   });
   const saved = {
@@ -563,7 +635,7 @@ it('refreshes the model list from the provider and leaves new rows switched off'
   expect(screen.getByText('kimi-refresh')).toBeTruthy();
   expect(screen.queryByText('262K')).toBeNull();
   expect(screen.queryByText('1M')).toBeNull();
-  expect(screen.getByText('视觉')).toBeTruthy();
+  expect(screen.getByText('图片理解')).toBeTruthy();
   expect(screen.getByText('推理')).toBeTruthy();
   expect(
     screen.getByRole('switch', { name: '启用 kimi-refresh' }).getAttribute('aria-checked')

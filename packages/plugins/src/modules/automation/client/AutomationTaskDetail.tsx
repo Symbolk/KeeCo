@@ -123,7 +123,7 @@ export function AutomationTaskDetail({
           <div className="automation-detail-actions">
             {task.enabled ? (
               <Button
-                type="text"
+                variant="outlined"
                 icon={<Pause size={15} />}
                 loading={changing}
                 onClick={() => setConfirmation({ kind: 'pause', task })}
@@ -132,7 +132,7 @@ export function AutomationTaskDetail({
               </Button>
             ) : (
               <Button
-                type="text"
+                variant="outlined"
                 icon={<Play size={15} />}
                 loading={changing}
                 onClick={() => {
@@ -149,7 +149,7 @@ export function AutomationTaskDetail({
             )}
             <Button
               color="danger"
-              variant="text"
+              variant="outlined"
               disabled={changing}
               icon={<Trash2 size={15} />}
               onClick={() => setConfirmation({ kind: 'delete', task })}

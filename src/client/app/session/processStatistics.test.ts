@@ -33,7 +33,6 @@ const group = (entries: TimelineEntry[], counts: [string, number][]): Conversati
   key: 'group',
   entries,
   closed: true,
-  hasFailure: false,
   turnClosed: true,
   summary: {
     counts: counts.map(([kind, count]) => ({ kind, count })),
@@ -45,6 +44,30 @@ const edit = (id: string, path?: string) =>
   call(id, 'project.files.edit', path ? { path, oldString: 'a', newString: 'b' } : {});
 const title = (entries: TimelineEntry[], counts: [string, number][]) =>
   closedGroupTitle(summarizeGroup(group(entries, counts)));
+
+it('counts document revisions by resource identity even when documents share a name', () => {
+  const first = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
+  const second = '01a151f6-5bb2-71f7-b355-2b64da0f55ee';
+  const edits = [first, first, second].map((targetId, index) => {
+    const entry = call(String(index), 'office.transact');
+    entry.item.payload = {
+      tool: 'office.transact',
+      status: 'succeeded',
+      activity: {
+        version: 1,
+        source: 'call',
+        identity: 'office.transact',
+        action: 'fileWrite',
+        target: '汇报.pptx',
+        targetId
+      }
+    };
+    return entry;
+  });
+  const statistics = summarizeGroup(group(edits, [['edit', 3]]));
+  expect(statistics.files.map((file) => file.targetId)).toEqual([first, second]);
+  expect(closedGroupTitle(statistics)).toBe('已修改 2 文件');
+});
 
 it('counts reads, searches and fetches once per call under 查阅', () => {
   const statistics = summarizeGroup(
@@ -62,6 +85,43 @@ it('counts reads, searches and fetches once per call under 查阅', () => {
   expect(title([call('a', 'files.read')], [['read', 1]])).toBe('已查阅 1 项');
 });
 
+it('uses producer declarations across tool identities and keeps unverified operations out of reads', () => {
+  const rows = [
+    { tool: 'app.example.lookup', toolActivity: 'webRead', status: 'succeeded' },
+    { tool: 'app.example.read', status: 'succeeded' },
+    {
+      tool: 'research.fetch',
+      toolActivity: 'webRead',
+      status: 'succeeded',
+      receipt: { output: { ok: false, coverage: 'http_error' } }
+    },
+    {
+      tool: 'browser.open',
+      toolActivity: 'webOpen',
+      status: 'succeeded',
+      receipt: { parameters: { url: 'https://example.test' }, output: { opened: true } }
+    },
+    {
+      tool: 'browser.open',
+      status: 'succeeded',
+      receipt: { output: { opened: false, error: { message: '访问被拒绝' } } }
+    },
+    {
+      tool: 'app.example.lookup',
+      toolActivity: 'fileRead',
+      status: 'succeeded',
+      receipt: { output: { isError: true, error: { message: '读取失败' } } }
+    },
+    { tool: 'app.example.lookup', toolActivity: 'fileRead', status: 'cancelled' },
+    { tool: 'app.example.lookup', toolActivity: 'fileRead', status: 'external-unknown' }
+  ].map((payload, i) => {
+    const entry = call(String(i), payload.tool);
+    entry.item.payload = payload;
+    return entry;
+  });
+  expect(title(rows, [])).toBe('已查阅 1 项，2 项失败，1 项已停止，1 项结果待核对，调用 3 次工具');
+});
+
 it('counts commands once per call under 执行', () => {
   expect(title([call('a', 'exec_command')], [['commands', 1]])).toBe('已执行 1 命令');
   expect(
@@ -69,10 +129,10 @@ it('counts commands once per call under 执行', () => {
   ).toBe('已执行 2 命令');
 });
 
-it('keeps a change DSH ranked but whose row is missing as an unknown path', () => {
+it('counts visible changes with missing paths separately from reads', () => {
   expect(
     title(
-      [call('a', 'files.read')],
+      [call('a', 'files.read'), ...Array.from({ length: 5 }, (_, index) => edit(String(index)))],
       [
         ['edit', 5],
         ['read', 1]
@@ -148,9 +208,9 @@ it('gives a project file operation the same clause before and after its session 
   expect(closedGroupTitle(before)).toBe('已修改 1 文件');
   expect(closedGroupTitle(after)).toBe('已修改 1 文件');
   expect(changeOnly(before)).toBe(true);
-  // The call leaves the generic count it held before its activity arrived.
+  // Reading memory also contributes to the shared read count.
   expect(title([call('m', 'memory.read'), live], [['tools', 2]])).toBe(
-    '已修改 1 文件，使用工具 1 次'
+    '已查阅 1 项，已修改 1 文件'
   );
 });
 
@@ -180,7 +240,9 @@ it('reads a group without calls as thought and picks the leading icon by priorit
   const thought = summarizeGroup(group([], []));
   expect(closedGroupTitle(thought)).toBe('思考');
   expect(statisticsActivity(thought)).toBe('thinking');
-  expect(statisticsActivity(summarizeGroup(group([], [['plan', 1]])))).toBe('plan');
+  expect(statisticsActivity(summarizeGroup(group([call('a', 'agent.plan')], [['plan', 1]])))).toBe(
+    'plan'
+  );
   expect(
     statisticsActivity(summarizeGroup(group([call('a', 'exec_command')], [['commands', 1]])))
   ).toBe('commands');

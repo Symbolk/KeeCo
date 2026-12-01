@@ -36,14 +36,6 @@ export const workspaceHomeEntry: WorkspaceNavEntry = {
 };
 
 export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
-  {
-    key: 'kee',
-    label: 'Kee',
-    title: 'Kee',
-    href: '/kee',
-    icon: 'kee',
-    matches: (path) => path === '/kee'
-  },
   workspaceHomeEntry,
   {
     key: 'projects',

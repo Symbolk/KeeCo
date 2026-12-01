@@ -5,13 +5,13 @@ metadata:
   version: 1.0.0
   icon: icon.svg
   title: 相册
-  description: 选择照片或视频，将图片保存到系统相册。
+  description: 从设备相册里选取照片或视频交给智能体处理，也可以把生成的图片保存到系统相册。只有你选中的项目可以被访问。
   purpose: content
   section: builtin
   i18n:
     en:
       title: Photos
-      description: Choose photos or videos and save images to the system photo library.
+      description: Pick photos or videos from the device library for the agent to work with, or save a generated image to the library. Only the items you select can be accessed.
   tags:
     zh-CN:
       - 照片
@@ -30,8 +30,10 @@ spec:
       kind: application
       entry: keeco-system-photos
       version: 1.0.0
-      title: 设备 · media.pick
-      description: 设备 · media.pick
+      title: 选取照片或视频
+
+      description: 打开系统相册，由你选取照片或视频。
+
       operation: media.pick
       availability: host
       input:
@@ -44,8 +46,10 @@ spec:
       kind: application
       entry: keeco-system-photos
       version: 1.0.0
-      title: 设备 · photo.save
-      description: 设备 · photo.save
+      title: 保存图片到相册
+
+      description: 把一张图片保存到系统相册。
+
       operation: photo.save
       availability: host
       input:

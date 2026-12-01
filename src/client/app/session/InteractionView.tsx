@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { LoadFailure } from '@keeco/components/basic/LoadFailure';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -51,6 +52,9 @@ import {
   type SendDrag
 } from './useBrowserFrameDrag';
 import { useBrowserViewport } from './useBrowserViewport';
+import { createPortal } from 'react-dom';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
+import { useNativeBrowser } from './useNativeBrowser';
 
 /**
  * 交互控制面（WP06+WP07）：state → 观看协商 → WSS 三 lane → 帧像素渲染。
@@ -110,6 +114,7 @@ function isHostShortcut(
 }
 
 export interface InteractionViewProps {
+  locatePage?: { id: string; key: string } | undefined;
   resourceId: string;
   overlaySize?: OverlaySize;
   layout?: 'panel' | 'workspace';
@@ -172,7 +177,8 @@ export function InteractionView({
   onWorkflowHandback,
   onReopen,
   onStopped,
-  onAnnotate
+  onAnnotate,
+  locatePage
 }: InteractionViewProps) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -315,6 +321,7 @@ export function InteractionView({
   const [pageError, setPageError] = useState<string | null>(null);
   const error = operationError ?? pageError;
   const browserWorkspace = layout === 'workspace' && resourceKind === 'browser';
+  const nativeDesktop = browserWorkspace && !!readHostBridge();
   const [denied, setDenied] = useState(false);
   const accessExpired = useRef(false);
   const inactive = inactivePage(facts?.status);
@@ -494,7 +501,8 @@ export function InteractionView({
       });
       laneRef.current = lane;
       try {
-        await lane.open(session.ticketRef, null);
+        if (nativeDesktop) await lane.open(session.ticketRef, null, false);
+        else await lane.open(session.ticketRef, null);
         if (!cancelled) setLaneStatus('watching');
       } finally {
         if (cancelled) lane.close();
@@ -741,6 +749,7 @@ export function InteractionView({
     layout,
     resourceKind,
     browserWorkspace,
+    nativeDesktop,
     forgetPage,
     acceptObservation,
     probeState,
@@ -791,7 +800,13 @@ export function InteractionView({
         if (!isCurrent() || state.fence < Math.max(startedFence, factsRef.current?.fence ?? 0))
           return;
         factsRef.current = state;
-        setFacts((previous) => (previous && previous.fence > state.fence ? previous : state));
+        setFacts((previous) => {
+          if (previous && previous.fence > state.fence) return previous;
+          // probeState() builds a fresh object per call; keep the previous
+          // identity when nothing changed so the 1.5s poll does not
+          // re-render the interaction view on every idle tick.
+          return previous && JSON.stringify(previous) === JSON.stringify(state) ? previous : state;
+        });
         if (state.controlMode !== 'human' && (controllerRef.current || acquiringTokenRef.current)) {
           actionGeneration.current++;
           controlGeneration.current++;
@@ -1425,9 +1440,9 @@ export function InteractionView({
 
   /** dom 目标标注：有画面帧时同时绑定帧的 transformRevision。 */
   const handleAnnotate = useCallback(
-    async (mark: { targetRef: string; targetName: string; note: string }) => {
+    (mark: { targetRef: string; targetName: string; note: string }) => {
       const transformRevision = frame?.transformRevision;
-      await recordAnnotation({
+      return recordAnnotation({
         ...mark,
         ...(transformRevision === undefined ? {} : { transformRevision })
       });
@@ -1448,12 +1463,12 @@ export function InteractionView({
         setPendingImagePoint(null);
         setImageAnnotateMode(false);
         setLastOutcome('画面已断开，位置标注未记录——请重新进入位置标注。');
-        return;
+        return false;
       }
       if (current.transformRevision !== point.transformRevision) {
         setPendingImagePoint(null);
         setLastOutcome('画面尺寸或拓扑已变化，位置标注未记录——请重新点选位置。');
-        return;
+        return false;
       }
       const recorded = await recordAnnotation({
         targetRef: imageTargetRef(point.x, point.y),
@@ -1463,6 +1478,7 @@ export function InteractionView({
       });
       setPendingImagePoint(null);
       if (recorded) setImageAnnotateMode(false);
+      return recorded;
     },
     [frame, recordAnnotation]
   );
@@ -1605,6 +1621,29 @@ export function InteractionView({
 
   const humanMode = facts?.controlMode === 'human' && Boolean(controllerToken);
   const handoffPending = humanMode && facts?.waitingOn === 'agent_step';
+  const locatedPage = useRef('');
+  useEffect(() => {
+    if (!active || !locatePage?.id || locatedPage.current === locatePage.key) return;
+    const target = pageTabs.find((page) => page.target?.observationId === locatePage.id);
+    if (!target?.target) return;
+    if (target.active) {
+      locatedPage.current = locatePage.key;
+      return;
+    }
+    // Locating a background page never takes control away from the agent.
+    if (!humanMode || handoffPending || busy) return;
+    locatedPage.current = locatePage.key;
+    void handleSubmit({ kind: 'switch_page', target: target.target });
+  }, [
+    active,
+    locatePage?.id,
+    locatePage?.key,
+    pageTabs,
+    humanMode,
+    handoffPending,
+    busy,
+    handleSubmit
+  ]);
   useEffect(() => {
     inputEpoch.current++;
     return () => {
@@ -1754,7 +1793,8 @@ export function InteractionView({
     surfaceCanvas,
     resourceId,
     controllerToken,
-    layout === 'workspace' &&
+    !nativeDesktop &&
+      layout === 'workspace' &&
       resourceKind === 'browser' &&
       active &&
       !stopped &&
@@ -1892,6 +1932,7 @@ export function InteractionView({
       : '正在读取交互状态…';
 
   const pageClosed = stopped || inactive;
+
   const localReopen = reopenStatus?.resourceId === resourceId ? reopenStatus : null;
   const restoring = openingReplacement || (localReopen !== null && localReopen.error === undefined);
   const restoreFailed =
@@ -1938,6 +1979,19 @@ export function InteractionView({
         {interfaceCopy('重新连接')}
       </ControlButton>
     ) : null;
+  const native = useNativeBrowser(
+    surfaceCanvas,
+    resourceId,
+    controllerToken,
+    nativeDesktop &&
+      active &&
+      !pageClosed &&
+      !denied &&
+      !handoffPending &&
+      !transferring.current &&
+      laneStatus === 'watching',
+    !controllerToken && browserPreferences.viewMode === 'original'
+  );
   const selectedPage = pageTabs.find((tab) => tab.active);
   const activity =
     facts?.controlMode === 'agent' && selectedPage?.activity?.fence === facts?.fence
@@ -1956,8 +2010,9 @@ export function InteractionView({
       wait: '正在等待网页',
       workflow: '正在运行网页工作流'
     }[activity.kind];
-  const point =
-    activity?.transformRevision === frame?.transformRevision && frameFresh
+  const point = nativeDesktop
+    ? activity?.point
+    : activity?.transformRevision === frame?.transformRevision && frameFresh
       ? activity?.point
       : undefined;
   const pageControlDisabled = !humanMode || handoffPending || busy;
@@ -1967,9 +2022,7 @@ export function InteractionView({
     !handoffPending &&
     !pageClosed &&
     !denied &&
-    !!frame &&
-    frame.logicalWidth > 0 &&
-    frame.logicalHeight > 0;
+    (nativeDesktop ? !!native.page : !!frame && frame.logicalWidth > 0 && frame.logicalHeight > 0);
   const originalSize = canChangeSize && browserPreferences.viewMode === 'original';
   useLayoutEffect(() => {
     const canvas = surfaceCanvas.current;
@@ -2189,6 +2242,71 @@ export function InteractionView({
     </>
   );
 
+  const displayWidth = (nativeDesktop ? native.page?.width : frame?.logicalWidth) ?? 0;
+  const displayHeight = (nativeDesktop ? native.page?.height : frame?.logicalHeight) ?? 0;
+  const surfaceNotices = (
+    <>
+      {frameNotice && browserWorkspace && !pageClosed && !denied && (
+        <StatusNotice as="div" tone="info" role="status" className="browser-frame-notice">
+          {frameNotice}
+        </StatusNotice>
+      )}
+      {error &&
+      (!browserWorkspace ||
+        (!denied &&
+          (pageClosed ? !!operationError : nativeDesktop ? native.ready : !!frameFresh))) ? (
+        <StatusNotice as="p" tone="error" className="ix-surface-error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
+    </>
+  );
+  const pointerOverlay =
+    browserWorkspace &&
+    browserPreferences.showAgentPointer &&
+    !denied &&
+    !pageClosed &&
+    point &&
+    displayWidth > 0 &&
+    displayHeight > 0 ? (
+      <div
+        className="browser-pointer-layer"
+        aria-hidden="true"
+        style={
+          {
+            aspectRatio: displayWidth / displayHeight,
+            '--ix-frame-ratio': displayWidth / displayHeight
+          } as CSSProperties
+        }
+      >
+        <span
+          key={activity?.transformRevision}
+          className="browser-agent-point"
+          data-click={activity?.kind === 'click' || undefined}
+          style={{
+            left: (100 * point.x) / displayWidth + '%',
+            top: (100 * point.y) / displayHeight + '%'
+          }}
+        >
+          <MousePointer2 className="browser-agent-pointer" size={21} />
+        </span>
+      </div>
+    ) : null;
+
+  const controlCard =
+    browserWorkspace && !pageClosed && !denied && facts ? (
+      <div className="browser-control-anchor">
+        <div
+          className="browser-control-card"
+          role="group"
+          aria-label={interfaceCopy('浏览器控制')}
+          data-mode={browserControlMode}
+        >
+          {resourceControls}
+        </div>
+      </div>
+    ) : null;
+
   if (layout === 'workspace')
     return (
       <section
@@ -2254,7 +2372,12 @@ export function InteractionView({
             onAction={handleSubmit}
           />
         )}
-        {browserWorkspace && frame && !pageClosed && !denied && (!frameFresh || handoffPending) ? (
+        {!nativeDesktop &&
+        browserWorkspace &&
+        frame &&
+        !pageClosed &&
+        !denied &&
+        (!frameFresh || handoffPending) ? (
           <StatusNotice as="div" tone="info" className="ix-workspace-status" role="status">
             {handoffPending ? statusText : interfaceCopy(pageMessage)}
             {recoverAction}
@@ -2304,18 +2427,9 @@ export function InteractionView({
                 )}
             </StatusNotice>
           )}
-        {browserWorkspace && !pageClosed && !denied && facts ? (
-          <div className="browser-control-anchor">
-            <div
-              className="browser-control-card"
-              role="group"
-              aria-label={interfaceCopy('浏览器控制')}
-              data-mode={browserControlMode}
-            >
-              {resourceControls}
-            </div>
-          </div>
-        ) : null}
+        {nativeDesktop && native.ready && native.overlay
+          ? createPortal(controlCard, native.overlay)
+          : controlCard}
         <div
           ref={surfaceCanvas}
           className="ix-surface-canvas"
@@ -2332,37 +2446,25 @@ export function InteractionView({
           }
           aria-label={interfaceCopy('画面')}
         >
-          {browserWorkspace &&
-          browserPreferences.showAgentPointer &&
-          !denied &&
-          !pageClosed &&
-          point &&
-          frame?.logicalWidth &&
-          frame.logicalHeight ? (
-            <div
-              className="browser-pointer-layer"
-              aria-hidden="true"
-              style={
-                {
-                  aspectRatio: frame.logicalWidth / frame.logicalHeight,
-                  '--ix-frame-ratio': frame.logicalWidth / frame.logicalHeight
-                } as CSSProperties
-              }
-            >
-              <span
-                key={frame.transformRevision}
-                className="browser-agent-point"
-                data-click={activity?.kind === 'click' || undefined}
-                style={{
-                  left: (100 * point.x) / frame.logicalWidth + '%',
-                  top: (100 * point.y) / frame.logicalHeight + '%'
-                }}
-              >
-                <MousePointer2 className="browser-agent-pointer" size={21} />
-              </span>
-            </div>
-          ) : null}
-          {frame && !stopped && !(browserWorkspace && (inactive || denied)) ? (
+          {nativeDesktop
+            ? native.overlay && createPortal(pointerOverlay, native.overlay)
+            : pointerOverlay}
+          {nativeDesktop ? (
+            !native.ready && (
+              <div className="ix-surface-placeholder">
+                {native.error ? (
+                  <LoadFailure
+                    title={interfaceCopy('无法显示网页')}
+                    description={native.error}
+                    onRetry={() => setReconnectTick((tick) => tick + 1)}
+                  />
+                ) : (
+                  <span role="status">{interfaceCopy(pageMessage)}</span>
+                )}
+                {recoverAction}
+              </div>
+            )
+          ) : frame && !stopped && !(browserWorkspace && (inactive || denied)) ? (
             <>
               {browserWorkspace && frameFresh && (
                 <canvas
@@ -2540,17 +2642,9 @@ export function InteractionView({
             </div>
           )}
         </div>
-        {frameNotice && browserWorkspace && !pageClosed && !denied && (
-          <StatusNotice as="div" tone="info" role="status" className="browser-frame-notice">
-            {frameNotice}
-          </StatusNotice>
-        )}
-        {error &&
-        (!browserWorkspace || (!denied && (pageClosed ? !!operationError : !!frameFresh))) ? (
-          <StatusNotice as="p" tone="error" className="ix-surface-error" role="alert">
-            {error}
-          </StatusNotice>
-        ) : null}
+        {nativeDesktop && native.ready && native.overlay
+          ? createPortal(surfaceNotices, native.overlay)
+          : surfaceNotices}
       </section>
     );
 
@@ -2667,7 +2761,7 @@ export function InteractionView({
           dom={observation?.dom ?? null}
           controllerToken={controllerToken ?? ''}
           onSubmit={(action) => void handleSubmit(action)}
-          onAnnotate={onAnnotate ? (mark) => void handleAnnotate(mark) : undefined}
+          onAnnotate={onAnnotate ? handleAnnotate : undefined}
           annotating={annotating}
           lastOutcome={lastOutcome ?? undefined}
           imageMode={imageAnnotateMode}
@@ -2681,17 +2775,13 @@ export function InteractionView({
           }
           frameAvailable={frame !== null && frame.logicalWidth > 0 && frame.logicalHeight > 0}
           pendingImagePoint={pendingImagePoint}
-          onAnnotateImage={
-            onAnnotate ? (point, note) => void handleAnnotateImage(point, note) : undefined
-          }
+          onAnnotateImage={onAnnotate ? handleAnnotateImage : undefined}
         />
       </Disclosure>
       <section className="sess-ix-deliveries" aria-label={interfaceCopy('已交付文件')}>
         <p className="sess-ix-status">{interfaceCopy('已交付文件')}</p>
         {deliveries === null ? (
-          <StatusNotice as="p" tone="loading" className="sess-ix-empty">
-            {interfaceCopy('正在读取交付记录…')}
-          </StatusNotice>
+          <ContentState busy title={interfaceCopy('正在读取交付记录…')} className="sess-ix-empty" />
         ) : deliveries.length === 0 ? (
           <StatusNotice as="p" tone="neutral" className="sess-ix-empty">
             {interfaceCopy('暂无交付文件。')}
@@ -2748,7 +2838,7 @@ export function InteractionView({
           {interfaceCopy('重新观察')}
         </ControlButton>
         <ControlButton
-          variant="text"
+          variant="outlined"
           size="small"
           disabled={laneStatus === 'connecting'}
           onClick={() => setReconnectTick((tick) => tick + 1)}

@@ -1,5 +1,7 @@
 import { expectedToolApprovals } from '../fixtures/expected-tool-approvals.js';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { SqliteAdmissionRunPort } from '@keeco/session';
 import { expect } from 'vitest';
 import type { PersonalLocalRuntime } from '../../apps/api/src/local-entry.js';
 
@@ -27,6 +29,7 @@ export async function invokeNativePeerTool(
   let finished = false;
   const names = tool === 'device.sync.import' ? [tool, 'device.sync.pull'] : [tool];
   let failure: unknown;
+  let toolFailure: Error | undefined;
   const approvals = expectedToolApprovals(names);
   const server = createServer(async (request, response) => {
     try {
@@ -60,9 +63,11 @@ export async function invokeNativePeerTool(
           try {
             result = JSON.parse(last.content);
           } catch {
-            throw new Error(lastTool + ': ' + String(last.content));
+            // Complete the model turn before reporting a tool refusal to the caller.
+            toolFailure = new Error(lastTool + ': ' + String(last.content));
           }
-          if (
+          if (toolFailure) finished = true;
+          else if (
             lastTool === 'device.sync.pull' ||
             (tool === 'session.continue.remote' &&
               (result as { state?: string })?.state === 'stopping')
@@ -86,7 +91,7 @@ export async function invokeNativePeerTool(
               }
             ]
           }
-        : { role: 'assistant', content: finalText };
+        : { role: 'assistant', content: toolFailure ? '操作未完成' : finalText };
       if (name)
         approvals.observe({ name: name.replaceAll('.', '_'), arguments: JSON.stringify(args) });
       response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -103,14 +108,21 @@ export async function invokeNativePeerTool(
       response.end('isolated model fixture failed');
     }
   });
-  const call = async (method: 'GET' | 'POST', url: string, payload?: object, status = 200) => {
+  const call = async (
+    method: 'GET' | 'POST',
+    url: string,
+    payload?: object,
+    status: number | readonly number[] = 200
+  ) => {
     const response = await host.runtime.app.inject({
       method,
       url,
       headers: host.headers,
       ...(payload ? { payload } : {})
     });
-    expect(response.statusCode, response.body).toBe(status);
+    expect(typeof status === 'number' ? [status] : status, response.body).toContain(
+      response.statusCode
+    );
     return response.json();
   };
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -140,8 +152,7 @@ export async function invokeNativePeerTool(
       201
     );
     await call('POST', '/api/self/v1/models/default', { defaultModelId: model.data.id });
-    const capabilities = (await call('GET', '/api/v1/account/capability-authorizations'))
-      .capabilities;
+    const capabilities = (await call('GET', '/api/v1/account/permission-activity')).capabilities;
     if (host.installationId)
       capabilities.push(
         ...(await call('GET', `/api/v1/plugins/installations/${host.installationId}/permissions`))
@@ -152,21 +163,6 @@ export async function invokeNativePeerTool(
     );
     expect(allowed).toHaveLength(names.length + 1);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);
-    const configurable = allowed.filter(
-      (capability: { defaultAllowed: boolean; provider?: { kind: string } }) =>
-        !capability.defaultAllowed && capability.provider?.kind !== 'plugin'
-    );
-    if (!host.installationId && configurable.length)
-      await call('POST', '/api/v1/account/capability-settings/batch', {
-        enabled: true,
-        items: configurable.map(
-          (c: { id: string; settingsRevision: number; definitionDigest: string }) => ({
-            capability: c.id,
-            revision: c.settingsRevision,
-            definitionDigest: c.definitionDigest
-          })
-        )
-      });
     const draft = await call('POST', '/api/v1/session-drafts', {}, 201);
     const accepted = await call(
       'POST',
@@ -184,22 +180,34 @@ export async function invokeNativePeerTool(
         attachmentVersionIds: [...attachmentVersionIds],
         executionOptions: { taskMode: 'execute' }
       },
-      202
+      [200, 202]
     );
+    expect(accepted).toMatchObject({ status: 'accepted', inputId: expect.any(String) });
+    const owner = await host.runtime.owners.current();
+    if (!owner) throw new Error('Native fixture requires a local owner');
+    const db = host.runtime.runtime.context.sqliteDatabase;
+    const admission = new SqliteAdmissionRunPort(db);
     let status: string | undefined;
+    let runId: string | undefined;
     const deadline = Date.now() + 45000;
     do {
       if (failure) throw failure;
-      const view = await call('GET', '/api/v1/sessions/' + accepted.sessionId);
-      observed?.(view.session.mainRunId, accepted.sessionId);
-      status = (await host.runtime.runs!.store.getRun(view.session.mainRunId))?.status;
+      const run = await admission.inputRun(owner.tenantId, accepted.sessionId, accepted.inputId);
+      if (!run) {
+        await delay(200);
+        continue;
+      }
+      const activeId = run.runId;
+      runId = activeId;
+      observed?.(activeId, accepted.sessionId);
+      status = run.status;
       if (status === 'succeeded') break;
       await approvals.answer(async (method, url, payload) => {
         if (method !== 'POST') return call(method, url, payload);
         const callId = url.slice(url.lastIndexOf('/') + 1);
-        const pending = await host.runtime.runtime.context.sqliteDatabase.query(
+        const pending = await db.query(
           "SELECT tool_name,reason,arguments_digest FROM agent_run_tool_approvals WHERE run_id=? AND call_id=? AND status='pending'",
-          [view.session.mainRunId, callId]
+          [activeId, callId]
         );
         expect(pending.rows).toHaveLength(1);
         expect(names).toContain(pending.rows[0]!.tool_name);
@@ -210,26 +218,29 @@ export async function invokeNativePeerTool(
         });
         expect(
           (
-            await host.runtime.runtime.context.sqliteDatabase.query(
+            await db.query(
               'SELECT call_id FROM agent_call_correlations WHERE run_id=? AND call_id=?',
-              [view.session.mainRunId, 'tool:' + callId]
+              [activeId, 'tool:' + callId]
             )
           ).rows
         ).toHaveLength(0);
         return call(method, url, payload);
-      }, view.session.mainRunId);
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      }, activeId);
+      await delay(200);
     } while (Date.now() < deadline);
     if (status !== 'succeeded') {
-      const view = await call('GET', '/api/v1/sessions/' + accepted.sessionId);
-      const current = await host.runtime.runs!.store.getRun(view.session.mainRunId);
-      const calls = await host.runtime.runtime.context.sqliteDatabase.query(
-        'SELECT call_id,provider_or_tool,receipt_recorded_at FROM agent_call_correlations WHERE run_id=?',
-        [view.session.mainRunId]
+      const current = runId ? await host.runtime.runs!.store.getRun(runId) : null;
+      const inputState = await db.query(
+        'SELECT status,blocked_reason FROM session_inputs WHERE id=?',
+        [accepted.inputId]
       );
-      const approvals = await host.runtime.runtime.context.sqliteDatabase.query(
+      const calls = await db.query(
+        'SELECT call_id,provider_or_tool,receipt_recorded_at FROM agent_call_correlations WHERE run_id=?',
+        [runId ?? null]
+      );
+      const approvals = await db.query(
         'SELECT call_id,tool_name,reason,status,arguments_digest FROM agent_run_tool_approvals WHERE run_id=?',
-        [view.session.mainRunId]
+        [runId ?? null]
       );
       console.error(
         'Native fixture unresolved Run',
@@ -238,7 +249,9 @@ export async function invokeNativePeerTool(
           step,
           lastTool,
           finished,
-          runId: current?.id,
+          inputId: accepted.inputId,
+          input: inputState.rows[0],
+          runId,
           status: current?.status,
           failure: current?.failure,
           barrier: current?.barrier,
@@ -249,6 +262,7 @@ export async function invokeNativePeerTool(
     }
     expect(status).toBe('succeeded');
     if (failure) throw failure;
+    if (toolFailure) throw toolFailure;
     expect(finished).toBe(true);
     return result;
   } finally {

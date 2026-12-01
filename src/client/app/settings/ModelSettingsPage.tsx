@@ -9,7 +9,7 @@ import {
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { ModelSetupWizard } from '../onboarding/ModelConnectionForm';
 import { setupProviders } from '@keeco/contracts/omniroute/setup-providers';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { startupModelKey } from '../onboarding/modelReadiness';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
@@ -19,7 +19,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
-import { ModelRoutingSettings } from '../shells/ModelRoutingSettings';
+import { modelRoutingManagement } from '@keeco/plugins/model-routing/client';
 import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import './ModelSettingsPage.css';
 
@@ -42,7 +42,7 @@ export default function ModelSettingsPage() {
     setParams(next, { replace: Boolean(connect), state: choice ? location.state : null });
   };
   const requested = params.get('tab');
-  const tabs = ['defaults', 'services', 'history', 'voice', 'routing'] as const;
+  const tabs = ['defaults', 'services', 'history', 'voice'] as const;
   type ModelSettingsTab = (typeof tabs)[number];
   const active: ModelSettingsTab =
     requested === 'connected'
@@ -58,6 +58,7 @@ export default function ModelSettingsPage() {
       else next.set('tab', tab);
       return next;
     });
+  if (requested === 'routing') return <Navigate replace to={modelRoutingManagement.href} />;
   return (
     <main className="model-settings-page" aria-label={interfaceCopy('模型')}>
       {!layout && <h1>{interfaceCopy('模型')}</h1>}
@@ -72,8 +73,7 @@ export default function ModelSettingsPage() {
           { key: 'defaults', label: interfaceCopy('默认模型') },
           { key: 'services', label: interfaceCopy('模型服务') },
           { key: 'history', label: interfaceCopy('使用记录') },
-          { key: 'voice', label: interfaceCopy('语音输入') },
-          { key: 'routing', label: interfaceCopy('自动路由') }
+          { key: 'voice', label: interfaceCopy('语音输入') }
         ]}
       />
       <div
@@ -124,7 +124,6 @@ export default function ModelSettingsPage() {
             />
           </div>
         )}
-        {active === 'routing' && <ModelRoutingSettings subjectId={subjectId} />}
       </div>
     </main>
   );
@@ -181,6 +180,7 @@ function ProviderSettingsConnection({
         <Modal
           open
           className="model-settings-dialog"
+          classNames={{ body: 'model-settings-dialog-body' }}
           overlaySize="form"
           footer={null}
           keyboard={!busy}

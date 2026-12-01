@@ -58,6 +58,28 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('carries an operation activity from the authored manifest to the release contract', () => {
+    const source = readFileSync(join(dataDir, 'keeco.yaml'), 'utf8');
+    const withActivity = (activity: string) => [
+      file(
+        'keeco.yaml',
+        source.replace(
+          '    json.keys:\n      kind: tool',
+          `    json.keys:\n      kind: tool\n      activity: ${activity}`
+        )
+      ),
+      ...nativeFiles().filter(({ path }) => path !== 'keeco.yaml')
+    ];
+    const { supply } = importManifestPackage(withActivity('resourceRead'), [], {
+      generateBundlePatch: true
+    });
+    expect(
+      releasePluginDeclaration(supply)?.capabilities.find(({ id }) => id === 'json.keys')
+    ).toMatchObject({ activity: 'resourceRead' });
+    expect(() =>
+      importManifestPackage(withActivity('unknown'), [], { generateBundlePatch: true })
+    ).toThrow(/activity/);
+  });
   it('assembles an Agent containing another Agent, a Plugin and a Skill from one keeco.yaml', () => {
     const base = { apiVersion: 'keeco.dev/v1alpha1' };
     const root = {
@@ -535,10 +557,15 @@ describe('versioned resource package assembly', () => {
       read('packages/plugins/src/modules/feishu', 'keeco.yaml').content.toString()
     );
     expect(declaration.connections).toEqual([{ id: 'feishu', ...source.spec.connections.feishu }]);
-    expect(Object.keys(source.spec.connections.feishu.scopes)).toHaveLength(39);
-    expect(declaration.capabilities).toHaveLength(38);
-    expect(declaration.publicActions).toHaveLength(16);
-    expect(declaration.capabilityGroups).toHaveLength(6);
+    expect(declaration.capabilities.map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.operations).sort()
+    );
+    expect((declaration.publicActions ?? []).map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.publicActions).sort()
+    );
+    expect((declaration.capabilityGroups ?? []).map(({ id }) => id).sort()).toEqual(
+      Object.keys(source.spec.operationGroups).sort()
+    );
     expect(
       declaration.capabilities.find(
         (c) => c.id === 'feishu-application-calendar-write.update-event'
@@ -855,13 +882,11 @@ describe('versioned resource package assembly', () => {
   });
 
   it('binds independent Skill and Mcp references to the selected real LinkeeMem revision', () => {
-    const files = [
-      'keeco.yaml',
-      'plugin.json',
-      'mcp.json',
-      'icon.svg',
-      'skills/linkeemem/SKILL.md'
-    ].map((path) => read('packages/plugins/src/modules/memory', path));
+    // keeco.yaml derives the plugin.json of the shipped distribution.
+    const files = linkeeMemOffer.agentPlugin.files.map(({ path, content }) => ({
+      path,
+      content
+    }));
     const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files });
     if (!parsed.ok) throw Error(parsed.error);
     const legacy = toStandardPackageSupply(parsed.pkg);

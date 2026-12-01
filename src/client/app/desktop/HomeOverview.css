@@ -26,6 +26,9 @@
   gap: 0;
   padding: 0;
 }
+.workspace-home-content[data-opening-session] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
 .workspace-home-content[data-session-home] > .workspace-home-composer {
   justify-self: center;
   width: min(
@@ -34,9 +37,6 @@
   );
   max-width: none;
   padding: 12px 0 max(16px, env(safe-area-inset-bottom, 0px));
-}
-.workspace-home-content[data-home-welcome] {
-  display: flex;
 }
 .workspace-home-content:has(> .home-dashboard-grid) {
   padding: 0;

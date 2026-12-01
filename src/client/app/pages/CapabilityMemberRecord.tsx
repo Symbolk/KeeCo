@@ -5,11 +5,9 @@ import {
 } from '@keeco/components/advanced/market/CapabilityList';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { Button } from '@keeco/components/basic';
-import { useAuth } from '@keeco/shared/auth';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
-import { FrameworkSkills } from './FrameworkSkills';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
 import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { describeInstall, type PluginInstallControl } from './pluginEnablement';
@@ -33,7 +31,6 @@ export function StandaloneSkillRecord({
   onEnable?(enabled: boolean): void;
 }) {
   const { member, pkg, installationId } = row;
-  const { user } = useAuth();
   if (!member) return null;
   return (
     <div className="plugin-record">
@@ -64,7 +61,7 @@ export function StandaloneSkillRecord({
             />
           ) : (
             !installationId && (
-              <Button disabled={busy} onClick={onInstall}>
+              <Button type="primary" disabled={busy} onClick={onInstall}>
                 {copy('安装')}
               </Button>
             )
@@ -72,17 +69,6 @@ export function StandaloneSkillRecord({
         }
       >
         <PluginMemberContent member={member} pkg={pkg} kind="skill" />
-        {user?.kind === 'local-owner' && (
-          <FrameworkSkills
-            owner={'local-owner:' + user.ownerId}
-            detail={{
-              packageId: pkg.packageId,
-              components: pkg.components.filter(
-                (c) => c.id === member.key || c.name === member.key || c.id === member.linkComponent
-              )
-            }}
-          />
-        )}
         {installationId && (
           <StandardPluginManagement
             packageKey={pkg.packageKey}

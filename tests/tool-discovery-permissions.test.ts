@@ -1,5 +1,5 @@
 import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
-import { localizedText } from '@keeco/contracts';
+import { localizedText, parseConnectorCapability } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools, defineNativeToolDefinitions } from '@keeco/execution-plane';
@@ -9,6 +9,7 @@ import { preparedGeneration } from './fixtures/dsh-run-path/helpers.js';
 import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
+  createRunToolApprovalPolicy,
   permissionDigest,
   type CapabilityPermissionStorage
 } from '@keeco/execution-plane';
@@ -39,7 +40,7 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
     }))
   };
   const enabled = new Set([readCapability]);
-  let blocked = false;
+  const blocked = new Set<string>();
   const storage: CapabilityPermissionStorage = {
     identity: vi.fn(async () => ({
       accountId: 'account',
@@ -58,6 +59,7 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
       ids.map((id) => ({
         capability: id,
         enabled: enabled.has(id),
+        mode: enabled.has(id) ? ('allow' as const) : ('deny' as const),
         revision: 1,
         authorization_scope: {
           contextIds: ['owner'],
@@ -69,7 +71,7 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
       ids.map((id) => ({
         capability: id,
         tenant_id: 'tenant',
-        allow_use: !blocked,
+        allow_use: !blocked.has(id),
         allow_delegation: true,
         allow_persistent: true
       }))
@@ -104,13 +106,14 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
     native,
     discover,
     tool,
-    block: () => {
-      blocked = true;
+    block: (...capabilities: string[]) => {
+      for (const id of capabilities.length ? capabilities : definitions.map((item) => item.id))
+        blocked.add(id);
     }
   };
 }
 
-it('authorizes only search matches and refuses disabled exact-name loads and inventory entries', async () => {
+it('ignores old allow and deny settings in project tool discovery and honors live resource policy', async () => {
   const f = await fixture();
   try {
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
@@ -118,24 +121,110 @@ it('authorizes only search matches and refuses disabled exact-name loads and inv
       hasMore: true
     });
     expect(f.storage.identity).toHaveBeenCalledTimes(1);
-    // Discovery reads both executor settings and the shared system policy.
-    expect(f.storage.settings).toHaveBeenCalledTimes(2);
-    expect(f.storage.settings).toHaveBeenCalledWith(
-      'account',
-      ['project.files.read'],
-      'system:keeco'
-    );
+    expect(await f.discover({ names: ['files.read'] })).toMatchObject({
+      loadedTools: ['files.read']
+    });
+    expect(f.storage.settings).not.toHaveBeenCalled();
+    f.block('files.read');
     await expect(f.discover({ names: ['files.read'] })).rejects.toThrow(
       'Only tools currently available'
     );
     expect(await f.discover({})).toEqual({
       tools: [{ id: 'project.files.read', version: '1.0.0' }]
     });
-    f.enabled.delete('project.files.read');
+    f.block('project.files.read');
     expect(await f.discover({ query: 'read files' })).toMatchObject({ loadedTools: [] });
     expect(
       await f.permissions.offer(f.run, 'project.files.read', { path: 'README.md' })
     ).toBeNull();
+  } finally {
+    await f.native.close();
+  }
+});
+
+it('uses session approval for Feishu and other bound connectors independently of legacy permissions', async () => {
+  const f = await fixture('connector.feishu-calendar.read-events', 'connector.github.create-pull');
+  try {
+    const read = f.definitions[0]!;
+    const write = f.definitions[1]!;
+    write.sideEffect = 'external-unknown';
+    f.run.binding = {
+      ...f.run.binding!,
+      tools: f.run.binding!.tools.map((tool) => {
+        const { connectorId, operationId } = parseConnectorCapability(tool.capability)!;
+        return {
+          ...tool,
+          operations: [operationId],
+          connector: {
+            connectorId,
+            connectionId: null,
+            unbound: true,
+            ownerAccountId: null,
+            accountLabel: null,
+            visibility: 'personal',
+            grantedOperations: [operationId]
+          }
+        };
+      })
+    };
+    // A standing denial, a refused request and a previously granted operation
+    // must all be irrelevant to the current connector policy.
+    f.enabled.clear();
+    f.storage.refused = vi.fn(async () => true);
+    f.storage.taskGrant = vi.fn(async () => ({
+      scope: {
+        kind: 'resources' as const,
+        contextIds: ['owner'],
+        definitionDigest: permissionDigest(write.schema)
+      },
+      settingsRevision: 0,
+      policyRevision: 0
+    }));
+    const policy = createRunToolApprovalPolicy(
+      { getRun: async () => f.run, revalidateSessionRun: async () => ({ ok: true }) },
+      { waiver: async () => null },
+      f.permissions
+    );
+    const review = vi.fn(async () => ({ choice: 'ask' as const, reason: '请确认本次写入。' }));
+    const decide = (tool: SystemCapability) =>
+      policy({
+        runId: f.run.id,
+        tenantId: f.run.tenantId,
+        capabilityId: tool.id,
+        toolName: tool.id,
+        arguments: {},
+        sideEffect: tool.sideEffect,
+        signal: new AbortController().signal,
+        review
+      });
+    const ids = [read.id, write.id];
+    expect(await f.permissions.discoverable(f.run, ids)).toEqual(new Set(ids));
+    expect(await f.permissions.offer(f.run, read.id, {})).toMatchObject({
+      providerEnabled: true,
+      canRemember: false,
+      canAllowTask: false
+    });
+    f.run.input.approvalMode = 'on_risk';
+    expect(await decide(read)).toMatchObject({ kind: 'allow' });
+    expect(await decide(write)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'operation-confirmation',
+      reason: '请确认本次写入。'
+    });
+    expect(review).toHaveBeenCalledOnce();
+    f.run.input.approvalMode = 'always_ask';
+    expect(await decide(read)).toMatchObject({
+      kind: 'ask',
+      approvalReason: 'operation-confirmation'
+    });
+    expect(f.storage.settings).not.toHaveBeenCalled();
+    expect(f.storage.refused).not.toHaveBeenCalled();
+    expect(f.storage.taskGrant).not.toHaveBeenCalled();
+
+    f.run.binding = { ...f.run.binding, tools: f.run.binding.tools.slice(0, 1) };
+    expect(await decide(write)).toMatchObject({ kind: 'deny' });
+    f.block();
+    expect(await decide(read)).toMatchObject({ kind: 'deny' });
   } finally {
     await f.native.close();
   }
@@ -148,6 +237,7 @@ it('accepts purpose text with exact names without broadening authorization or di
       loadedTools: ['project.files.read'],
       hasMore: false
     });
+    f.run.binding = { ...f.run.binding!, tools: f.run.binding!.tools.slice(0, 1) };
     await expect(f.discover({ names: ['files.read'], query: 'read files' })).rejects.toThrow(
       'Only tools currently available'
     );
@@ -160,16 +250,14 @@ it('continues searching after a denied best match without authorizing unrelated 
   const f = await fixture();
   try {
     f.definitions.reverse();
+    f.block('files.read');
     expect(await f.discover({ query: 'read files', limit: 1 })).toMatchObject({
       loadedTools: ['project.files.read'],
       hasMore: false
     });
-    expect(f.storage.settings).toHaveBeenCalledWith('account', ['files.read'], 'system:keeco');
-    expect(f.storage.settings).toHaveBeenCalledWith(
-      'account',
-      ['project.files.read'],
-      'system:keeco'
-    );
+    expect(f.storage.policies).toHaveBeenCalledWith(['files.read'], ['tenant']);
+    expect(f.storage.policies).toHaveBeenCalledWith(['project.files.read'], ['tenant']);
+    expect(f.storage.settings).not.toHaveBeenCalled();
   } finally {
     await f.native.close();
   }
@@ -199,6 +287,7 @@ it.each(['policy', 'contract', 'tenant'] as const)(
       expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(
         new Set(['project.files.read'])
       );
+      const original = (await f.permissions.offer(f.run, 'project.files.read', {}))!;
       if (change === 'policy') f.block();
       if (change === 'contract')
         f.definitions[0]!.schema = { type: 'object', required: ['newContract'] };
@@ -208,8 +297,8 @@ it.each(['policy', 'contract', 'tenant'] as const)(
         expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(
           new Set(['project.files.read'])
         );
-        expect(offer?.accountAuthorized).toBe(false);
-        expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
+        expect(await f.permissions.allows('owner', original, f.run)).toBe(false);
+        expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
       } else {
         expect(await f.permissions.discoverable(f.run, ['project.files.read'])).toEqual(new Set());
         expect(offer).toBeNull();
@@ -238,12 +327,10 @@ it('refuses a project file call without its application declaration even with a 
   }
 });
 
-it('discovers unconfigured capabilities but requires an exact single-call approval at execution', async () => {
+it('requires exact approval in always-ask mode even with a legacy allow or task grant', async () => {
   const f = await fixture('fixture.read', 'fixture.other.read');
   try {
-    vi.mocked(f.storage.settings).mockResolvedValue([]);
-    f.run.status = 'running';
-    f.run.barrier = { active: false } as typeof f.run.barrier;
+    f.run.input.approvalMode = 'always_ask';
     vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
     f.storage.approvedCall = vi.fn(async (_run, call) =>
       call === 'approved-call'
@@ -259,8 +346,13 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
       loadedTools: expect.arrayContaining(['fixture.other.read', 'fixture.read'])
     });
     const offer = await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' });
-    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
-    expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
+    expect(offer).toMatchObject({ canAllowTask: false, confirmationRequired: true });
+    expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
+    f.storage.taskGrant = vi.fn(async () => ({
+      scope: offer!.scope,
+      settingsRevision: 0,
+      policyRevision: 0
+    }));
     await expect(
       f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'not-approved')
     ).rejects.toThrow('capability_permission_denied');
@@ -273,6 +365,17 @@ it('discovers unconfigured capabilities but requires an exact single-call approv
     await expect(
       f.permissions.assertCall(f.run, 'fixture.other.read', { path: 'README.md' }, 'approved-call')
     ).rejects.toThrow('capability_permission_denied');
+    f.storage.grantDecision = vi.fn(async () => true);
+    await expect(
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'approved-call')
+    ).rejects.toThrow('capability_permission_denied');
+    f.storage.grantDecision = vi.fn(async () => false);
+    const binding = f.run.binding;
+    f.run.binding = { ...binding!, tools: [] };
+    await expect(
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'approved-call')
+    ).rejects.toThrow('capability_permission_denied');
+    f.run.binding = binding;
     f.block();
     await expect(
       f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'approved-call')
@@ -287,6 +390,7 @@ it('allows interactive automation lookups without a grant and rechecks denial at
   try {
     for (const definition of f.definitions)
       definition.provider = { kind: 'builtin', id: '@keeco/automation', name: '自动化' };
+    f.definitions[1]!.sideEffect = 'idempotent';
     vi.mocked(f.storage.settings).mockResolvedValue([]);
     vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
     const args = { taskId: 'weekly-report' };
@@ -309,7 +413,7 @@ it('allows interactive automation lookups without a grant and rechecks denial at
         authorization_scope: null
       }
     ]);
-    await expect(read()).rejects.toThrow('capability_permission_denied');
+    await expect(read()).resolves.toMatchObject({ capability: 'automation.get' });
     vi.mocked(f.storage.settings).mockResolvedValue([]);
     f.block();
     await expect(read()).rejects.toThrow('capability_permission_denied');
@@ -330,7 +434,7 @@ it('keeps trusted conversation discovery available without a global grant despit
     const offer = await f.permissions.offer(f.run, 'tools.load', {
       query: 'PowerPoint PPT presentation create'
     });
-    expect(offer).toMatchObject({ accountAuthorized: true });
+    expect(offer).toMatchObject({ confirmationRequired: false });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
     vi.mocked(f.storage.settings).mockResolvedValue([
       { capability: 'tools.load', enabled: false, revision: 1, authorization_scope: null }
@@ -346,8 +450,7 @@ it('revalidates approved arguments with schema defaults without allowing supplie
   const f = await fixture('fixture.read', 'fixture.other.read');
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([]);
-    f.run.status = 'running';
-    f.run.barrier = { active: false } as typeof f.run.barrier;
+    f.run.input.approvalMode = 'always_ask';
     vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
     f.definitions[0]!.schema = {
       type: 'object',
@@ -369,21 +472,28 @@ it('revalidates approved arguments with schema defaults without allowing supplie
   }
 });
 
-it('restores discovery in unset mode without a standing grant or bypassing enterprise denial', async () => {
+it('automatically reads a bound capability under auto-review despite old account and task refusals', async () => {
   const f = await fixture('fixture.read', 'fixture.other.read');
   try {
     vi.mocked(f.storage.settings).mockResolvedValue([
       {
         capability: 'fixture.read',
         enabled: false,
-        mode: 'unset',
+        mode: 'deny',
         revision: 3,
         authorization_scope: null
       }
     ]);
+    f.run.input.approvalMode = 'on_risk';
+    vi.mocked(f.storage.getRun).mockResolvedValue(f.run);
+    f.storage.refused = vi.fn(async () => true);
     const offer = await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' });
-    expect(offer).toMatchObject({ accountAuthorized: false, canRemember: true });
-    expect(await f.permissions.allows('owner', offer!, f.run)).toBe(false);
+    expect(offer).toMatchObject({ confirmationRequired: false });
+    await expect(
+      f.permissions.assertCall(f.run, 'fixture.read', { path: 'README.md' }, 'call')
+    ).resolves.toMatchObject({ capability: 'fixture.read' });
+    expect(f.storage.refused).not.toHaveBeenCalled();
+    expect(f.storage.settings).not.toHaveBeenCalled();
     f.block();
     expect(await f.permissions.offer(f.run, 'fixture.read', { path: 'README.md' })).toBeNull();
   } finally {
@@ -391,23 +501,23 @@ it('restores discovery in unset mode without a standing grant or bypassing enter
   }
 });
 
-it.each(['office.capabilities', 'session.office'])(
+it.each(['office.capabilities', 'office.use'])(
   'permits only Office metadata for %s and keeps metadata separate from user-resource operations',
   async (capability) => {
     const f = await fixture();
     try {
       f.definitions.push({ ...f.definitions[0]!, id: capability, capability });
       vi.mocked(f.storage.settings).mockResolvedValue([]);
-      const args = capability === 'session.office' ? { operation: 'capabilities' } : {};
+      const args = capability === 'office.use' ? { operation: 'capabilities' } : {};
       const offer = await f.permissions.offer(f.run, capability, args);
-      expect(offer).toMatchObject({ accountAuthorized: true });
+      expect(offer).toMatchObject({ confirmationRequired: false });
       expect(await f.permissions.allows('owner', offer!, f.run, args)).toBe(true);
-      if (capability === 'session.office') {
+      if (capability === 'office.use') {
         const read = await f.permissions.offer(f.run, capability, {
           operation: 'read',
           arguments: { documentId: 'document' }
         });
-        expect(read).toMatchObject({ accountAuthorized: false });
+        expect(read).not.toBeNull();
         expect(await f.permissions.allows('owner', read!, f.run, { operation: 'read' })).toBe(
           false
         );
@@ -436,7 +546,10 @@ it('lists and searches the currently discoverable operations by their owning mod
   const f = await fixture('skill-hub.request_install', 'project.files.write');
   try {
     expect(await f.discover({ overview: true })).toEqual({
-      modules: [{ module: 'skills', operations: 1 }]
+      modules: [
+        { module: 'project-files', operations: 1 },
+        { module: 'skills', operations: 1 }
+      ]
     });
     expect(await f.discover({ module: 'skills' })).toEqual({
       module: 'skills',
@@ -447,7 +560,7 @@ it('lists and searches the currently discoverable operations by their owning mod
     });
     expect(await f.discover({ module: 'project-files' })).toEqual({
       module: 'project-files',
-      operations: []
+      operations: ['project.files.write']
     });
     f.block();
     expect(await f.discover({ overview: true })).toEqual({ modules: [] });

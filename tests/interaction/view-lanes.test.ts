@@ -26,11 +26,11 @@ import { DeterministicProvider } from './helpers/deterministic.js';
 import { activateAction, makeSpec, testScope } from './helpers/fixtures.js';
 
 /**
- * WP06 live lanes (design §12.1) — the transport-neutral session + frame hub
+ * WP06 live lanes — the transport-neutral session + frame hub
  * behind the WSS route: watch admission from an HTTP-negotiated ticket, the
  * A27 resume marker, ack/backpressure with keep-latest drops, the control
  * lane's CAS boundary as requestKey-correlated results, proactive fence-move
- * disconnect (§13.4), and protocol-violation closes.
+ * disconnect, and protocol-violation closes.
  */
 
 const ACCOUNT_A = '0192f6a1-2b3c-7d4e-8a2c-4d5e6f7a8293';
@@ -109,7 +109,7 @@ async function setup() {
   const control = new ControlChannel(store, executor, transforms);
   const provisioned = await resources.provision({
     scope: testScope(),
-    // The client-port tests bind ACCOUNT_A (A11): the resource must be theirs.
+    // The client-port tests bind ACCOUNT_A: the resource must be theirs.
     ownerSubjectId: ACCOUNT_A,
     spec: makeSpec(),
     exclusivityKey: null
@@ -513,4 +513,105 @@ it('retains the latest static frame on control transfer but purges it on stop/re
   expect(hub.ring('surface')?.hasDataRef('att-frame-1')).toBe(true);
   hub.fenceMoved('surface', true);
   expect(hub.ring('surface')?.hasDataRef('att-frame-1')).toBe(false);
+});
+
+it('tracks viewerCount and emits onViewerChange across unique register/unregister transitions', () => {
+  const hub = new FrameHub();
+  const changes: Array<{ resourceId: string; viewers: number }> = [];
+  const off = hub.onViewerChange((event) => changes.push(event));
+  const s1 = new ViewLaneSession({
+    gateway: new ViewGateway(),
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: async () => 1,
+    subjectId: ACCOUNT_A,
+    sink: new RecordingSink()
+  });
+  const s2 = new ViewLaneSession({
+    gateway: new ViewGateway(),
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: async () => 1,
+    subjectId: ACCOUNT_B,
+    sink: new RecordingSink()
+  });
+
+  expect(hub.viewerCount('res-1')).toBe(0);
+  hub.register(s1, 'res-1');
+  hub.register(s1, 'res-1'); // idempotent
+  hub.register(s2, 'res-1');
+  expect(hub.viewerCount('res-1')).toBe(2);
+  hub.unregister(s1, 'res-1');
+  hub.unregister(s1, 'res-1'); // idempotent
+  hub.unregister(s2, 'res-1');
+  expect(hub.viewerCount('res-1')).toBe(0);
+  expect(changes).toEqual([
+    { resourceId: 'res-1', viewers: 1 },
+    { resourceId: 'res-1', viewers: 2 },
+    { resourceId: 'res-1', viewers: 1 },
+    { resourceId: 'res-1', viewers: 0 }
+  ]);
+  off();
+});
+
+it('does not leak a viewer registration if ViewLaneSession disposes while fenceOf is pending', async () => {
+  const hub = new FrameHub();
+  let resolveFence!: (fence: number) => void;
+  const gateway = new ViewGateway();
+  const ticket = gateway.issueTicket({
+    subjectId: ACCOUNT_A,
+    resourceId: 'res-race',
+    audience: 'account',
+    fence: 1,
+    ttlMs: 60_000,
+    now: Date.now()
+  });
+  const session = new ViewLaneSession({
+    gateway,
+    control: {} as ControlChannel,
+    hub,
+    fenceOf: () =>
+      new Promise<number>((resolve) => {
+        resolveFence = resolve;
+      }),
+    subjectId: ACCOUNT_A,
+    sink: new RecordingSink()
+  });
+
+  const pendingWatch = session.handleInbound({
+    wireVersion: 1,
+    lane: 'watch',
+    resourceId: 'res-race',
+    ticketRef: ticket.ticketRef
+  });
+  session.dispose();
+  resolveFence(1);
+  await pendingWatch;
+
+  expect(hub.viewerCount('res-race')).toBe(0);
+  expect(session.watching()).toEqual([]);
+});
+
+it('native desktop watches fences without starting capture; web viewers still receive frames', async () => {
+  const world = await setup();
+  const resourceId = world.resource.id;
+  const native = world.session(ACCOUNT_A);
+  const web = world.session(ACCOUNT_A);
+  await native.session.handleInbound({
+    ...world.watchMessage(resourceId, await world.ticket(resourceId, ACCOUNT_A)),
+    frames: false
+  });
+  expect(native.session.watching()).toEqual([resourceId]);
+  expect(world.hub.viewerCount(resourceId)).toBe(0);
+  await web.session.handleInbound(
+    world.watchMessage(resourceId, await world.ticket(resourceId, ACCOUNT_A))
+  );
+  expect(world.hub.viewerCount(resourceId)).toBe(1);
+  world.hub.ingest(resourceId, frame(1));
+  expect(native.sink.lane('view')).toHaveLength(0);
+  expect(web.sink.lane('view')).toHaveLength(1);
+  world.hub.fenceMoved(resourceId);
+  expect(native.sink.closed?.code).toBe(1008);
+  expect(web.sink.closed?.code).toBe(1008);
+  expect(world.hub.viewerCount(resourceId)).toBe(0);
 });

@@ -240,6 +240,25 @@ it('retains real bottom thumbnails and exports the current version instead of do
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });
 
+it('inserts a blank slide after the right-clicked thumbnail', async () => {
+  render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={() => {}} />);
+  const strip = await screen.findByRole('navigation', { name: '幻灯片缩略图' });
+  fireEvent.contextMenu(within(strip).getByRole('button', { name: '第 2 页：交接流程' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '在此页后插入新页' }));
+
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'insertSlide', afterSlideId: 'slide-2', clientRef: expect.any(String), title: '' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('restores the current PPT page and object for its task after remount, keeping another task independent', async () => {
   const mount = (scope: string) =>
     render(
@@ -615,11 +634,13 @@ it('hands selected slide pages to the conversation with their current version', 
   fireEvent.click(screen.getByRole('button', { name: 'open' }));
   const strip = await screen.findByRole('navigation', { name: '幻灯片缩略图' });
   fireEvent.click(within(strip).getByRole('button', { name: '第 1 页：封面' }));
-  fireEvent.click(within(strip).getByRole('button', { name: '第 2 页：交接流程' }), {
-    ctrlKey: true
-  });
-  fireEvent.click(within(strip).getByRole('button', { name: '引用 2 页' }));
-  expect(screen.getByTestId('page-references').textContent).toBe('slide-1@2,slide-2@2');
+  const second = within(strip).getByRole('button', { name: '第 2 页：交接流程' });
+  fireEvent.click(second, { ctrlKey: true });
+  fireEvent.contextMenu(second);
+  fireEvent.click(await screen.findByRole('menuitem', { name: '引用选中的 2 页' }));
+  await waitFor(() =>
+    expect(screen.getByTestId('page-references').textContent).toBe('slide-1@2,slide-2@2')
+  );
 });
 
 it('restores the last open document per collaboration without leaking it into another session', async () => {
@@ -2098,16 +2119,25 @@ it('reopens a hidden document at its cited page without reopening the editor ses
 it('keeps page navigation and outline mode available when the thumbnail rail is collapsed', async () => {
   render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={() => {}} />);
   await screen.findByRole('img', { name: '第 1 页：封面' });
-  fireEvent.click(screen.getByRole('tab', { name: '大纲' }));
   fireEvent.click(screen.getByRole('button', { name: '收起缩略图' }));
   expect(screen.queryByRole('navigation', { name: '幻灯片缩略图' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '下一页幻灯片' }));
   await screen.findByRole('img', { name: '第 2 页：交接流程' });
   expect(screen.getByRole('button', { name: '下一页幻灯片' }).hasAttribute('disabled')).toBe(true);
+
+  const outlineControl = screen.getByRole('button', { name: '大纲' });
+  fireEvent.click(outlineControl);
+  const outline = await screen.findByRole('navigation', { name: '幻灯片大纲' });
+  expect(within(outline).getByRole('button', { current: 'page' }).textContent).toMatch(/^2\./);
+  fireEvent.click(within(outline).getByRole('button', { name: /^1\./ }));
+  await screen.findByRole('img', { name: '第 1 页：封面' });
+  expect(outlineControl.getAttribute('aria-expanded')).toBe('false');
+
   fireEvent.click(screen.getByRole('button', { name: '展开缩略图' }));
-  expect(screen.getByRole('tab', { name: '大纲' }).getAttribute('aria-selected')).toBe('true');
-  expect(screen.queryByRole('button', { name: '收起编辑工具' })).toBeNull();
-  expect(document.querySelector('.office-ppt-commandbar')).toBeNull();
+  const strip = screen.getByRole('navigation', { name: '幻灯片缩略图' });
+  expect(within(strip).getByRole('button', { current: 'page' }).getAttribute('aria-label')).toBe(
+    '第 1 页：封面'
+  );
 });
 
 it('hosts slide tools above the canvas and retains their state while toggling thumbnails', async () => {

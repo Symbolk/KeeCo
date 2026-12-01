@@ -1,6 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { deriveSessionActivity, withSessionActivity } from '@keeco/session';
+import { officeSessionActivity } from '../packages/plugins/src/modules/office/session-activity.js';
 import { sessionActivitySchema } from '@keeco/contracts';
+
+it('reads a standard business verdict only from the settled event metadata', () => {
+  const toolOutcome = { label: '需核对', summary: '结果已保存', tone: 'warning' };
+  expect(
+    deriveSessionActivity({
+      tool: 'opaque',
+      status: 'succeeded',
+      toolActivity: 'resourceRead',
+      toolOutcome
+    })
+  ).toMatchObject({ action: 'resourceRead', outcome: toolOutcome });
+  expect(
+    deriveSessionActivity({
+      tool: 'opaque',
+      status: 'failed',
+      toolOutcome
+    }).outcome
+  ).toBeUndefined();
+  expect(
+    deriveSessionActivity({
+      tool: 'opaque',
+      status: 'succeeded',
+      receipt: { parameters: { toolOutcome } }
+    }).outcome
+  ).toBeUndefined();
+});
 describe('server-owned activity facts', () => {
   it('extracts action, target and query without relying on display strings', () => {
     const activity = deriveSessionActivity({
@@ -187,4 +214,39 @@ it('preserves declared tool display without deriving labels from identifiers or 
       toolDisplay: { provider: 42, operation: 'create' }
     }).toolDisplay
   ).toBeUndefined();
+});
+it('normalizes native and historical Office receipts to shared file activity', () => {
+  const documentId = '01a151f6-5bb2-71f7-b355-2b64da0f55ed';
+  const value = { documentId, sourceName: '开源创新实验场.pptx', version: 3 };
+  for (const [tool, parameters, action] of [
+    ['office.transact', {}, 'fileWrite'],
+    ['office.use', { operation: 'transact', arguments: { documentId } }, 'fileWrite'],
+    ['plugin.keeco-office', { operation: 'render', arguments: { documentId } }, 'fileRead']
+  ] as const) {
+    const activity = deriveSessionActivity(
+      { tool, status: 'succeeded', receipt: { parameters, output: { isError: false, value } } },
+      officeSessionActivity
+    );
+    expect(sessionActivitySchema.safeParse(activity).success).toBe(true);
+    expect(activity).toMatchObject({ action, target: value.sourceName, targetId: documentId });
+  }
+  const proposal = deriveSessionActivity(
+    {
+      tool: 'office.use',
+      status: 'succeeded',
+      receipt: {
+        parameters: { operation: 'transact', arguments: { documentId } },
+        output: { ...value, proposalId: 'proposal', status: 'pending' }
+      }
+    },
+    officeSessionActivity
+  );
+  expect(proposal.action).toBe('tool');
+  const failed = deriveSessionActivity(
+    { tool: 'office.transact', status: 'failed', receipt: { output: value } },
+    officeSessionActivity
+  );
+  expect(failed.action).toBe('fileWrite');
+  expect(failed.targetId).toBeUndefined();
+  expect(failed.target).toBeUndefined();
 });

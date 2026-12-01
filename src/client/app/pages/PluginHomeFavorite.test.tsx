@@ -2,8 +2,11 @@ import { Context } from '@keeco/cordis';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createLinkeeMemLibraryUIPlugin } from '@keeco/plugins/memory/client';
+import { MemoryWorkspaceSurface } from '@keeco/plugins/memory/client/marketRoute';
+import { pluginMemoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { HomeWelcome } from '../desktop/HomeWelcome';
 import { i18n } from '../../shared/i18n';
 import { UISurfaceProvider, UISurfaceRegistry } from '../../shared/pluginUI/index';
@@ -21,6 +24,11 @@ const owner = {
   roles: []
 };
 const recentScope = homeRecentScope(owner);
+const communityPackage = {
+  packageKey: '@keeco/plugins/linkee-community',
+  name: '灵玑社区',
+  components: []
+};
 vi.mock('@keeco/shared/api/client', async (original) => ({
   ...(await original<object>()),
   apiGet
@@ -32,7 +40,11 @@ vi.mock('@keeco/shared/auth', () => ({
   })
 }));
 beforeEach(() => {
-  apiGet.mockResolvedValue({ packages: [] });
+  apiGet
+    .mockReset()
+    .mockImplementation(async (path) =>
+      path === '/api/v1/session-plugins' ? { items: [] } : { packages: [communityPackage] }
+    );
 });
 afterEach(async () => {
   cleanup();
@@ -47,6 +59,10 @@ function renderHome(content: ReactNode) {
       <MemoryRouter>{content}</MemoryRouter>
     </QueryClientProvider>
   );
+}
+
+function installedPlugin(packageKey: string, name: string, installationId = packageKey) {
+  return { packageKey, name, selectable: true, selection: { installationId } };
 }
 
 function setup(registry?: UISurfaceRegistry) {
@@ -71,9 +87,9 @@ function setup(registry?: UISurfaceRegistry) {
   );
 }
 
-it('keeps plugin favorites independent of recent use', () => {
+it('keeps plugin favorites independent of recent use', async () => {
   setup();
-  expect(screen.getByRole('region', { name: '推荐应用' })).toBeTruthy();
+  expect(await screen.findByRole('region', { name: '推荐应用' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
   expect(readHomeFavorites('owner')).toEqual([
     {
@@ -96,20 +112,87 @@ it('keeps plugin favorites independent of recent use', () => {
   expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
 });
 
-it('opens a recently used host application at its own page', () => {
-  recordHomeUsage(recentScope, [{ kind: 'application', id: 'whiteboard' }]);
+it('shows recommendations when the saved history contains only host applications', async () => {
+  localStorage.setItem(recentScope!, JSON.stringify([{ kind: 'application', id: 'whiteboard' }]));
   setup();
-  expect(
-    within(screen.getByRole('navigation', { name: '首页快捷入口' }))
-      .getByRole('link', { name: '白板' })
-      .getAttribute('href')
-  ).toBe('/whiteboards');
+  const recommended = await screen.findByRole('region', { name: '推荐应用' });
+  expect(within(recommended).queryByRole('link', { name: '白板' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+});
+
+it('waits for catalog entries and lets the user retry a failed recommendation read', async () => {
+  apiGet.mockRejectedValueOnce(new Error('unavailable'));
+  renderHome(<HomeWelcome />);
+  expect(screen.queryByRole('navigation', { name: '首页快捷入口' })).toBeNull();
+  const failure = await screen.findByRole('alert');
+  expect(within(failure).getByText('插件目录加载失败')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: '推荐应用' })).toBeNull();
+  fireEvent.click(within(failure).getByRole('button', { name: '重试' }));
+  const shortcuts = await screen.findByRole('navigation', { name: '首页快捷入口' });
+  expect(within(shortcuts).getAllByRole('link')).toEqual([
+    within(shortcuts).getByRole('link', { name: '灵玑社区' })
+  ]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('remembers opening LinkeeMem even when it is absent from the session plugin catalog', async () => {
+  const pkg = { packageKey: 'linkeemem', hostKey: 'memory', name: '灵玑众忆', components: [] };
+  apiGet.mockImplementation(async (path) => {
+    if (path === '/api/v1/standard-plugins/mcp-registrations') return { connections: [] };
+    if (path === '/api/v1/session-plugins') return { items: [] };
+    return { packages: [pkg] };
+  });
+  const root = new Context();
+  const registry = new UISurfaceRegistry(root);
+  const fiber = root.plugin(createLinkeeMemLibraryUIPlugin());
+  await fiber;
+  try {
+    renderHome(
+      <UISurfaceProvider value={registry}>
+        <Link to={pluginMemoryScopeHref()}>打开记忆库</Link>
+        <Link to="/">返回首页</Link>
+        <Routes>
+          <Route path="/" element={<HomeWelcome />} />
+          <Route path="/market/plugins" element={<MemoryWorkspaceSurface />} />
+        </Routes>
+      </UISurfaceProvider>
+    );
+    expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: '打开记忆库' }));
+    expect(await screen.findByRole('heading', { name: '记忆库' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: '返回首页' }));
+    const recent = await screen.findByRole('region', { name: '最近常用' });
+    expect(within(recent).getByRole('link', { name: '灵玑众忆' }).getAttribute('href')).toBe(
+      pluginMemoryScopeHref()
+    );
+    expect(apiGet.mock.calls.map(([path]) => path)).not.toContain('/api/v1/session-plugins');
+    await act(() => fiber.dispose());
+    expect(screen.queryByRole('region', { name: '最近常用' })).toBeNull();
+  } finally {
+    await fiber.dispose();
+  }
 });
 
 it('uses current catalog names for recent plugins across interface languages', async () => {
-  apiGet.mockResolvedValue({
-    packages: [{ packageKey: 'user/ruoyi', name: { 'zh-CN': '若依', en: 'Ruoyi' }, components: [] }]
-  });
+  apiGet.mockImplementation(async (path) =>
+    path === '/api/v1/session-plugins'
+      ? {
+          items: [
+            installedPlugin('@keeco/plugins/linkee-community', 'Linkee Community'),
+            installedPlugin('user/ruoyi', 'Ruoyi')
+          ]
+        }
+      : {
+          packages: [
+            {
+              packageKey: '@keeco/plugins/linkee-community',
+              name: { 'zh-CN': '灵玑社区', en: 'Linkee Community' },
+              components: []
+            },
+            { packageKey: 'user/ruoyi', name: { 'zh-CN': '若依', en: 'Ruoyi' }, components: [] }
+          ]
+        }
+  );
   const packages = [
     {
       kind: 'plugin' as const,
@@ -130,8 +213,8 @@ it('uses current catalog names for recent plugins across interface languages', a
       <HomeWelcome />
     </>
   );
-  const nav = screen.getByRole('navigation', { name: '首页快捷入口' });
-  expect(within(nav).getByRole('link', { name: '灵玑社区' }).getAttribute('href')).toBe(
+  const nav = await screen.findByRole('navigation', { name: '首页快捷入口' });
+  expect((await within(nav).findByRole('link', { name: '灵玑社区' })).getAttribute('href')).toBe(
     '/market/plugins?plugin=%40keeco%2Fplugins%2Flinkee-community'
   );
   expect((await within(nav).findByRole('link', { name: '若依' })).getAttribute('href')).toBe(
@@ -145,6 +228,66 @@ it('uses current catalog names for recent plugins across interface languages', a
   expect(within(nav).queryByRole('link', { name: 'Example plugin' })).toBeNull();
   expect(within(nav).getByRole('link', { name: 'Ruoyi' })).toBeTruthy();
   expect(readHomeFavorites('owner')).toEqual(saved);
+});
+
+it('shows catalog summary and tags for a plugin remembered by its short key', async () => {
+  apiGet.mockImplementation(async (path) =>
+    path === '/api/v1/session-plugins'
+      ? { items: [installedPlugin('@keeco/plugins/klein', '灵玑拓镜')] }
+      : {
+          packages: [
+            {
+              packageKey: '@keeco/plugins/klein',
+              hostKey: 'klein',
+              name: { 'zh-CN': '灵玑拓镜', en: 'Klein' },
+              summary: {
+                'zh-CN': '把网页操作整理成任务图',
+                en: 'Turn web operations into task graphs'
+              },
+              localizedTags: { 'zh-CN': ['网页自动化'], en: ['Web automation'] },
+              components: []
+            }
+          ]
+        }
+  );
+  recordHomeUsage(recentScope, [{ kind: 'plugin', packageKey: 'klein' }]);
+  renderHome(<HomeWelcome />);
+  const card = await screen.findByRole('link', { name: /把网页操作整理成任务图/ });
+  expect(card.textContent).toContain('灵玑拓镜');
+  expect(card.textContent).toContain('网页自动化');
+});
+
+it('waits for the current execution catalog and drops a shortcut tied to a removed installation', async () => {
+  localStorage.setItem(
+    recentScope!,
+    JSON.stringify([
+      { kind: 'plugin', packageKey: 'user/example', installationId: 'old', name: '旧插件名' },
+      { kind: 'plugin', packageKey: 'user/available', name: '旧显示名' }
+    ])
+  );
+  let finish!: () => void;
+  const initial = new Promise<{ items: ReturnType<typeof installedPlugin>[] }>((resolve) => {
+    finish = () =>
+      resolve({
+        items: [
+          installedPlugin('user/example', '另一个安装', 'new'),
+          installedPlugin('user/available', '当前插件名')
+        ]
+      });
+  });
+  apiGet.mockImplementation(async (path) =>
+    path === '/api/v1/session-plugins' ? initial : { packages: [] }
+  );
+  renderHome(<HomeWelcome />);
+  const loading = screen.getByRole('status', { name: '加载中' });
+  expect(screen.getAllByRole('status')).toEqual([loading]);
+  expect(screen.queryByRole('heading', { name: '最近常用' })).toBeNull();
+  expect(screen.queryByText('旧插件名')).toBeNull();
+  expect(screen.queryByText('旧显示名')).toBeNull();
+  finish();
+  expect(await screen.findByRole('link', { name: '当前插件名' })).toBeTruthy();
+  expect(screen.queryByText('另一个安装')).toBeNull();
+  expect(screen.queryByRole('status', { name: '加载中' })).toBeNull();
 });
 
 it('keeps the previous favorite when saving fails', () => {
@@ -185,7 +328,7 @@ it('keeps favorited plugin panels outside the shortcut list', async () => {
     fireEvent.click(screen.getByRole('button', { name: '收藏示例插件' }));
     expect(screen.queryByRole('link', { name: '示例插件' })).toBeNull();
     const panel = await screen.findByRole('region', { name: '示例任务' });
-    expect(screen.getByRole('region', { name: '推荐应用' }).contains(panel)).toBe(false);
+    expect((await screen.findByRole('region', { name: '推荐应用' })).contains(panel)).toBe(false);
     expect(panel.querySelector('h2')?.textContent).toBe('示例任务');
     expect(await within(panel).findByText('示例任务内容')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '取消收藏示例插件' }));

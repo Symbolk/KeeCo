@@ -22,6 +22,7 @@ import {
 import { assetSearchText, appStoreSessionSelectionSchema } from '@keeco/contracts';
 import { useUserTaskDefaults } from '../pages/userTaskDefaults';
 import { useSessionCompaction } from './useSessionCompaction';
+import { SessionContextStatistics } from './SessionContextStatistics';
 import { apiGet } from '../../shared/api/client';
 import { createClientIdempotencyKey } from '../../shared/api';
 import { SessionPlanReview } from './SessionPlanReview';
@@ -38,6 +39,7 @@ import { capabilitySettingsHref } from '../pages/capabilities/capabilityNavigati
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
+import { useAutomaticModelChoice } from '@keeco/plugins/model-routing/client';
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -86,12 +88,8 @@ import {
   restorePreviousSessionDraft,
   type SessionDraftSnapshot
 } from './sessionDraft';
-import {
-  sessionPresetIdSchema,
-  type SessionExecutionOptions,
-  type SessionPresetId
-} from '@keeco/contracts';
-import { Crosshair, FolderOpen, Pencil, SlidersHorizontal, X } from 'lucide-react';
+import type { SessionExecutionOptions } from '@keeco/contracts';
+import { Crosshair, FolderOpen, Pencil, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import {
@@ -206,6 +204,7 @@ export interface SessionComposerSurface {
 interface SessionComposerAdapterProps {
   loadPluginMentions?: boolean;
   workspaceCommands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
+  workspaceCommandError?: string;
   /** Hosts may arrange introductory content around the same complete composer. */
   renderSurface?: (surface: SessionComposerSurface) => JSX.Element;
   contributions?: readonly SessionComposerContribution[];
@@ -273,6 +272,7 @@ interface SessionComposerAdapterProps {
 
 export default function SessionComposerAdapter({
   workspaceCommands = [],
+  workspaceCommandError,
   scope,
   contributions = [],
   session,
@@ -658,7 +658,6 @@ export default function SessionComposerAdapter({
   const navigate = useNavigate();
   const location = useLocation();
   const [installParams, setInstallParams] = useSearchParams();
-  const [skillSearchScope, setSkillSearchScope] = useState<string>();
   const acquisitionIds = [...new Set(installParams.getAll('skillAcquisition'))];
   const oldAsset = installParams.get('hubAsset');
   const oldSource = installParams.get('hubSource');
@@ -670,11 +669,8 @@ export default function SessionComposerAdapter({
       ? { acquisitionIds }
       : oldAsset && oldSource && oldVersion && entityIdSchema.safeParse(oldAsset).success
         ? { remoteAssetId: oldAsset, sourceKey: oldSource, version: oldVersion }
-        : skillSearchScope === operationScope
-          ? 'search'
-          : undefined;
+        : undefined;
   const closeSkillInstall = () => {
-    setSkillSearchScope(undefined);
     if (acquisitionIds.length || oldAsset) {
       const next = new URLSearchParams(installParams);
       for (const key of ['skillAcquisition', 'hubAsset', 'hubSource', 'hubVersion'])
@@ -759,6 +755,9 @@ export default function SessionComposerAdapter({
     scopeKey: authSubjectId(user)
   });
   const draftAdvice = Boolean(session.state.session?.agentDraftTarget);
+  const automaticModel = useAutomaticModelChoice(
+    signedIn && !remoteSession && !agentId && !draftAdvice ? authSubjectId(user) : undefined
+  );
   const draftModelUnavailable =
     draftAdvice &&
     (modelId === 'auto'
@@ -1197,37 +1196,6 @@ export default function SessionComposerAdapter({
       );
     });
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
-  const selectedPreset =
-    executionOptions.preset ?? session.state.session?.sessionPreset ?? 'standard';
-  const canSelectPreset =
-    !agentId &&
-    !draftAdvice &&
-    !isCreatorCommand &&
-    !documentReferences.length &&
-    sendMode === 'advance';
-  const presetNames: Record<Exclude<SessionPresetId, 'standard'>, string> = {
-    'code-review': interfaceCopy('代码审查预设'),
-    development: interfaceCopy('开发验证预设'),
-    'web-development': interfaceCopy('网页开发预设')
-  };
-  const presetGroup: AgentInputComposerCapabilityGroup = {
-    id: 'session-preset',
-    label: interfaceCopy('能力预设'),
-    icon: SlidersHorizontal,
-    description: interfaceCopy('选择本次任务需要的能力，清除选择后使用通用预设。'),
-    items: sessionPresetIdSchema.options
-      .filter((id) => id !== 'standard')
-      .map((id) => ({
-        id,
-        name: presetNames[id],
-        selected: id === selectedPreset
-      })),
-    onToggle: (item, selected) =>
-      setExecutionOptions((current) => ({
-        ...current,
-        preset: selected ? sessionPresetIdSchema.parse(item.id) : 'standard'
-      }))
-  };
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
@@ -1281,14 +1249,7 @@ export default function SessionComposerAdapter({
                     ? '版本已更新，保留所选版本'
                     : '版本已更新，新任务使用当前安装版本'
                 )
-              : [
-                  skill.description,
-                  skill.versionLabels?.length
-                    ? interfaceCopy('可用版本') + ' · ' + skill.versionLabels.join(', ')
-                    : undefined
-                ]
-                  .filter(Boolean)
-                  .join(' · ') || undefined,
+              : skill.description || undefined,
           selected: Boolean(selection),
           warning:
             selection && agentId
@@ -2066,10 +2027,6 @@ export default function SessionComposerAdapter({
       // controls advertised by the currently selected model, including after
       // restoring a draft or switching away from another provider.
       const submittedExecutionOptions: SessionExecutionOptions = {
-        ...(canSelectPreset &&
-        (executionOptions.preset || (goalMode && selectedPreset !== 'standard'))
-          ? { preset: selectedPreset }
-          : {}),
         ...(reviewedPlan || goalLaunch
           ? { taskMode: 'execute' as const }
           : leading?.type === 'task-mode'
@@ -2125,13 +2082,6 @@ export default function SessionComposerAdapter({
         try {
           prepared = await prepareMaterialDraft(materialDraft, controller.signal);
           if (controller.signal.aborted || activeScope.current !== operationScope) return;
-          recordHomeUsage(recentScope, [
-            {
-              kind: 'template',
-              id: materialDraft.template.templateId,
-              name: materialDraft.template.name
-            }
-          ]);
         } catch (reason) {
           if (!controller.signal.aborted)
             setSubmitFailure(
@@ -2298,8 +2248,6 @@ export default function SessionComposerAdapter({
       preparingFresh,
       draftModelUnavailable,
       materialDraft,
-      canSelectPreset,
-      selectedPreset,
       isSessionCommand,
       isCreatorCommand,
       externalBlockedCommand,
@@ -2831,6 +2779,8 @@ export default function SessionComposerAdapter({
             />
           )}
           {notice ||
+          workspaceCommandError ||
+          mobileMedia.error ||
           skillLaunchBlocked ||
           skillCompositionChanged ||
           (skillDrift && selectedSkills.length) ||
@@ -2840,6 +2790,16 @@ export default function SessionComposerAdapter({
               {notice ? (
                 <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {notice}
+                </StatusNotice>
+              ) : null}
+              {workspaceCommandError ? (
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
+                  {workspaceCommandError}
+                </StatusNotice>
+              ) : null}
+              {mobileMedia.error ? (
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
+                  {mobileMedia.error}
                 </StatusNotice>
               ) : null}
               {skillLaunchBlocked ? (
@@ -2988,6 +2948,7 @@ export default function SessionComposerAdapter({
                 ? [
                     {
                       id: entry.key,
+                      contributionKey: entry.contributionKey,
                       label: entry.action.label,
                       icon: entry.action.icon,
                       disabledReason:
@@ -3133,35 +3094,26 @@ export default function SessionComposerAdapter({
               </>
             }
             extensionActions={
-              signedIn && !remoteSession && !hasMobileNativeCarrier() && !draftAdvice
+              signedIn &&
+              !remoteSession &&
+              !hasMobileNativeCarrier() &&
+              !draftAdvice &&
+              localFolder.canChoose &&
+              !currentProjectId
                 ? [
-                    ...(localFolder.canChoose && !currentProjectId
-                      ? [
-                          {
-                            id: 'local-folder',
-                            label: interfaceCopy('访问本地文件夹'),
-                            description: interfaceCopy('在本会话中使用所选目录里的文件'),
-                            icon: FolderOpen,
-                            disabled: projectAssignmentBlocked,
-                            onSelect: () => void chooseLocalFolder()
-                          }
-                        ]
-                      : []),
                     {
-                      id: 'find-skills',
-                      label: interfaceCopy('查找技能'),
-                      description: interfaceCopy('搜索技能或从公开链接安装'),
-                      icon: spectrumIcons.skill,
-                      disabled: Boolean(locked) || !!agentId || preparingFresh,
-                      onSelect: () => setSkillSearchScope(operationScope)
+                      id: 'local-folder',
+                      label: interfaceCopy('访问本地文件夹'),
+                      description: interfaceCopy('在本会话中使用所选目录里的文件'),
+                      icon: FolderOpen,
+                      disabled: projectAssignmentBlocked,
+                      onSelect: () => void chooseLocalFolder()
                     }
                   ]
                 : []
             }
             capabilities={
-              preparingFresh || remoteSession || hasMobileNativeCarrier()
-                ? []
-                : [skillGroup, ...(canSelectPreset ? [presetGroup] : [])]
+              preparingFresh || remoteSession || hasMobileNativeCarrier() ? [] : [skillGroup]
             }
             pluginControl={
               preparingFresh || remoteSession || hasMobileNativeCarrier()
@@ -3172,6 +3124,17 @@ export default function SessionComposerAdapter({
                   }
             }
             inputRef={composerInput}
+            usageMeter={
+              signedIn &&
+              !preparingFresh &&
+              !draftAdvice &&
+              (!scope.startsWith('session:') || scope === 'session:' + existingSession?.id) ? (
+                <SessionContextStatistics
+                  key={existingSession?.id}
+                  sessionId={existingSession?.id}
+                />
+              ) : undefined
+            }
             alert={
               submitFailure
                 ? {
@@ -3311,9 +3274,10 @@ export default function SessionComposerAdapter({
               externalProvider ? interfaceCopy('沿用智能体模型') : defaultModel.label
             }
             defaultModelId={defaultModel.data?.effectiveModelId ?? undefined}
-            defaultModelPending={defaultModel.isLoading}
+            defaultModelPending={defaultModel.isLoading || automaticModel.pending}
             defaultModelOrigin={defaultModel.data?.modelOrigin}
             modelId={modelId}
+            automaticModelMode={automaticModel.mode}
             onModelChange={setModelId}
             permissionSessionId={session.state.session?.id}
             permissionRunId={permissionRunId}
@@ -3415,11 +3379,6 @@ export default function SessionComposerAdapter({
               }
             }}
           />
-          {mobileMedia.error ? (
-            <StatusNotice as="p" tone="error" role="alert">
-              {mobileMedia.error}
-            </StatusNotice>
-          ) : null}
           {previewAttachment ? (
             <SessionAttachmentPreview
               purpose="input"

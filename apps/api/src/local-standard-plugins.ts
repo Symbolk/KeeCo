@@ -32,7 +32,7 @@ import { StandardMcpSession } from './standard-mcp-session.js';
 import { libraryAccess, registerMemoryLibraryContent } from './memory-library-content.js';
 import { openExperienceIds } from './memory-library-experience-ids.js';
 import { customMcpSupply } from './custom-mcp-connector.js';
-import { hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
+import { MemoryStartError, hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 import { localPluginOwner } from './local-plugin-owner.js';
 
@@ -189,9 +189,7 @@ export async function openLocalStandardPlugins(options: {
     async installHostedMemory(actor: StandardActor) {
       const standard = requireService();
       const { supply, packageKey } = customMcpSupply(actor, {
-        name: 'LinkeeMem',
-        transport: 'streamable-http',
-        url: hostedMemoryDeclaration,
+        mcpServers: { LinkeeMem: { type: 'streamable-http', url: hostedMemoryDeclaration } },
         integration: 'linkeemem',
         idempotencyKey: 'hosted-linkeemem-v1'
       });
@@ -211,9 +209,10 @@ export async function openLocalStandardPlugins(options: {
       });
       return installation.id;
     },
-    async enableHostedMemory(actor: StandardActor, id: string, url: string, token: string) {
+    /** Approves the loopback peer of the host-owned engine. The installation stays disabled. */
+    async approveHostedMemory(actor: StandardActor, id: string, url: string, token: string) {
       const standard = requireService();
-      const current = await disableHostedMemory(actor, id);
+      await disableHostedMemory(actor, id);
       const { revision } = await standard.inspect(actor, id);
       const grant = await memoryApproval(actor, id, revision.digest);
       await owner.approve({
@@ -228,8 +227,13 @@ export async function openLocalStandardPlugins(options: {
         allowPrivateNetwork: true,
         headers: { Authorization: 'Bearer ' + token }
       });
+    },
+    async enableHostedMemory(actor: StandardActor, id: string) {
+      const standard = requireService();
+      const current = await disableHostedMemory(actor, id);
       await standard.enable(actor, id, current.controlVersion);
-      if (!(await hostedMemoryReady(actor, id))) throw new Error('linkeemem_catalog_incomplete');
+      if (!(await hostedMemoryReady(actor, id)))
+        throw new MemoryStartError('catalog_incomplete', 'enable');
     },
     get catalogRevision() {
       return catalogRevision;

@@ -311,7 +311,7 @@ export default function EnterpriseAccessSettings({
             {selected && grantActive(selected.status) && !selectedReceipt?.revoked && !failed && (
               <Button
                 color="danger"
-                variant="text"
+                variant="outlined"
                 onClick={() => {
                   setError('');
                   setRevoking(true);
@@ -428,7 +428,7 @@ export default function EnterpriseAccessSettings({
                 }}
               />
             </label>
-            <Button color="primary" variant="text" htmlType="submit">
+            <Button color="primary" variant="outlined" htmlType="submit">
               查询
             </Button>
           </form>

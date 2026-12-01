@@ -212,6 +212,8 @@ export const configSchema = z.strictObject({
     .strictObject({
       host: host.default('127.0.0.1'),
       port: port.default(4310),
+      /** Web application allowed to advertise this publisher when releases use a separate CDN. */
+      downloadWebOrigin: downloadPublisherSchema.shape.origin.optional(),
       a2aPublicOrigin: communityOrigin
         .refine((value) => new URL(value).protocol === 'https:')
         .optional(),
@@ -376,7 +378,7 @@ export const configSchema = z.strictObject({
     .strictObject({
       domain: z.string().trim().min(1).max(1024),
       apiKey: z.string().min(32).max(4096),
-      protocol: z.enum(['http', 'https']).default('http'),
+      protocol: z.enum(['http', 'https']).optional(),
       image: z.string().trim().min(1).max(512),
       timeoutSeconds: z.number().int().min(60).max(3600).default(900),
       commandTimeoutMs: z.number().int().min(1000).max(120_000).default(30_000),
@@ -384,6 +386,77 @@ export const configSchema = z.strictObject({
       maxOutputBytes: z.number().int().min(1024).max(262_144).default(65_536),
       maxSandboxes: z.number().int().min(1).max(100).default(8)
     })
+    .superRefine((value, ctx) => {
+      const fail = (message: string) => {
+        ctx.addIssue({ code: 'custom', path: ['domain'], message });
+      };
+      const schemeMatch = /^([a-z][a-z0-9+.-]*):\/\//i.exec(value.domain);
+      let effectiveProtocol: 'http' | 'https' = value.protocol ?? 'http';
+      if (schemeMatch) {
+        const rawScheme = schemeMatch[1]!;
+        if (rawScheme !== 'http' && rawScheme !== 'https') {
+          fail(
+            'opensandbox.domain must use lowercase http:// or https:// when a scheme is included'
+          );
+          return;
+        }
+        if (value.protocol !== undefined && rawScheme !== value.protocol) {
+          fail('opensandbox.domain scheme must match opensandbox.protocol');
+          return;
+        }
+        effectiveProtocol = rawScheme;
+      }
+
+      const rawWithoutScheme = schemeMatch
+        ? value.domain.slice(schemeMatch[0].length)
+        : value.domain;
+      if (rawWithoutScheme.includes('://')) {
+        fail('opensandbox.domain must not contain an unexpected scheme delimiter');
+        return;
+      }
+      const authority = rawWithoutScheme.split('/')[0] ?? '';
+      const validAuthorityColon = authority.startsWith('[')
+        ? /^\[[^\]]+\](?::\d+)?$/.test(authority)
+        : !authority.includes(':') || /^[^:]+:\d+$/.test(authority);
+      if (
+        rawWithoutScheme.startsWith('/') ||
+        !authority ||
+        !validAuthorityColon ||
+        authority.includes('@') ||
+        authority.includes('*') ||
+        /[\s?#\\]/.test(value.domain)
+      ) {
+        fail(
+          'opensandbox.domain must be a valid endpoint without credentials, whitespace, queries, or fragments'
+        );
+        return;
+      }
+
+      const candidate = schemeMatch ? value.domain : `${effectiveProtocol}://${value.domain}`;
+      try {
+        const url = new URL(candidate);
+        if (
+          !url.hostname ||
+          url.hostname.includes('*') ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash
+        ) {
+          fail(
+            'opensandbox.domain must not contain credentials, wildcards, query strings, or fragments'
+          );
+        }
+      } catch {
+        fail('opensandbox.domain is not a valid HTTP(S) endpoint');
+      }
+    })
+    .transform((value) => ({
+      ...value,
+      protocol:
+        value.protocol ??
+        (value.domain.startsWith('https://') ? ('https' as const) : ('http' as const))
+    }))
     .nullable()
     .default(null),
   /** Artifact byte storage (P13); null = disabled. Requires the database for
@@ -1060,8 +1133,6 @@ export const configSchema = z.strictObject({
         .optional()
     })
     .prefault({}),
-  /** Optional dedicated authority for durable companion scheduling. */
-  companionWorkerAuthority: z.string().trim().min(1).max(200).nullable().default(null),
   /** OS-managed startup credential file for product GitHub/Gitee OAuth applications. */
   repositoryOAuthFile: z.string().max(1024).refine(isAbsolute).nullable().default(null),
   /** Optional host DNS servers for GitHub/Gitee API requests on split-DNS networks. */
@@ -1069,20 +1140,6 @@ export const configSchema = z.strictObject({
     .array(z.union([z.ipv4(), z.ipv6()]))
     .max(8)
     .optional(),
-  notificationPush: z
-    .strictObject({
-      subject: z
-        .string()
-        .max(2048)
-        .refine(
-          (value) => /^mailto:[^\s@]+@[^\s@]+$/.test(value) || /^https:\/\/[^\s]+$/.test(value)
-        ),
-      publicKey: z.string().regex(/^[A-Za-z0-9_-]{87}$/),
-      privateKeyFile: z.string().max(1024).refine(isAbsolute),
-      privateKeyEncoding: z.enum(['raw', 'sealed']).default('raw')
-    })
-    .nullable()
-    .default(null),
   /** Provider-credential sealing for the database model catalog (P03).
    *  null disables the catalog surface and database model resolution.
    *  The master key seals provider credentials at rest (AES-256-GCM, legacy
@@ -1414,6 +1471,19 @@ const retiredKnowledgeAdapterDigest =
 const configObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
+function omitRetiredKeeConfig(value: unknown): unknown {
+  if (!configObject(value)) return value;
+  if (
+    !Object.hasOwn(value, 'companionWorkerAuthority') &&
+    !Object.hasOwn(value, 'notificationPush')
+  )
+    return value;
+  const next = { ...value };
+  delete next.companionWorkerAuthority;
+  delete next.notificationPush;
+  return next;
+}
+
 function upgradeRetiredHostAdapters(value: unknown): unknown {
   if (!configObject(value) || !configObject(value.mcp) || !Array.isArray(value.mcp.executables))
     return value;
@@ -1558,7 +1628,9 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     }
   }
   const result = configSchema.safeParse(
-    stripRetiredKnowledgeSettings(upgradeRetiredHostAdapters(data))
+    stripRetiredKnowledgeSettings(
+      upgradeRetiredHostAdapters(omitRetiredKeeConfig(data))
+    )
   );
   if (!result.success) {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');

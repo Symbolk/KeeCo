@@ -1,3 +1,4 @@
+import { shippedSessionToolRole } from './session-tool-roles.js';
 import { requireDefaultAgentProtocolDeepEqual } from '@keeco/agent-protocol/platform-facilities';
 import {
   historyContentDigest,
@@ -77,7 +78,7 @@ export interface RunTools {
   aliases: Map<string, RunToolEvidence | null>;
   /** Latest finalization first. */
   finishes: { callId: string; value: unknown; at: string }[];
-  tools: { tool: string; succeeded: boolean; value: unknown }[];
+  tools: { tool: string; succeeded: boolean; value: unknown; humanInput?: true }[];
 }
 
 export function collectRunTools(run: RunFacts): RunTools {
@@ -85,6 +86,11 @@ export function collectRunTools(run: RunFacts): RunTools {
   const aliases = new Map<string, RunToolEvidence | null>();
   const finishes: RunTools['finishes'] = [];
   const tools: RunTools['tools'] = [];
+  const humanInputTools = new Set(
+    run.tools?.filter((tool) => tool.sessionRole === 'humanInput').map((tool) => tool.capability)
+  );
+  const asksHuman = (tool: string) =>
+    humanInputTools.has(tool) || shippedSessionToolRole(tool) === 'humanInput';
   for (const call of run.calls ?? []) {
     if ((run.executionKind != null && run.executionKind !== 'legacy') || call.runId !== run.runId)
       continue;
@@ -93,6 +99,7 @@ export function collectRunTools(run: RunFacts): RunTools {
     if (call.kind !== 'tool') continue;
     tools.push({
       tool: call.capabilityId,
+      ...(asksHuman(call.capabilityId) ? { humanInput: true as const } : {}),
       succeeded: call.status === 'succeeded',
       value: call.result
     });
@@ -110,7 +117,14 @@ export function collectRunTools(run: RunFacts): RunTools {
     if (call.kind !== 'tool') continue;
     const succeeded = call.dispatchState === 'completed' && call.receipt?.outcome === 'succeeded';
     const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
-    tools.push({ tool: call.providerOrTool, succeeded, value });
+    tools.push({
+      tool: call.providerOrTool,
+      ...(asksHuman(call.intent?.executionPin?.capability ?? call.providerOrTool)
+        ? { humanInput: true as const }
+        : {}),
+      succeeded,
+      value
+    });
     if (!succeeded) continue;
     const evidence = nativeToolEvidence({ callId: call.callId, tool: call.providerOrTool, value });
     receipts.set(call.callId, evidence);
@@ -140,15 +154,14 @@ const FRAMING_TOOLS = new Set([
   'catalog.result',
   'office.capabilities',
   'session.evidence.read',
-  'session.question',
   'session.title'
 ]);
 const didWork = (tools: RunTools['tools']): boolean =>
-  tools.some((call) => !FRAMING_TOOLS.has(call.tool));
+  tools.some((call) => !call.humanInput && !FRAMING_TOOLS.has(call.tool));
 export const askedBlockingQuestion = (tools: RunTools['tools']): boolean =>
   tools.some(
     (call) =>
-      call.tool === 'session.question' &&
+      call.humanInput === true &&
       call.succeeded &&
       (call.value as { awaitingHuman?: unknown } | null)?.awaitingHuman === true
   );
@@ -205,17 +218,13 @@ async function completeFromFinish(
     sourceInputSeq: number;
     owner: string;
     tools: RunTools;
-    pauseCompanion: (kind: 'execution_failed' | 'blocked') => Promise<void>;
   }
 ): Promise<FinishCheck> {
   const { goals, scope, sessionId, run, now } = options;
-  const { session, input, goal, sourceInputSeq, owner, tools, pauseCompanion } = settled;
+  const { session, input, goal, sourceInputSeq, owner, tools } = settled;
   const finish = tools.finishes[0];
   const value = finish?.value as FinishValue | null | undefined;
-  if (value?.status === 'blocked') {
-    await pauseCompanion('blocked');
-    return 'deferred';
-  }
+  if (value?.status === 'blocked') return 'deferred';
   if (!finish || value?.status !== 'completed') return 'deferred';
   const parsed = sessionGoalCompletionReportSchema.safeParse(value.goalCompletion?.report);
   if (!parsed.success || parsed.data.objective !== goal.objective) return 'unverified';
@@ -238,7 +247,8 @@ async function completeFromFinish(
               id,
               digest
             )
-        : undefined
+        : undefined,
+      (id) => run.tools?.find((tool) => tool.capability === id)?.sessionRole
     );
   } catch {
     return 'unverified';
@@ -372,8 +382,7 @@ async function settleNaturalRound(
             goal,
             sourceInputSeq: goal.authorization.sourceInputSeq,
             owner,
-            tools,
-            pauseCompanion: async () => undefined
+            tools
           });
           if (check === 'completed') return SETTLED;
           outcome = check === 'deferred' ? 'continued' : 'stalled';
@@ -520,12 +529,7 @@ export async function reconcileSessionGoalCompletion(
   if (!goal?.authorization) return SETTLED;
   if (isNaturalGoal(goal)) return settleNaturalRound(options, input, goal, fence);
   if (!['active', 'budget_exhausted'].includes(goal.status)) return SETTLED;
-  if (
-    run.status !== 'succeeded' &&
-    !goal.authorization.companionPolicy &&
-    !goal.authorization.calendarWatch
-  )
-    return SETTLED;
+  if (run.status !== 'succeeded' && !goal.authorization.calendarWatch) return SETTLED;
   const session = await store.getSession(scope, sessionId);
   if (
     !session ||
@@ -654,54 +658,14 @@ export async function reconcileSessionGoalCompletion(
     });
     return SETTLED;
   }
-  const pauseCompanion = async (kind: 'execution_failed' | 'blocked') => {
-    if (!goal.authorization?.companionPolicy) return;
-    const attention = {
-      kind,
-      reason: 'execution_unavailable' as const,
-      occurredAt: now.toISOString()
-    };
-    const eventId = `goal:${goal.id}:attention:${run.runId}`;
-    await goals.updateGoal(scope, sessionId, goal.id, {
-      expectedRevision: goal.revision,
-      status: 'paused',
-      nextWake: null,
-      attention,
-      now,
-      sessionFence: {
-        controlRevision: session.controlRevision,
-        policyRevision: session.policyRevision,
-        stopEpoch: session.stopEpoch,
-        nextInputSeq: session.nextInputSeq
-      },
-      event: {
-        eventId,
-        type: 'goal.updated',
-        source: { kind: 'run', id: run.runId, eventId },
-        actor: { type: 'service', id: 'goal-continuation' },
-        itemId: `goal:${goal.id}`,
-        payload: {
-          goalId: goal.id,
-          status: 'paused',
-          attention,
-          sourceInputSeq: goal.authorization.sourceInputSeq
-        },
-        occurredAt: now
-      }
-    });
-  };
-  if (run.status !== 'succeeded') {
-    await pauseCompanion('execution_failed');
-    return SETTLED;
-  }
+  if (run.status !== 'succeeded') return SETTLED;
   await completeFromFinish(options, {
     session,
     input,
     goal,
     sourceInputSeq: goal.authorization.sourceInputSeq,
     owner,
-    tools: collectRunTools(run),
-    pauseCompanion
+    tools: collectRunTools(run)
   });
   return SETTLED;
 }

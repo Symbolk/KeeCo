@@ -343,7 +343,7 @@ describe('data: personal local offline authorization cache', () => {
 /**
  * One-call device-subject authorization (EC-06a/I11 identity half): a gate
  * that authenticated a device credential judges under the OWNER user — the
- * channel itself grants nothing — with typed, explainable denials (R06) and
+ * channel itself grants nothing — with typed, explainable denials and
  * the credential facts attached for the caller's deadline math.
  */
 describe('data: personal local device-subject authorization face', () => {
@@ -351,7 +351,7 @@ describe('data: personal local device-subject authorization face', () => {
     const ctx = await openAuthority();
     try {
       const login = await ctx.accounts.localDefault(metadata('subject-granted-key'));
-      // Granted to tenant_admin (B0), so the default owner's device is allowed.
+      // Granted to tenant_admin, so the default owner's device is allowed.
       const allowed = await ctx.subjects.authorize({
         deviceKey: 'subject-granted-key',
         scope: { kind: 'tenant', tenantId: login.tenantId },
@@ -417,7 +417,7 @@ describe('data: personal local device-subject authorization face', () => {
         await ctx.subjects.authorize({
           deviceKey: 'subject-denials-key',
           scope,
-          permission: 'agent.runtime.start' // granted to tenant_admin (A0)
+          permission: 'agent.runtime.start' // granted to tenant_admin
         })
       ).toMatchObject({ allowed: false, reason: 'credential_blocked' });
 

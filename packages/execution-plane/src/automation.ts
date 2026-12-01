@@ -194,7 +194,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
        * 'bridge' → the orchestrator's DSH loop advances this run (the
        * ledger dispatch loop must exclude it via canServeRun); 'legacy' →
        * the ledger loop advances it as before; 'unrouted' → refused or
-       * awaiting a matching execution owner (R09.2). Absent = always legacy.
+       * awaiting a matching execution owner. Absent = always legacy.
        */
       routeRun?: (run: {
         readonly id: string;

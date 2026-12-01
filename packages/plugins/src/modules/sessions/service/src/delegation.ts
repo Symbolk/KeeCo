@@ -22,7 +22,7 @@ import type { DelegateOutcome, RemoteDelegationOrderExtras } from './delegation-
  * (`delegation:{id}`), bound with runRole 'child' (never competing for the
  * live root), and settled ONLY through an explicit, schema-checked
  * `settleChild` — the parent decides how the result enters the conversation,
- * so a child can never write main history directly (B09).
+ * so a child can never write main history directly.
  *
  * Questions are session-level durable facts that OUTLIVE the asking run: the
  * first answer binds (later divergent answers conflict, identical ones
@@ -39,7 +39,7 @@ import type { DelegateOutcome, RemoteDelegationOrderExtras } from './delegation-
  * small: undeclared object properties pass (JSON Schema default), declared
  * ones must validate. Settlement is the enforcement point — a child exit 0
  * with an off-contract result settles as `result_schema_invalid`, never as
- * success (W04).
+ * success.
  */
 export interface DelegationResultSchema {
   type: 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null';
@@ -121,7 +121,7 @@ export type DelegationState =
  */
 export const DELEGATION_READ_LIMIT_CAP = 200;
 
-/** Minimal context (B09): the task and its declared inputs — never history. */
+/** Minimal context: the task and its declared inputs — never history. */
 export interface DelegationContext {
   taskPrompt: string;
   inputs: Record<string, unknown>;
@@ -770,7 +770,7 @@ export class SessionDelegation {
       resultSchema: DelegationResultSchema;
       contextInputs?: Record<string, unknown>;
       /** Authority the child should run under; null/omitted inherits the
-       * delegating actor's ceiling. Anything WIDER is refused (B09). */
+       * delegating actor's ceiling. Anything WIDER is refused. */
       childAuthorityCeiling?: unknown;
       resourceKeys?: readonly string[];
       waitFor?: readonly string[];
@@ -790,10 +790,10 @@ export class SessionDelegation {
       /** W5-N2: `cloud:<tenantId>` / `device:<id>` ⇒ execute on that peer.
        *  Absent = the local child-run path (byte-identical behaviour). */
       targetScope?: string;
-      /** Remote-only: the sealed hard deadline (R06). REQUIRED with a
+      /** Remote-only: the sealed hard deadline. REQUIRED with a
        *  targetScope — the initiator refuses to invent one. */
       targetDeadlineMs?: number;
-      /** Remote-only: the funded budget reservation reference (R16/R24). */
+      /** Remote-only: the funded budget reservation reference. */
       budgetReference?: string | null;
       /** Remote-only: the materials envelope staged with the order (05a). */
       materials?: unknown;
@@ -899,14 +899,6 @@ export class SessionDelegation {
     });
     if (!parent.ok)
       return { outcome: 'refused', code: 'permission_denied', message: parent.reason };
-    // The companion's policy is enforced by this host on every child effect.
-    // Remote orders do not yet carry that revocable policy authority.
-    if (parent.companionPolicy && input.targetScope !== undefined)
-      return {
-        outcome: 'refused',
-        code: 'permission_denied',
-        message: '数字分身暂不支持将子任务委派到其他设备；可在当前运行节点执行。'
-      };
     const inherited = {
       ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {})
     } as Record<string, unknown>;
@@ -915,7 +907,6 @@ export class SessionDelegation {
     childCeiling = {
       ...inherited,
       ...(input.sessionPlan ? { sessionPlan: input.sessionPlan } : {}),
-      ...(parent.companionPolicy ? { companionPolicy: parent.companionPolicy } : {}),
       ...(parent.executionBinding ? { executionBinding: parent.executionBinding } : {}),
       ...(parent.executionOptions ? { executionOptions: parent.executionOptions } : {}),
       ...(parent.historyFromInputSeq !== undefined
@@ -966,7 +957,7 @@ export class SessionDelegation {
     // W5-N2: every existing gate has passed — the remote branch starts here,
     // so the local path below stays byte-identical. The remote initiator
     // creates the SAME delegation row with its executionScope set and keeps
-    // the order durable before any wire traffic (R01).
+    // the order durable before any wire traffic.
     if (input.targetScope !== undefined) {
       if (!REMOTE_TARGET_SCOPE.test(input.targetScope))
         return {
@@ -1141,7 +1132,7 @@ export class SessionDelegation {
     }
 
     // Main history stays clean: delegation lifecycle is a FACT (no item), the
-    // parent incorporates results itself (B09).
+    // parent incorporates results itself.
     await this.store.appendEvents(scope, sessionId, [
       {
         eventId: `delegation:${input.delegationId}:created`,
@@ -1375,7 +1366,7 @@ export class SessionDelegation {
     return { outcome: 'settled', delegation: settled };
   }
 
-  // ---- Questions (DC03) -------------------------------------------------------------------
+  // ---- Questions -------------------------------------------------------------------
 
   /**
    * Ask a durable session question. Blocking scope:
@@ -1536,7 +1527,7 @@ export class SessionDelegation {
    * unblocks waiting delegations and — unless followUp is disabled — mints a
    * REAL follow-up input through admission with the deterministic token
    * `answer:{sessionId}:{questionId}`, so the answer reaches the session even
-   * when the run that asked has already ended (DC03).
+   * when the run that asked has already ended.
    */
   async answer(
     scope: SessionTenantScope & { workspaceId: string },
@@ -2013,7 +2004,7 @@ export class SessionDelegation {
     return targets.length;
   }
 
-  // ---- Recovery (DC06) ----------------------------------------------------------------------
+  // ---- Recovery ----------------------------------------------------------------------
 
   /**
    * Converge dispatched delegations with the ledger after a crash. The ledger

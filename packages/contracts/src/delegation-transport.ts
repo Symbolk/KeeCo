@@ -11,7 +11,7 @@ import { z } from 'zod';
  * invented between them: every field maps 1:1 onto the frozen types, and the
  * receipt vocabulary (8 states, 6 reject reasons) is copied verbatim. A new
  * inbox state is a protocol change, not a silent extra enum value here;
- * `paused` (R13, A04 round 16) is deliberately OUTSIDE that vocabulary — a
+ * `paused` is deliberately OUTSIDE that vocabulary — a
  * transient pause never writes a row, so it can never surface as a state.
  *
  * H09 version negotiation: every request carries an explicit
@@ -24,7 +24,7 @@ import { z } from 'zod';
  * for connectivity and retries).
  */
 
-/** The one and current transport protocol version (H09). */
+/** The one and current transport protocol version. */
 export const DELEGATION_TRANSPORT_PROTOCOL_VERSION = 1;
 
 /** Versions this build answers (H09: listed, never negotiated silently). */
@@ -46,7 +46,7 @@ export type DelegationVersionUnsupportedDto = z.infer<typeof delegationVersionUn
 
 export const delegationOrderIdentitySchema = z
   .object({
-    /** Dedup identity on the target (R01). */
+    /** Dedup identity on the target. */
     orderKey: z.string().min(1),
     /** Initiator node/principal scope, e.g. 'cloud:tenant-9' / 'edge:device-3'. */
     initiatorScope: z.string().min(1),
@@ -67,7 +67,7 @@ export const delegationOrderPayloadSchema = z
     resultSchema: z.unknown(),
     context: z.unknown(),
     authorityCeiling: z.unknown(),
-    /** Hard deadline (epoch-ms). Past it, admission rejects (R06). */
+    /** Hard deadline (epoch-ms). Past it, admission rejects. */
     hardDeadline: z.number().int().positive(),
     /** Budget reservation reference (recorded for correlation, R16/R24). */
     budgetReference: z.string().min(1).nullable(),
@@ -137,7 +137,7 @@ export const delegationInboxReceiptSchema = z
     resultDigest: z.string().min(1).nullable(),
     resultRetainedUntil: z.number().int().positive().nullable(),
     /**
-     * The EFFECTIVE hard deadline (R15) — the sealed one, or the extended one
+     * The EFFECTIVE hard deadline — the sealed one, or the extended one
      * once a renewal applied. Mirrors the internal receipt's optional field
      * exactly: store twins always set it from the durable row, facade-
      * synthesized receipts may omit or null it. Nullable-optional per the H09
@@ -165,7 +165,7 @@ export const delegationReceiveOrderResponseSchema = z.discriminatedUnion('kind',
   z.object({ kind: z.literal('created'), receipt: delegationInboxReceiptSchema }).strict(),
   z.object({ kind: z.literal('rejected'), receipt: delegationInboxReceiptSchema }).strict(),
   /**
-   * R13 bounded rejection (A04 round 16): the target is alive and its pending
+   * R13 bounded rejection: the target is alive and its pending
    * queue is full — a TRANSIENT pause with zero durable trace (no row, no
    * watermark), so it carries a reason instead of a receipt. The same key
    * retries through the normal pipeline once the queue drains.
@@ -197,7 +197,7 @@ export const delegationCancelOutcomeSchema = z.discriminatedUnion('outcome', [
 export type DelegationCancelOutcomeDto = z.infer<typeof delegationCancelOutcomeSchema>;
 
 /**
- * R15 renewal (A04 round 9, 06b): the initiator extends an order's effective
+ * R15 renewal: the initiator extends an order's effective
  * deadline. `renewalSeq` is the server-side counter the initiator allocated
  * (outbox nextRenewalSeq) — never caller-invented.
  */
@@ -237,7 +237,7 @@ export const delegationReadReceiptResponseSchema = z
   .strict();
 export type DelegationReadReceiptResponseDto = z.infer<typeof delegationReadReceiptResponseSchema>;
 
-/** 200 body of GET result — 'unavailable' is a fact (R19/R20), not an error. */
+/** 200 body of GET result — 'unavailable' is a fact, not an error. */
 export const delegationReadResultResponseSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('loaded'), value: z.unknown() }).strict(),
   z.object({ status: z.literal('unavailable') }).strict()

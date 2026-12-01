@@ -276,6 +276,25 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(second.replayed).toBe(true);
       expect(second.release.id).toBe(first.release.id);
 
+      const revokeRequest = {
+        tenantId: 't1',
+        agentId: agent.id,
+        releaseId: first.release.id,
+        reasonCode: 'security-hold',
+        actor: 'p'
+      };
+      await expect(
+        h.lifecycle.revokeRelease({
+          ...revokeRequest,
+          authorizeStoreRelease: async () => false
+        })
+      ).rejects.toMatchObject({ code: 'agent_admission_forbidden' });
+      await expect(
+        h.lifecycle.revokeRelease({
+          ...revokeRequest,
+          agentId: 'other-agent'
+        })
+      ).rejects.toMatchObject({ code: 'agent_release_not_found' });
       const revoke1 = await h.lifecycle.revokeRelease({
         tenantId: 't1',
         releaseId: first.release.id,
@@ -290,6 +309,18 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       });
       expect(revoke2.replayed).toBe(true);
       expect(revoke2.revocation.id).toBe(revoke1.revocation.id);
+      await expect(h.lifecycle.listReleaseHistory('t1', agent.id, 'p')).resolves.toEqual([
+        { release: first.release, revocation: revoke1.revocation }
+      ]);
+      await expect(
+        h.lifecycle.publishRelease({
+          tenantId: 't1',
+          agentId: agent.id,
+          revisionId: revision.id,
+          channel: 'stable',
+          actor: 'p'
+        })
+      ).rejects.toMatchObject({ code: 'agent_release_revoked' });
 
       await expect(
         h.lifecycle.install({
@@ -382,7 +413,9 @@ contractSuite('memory', () => {
   });
 });
 
-const databaseConfig = resolve('.local/test-database.yaml');
+const databaseConfig = resolve(
+  process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'
+);
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
 describePg('agent lifecycle (PostgreSQL)', () => {

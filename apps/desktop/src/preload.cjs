@@ -20,6 +20,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CHANNELS = Object.freeze({
+  nativeBrowserPages: 'keeco-host:native-browser-pages',
+  nativeBrowserPagesChanged: 'keeco-host:native-browser-pages-changed',
+  nativeBrowserPresent: 'keeco-host:native-browser-present',
   acquireCaptureWakeLock: 'keeco-host:acquire-capture-wake-lock',
   releaseCaptureWakeLock: 'keeco-host:release-capture-wake-lock',
   getLanguage: 'keeco-host:get-language',
@@ -32,6 +35,7 @@ const CHANNELS = Object.freeze({
   getStatus: 'keeco-host:get-status',
   getPerformance: 'keeco-host:get-performance',
   getWindowActivity: 'keeco-host:get-window-activity',
+  focusWindow: 'keeco-host:focus-window',
   windowActivityChanged: 'keeco-host:window-activity-changed',
   getCacheStorage: 'keeco-host:get-cache-storage',
   clearCaches: 'keeco-host:clear-caches',
@@ -84,6 +88,17 @@ const localFiles = {
 };
 
 const api = {
+  nativeBrowser: Object.freeze({
+    kind: 'webview',
+    pages: () => ipcRenderer.invoke(CHANNELS.nativeBrowserPages),
+    onPages: (listener) => {
+      if (typeof listener !== 'function') return () => {};
+      const wrapped = (_event, pages) => listener(pages);
+      ipcRenderer.on(CHANNELS.nativeBrowserPagesChanged, wrapped);
+      return () => ipcRenderer.removeListener(CHANNELS.nativeBrowserPagesChanged, wrapped);
+    },
+    present: (input) => ipcRenderer.invoke(CHANNELS.nativeBrowserPresent, input)
+  }),
   ...(['darwin', 'win32'].includes(process.platform) ? { localFiles } : {}),
   getLanguage: () => ipcRenderer.invoke(CHANNELS.getLanguage),
   setLanguage: (language) => {
@@ -115,6 +130,7 @@ const api = {
     };
   },
   getWindowActivity: () => ipcRenderer.invoke(CHANNELS.getWindowActivity),
+  focusWindow: () => ipcRenderer.invoke(CHANNELS.focusWindow),
   onWindowActivity: (listener) => {
     if (typeof listener !== 'function') return () => {};
     const wrapped = (_event, state) => listener(state);
@@ -150,4 +166,10 @@ const api = {
   pickFiles: (options) => ipcRenderer.invoke(CHANNELS.pickFiles, sanitizePickOptions(options))
 };
 
-contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));
+if (
+  process.isMainFrame &&
+  globalThis.location.protocol === 'http:' &&
+  globalThis.location.hostname === '127.0.0.1'
+) {
+  contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));
+}

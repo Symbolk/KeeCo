@@ -1,0 +1,17 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: a2a
+  title: A2A 协议
+  description: A2A 协议为已发布的智能体提供授权的外部入口，其他支持 A2A 的应用可以按授权调用它们。
+  i18n:
+    en:
+      title: A2A protocol
+      description: The A2A protocol gives published agents an authorized external entry point, so other A2A-capable applications can call them within the grant.
+  tags:
+    zh-CN:
+      - 协议
+      - 智能体
+    en:
+      - Protocols
+      - Agents

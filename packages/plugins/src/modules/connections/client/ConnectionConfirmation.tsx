@@ -8,7 +8,7 @@ import {
 } from '@keeco/contracts';
 import { Alert, Button, Checkbox, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AccountConnectionView } from '@keeco/shared/hooks/useAccountConnection';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
 import {
@@ -41,13 +41,18 @@ export function ConnectionConfirmation({
   open,
   onClose,
   onRescan,
+  onAccountConnected,
+  confirmService = false,
   connection: parsed
 }: {
   open: boolean;
   onClose(): void;
-  onRescan(): void;
+  onRescan?(): void;
+  onAccountConnected?(): void;
+  confirmService?: boolean;
   connection: ConnectionCode;
 }) {
+  const locale = useInterfaceLanguage();
   const client = useQueryClient();
   const [preview, setPreview] = useState<AccountPreview | DevicePreview | null>(null);
   const [error, setError] = useState('');
@@ -69,8 +74,7 @@ export function ConnectionConfirmation({
         'account-connection',
         'local-peer-connections',
         'connections-view',
-        'peer-session-navigation',
-        'kee-remote-sessions'
+        'peer-session-navigation'
       ].map((key) => client.invalidateQueries({ queryKey: [key] }))
     );
     await client.invalidateQueries({
@@ -235,8 +239,7 @@ export function ConnectionConfirmation({
     return (
       <LocalDeviceAuthorization
         open={open}
-        guided
-        autoStart
+        autoStart={!confirmService}
         initialOrigin={authorize.origin}
         enterpriseCode={authorize.enterpriseCode}
         onClose={() => {
@@ -250,6 +253,7 @@ export function ConnectionConfirmation({
           else {
             setResult('账号已连接');
             void refresh();
+            onAccountConnected?.();
           }
         }}
       />
@@ -257,6 +261,11 @@ export function ConnectionConfirmation({
   const pairState = progress.data?.state;
   const done = !!result || pairingComplete(progress.data);
   const failed = pairState && ['rejected', 'revoked', 'expired'].includes(pairState);
+  const rescan = onRescan && (
+    <Button variant="outlined" disabled={busy} onClick={onRescan}>
+      {interfaceCopy('重新扫描')}
+    </Button>
+  );
   return (
     <Modal
       open={open}
@@ -269,7 +278,7 @@ export function ConnectionConfirmation({
               ? '加入企业'
               : '连接账号'
       )}
-      overlaySize="standard"
+      overlaySize="compact"
       footer={null}
       onCancel={() => {
         if (!busy) onClose();
@@ -282,9 +291,11 @@ export function ConnectionConfirmation({
             <StatusNotice as="p" tone="info" role="status">
               {interfaceCopy(result || '设备已配对')}
             </StatusNotice>
-            <Button type="primary" onClick={onClose}>
-              {interfaceCopy('完成')}
-            </Button>
+            <div className="connection-scan-actions">
+              <Button type="primary" onClick={onClose}>
+                {interfaceCopy('完成')}
+              </Button>
+            </div>
           </>
         ) : waiting ? (
           <>
@@ -324,47 +335,74 @@ export function ConnectionConfirmation({
               <ConnectionVerification code={progress.data?.verificationCode} />
             )}
             {progress.isError && (
-              <>
-                <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
+              <Alert type="warning" title={interfaceCopy('暂时无法确认配对状态')} />
+            )}
+            <div className="connection-scan-actions">
+              <Button variant="outlined" onClick={onClose}>
+                {interfaceCopy('关闭')}
+              </Button>
+              {failed && rescan}
+              {progress.isError && (
                 <Button
-                  type="text"
+                  type="primary"
                   loading={progress.isFetching}
                   onClick={() => void progress.refetch()}
                 >
                   {interfaceCopy('重试')}
                 </Button>
-              </>
-            )}
-            {failed && (
-              <Button type="text" onClick={onRescan}>
-                {interfaceCopy('重新扫描')}
-              </Button>
-            )}
-            <Button type="text" onClick={onClose}>
-              {interfaceCopy('关闭')}
-            </Button>
+              )}
+            </div>
           </>
         ) : existingInvite && parsed.kind === 'enterprise' ? (
           <>
-            <p>{new URL(parsed.origin).host}</p>
-            <ConnectionBrowserButton url={enterpriseInvitationUrl(parsed.origin, parsed.code)}>
-              {interfaceCopy('打开企业邀请')}
-            </ConnectionBrowserButton>
-            <Button type="text" onClick={onClose}>
-              {interfaceCopy('关闭')}
-            </Button>
+            <dl className="connection-scan-facts">
+              <dt>{interfaceCopy('站点')}</dt>
+              <dd>{new URL(parsed.origin).host}</dd>
+            </dl>
+            <div className="connection-scan-actions">
+              <Button variant="outlined" onClick={onClose}>
+                {interfaceCopy('关闭')}
+              </Button>
+              <ConnectionBrowserButton url={enterpriseInvitationUrl(parsed.origin, parsed.code)}>
+                {interfaceCopy('打开企业邀请')}
+              </ConnectionBrowserButton>
+            </div>
           </>
         ) : (
           <>
             {preview && (
               <>
-                <p className="connection-scan-object">
-                  {'accountId' in preview ? preview.displayName : preview.label}
-                </p>
-                {'accountId' in preview && <p>{new URL(preview.baseUrl).host}</p>}
-                {'accountId' in preview && !!preview.enterprises?.length && (
-                  <p>{preview.enterprises.map((item) => item.name).join('、')}</p>
-                )}
+                <dl className="connection-scan-facts">
+                  {'accountId' in preview ? (
+                    <>
+                      <dt>{interfaceCopy('账号')}</dt>
+                      <dd>{preview.displayName}</dd>
+                      <dt>{interfaceCopy('站点')}</dt>
+                      <dd>{new URL(preview.baseUrl).host}</dd>
+                      {!!preview.enterprises?.length && (
+                        <>
+                          <dt>{interfaceCopy('企业')}</dt>
+                          <dd>{preview.enterprises.map((item) => item.name).join('、')}</dd>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <dt>{interfaceCopy('设备')}</dt>
+                      <dd>{preview.label}</dd>
+                    </>
+                  )}
+                  <dt>{interfaceCopy('有效至')}</dt>
+                  <dd>
+                    <time dateTime={preview.expiresAt}>
+                      {new Date(preview.expiresAt).toLocaleString(locale, {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                        hourCycle: 'h23'
+                      })}
+                    </time>
+                  </dd>
+                </dl>
                 {needsService && parsed.kind === 'device' && parsed.serviceOrigin && (
                   <Checkbox
                     checked={withService}
@@ -373,59 +411,60 @@ export function ConnectionConfirmation({
                     {interfaceCopy('同时连接账号')} · {new URL(parsed.serviceOrigin).host}
                   </Checkbox>
                 )}
-                <p>
+                <p className="connection-scan-notes">
                   {interfaceCopy(
                     parsed.kind === 'account'
-                      ? '连接你自己的账号，个人资料不会自动上传。'
+                      ? '此设备将用该账号访问有权限的会话。'
                       : repairAddress
-                        ? '此设备的网络地址已变化，确认后将核验原配对。'
-                        : '请在对方设备确认，文件和会话需另行授权。'
+                        ? '设备地址已变更，确认后将核对原连接。'
+                        : '请在对方设备上确认连接。'
                   )}
                 </p>
-                <p>
-                  {interfaceCopy('有效至')} {new Date(preview.expiresAt).toLocaleString()}
-                </p>
-                <Button
-                  type="primary"
-                  loading={busy}
-                  onClick={() =>
-                    void run(async () => {
-                      if (parsed.kind === 'account' && 'accountId' in preview) {
-                        await apiRequest('/api/v1/account/connection/connect', {
-                          method: 'POST',
-                          body: {
-                            authorizationCode: parsed.code,
-                            confirmAccountId: preview.accountId
-                          }
-                        });
-                        setResult('账号已连接');
-                        setPreview(null);
-                        await refresh();
-                      } else if (parsed.kind === 'device') {
-                        if (needsService && withService && parsed.serviceOrigin)
-                          setAuthorize({ origin: parsed.serviceOrigin });
-                        else await pairDevice();
-                      }
-                    })
-                  }
-                >
-                  {interfaceCopy(repairAddress ? '更新连接地址' : '确认连接')}
-                </Button>
               </>
             )}
-            {!preview &&
-              (busy ? (
-                <StatusNotice as="p" tone="loading" role="status">
-                  {interfaceCopy('正在核验…')}
-                </StatusNotice>
-              ) : (
-                <Button type="text" onClick={() => void run(inspect)}>
-                  {interfaceCopy('重试')}
-                </Button>
-              ))}
-            <Button type="text" disabled={busy} onClick={onRescan}>
-              {interfaceCopy('重新扫描')}
-            </Button>
+            {!preview && busy && (
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('正在核验…')}
+              </StatusNotice>
+            )}
+            {(preview || !busy || rescan) && (
+              <div className="connection-scan-actions">
+                {rescan}
+                {preview ? (
+                  <Button
+                    type="primary"
+                    loading={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        if (parsed.kind === 'account' && 'accountId' in preview) {
+                          await apiRequest('/api/v1/account/connection/connect', {
+                            method: 'POST',
+                            body: {
+                              authorizationCode: parsed.code,
+                              confirmAccountId: preview.accountId
+                            }
+                          });
+                          setResult('账号已连接');
+                          setPreview(null);
+                          await refresh();
+                          onAccountConnected?.();
+                        } else if (parsed.kind === 'device') {
+                          if (needsService && withService && parsed.serviceOrigin)
+                            setAuthorize({ origin: parsed.serviceOrigin });
+                          else await pairDevice();
+                        }
+                      })
+                    }
+                  >
+                    {interfaceCopy(repairAddress ? '更新连接地址' : '确认连接')}
+                  </Button>
+                ) : !busy ? (
+                  <Button type="primary" onClick={() => void run(inspect)}>
+                    {interfaceCopy('重试')}
+                  </Button>
+                ) : null}
+              </div>
+            )}
           </>
         )}
       </div>

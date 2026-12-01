@@ -10,18 +10,19 @@ import {
 } from '@keeco/shared/pluginUI/callValues';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { officeActions } from './officeActions';
+
+const usesOfficeEnvelope = (tool: unknown) =>
+  tool === 'office.use' || tool === 'session.office' || tool === 'plugin.keeco-office';
+
 /** Normalize the two first-party Office transports without changing durable facts. */
 export function officeCallReceipt(
   value: unknown
 ): { operation: string | undefined; parameters: RecordValue; output: unknown } | undefined {
   const payload = record(value);
   const tool = String(payload?.tool);
-  const nativeOperation = /^office\.([a-z]+)$/.exec(tool)?.[1];
-  if (
-    !['session.office', 'plugin.keeco-office'].includes(tool) &&
-    !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))
-  )
-    return;
+  const envelope = usesOfficeEnvelope(tool);
+  const nativeOperation = envelope ? undefined : /^office\.([a-z]+)$/.exec(tool)?.[1];
+  if (!envelope && !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))) return;
   const receipt = record(decode(payload?.receipt ?? payload?.detail));
   const rawParameters = record(decode(receipt?.parameters));
   const operation =
@@ -49,12 +50,7 @@ export function savedPageMessages(items: readonly SessionItemView[]): Map<string
     const payload = record(item.payload);
     if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
       continue;
-    if (
-      payload.tool !== 'office.generatepage' &&
-      payload.tool !== 'session.office' &&
-      payload.tool !== 'plugin.keeco-office'
-    )
-      continue;
+    if (payload.tool !== 'office.generatepage' && !usesOfficeEnvelope(payload.tool)) continue;
     const receipt = officeCallReceipt(payload);
     if (receipt?.operation !== 'generatepage') continue;
     const metadata = record(record(receipt.output)?.metadata);
@@ -228,6 +224,7 @@ function officeCommands(value: unknown, language: string): unknown {
     setSheetTabColor: interfaceCopy('设置工作表标签颜色', {}, language),
     setTableCell: interfaceCopy('写入单元格', {}, language),
     setCellFormula: interfaceCopy('设置单元格公式', {}, language),
+    reorderRangeRows: interfaceCopy('排序', {}, language),
     setRangeValues: interfaceCopy('写入单元格区域', {}, language),
     setColumnWidth: interfaceCopy('设置列宽', {}, language),
     setColumnHidden: interfaceCopy('隐藏或显示列', {}, language),

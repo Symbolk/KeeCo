@@ -1,7 +1,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import { structuredFeedback } from './feedback-lint.mjs';
+import { structuredFeedback, contentLoading } from './feedback-lint.mjs';
 
 export default tseslint.config(
   {
@@ -26,11 +26,15 @@ export default tseslint.config(
           paths: [
             {
               name: 'antd',
-              importNames: ['QRCode'],
-              message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'
+              importNames: ['Button', 'QRCode'],
+              message: 'Use the shared component from @keeco/components/basic.'
             }
           ],
           patterns: [
+            {
+              group: ['antd/*/button', 'antd/*/button/**'],
+              message: 'Use Button from @keeco/components/basic.'
+            },
             {
               group: ['antd/*/qr-code', 'antd/*/qr-code/**', '@rc-component/qrcode'],
               message: 'Use QRCode from @keeco/components/basic for the shared KeeCo QR standard.'
@@ -48,8 +52,12 @@ export default tseslint.config(
       '**/components/basic/StatusNotice.tsx',
       '**/*.test.tsx'
     ],
-    plugins: { keeco: { rules: { 'structured-feedback': structuredFeedback } } },
-    rules: { 'keeco/structured-feedback': 'error' }
+    plugins: {
+      keeco: {
+        rules: { 'structured-feedback': structuredFeedback, 'content-loading': contentLoading }
+      }
+    },
+    rules: { 'keeco/structured-feedback': 'error', 'keeco/content-loading': 'error' }
   },
   {
     files: ['**/*.{js,mjs,cjs}'],

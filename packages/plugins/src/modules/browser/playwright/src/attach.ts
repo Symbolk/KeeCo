@@ -1,5 +1,5 @@
 /**
- * Host-registered CDP attach (WP09, design §10.3) — connect to a browser the
+ * Host-registered CDP attach — connect to a browser the
  * OPERATOR registered in config, never a URL from a model or client.
  *
  * Scope by construction: the session creates ONE new tab in the attached
@@ -10,7 +10,7 @@
  * hijack the user's own tabs), so the operator registering the endpoint
  * vouches for that browser — attach is the documented advanced entry.
  *
- * Detach semantics (A16): dispose closes the tab this session created and
+ * Detach semantics: dispose closes the tab this session created and
  * disconnects the CDP connection. The original browser process, its profile
  * and every pre-existing tab survive — `browser.close()` on a CDP connection
  * disconnects, it never kills the host process.

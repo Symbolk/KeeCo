@@ -263,19 +263,20 @@ describe('trusted outbound delegation credentials (two real hosts)', () => {
       { hardDeadline: Date.now() + 120_000, budgetReference: null }
     );
 
-    // A dispatched order and an accepted receipt both identify the same remote admission.
-    expect(wire).toHaveLength(1);
-    expect(wire[0]!.url).toBe(`${targetOrigin}/api/v1/delegation-orders`);
-    expect(wire[0]!.authorization).toBe(`Bearer ${deviceKey}`);
-    expect(wire[0]!.status).toBe(200);
-    expect(wire[0]!.body).toMatchObject({
-      receipt: {
-        state: 'accepted',
-        orderKey: `delegation:${delegationId}`,
-        runId: expect.any(String)
-      }
-    });
-    expect(outcome).toMatchObject({ status: 'dispatched', orderKey: `delegation:${delegationId}` });
+    // Reconciliation can replay the order while the initiating request is in flight.
+    const orderKey = `delegation:${delegationId}`;
+    const first = wire[0]?.body as { receipt?: { runId?: string } } | undefined;
+    const runId = first?.receipt?.runId;
+    expect(runId).toEqual(expect.any(String));
+    for (const delivery of wire) {
+      expect(delivery).toMatchObject({
+        url: `${targetOrigin}/api/v1/delegation-orders`,
+        authorization: `Bearer ${deviceKey}`,
+        status: 200,
+        body: { receipt: { state: 'accepted', orderKey, runId } }
+      });
+    }
+    expect(outcome).toMatchObject({ status: 'dispatched', orderKey });
   }, 90000);
 
   it('denies a wrong key typed at the real judge — the acceptance is gated, never open', async () => {

@@ -2,10 +2,11 @@ import type { AssetLocalization, PluginReference } from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import type { LockedProfile } from '@keeco/plugins';
 import { shippedBundleIcon, shippedBundleReferences } from '@keeco/plugins/composition';
+import { moduleCatalog } from '@keeco/plugins/composition/catalog-metadata';
 import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
-import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
-import { bundledPluginEnglish, bundledPluginTagEnglish } from './bundled-plugin-translations.js';
+import { bundledPluginMetadata, bundledProductKey } from './bundled-plugin-metadata.js';
+import { bundledPluginEnglish, bundledPluginTag } from './bundled-plugin-translations.js';
 
 /** Process-owned Cordis capabilities visible in the market. These entries are
  * informational: installation and rollback remain owned by application
@@ -49,24 +50,6 @@ export interface BundledPluginDocument {
   actions: [];
 }
 
-const keyByEntryId: Readonly<Record<string, string>> = {
-  'keeco-account-identity': 'identity',
-  'keeco-agent-runs': 'agent-loop',
-  'keeco-channel-wecom': 'wecom',
-  'keeco-channel-wechat': 'wechat',
-  'keeco-channel-dingtalk': 'dingtalk',
-  'keeco-channel-telegram': 'telegram',
-  'keeco-execution-binding': 'execution-binding',
-  'keeco-gateway-governed-keys': 'governed-keys',
-  'keeco-native-agent-tools': 'native-tools',
-  'keeco-protocol-a2a': 'a2a',
-  KeeCoMem: 'memory'
-};
-
-export function bundledProductKey(entryId: string) {
-  return keyByEntryId[entryId] ?? entryId.replace(/^keeco-/, '');
-}
-
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */
 export function bundledPluginCatalog(
   rows: readonly {
@@ -91,7 +74,7 @@ export function bundledPluginCatalog(
       tags: []
     };
     const content = row.name === '@keeco/' + key ? bundledContentDisplay.get(key) : undefined;
-    const icon = shippedBundleIcon(row.name) ?? content?.icon;
+    const icon = shippedBundleIcon(row.name) ?? content?.icon ?? moduleCatalog.get(key)?.icon;
     const references = shippedBundleReferences(row.name) ?? content?.references;
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
@@ -120,7 +103,7 @@ export function bundledPluginCatalog(
                       ...Object.fromEntries(
                         display.tags.map((tag, index) => [
                           `sceneTags.${index}`,
-                          bundledPluginTagEnglish[tag] ?? tag
+                          bundledPluginTag(key, index, tag)
                         ])
                       )
                     }

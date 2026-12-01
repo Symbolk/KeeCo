@@ -1,6 +1,10 @@
 import { createManagedMemoryEngine } from '@keeco/plugins/memory/host/server';
 import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
-import { hostedMemoryDeclaration } from '@keeco/plugins/memory/public';
+import {
+  MemoryStartError,
+  hostedMemoryDeclaration,
+  type MemoryStartStage
+} from '@keeco/plugins/memory/public';
 import type { openLocalStandardPlugins } from './local-standard-plugins.js';
 
 type McpHost = Awaited<ReturnType<typeof openLocalStandardPlugins>>;
@@ -15,18 +19,23 @@ export function hostedLinkeeMem(
   const ownerKey = (actor: StandardActor) =>
     JSON.stringify([actor.tenantId, actor.subjectKind, actor.subjectId]);
   return {
-    async start(actor: StandardActor, ownerId: string) {
+    async start(actor: StandardActor, ownerId: string, onStage: (stage: MemoryStartStage) => void) {
       const host = mcp();
-      if (!host) throw new Error('linkeemem_host_unavailable');
+      if (!host) throw new MemoryStartError('host_unavailable', 'environment');
       const owner = ownerKey(actor);
-      const peer = await engine.start(ownerId);
+      const peer = await engine.start(ownerId, onStage);
       try {
+        onStage('register');
         const id = await host.installHostedMemory(actor);
         const same =
           binding?.owner === owner && binding.installationId === id && binding.url === peer.url;
         binding = { owner, installationId: id, url: peer.url };
-        if (!same || !(await host.hostedMemoryReady(actor, id)))
-          await host.enableHostedMemory(actor, id, peer.url, peer.token);
+        if (!same || !(await host.hostedMemoryReady(actor, id))) {
+          onStage('connect');
+          await host.approveHostedMemory(actor, id, peer.url, peer.token);
+          onStage('enable');
+          await host.enableHostedMemory(actor, id);
+        }
       } catch (error) {
         binding = undefined;
         await engine.stop();
@@ -41,7 +50,7 @@ export function hostedLinkeeMem(
       const peer = engine.current();
       if (!peer || !binding || binding.owner !== ownerKey(actor)) return undefined;
       return (await mcp()?.hostedMemoryReady(actor, binding.installationId))
-        ? { libraryId: binding.installationId, origin: new URL(peer.url).origin }
+        ? { libraryId: binding.installationId, engineOrigin: new URL(peer.url).origin }
         : undefined;
     },
     resolve(context: StandardResourceContext) {

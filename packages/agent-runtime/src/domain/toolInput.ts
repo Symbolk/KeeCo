@@ -14,7 +14,7 @@ export const RESERVED_TOOL_INPUT_KEYS = [
   'rawArguments',
   'declaredNameArgument',
   'admission',
-  // Dispatch-time trusted metadata (E01): constructed by the service from the
+  // Dispatch-time trusted metadata: constructed by the service from the
   // claimed attempt after claimDispatch, overlaid onto every command, and
   // excluded from user arguments here so a model-emitted payload can never
   // forge a principal or binding digest.

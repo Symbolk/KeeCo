@@ -1,7 +1,7 @@
 /**
- * 统一 Session — SessionViewStore discipline (US10).
+ * 统一 Session — SessionViewStore discipline.
  *
- * WRITTEN, NOT RUN — the unified verification phase (US14) executes these
+ * WRITTEN, NOT RUN — the unified verification phase executes these
  * (npm run test:client). What is asserted:
  * - the authoritative page folds once and never mixes sessions;
  * - durable events update semantic items IN PLACE (shallow merge, event
@@ -74,6 +74,30 @@ const item = (
 
 const reduce = (actions: Parameters<typeof sessionViewReducer>[1][]): SessionViewState =>
   actions.reduce(sessionViewReducer, initialSessionViewState);
+
+it('keeps the displayed transcript during a read refresh and a temporary read failure', () => {
+  const message = item('input:1', 'user_message', { text: '第一条消息' });
+  const ready = reduce([{ type: 'detailLoaded', detail: detail([]), items: [message] }]);
+  expect(sessionViewReducer(ready, { type: 'loadStarted' })).toBe(ready);
+  const failed = sessionViewReducer(ready, { type: 'loadFailed', message: '读取会话失败' });
+  expect(failed).toMatchObject({ status: 'ready', connection: 'offline' });
+  expect(failed.items).toBe(ready.items);
+  const revoked = sessionViewReducer(failed, { type: 'connection', value: 'revoked' });
+  expect(revoked).toMatchObject({ status: 'error', connection: 'revoked', items: {} });
+});
+
+it('keeps the state identity when a compensation refetch observes no change', () => {
+  const message = item('input:1', 'user_message', { text: '第一条消息' });
+  const ready = reduce([{ type: 'detailLoaded', detail: detail([]), items: [message] }]);
+  // The 3s compensation poll repeats while a run is pending; a repeated
+  // failure or an unchanged items page must not hand the view a new object,
+  // or every tick re-renders the whole session view.
+  const failed = sessionViewReducer(ready, { type: 'loadFailed', message: '读取会话失败' });
+  expect(sessionViewReducer(failed, { type: 'loadFailed', message: '读取会话失败' })).toBe(failed);
+  expect(sessionViewReducer(ready, { type: 'itemsLoaded', items: [message] })).toBe(ready);
+  const revised = { ...message, revision: 2, payload: { text: '修订后的消息' } };
+  expect(sessionViewReducer(ready, { type: 'itemsLoaded', items: [revised] })).not.toBe(ready);
+});
 
 it('replaces a finalization preview with its saved answer and hides rejected attempts', () => {
   const id = 'message:r1:tool:finish';
@@ -524,7 +548,7 @@ describe('unified session view store', () => {
         chunkIndex,
         delta,
         contentKind: 'tool' as const,
-        toolName: 'session.office'
+        toolName: 'office.use'
       }
     });
     let state = reduce([
@@ -532,7 +556,7 @@ describe('unified session view store', () => {
       { type: 'envelope', envelope: frame(0, '{"title":"a') },
       { type: 'envelope', envelope: frame(1, '.html"}') }
     ]);
-    expect(state.previews['native-call:r1:tool:t1']?.tool).toEqual({ name: 'session.office' });
+    expect(state.previews['native-call:r1:tool:t1']?.tool).toEqual({ name: 'office.use' });
     expect(previewText(state, 'native-call:r1:tool:t1', 'tool')).toBe('{"title":"a.html"}');
     expect(previewText(state, 'native-call:r1:tool:t1')).toBe('');
     expect(toolDraftActive(state, 'native-call:r1:tool:t1')).toBe(true);
@@ -645,7 +669,7 @@ describe('unified session view store', () => {
     for (const [status, phase] of [
       ['external-unknown', 'uncertain'],
       ['cancelled', 'interrupted'],
-      ['succeeded', 'confirming']
+      ['succeeded', 'settled']
     ] as const) {
       const updated = sessionViewReducer(streaming, {
         type: 'itemsLoaded',

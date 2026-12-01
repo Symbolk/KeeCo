@@ -1,5 +1,8 @@
 import {
   SESSION_PLUGIN_LIFECYCLE_EVENT,
+  sessionPluginCheckpoint,
+  sessionPluginCheckpointLimit,
+  sessionPluginCheckpointsSchema,
   sessionPluginItemId,
   sessionPluginLifecycleSchema,
   type SessionPluginLifecycle
@@ -15,6 +18,7 @@ export interface PluginLifecycleInstallation {
   controlVersion: number;
   pluginId: string;
   title: string;
+  sourceInputSeq?: number | undefined;
 }
 
 /**
@@ -25,7 +29,8 @@ export interface PluginLifecycleInstallation {
 export function pluginLifecycleEvent(
   runId: string,
   lifecycle: SessionPluginLifecycle,
-  title: string
+  title: string,
+  sourceInputSeq?: number
 ): AppendEventInput {
   const fact = sessionPluginLifecycleSchema.parse(lifecycle);
   const eventId = `plugin:${runId}:${fact.installationId}:${fact.controlVersion}:lifecycle:${fact.revision}`;
@@ -39,6 +44,7 @@ export function pluginLifecycleEvent(
       runId,
       title,
       status: 'succeeded',
+      ...(sourceInputSeq === undefined ? {} : { sourceInputSeq }),
       pluginLifecycle: fact
     },
     occurredAt: new Date(fact.at)
@@ -62,6 +68,27 @@ export function stalePluginLifecycle(previous: unknown, incoming: unknown): bool
   return !next.success || next.data.revision <= prior.data.revision;
 }
 
+export function appendPluginLifecycleHistory(
+  previous: Record<string, unknown> | undefined,
+  incoming: Record<string, unknown>
+) {
+  if (incoming.lastEventType !== SESSION_PLUGIN_LIFECYCLE_EVENT) return {};
+  const next = sessionPluginLifecycleSchema.safeParse(incoming.pluginLifecycle);
+  if (!next.success) return {};
+  const history = sessionPluginCheckpointsSchema.safeParse(previous?.pluginLifecycleHistory);
+  const prior = sessionPluginLifecycleSchema.safeParse(previous?.pluginLifecycle);
+  const earlier = history.success
+    ? history.data
+    : prior.success
+      ? [sessionPluginCheckpoint(prior.data)]
+      : [];
+  return {
+    pluginLifecycleHistory: [...earlier, sessionPluginCheckpoint(next.data)].slice(
+      -sessionPluginCheckpointLimit
+    )
+  };
+}
+
 /**
  * Each event carries a process snapshot computed from that event alone. An event that knows
  * nothing of the lifecycle a row already records must not replace the row's snapshot with its own.
@@ -83,7 +110,8 @@ export function pluginLifecycleSettled(lifecycle: SessionPluginLifecycle): boole
 }
 
 type LifecycleRow = Pick<PluginLifecycleInstallation, 'installationId' | 'controlVersion'>;
-type TitledLifecycleRow = LifecycleRow & Pick<PluginLifecycleInstallation, 'title'>;
+type TitledLifecycleRow = LifecycleRow &
+  Pick<PluginLifecycleInstallation, 'title' | 'sourceInputSeq'>;
 
 /**
  * Numbers and writes lifecycle checkpoints. The last checkpoint is read from the event log,
@@ -161,6 +189,8 @@ export class PluginLifecycleWriter {
             installationId: prior.installationId,
             controlVersion: prior.controlVersion,
             ...(prior.packageVersion !== undefined ? { packageVersion: prior.packageVersion } : {}),
+            ...(prior.product ? { product: prior.product } : {}),
+            ...(prior.catalogKind ? { catalogKind: prior.catalogKind } : {}),
             dependencies: prior.dependencies.map((service) => ({ ...service, satisfied: false })),
             effects: prior.effects
           };
@@ -193,7 +223,8 @@ export class PluginLifecycleWriter {
           pluginLifecycleEvent(
             runId,
             { ...draft, revision: (prior?.revision ?? 0) + 1, at: at.toISOString() },
-            installation.title
+            installation.title,
+            installation.sourceInputSeq
           )
         ]);
         return true;

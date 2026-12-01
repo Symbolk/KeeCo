@@ -1,4 +1,4 @@
-import type { SessionConversationEvent } from '@keeco/contracts';
+import type { SessionConversationEvent, SessionModelRetry } from '@keeco/contracts';
 /**
  * 统一 Session — SessionViewStore: one pure reducer over the session facts
  * (US10; contract §12 / UX §9).
@@ -27,6 +27,7 @@ export type SessionConnectionState = 'connecting' | 'live' | 'offline' | 'revoke
 
 /** Droppable streaming buffer for one item; committed items correct it. */
 export interface SessionPreviewState {
+  modelRetry?: { progress: SessionModelRetry | null; chunkIndex: number };
   processRole?: 'progress' | 'control';
   runId?: string;
   anchorItemId?: string;
@@ -193,15 +194,21 @@ export function sessionViewReducer(
   switch (action.type) {
     case 'reset':
       return { ...initialSessionViewState };
-    case 'loadStarted':
-      return { ...state, status: state.session ? 'ready' : 'loading', error: undefined };
-    case 'loadFailed':
-      return {
-        ...state,
-        status: 'error',
-        error: action.message,
-        connection: state.connection === 'revoked' ? 'revoked' : 'offline'
-      };
+    case 'loadStarted': {
+      const status = state.session ? 'ready' : 'loading';
+      return state.status === status && state.error === undefined
+        ? state
+        : { ...state, status, error: undefined };
+    }
+    case 'loadFailed': {
+      const status = state.session ? 'ready' : 'error';
+      const connection = state.connection === 'revoked' ? 'revoked' : 'offline';
+      return state.status === status &&
+        state.error === action.message &&
+        state.connection === connection
+        ? state
+        : { ...state, status, error: action.message, connection };
+    }
     case 'controlReceipt':
       return state.control?.sessionId === action.sessionId
         ? {
@@ -314,9 +321,13 @@ export function sessionViewReducer(
         ]
       };
     }
-    case 'itemsLoaded':
-      // Folds a refetched items page without disturbing session facts.
-      return {
+    case 'itemsLoaded': {
+      // Folds a refetched items page without disturbing session facts. The
+      // 3s compensation poll refetches while a run is pending, so a page
+      // that observed no change must return the previous state identity:
+      // fold always rebuilds its slices and a fresh object would re-render
+      // the whole view on every tick.
+      const next = {
         ...state,
         ...foldItems(state, action.items),
         conversationEvents: mergeConversationEvents(
@@ -324,6 +335,8 @@ export function sessionViewReducer(
           action.conversationEvents
         )
       };
+      return JSON.stringify(next) === JSON.stringify(state) ? state : next;
+    }
     case 'connection':
       return action.value === 'revoked'
         ? {
@@ -335,7 +348,18 @@ export function sessionViewReducer(
           }
         : state.connection === action.value
           ? state
-          : { ...state, connection: action.value };
+          : {
+              ...state,
+              connection: action.value,
+              previews:
+                action.value === 'offline'
+                  ? Object.fromEntries(
+                      Object.entries(state.previews).filter(
+                        ([, preview]) => preview.modelRetry === undefined
+                      )
+                    )
+                  : state.previews
+            };
     case 'resynced':
       return !state.needsResync && state.resyncReason === undefined
         ? state
@@ -411,6 +435,26 @@ function applyEnvelope(state: SessionViewState, envelope: SessionStreamEnvelope)
       if (state.items[frame.itemId]) return state;
       const current = state.previews[frame.itemId];
       if (current?.supersededEpochs?.includes(frame.streamEpoch)) return state;
+      if (frame.modelRetry !== undefined) {
+        // Retry frames replace the current status, including an explicit clear.
+        if ((current?.modelRetry?.chunkIndex ?? -1) >= frame.chunkIndex) return state;
+        return {
+          ...state,
+          connection: 'live',
+          previews: {
+            ...state.previews,
+            [frame.itemId]: {
+              processRole: 'control',
+              modelRetry: { progress: frame.modelRetry, chunkIndex: frame.chunkIndex },
+              runId: frame.runId,
+              ...(frame.anchorItemId ? { anchorItemId: frame.anchorItemId } : {}),
+              streamEpoch: frame.streamEpoch,
+              attemptId: frame.attemptId,
+              chunks: {}
+            }
+          }
+        };
+      }
       // A frame from an old epoch never appends after a final item; a new
       // epoch resets the buffer (dedup by chunkIndex within the epoch).
       const chunks =
@@ -488,19 +532,18 @@ export function previewText(
   return getOrBuildPreviewCache(preview).byKind[kind];
 }
 
-/** A preview never proves completion. Only its actual call receipt can end
- * the activity indicator while the committed message snapshot catches up. */
+/** A call receipt can stop preview animation without implying a message exists. */
 export function previewPhase(
   state: SessionViewState,
   itemId: string
-): 'streaming' | 'confirming' | 'interrupted' | 'uncertain' | 'offline' | 'recovering' {
+): 'streaming' | 'settled' | 'interrupted' | 'uncertain' | 'offline' | 'recovering' {
   const preview = state.previews[itemId];
   const anchorId = preview?.anchorItemId;
   const payload = anchorId ? (state.items[anchorId]?.payload as { status?: string } | null) : null;
   if (payload?.status === 'external-unknown' || payload?.status === 'unknown') return 'uncertain';
   if (['failed', 'cancelled', 'canceled', 'rejected', 'refused'].includes(payload?.status ?? ''))
     return 'interrupted';
-  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'confirming';
+  if (['succeeded', 'completed'].includes(payload?.status ?? '')) return 'settled';
   const chunks = preview?.chunks;
   if (preview && chunks) {
     const cached = getOrBuildPreviewCache(preview);

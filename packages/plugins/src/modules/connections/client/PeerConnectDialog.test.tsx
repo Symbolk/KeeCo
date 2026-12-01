@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -57,13 +57,14 @@ it('creates a local invitation with automatic network selection and lets the use
   );
   mount();
   fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
-  await screen.findByRole('button', { name: '复制连接码' });
+  const copyCode = await screen.findByRole('button', { name: '复制连接码' });
+  expect(copyCode.classList.contains('ant-btn-variant-outlined')).toBe(true);
   expect(request.mock.calls[0]).toEqual([
     '/api/v1/connectors/devices/lan/prepare',
     { method: 'POST', body: { label: '我的电脑' } }
   ]);
   expect(screen.queryByText('网卡')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '作废连接码' }));
+  fireEvent.click(screen.getByRole('button', { name: '撤销连接码' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/cancel-invite', {
       method: 'POST',
@@ -106,13 +107,14 @@ it('keeps the outgoing request visible until the peer acknowledges pairing witho
   expect(request.mock.calls.some(([url]) => url.endsWith('/grant'))).toBe(false);
 });
 
-it('shows an incoming request over the invitation and requires explicit matching-code approval', async () => {
+it('includes own-session access in the matching-code approval for a personal device', async () => {
   let state = 'pending';
   request.mockImplementation(async (url: string) => {
     if (url.endsWith('/invite'))
       return { invitationId: 'current-invite', code: 'secret', expiresAt: '2030-01-01T00:00:00Z' };
     if (url.endsWith('/status'))
       return {
+        ownerSessionAccessAvailable: true,
         pairs: [
           {
             id: 'other',
@@ -142,11 +144,14 @@ it('shows an incoming request over the invitation and requires explicit matching
   await screen.findByText('请核对两台设备上的数字');
   expect(screen.queryByText('其他设备')).toBeNull();
   expect(request.mock.calls.some(([url]) => url.endsWith('/decide'))).toBe(false);
+  const ownDevice = screen.getByRole('checkbox', { name: '这是我的设备，可用我的账号访问会话' });
+  expect((ownDevice as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(ownDevice);
   fireEvent.click(screen.getByRole('button', { name: '一致，允许连接' }));
   await screen.findByText('等待另一台设备确认完成…');
   expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/decide', {
     method: 'POST',
-    body: { pairingId: 'incoming', approve: true }
+    body: { pairingId: 'incoming', approve: true, useOwnerSessions: true }
   });
   expect(screen.queryByText('配对完成')).toBeNull();
 });
@@ -303,10 +308,10 @@ it('lists nearby discovery candidates without identity claims and identifies pai
   });
   expect(screen.getByText('版本不兼容')).toBeTruthy();
   // Assist actions keep the invitation handshake as the only pairing path.
-  fireEvent.click(screen.getByRole('button', { name: '让对方扫描此码' }));
+  fireEvent.click(screen.getByRole('button', { name: '显示连接码' }));
   await screen.findByRole('button', { name: '复制连接码' });
   fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
-  fireEvent.click(screen.getByRole('button', { name: '我有对方的连接码' }));
+  fireEvent.click(screen.getByRole('button', { name: '输入连接码' }));
   await screen.findByLabelText('连接码');
 });
 
@@ -387,4 +392,51 @@ it('generates the local QR code immediately on desktop without asking for its ex
   expect(screen.queryByLabelText('这台设备的名称')).toBeNull();
   expect(request.mock.calls.filter(([url]) => url.endsWith('/prepare'))).toHaveLength(1);
   expect(request.mock.calls.filter(([url]) => url.endsWith('/invite'))).toHaveLength(1);
+});
+
+it('pauses the 1s expiry timer while hidden and catches up immediately when visible again', async () => {
+  vi.unstubAllGlobals();
+  let visibility: DocumentVisibilityState = 'visible';
+  const visibilitySpy = vi
+    .spyOn(document, 'visibilityState', 'get')
+    .mockImplementation(() => visibility);
+  const setIntervalSpy = vi.spyOn(window, 'setInterval');
+  const clearIntervalSpy = vi.spyOn(window, 'clearInterval');
+  const baseTime = new Date('2030-01-01T00:00:00Z').getTime();
+  let fakeNow = baseTime;
+  const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
+  try {
+    request.mockImplementation(async (url: string) =>
+      url.endsWith('/invite')
+        ? { code: 'invitation', expiresAt: new Date(baseTime + 10_000).toISOString() }
+        : { pairs: [] }
+    );
+    mount();
+    await screen.findByRole('button', { name: '复制连接码' });
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(1);
+
+    visibility = 'hidden';
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(clearIntervalSpy).toHaveBeenCalled();
+
+    visibility = 'visible';
+    fakeNow = baseTime + 5000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(setIntervalSpy.mock.calls.filter((call) => call[1] === 1000)).toHaveLength(2);
+
+    fakeNow = baseTime + 12_000;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await screen.findByText('连接码已过期，请重新生成。');
+  } finally {
+    nowSpy.mockRestore();
+    visibilitySpy.mockRestore();
+    clearIntervalSpy.mockRestore();
+    setIntervalSpy.mockRestore();
+  }
 });

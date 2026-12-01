@@ -562,14 +562,12 @@ try {
         for (const approval of approvals) {
           if (approvedCalls.has(approval.callId)) continue;
           const approvalPath = `/api/v1/runs/${runId}/approvals/${encodeURIComponent(approval.callId)}`;
-          const offered = await api(`${approvalPath}/persistent-offer`);
-          const offer = offered.offer as { taskScope?: unknown; canAllowTask?: boolean } | null;
-          if (offer?.taskScope && offer.canAllowTask) {
-            await api(`${approvalPath}/remember`, {
+          const offered = await api(`${approvalPath}/task-authorization`);
+          const offer = offered.offer as { taskScope?: unknown } | null;
+          if (offer?.taskScope) {
+            await api(`${approvalPath}/task-authorization`, {
               requestDigest: approval.requestDigest,
-              decision: 'approved',
-              offerDigest: offered.offerDigest,
-              taskOnly: true
+              offerDigest: offered.offerDigest
             });
           } else {
             await api(approvalPath, {
@@ -578,10 +576,16 @@ try {
             });
           }
           approvedCalls.add(approval.callId);
-          (report.approvals as { callId: string; capabilityId: string; taskOnly: boolean }[]).push({
+          (
+            report.approvals as {
+              callId: string;
+              capabilityId: string;
+              taskAuthorization: boolean;
+            }[]
+          ).push({
             callId: approval.callId,
             capabilityId: approval.capabilityId,
-            taskOnly: !!(offer?.taskScope && offer.canAllowTask)
+            taskAuthorization: !!offer?.taskScope
           });
         }
         const run = (await api(`/api/v1/runs/${runId}`)) as RunBody;
@@ -644,7 +648,7 @@ try {
       (call) =>
         call.receipt?.outcome === 'succeeded' &&
         (call.providerOrTool === `office.${operation}` ||
-          (call.providerOrTool === 'session.office' && operationOf(call.intent) === operation))
+          (call.providerOrTool === 'office.use' && operationOf(call.intent) === operation))
     );
   report.operations = {
     create: succeeded('create').length,
@@ -679,7 +683,7 @@ try {
   if (task.seed === 'formula-errors') {
     const input = exported.intent?.arguments as Record<string, unknown> | undefined;
     const args =
-      exported.providerOrTool === 'session.office'
+      exported.providerOrTool === 'office.use'
         ? (input?.arguments as Record<string, unknown> | undefined)
         : input;
     if (succeeded('create').length || args?.documentId !== seedDocument?.documentId)
@@ -777,7 +781,7 @@ try {
       report.approvals as {
         callId: string;
         capabilityId: string;
-        taskOnly: boolean;
+        taskAuthorization: boolean;
       }[]
     ).filter((entry) => {
       const call = calls.find((call) => call.runtimeCallId === entry.callId);
@@ -817,7 +821,7 @@ try {
         taskId === 'proposal-docx' ||
         task.sourceFile ||
         task.theme) &&
-      (documentApprovals.length !== 1 || !documentApprovals[0]?.taskOnly)
+      (documentApprovals.length !== 1 || !documentApprovals[0]?.taskAuthorization)
     )
       throw new Error('requires_one_document_task_approval');
   }

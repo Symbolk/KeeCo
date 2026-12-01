@@ -4,7 +4,7 @@ import { isValidExperience, sealExperience } from '../experience.js';
 import { ConversionError, type ExperienceSnapshot } from '../types.js';
 
 /**
- * Real `experience` port over the Matter domain (P21e round 2): assembles the
+ * Real `experience` port over the Matter domain: assembles the
  * legacy EvidenceSnapshot from live matter reads — the matter row (title,
  * description, rowVersion, factRevision), its memory snapshot (text +
  * revision), and the latest `matter.completed` event as the acceptance

@@ -1,6 +1,6 @@
 import { lockDependencies } from './dependencies.js';
 /**
- * Installation records → unified host port (handoff B02).
+ * Installation records → unified host port.
  *
  * This is where the platform's persisted facts meet the harness: an
  * installation's tenant/scope/package/dependency-lock/control-version and
@@ -8,7 +8,7 @@ import { lockDependencies } from './dependencies.js';
  * HarnessBootstrap, and every lifecycle action runs through the
  * LifecycleCoordinator over the durable PgControlGate. The installation row
  * stays the desired-state authority; the host generation is the observed
- * runtime; the operation rows carry the recoverable in-between (§10.2/§10.6).
+ * runtime; the operation rows carry the recoverable in-between.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -66,11 +66,11 @@ export interface HarnessInstallationPortOptions {
    * long phase (drain, release) must never look like process residue.
    */
   readonly recoveryClaimTtlMs?: number;
-  /** R06: explicit deployment policy over upstream patch features (C02.5). */
+  /** R06: explicit deployment policy over upstream patch features. */
   readonly deploymentPolicy?: DeploymentPatchPolicy;
 }
 
-/** One enable/disable request against an installation (handoff §15.1). */
+/** One enable/disable request against an installation. */
 export interface InstallationLifecycleRequest {
   /** Set by the trusted caller after checking the management credential. */
   readonly actorId?: string;
@@ -216,7 +216,7 @@ export class HarnessInstallationService {
   }
 
   /**
-   * Startup recovery (§10.6, R05): settle what this process may settle, and
+   * Startup recovery: settle what this process may settle, and
    * only what no one else is actively working. Same-fence rows resume
    * (no-ops at fresh start). A foreign-fence row with a fresh heartbeat
    * belongs to a LIVE process elsewhere and is left to it. A foreign-fence
@@ -298,7 +298,7 @@ export class HarnessInstallationService {
   }
 
   /**
-   * Startup remount (R05): every installation whose durable desired state is
+   * Startup remount: every installation whose durable desired state is
    * enabled gets its generation mounted again on this process — after a
    * restart the observed runtime follows the desired state, it does not start
    * empty. An installation with an unsettled operation is skipped: recovery
@@ -758,7 +758,7 @@ export class HarnessInstallationService {
   }
 
   /**
-   * Configure (R06.4, P07/F05): change the sealed configuration asset under
+   * Configure: change the sealed configuration asset under
    * the full operation discipline with an EXPLICIT change classification.
    *
    * - No live generation on this process: the desired/validated revision
@@ -934,7 +934,7 @@ export class HarnessInstallationService {
       const association = await this.loadInstanceAssociation(request.installationId);
       if (!association && !this.options.bootstrap.installationGeneration(request.installationId)) {
         // Nothing ran here; the durable desired state still follows the
-        // intent (R06) — without touching the control version we hold.
+        // intent — without touching the control version we hold.
         const outcome: ManagementOutcome = {
           kind: 'applied',
           operationId: context.operationId,
@@ -989,7 +989,7 @@ export class HarnessInstallationService {
   /**
    * Load an installation's locked closure and compile its native profile
    * (R06). The dependency lock is the frozen resolution — the closure is
-   * rebuilt from it, never re-resolved against "latest" (B02, V14/V16). Each
+   * rebuilt from it, never re-resolved against "latest". Each
    * closure package contributes its declared layer (native `dsh.bundle.patch`
    * files, or a strictly-converted legacy composition), the installation's
    * own asset overlays it as an expression-refused patch document, and the
@@ -998,7 +998,7 @@ export class HarnessInstallationService {
    * traceable from this call to the generation's entry list and to the
    * persisted revision row. The configuration asset arrives as a parameter —
    * it was resolved before the operation began so the intent digest already
-   * binds it (R05).
+   * binds it.
    */
   private async loadClosure(
     scope: { readonly tenantId: string; readonly installationId: string },
@@ -1190,7 +1190,7 @@ export class HarnessInstallationService {
     );
     if (asset.trim() !== '') {
       // The installation's own overlay is user-submitted: `!!js` expressions
-      // are refused at parse time (C02.7), never silently dropped.
+      // are refused at parse time, never silently dropped.
       const parsed = parseBundlePatch(asset, `installation ${installation.id}`, false);
       if (parsed.declaration)
         throw Error('An installation overlay cannot publish a Bundle contract');
@@ -1475,7 +1475,7 @@ export class HarnessInstallationService {
   }
 
   /**
-   * Trusted cleanup tenancy (R10.2): the durable installation row is the
+   * Trusted cleanup tenancy: the durable installation row is the
    * ONLY association source for a cleanup task's tenant — never the
    * resource_key string. A row that no longer exists records NULL tenant
    * (platform scope), invisible to tenant queries (fail-closed).
@@ -1637,7 +1637,7 @@ function hashOf(text: string): string {
 }
 
 /**
- * The Loader entry shape this port passes through and diffs (R06): the
+ * The Loader entry shape this port passes through and diffs: the
  * Loader's own `EntryOptions`, re-exported through `@keeco/harness` (the
  * compiler's `compiled.entries` and the bootstrap's mount/generation types
  * are exactly this type — a widened structural `inject?: unknown` no longer

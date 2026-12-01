@@ -31,7 +31,6 @@
     "@keeco/ids": "0.1.0",
     "@keeco/interaction-contracts": "0.1.0",
     "@keeco/interaction-node": "0.1.0",
-    "@keeco/interaction-runtime": "0.1.0",
-    "@keeco/h2h": "0.1.0"
+    "@keeco/interaction-runtime": "0.1.0"
   }
 }

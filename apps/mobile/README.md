@@ -81,12 +81,11 @@ tracked separately from the adapter's protocol tests.
 
 Use the workspace's Node version and installed Android/iOS toolchains.
 
-Android launcher resources use the KeeCo artwork in `design/brand/app-square.svg`
-and `app-round.svg`. `mipmap-anydpi-v24` contains the Android 7 vector icons;
-`mipmap-anydpi-v26` uses the shared gradient background and transparent white
-mark, including the themed monochrome layer. Keep these vectors aligned with
-the brand sources when changing the artwork; do not restore Capacitor's template
-PNG resources. The adaptive mark fits within the central 66dp safe circle.
+Android launcher resources use the KeeCo mark in `public/logo-mark.svg`.
+`mipmap-anydpi-v24` contains the square and round Android 7 vector icons.
+`mipmap-anydpi-v26` uses a solid black background and a white mark that also
+serves as the themed monochrome layer. Keep these vectors aligned with the
+brand artwork. The adaptive mark fits within the central 66dp safe circle.
 
 ```sh
 node apps/mobile/scripts/build-trusted.mjs
@@ -94,6 +93,27 @@ node apps/mobile/scripts/build-ui.mjs
 node apps/mobile/ios/App/prepare.mjs
 apps/mobile/android/gradlew -p apps/mobile/android :app:assembleDebug :app:assembleDebugAndroidTest
 ```
+
+On a fresh checkout, build the workspace packages and sync the Capacitor
+Android project once before running Gradle. `build-ui.mjs` resolves `@keeco/*`
+through the package export maps (`packages/*/dist`), and `dist-ui/` and
+`android/capacitor-cordova-android-plugins/` are generated and ignored by git;
+`android/app/capacitor.build.gradle` applies the latter's
+`cordova.variables.gradle`, so Gradle fails during configuration without it.
+Build the packages again after switching branches or pulling, otherwise
+`build-ui.mjs` reports `MISSING_EXPORT` for symbols the stale `dist` lacks.
+
+```sh
+npm run build:server
+node apps/mobile/scripts/build-ui.mjs
+cd apps/mobile && npx --no-install cap sync android
+```
+
+Android `preBuild` then reruns the shared UI build, `cap copy android` and the
+trusted bundle sync on every build, so later builds only need the `gradlew`
+line above. On Windows, the project skill in
+`.agents/skills/android-build-windows/SKILL.md` covers toolchain setup, the
+first sync and common Gradle, Capacitor and adb failures.
 
 Both trusted bundles are built from current workspace source. The shared build
 policy rejects Node builtins, PostgreSQL and Node module loaders. It lowers async
@@ -103,7 +123,8 @@ brands without changing their continuation handling.
 
 `dist-trusted/` and the iOS generated carrier belong only to the trusted host.
 They must never be copied into the renderer's public assets. Android `preBuild`
-refreshes the shared UI assets. iOS requires `prepare.mjs` before Xcode builds.
+refreshes the shared UI assets and the trusted bundle. iOS requires
+`prepare.mjs` before Xcode builds.
 
 For Android instrumentation, use the independent acceptance application ID on
 a dedicated emulator, rather than installing over the daily app:
@@ -124,6 +145,50 @@ lifecycle behavior. They make no model calls and do not establish physical-devic
 or background-recording acceptance. Gradle tracks workspace package sources,
 export maps and mobile build scripts so changes to portable owners also rebuild
 the trusted asset; package build outputs are excluded from those inputs.
+
+## Android production releases
+
+Build `:app:assembleRelease` with a new `versionName` and a higher `versionCode`
+for each release. Keep the application ID `ac.cn.tlaic.keeco`. Sign on the
+release workstation with the production signing identity introduced in KeeCo
+`0.6.0`. Keep the private signing material and the official HTTPS origin in the
+release operator's private configuration.
+
+Run the release commands from the repository root with Node 24, npm 11 and the
+Android SDK Build Tools (`aapt2` and `apksigner`) on PATH. The website check also
+uses Playwright Chromium and the macOS Swift toolchain. Install Chromium with
+`npx playwright install chromium` on the release workstation when needed.
+
+1. Stage the signed APK in a new directory. Staging verifies the APK's signing
+   certificate across supported Android versions and checks the application ID,
+   version and release manifest. It writes the versioned APK and `SHA256SUMS.txt`.
+
+   ```sh
+   npm run android:release -- stage --apk /path/to/signed.apk --output .local/android-release-0.6.1
+   ```
+
+2. Upload those two files to the version directory reported by the command.
+   Serve the APK as an attachment with media type
+   `application/vnd.android.package-archive`. Keep published version directories
+   immutable. In the production site's `stable` download publisher, set
+   `androidApkPath` to the exact path reported by staging and include `android` in
+   `mobilePlatforms`. Apply the publisher configuration with the existing
+   deployment procedure.
+3. Run the website check with the staged APK and the official HTTPS origin from
+   the private release configuration. The check downloads the live artifact,
+   validates it against the staged bytes and checksum file, then checks the link
+   and scans the QR code in the lower-left **Applications → Android** menu.
+   The link and QR code must point to the staged APK URL on the official site.
+
+   ```sh
+   npm run android:release -- verify \
+     --apk .local/android-release-0.6.1/KeeCo-0.6.1-android-production.apk \
+     --origin "$KEECO_ANDROID_OFFICIAL_ORIGIN"
+   ```
+
+Release announcement requires both commands to pass. If website verification
+fails after activating the new path, restore the previous verified publisher path
+and check the affected download entry before retrying.
 
 ## iPad and TestFlight packaging
 

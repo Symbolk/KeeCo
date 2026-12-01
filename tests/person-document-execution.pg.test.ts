@@ -20,11 +20,8 @@ import {
   AccountParticipationService,
   LoginThrottle
 } from '@keeco/identity';
-import {
-  COLLABORATION_OFFICE_CAPABILITY,
-  composeExecutionWorker,
-  createAgentRunSessionExecutionPort
-} from '@keeco/execution-plane';
+import { composeExecutionWorker, createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import { OFFICE_USE_CAPABILITY } from '@keeco/plugins/documents';
 import { createOfficePlugin } from '@keeco/plugins/documents';
 import { type OfficeHost } from '@keeco/plugins/documents';
 import { buildApp } from '../apps/api/src/app.js';
@@ -86,7 +83,7 @@ describePg('personal and shared Document execution through production assemblies
       );
       const tool =
         parsed.tools?.find((entry) =>
-          [COLLABORATION_OFFICE_CAPABILITY, 'session_office'].includes(entry.function.name)
+          [OFFICE_USE_CAPABILITY, 'office_use'].includes(entry.function.name)
         )?.function.name ??
         parsed.tools?.find(
           (entry) =>
@@ -118,7 +115,7 @@ describePg('personal and shared Document execution through production assemblies
                     name: shouldDiscover ? discovery : shouldFinish ? finishTool : tool,
                     arguments: JSON.stringify(
                       shouldDiscover
-                        ? { names: ['session.office', 'agent.finish'] }
+                        ? { names: ['office.use', 'agent.finish'] }
                         : shouldFinish
                           ? {
                               status: 'completed',
@@ -247,11 +244,11 @@ describePg('personal and shared Document execution through production assemblies
       }
       await model(person.id, false);
       const capabilityResponse = await app.inject({
-        url: '/api/v1/account/capability-authorizations',
+        url: '/api/v1/account/permission-activity',
         headers: { cookie: person.cookie }
       });
       for (const id of [
-        'session.office',
+        'office.use',
         'office.create',
         'office.inspect',
         'office.transact',
@@ -261,13 +258,6 @@ describePg('personal and shared Document execution through production assemblies
           .json()
           .capabilities.find((row: { id: string }) => row.id === id);
         expect(capability?.registered, id).toBe(true);
-        const enabled = await app.inject({
-          method: 'POST',
-          url: '/api/v1/account/capability-settings',
-          headers: { cookie: person.cookie },
-          payload: { capability: id, enabled: true, revision: capability.settingsRevision }
-        });
-        expect(enabled.statusCode, enabled.body).toBe(200);
       }
       const submitSession = async (text: string, sessionId?: string) => {
         const draft = await app.inject({
@@ -387,7 +377,7 @@ describePg('personal and shared Document execution through production assemblies
           await pool.query(
             `SELECT 1 FROM agent_calls c JOIN agent_runs n ON n.id=c.run_id
              WHERE n.session_id=$1 AND c.kind='tool' AND c.capability_id=$2 AND c.status='succeeded'`,
-            [nativeSessionId, COLLABORATION_OFFICE_CAPABILITY]
+            [nativeSessionId, OFFICE_USE_CAPABILITY]
           )
         ).rowCount
       ).toBe(1);
@@ -397,7 +387,7 @@ describePg('personal and shared Document execution through production assemblies
             `SELECT result->'cordisScope'->>'release' AS release FROM agent_calls c
              JOIN agent_runs n ON n.id=c.run_id
              WHERE n.session_id=$1 AND c.kind='tool' AND c.capability_id=$2`,
-            [nativeSessionId, COLLABORATION_OFFICE_CAPABILITY]
+            [nativeSessionId, OFFICE_USE_CAPABILITY]
           )
         ).rows[0]?.release
       ).toBe('confirmed');
@@ -426,7 +416,7 @@ describePg('personal and shared Document execution through production assemblies
           .filter((row) => row.kind === 'tool')
           .map((row) => row.capability_id)
           .sort()
-      ).toEqual(['agent.finish', 'session.office', 'tools.load']);
+      ).toEqual(['agent.finish', 'office.use', 'tools.load']);
       expect(new Set(correlation.map((row) => row.task_id)).size).toBe(1);
       expect(new Set(correlation.map((row) => row.generation)).size).toBe(1);
       expect(
@@ -536,7 +526,7 @@ describePg('personal and shared Document execution through production assemblies
             const headers = { cookie: person.cookie };
             const pending = (await app.inject({ url, headers })).json().approvals;
             for (const call of pending.filter((row: { actionable: boolean }) => row.actionable)) {
-              expect(call.capabilityId).toBe(COLLABORATION_OFFICE_CAPABILITY);
+              expect(call.capabilityId).toBe(OFFICE_USE_CAPABILITY);
               expect(call.arguments).toMatchObject(officeOperation);
               const decided = await app.inject({
                 method: 'POST',
@@ -554,7 +544,7 @@ describePg('personal and shared Document execution through production assemblies
         .toBe('succeeded');
       const authorizedEdit = await pool.query(
         'SELECT status,approval FROM agent_calls WHERE run_id=$1 AND capability_id=$2',
-        [changeRunId, COLLABORATION_OFFICE_CAPABILITY]
+        [changeRunId, OFFICE_USE_CAPABILITY]
       );
       expect(authorizedEdit.rows).toHaveLength(1);
       expect(authorizedEdit.rows[0]).toMatchObject({
@@ -655,7 +645,7 @@ describePg('personal and shared Document execution through production assemblies
         {
           idempotencyKey: 'office-worker-native-probe',
           prompt: 'Create an Office document from the independent worker',
-          tools: [COLLABORATION_OFFICE_CAPABILITY]
+          tools: [OFFICE_USE_CAPABILITY]
         },
         { principal: principal(person.tenantId, person.id) }
       );
@@ -675,7 +665,7 @@ describePg('personal and shared Document execution through production assemblies
           runs: worker.service,
           runStore: ledger,
           workspaceId: config.runtime.workspaceId,
-          nativeTools: [COLLABORATION_OFFICE_CAPABILITY]
+          nativeTools: [OFFICE_USE_CAPABILITY]
         }),
         kick: () => undefined
       });
@@ -732,7 +722,7 @@ describePg('personal and shared Document execution through production assemblies
         (
           await pool.query(
             'SELECT 1 FROM agent_calls WHERE run_id=$1 AND capability_id=$2 AND status=$3',
-            [workerRunId, COLLABORATION_OFFICE_CAPABILITY, 'succeeded']
+            [workerRunId, OFFICE_USE_CAPABILITY, 'succeeded']
           )
         ).rowCount
       ).toBe(1);

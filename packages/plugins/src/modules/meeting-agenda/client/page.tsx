@@ -1,3 +1,4 @@
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
@@ -68,9 +69,11 @@ export default function AgendaPage({
   onOpenSession,
   onRecord,
   embedded = false,
+  tabParam = 'tab',
   focusEventId
 }: {
   embedded?: boolean;
+  tabParam?: 'tab' | 'agendaTab';
   focusEventId?: string;
   assertActive: () => void;
   onOpenSession?: (sessionId: string) => void;
@@ -107,7 +110,7 @@ export default function AgendaPage({
   const calendarFilter = snapshot?.sources.some((source) => source.id === requestedCalendar)
     ? requestedCalendar!
     : 'all';
-  const tab = params.get('tab') === 'sources' ? 'sources' : 'events';
+  const tab = params.get(tabParam) === 'sources' ? 'sources' : 'events';
   const manualForm = params.get('create') === '1';
   const requestedEvent =
     params.get('event') ||
@@ -362,7 +365,7 @@ export default function AgendaPage({
           activeKey={tab}
           onChange={(next) =>
             replaceParams((query) => {
-              query.set('tab', next);
+              query.set(tabParam, next);
             })
           }
           items={[
@@ -490,9 +493,7 @@ export default function AgendaPage({
                     </Button>
                   </div>
                   {!snapshot && !error && !readError && (
-                    <StatusNotice as="p" tone="loading" role="status">
-                      {interfaceCopy('正在读取日程…')}
-                    </StatusNotice>
+                    <ContentState busy title={interfaceCopy('正在读取日程…')} />
                   )}
                   {snapshot && groups.length === 0 && (
                     <StatusNotice as="p" tone="neutral">
@@ -576,9 +577,7 @@ export default function AgendaPage({
               children: (
                 <div className="keeco-agenda-sources">
                   {!snapshot && !error && !readError && (
-                    <StatusNotice as="p" tone="loading" role="status">
-                      {interfaceCopy('正在读取日历来源…')}
-                    </StatusNotice>
+                    <ContentState busy title={interfaceCopy('正在读取日历来源…')} />
                   )}
                   {failed.length > 0 && (
                     <div className="keeco-agenda-warning" role="status">

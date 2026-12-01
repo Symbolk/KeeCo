@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Plugin } from '@keeco/cordis';
 import {
+  AuthMethodError,
   ConnectionAuthError,
   ConnectionInvokeError,
   ConnectionManagementError,
@@ -148,6 +149,40 @@ function authErrorStatus(error: ConnectionAuthError): number {
   return AUTH_ERROR_STATUS[error.code] ?? 409;
 }
 
+/** 认证方式内部失败（AuthMethodError）自带自由 code、无 HTTP 状态；按语义映射，绝不落回通用 500。 */
+const AUTH_METHOD_ERROR_STATUS: Record<string, number> = {
+  // 应用/协议材料缺失：可重试的配置问题（409）。
+  app_missing: 409,
+  client_secret_missing: 409,
+  endpoints_missing: 409,
+  verifier_missing: 409,
+  device_code_missing: 409,
+  device_challenge_missing: 409,
+  device_expired_token: 409,
+  cli_not_completed: 409,
+  // 客户端输入不完整/不符：请求错误（400）。
+  secret_missing: 400,
+  step_input_mismatch: 400,
+  code_missing: 400,
+  state_mismatch: 400,
+  // 提供方协议/上游失败（502/503）。
+  device_authorization_invalid: 502,
+  token_exchange_invalid: 502,
+  token_exchange_unavailable: 503
+};
+
+function authMethodErrorStatus(error: AuthMethodError): number {
+  // 瞬态失败（如令牌端点 429/5xx）应允许稍后重试。
+  if (error.retryable) return 503;
+  const status = AUTH_METHOD_ERROR_STATUS[error.code];
+  if (status !== undefined) return status;
+  // 提供方原始 HTTP 失败（如 token_exchange_http_404）：上游/协议失败。
+  if (error.code.startsWith('token_exchange_http_')) return 502;
+  // 提供方拒绝（device_access_denied / oauth_* 等）。
+  if (error.code.startsWith('device_') || error.code.startsWith('oauth_')) return 403;
+  return 409;
+}
+
 const INVOKE_ERROR_STATUS: Record<string, number> = {
   connector_unknown: 404,
   operation_unknown: 404,
@@ -174,6 +209,11 @@ function sendManagementError(reply: FastifyReply, error: ConnectionManagementErr
 
 function sendError(reply: FastifyReply, status: number, code: string, message: string) {
   return reply.code(status).send({ error: { code, message } });
+}
+
+/** 认证方式内部失败必须映射成可操作的错误，不能冒泡成通用 500。 */
+function sendAuthMethodError(reply: FastifyReply, error: AuthMethodError) {
+  return sendError(reply, error.retryable ? 503 : 400, error.code, error.message);
 }
 
 export function registerConnectionsV1Routes(
@@ -312,8 +352,11 @@ export function registerConnectionsV1Routes(
       return await auth.view(begun.attemptId, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
+      if (error instanceof AuthMethodError)
+        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -335,8 +378,11 @@ export function registerConnectionsV1Routes(
       return await auth.view(id, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
+      if (error instanceof AuthMethodError)
+        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -365,8 +411,11 @@ export function registerConnectionsV1Routes(
       return await auth.view(id, context.scope);
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
+      if (error instanceof AuthMethodError)
+        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -388,8 +437,11 @@ export function registerConnectionsV1Routes(
       return { canceled: true };
     } catch (error) {
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
+      if (error instanceof AuthMethodError)
+        return sendError(reply, authMethodErrorStatus(error), error.code, error.message);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -408,8 +460,10 @@ export function registerConnectionsV1Routes(
     try {
       outcome = await auth.continueByState(state, flatten);
     } catch (error) {
-      if (error instanceof ConnectionAuthError)
+      if (error instanceof ConnectionAuthError || error instanceof AuthMethodError)
         // 提供方回跳不能给前端 JSON 错误；落到带原因的结果页。
+        return reply.redirect(`/connections/result?error=${encodeURIComponent(error.code)}`);
+      if (error instanceof AuthMethodError)
         return reply.redirect(`/connections/result?error=${encodeURIComponent(error.code)}`);
       throw error;
     }
@@ -564,6 +618,7 @@ export function registerConnectionsV1Routes(
       if (error instanceof ConnectionManagementError) return sendManagementError(reply, error);
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });
@@ -610,6 +665,7 @@ export function registerConnectionsV1Routes(
       // 引擎兜底（产品受信/个人归属锚点缺失）与管理门同语义映射状态码。
       if (error instanceof ConnectionAuthError)
         return sendError(reply, authErrorStatus(error), error.code, error.message);
+      if (error instanceof AuthMethodError) return sendAuthMethodError(reply, error);
       throw error;
     }
   });

@@ -32,7 +32,7 @@ export interface WorkflowSessionProjection {
     /** Persisted payload from a human-triggered execution; never re-admitted as a new input. */
     readonly userInput?: unknown;
     /**
-     * Sealed graph identity (G3): compile version + IR digests of the exact
+     * Sealed graph identity: compile version + IR digests of the exact
      * plan this execution runs. A re-submission against a changed plan lands
      * a NEW fact in the same session — the timeline shows the graph change.
      */
@@ -52,7 +52,7 @@ const TITLE_MAX_RUNES = 60;
 /**
  * The workflow execution's alias source key: the execution row id itself
  * (globally unique). The 'workflow' source kind carries the namespace, so
- * the key never collides with any other entry's alias (US11 item 1).
+ * the key never collides with any other entry's alias.
  */
 export function workflowConversationSourceId(executionId: string): string {
   return executionId;

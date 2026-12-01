@@ -40,7 +40,8 @@ export function createHumanInteractionLauncher(input: {
   /** Account KeeCo grant for computer.open. Anything other than granted refuses before launch. */
   keecoGrant?: (accountId: string) => Promise<KeeCoComputerGrant>;
 }) {
-  const launch = async (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
+  let provisioningQueue: Promise<unknown> = Promise.resolve();
+  return async (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
     if (request.kind === 'browser' && request.restartOnly)
       throw new ClientPortError('view_not_negotiable', '请从原会话恢复网页。');
     const local = 'ownerId' in principal;
@@ -99,34 +100,40 @@ export function createHumanInteractionLauncher(input: {
         'view_not_negotiable',
         caps.availabilityReason || '此主机的执行环境暂不可用。'
       );
-    const live = await input.store.countResourcesByNode(selected.nodeId, [
-      'provisioning',
-      'ready',
-      'active',
-      'draining',
-      'quarantined'
-    ]);
-    if (live >= selected.maxLive)
-      throw new ClientPortError(
-        'view_not_negotiable',
-        '此设备已达到并发上限，请先停止一个页面或应用。'
-      );
     const manager = new ResourceManager({ store: input.store, provider: selected.provider });
     const resourceId = newEntityId();
-    const provisioned = await manager.provision({
-      scope: { tenantId: owner.tenantId, workspaceId: input.workspaceId },
-      ownerSubjectId: subjectId!,
-      exclusivityKey: null,
-      spec: {
-        resourceId,
-        kind: request.kind,
-        providerId: caps.providerId,
-        providerVersion: caps.providerVersion,
-        nodeId: selected.nodeId,
-        launchMode: 'isolated',
-        ...(request.kind === 'computer' ? { appRef: request.appRef } : {})
-      }
+    // Keep the capacity check and allocation together. A slow site can wait
+    // for its response independently once its resource counts toward the limit.
+    const allocation = provisioningQueue.then(async () => {
+      const live = await input.store.countResourcesByNode(selected.nodeId, [
+        'provisioning',
+        'ready',
+        'active',
+        'draining',
+        'quarantined'
+      ]);
+      if (live >= selected.maxLive)
+        throw new ClientPortError(
+          'view_not_negotiable',
+          '此设备已达到并发上限，请先停止一个页面或应用。'
+        );
+      return manager.provision({
+        scope: { tenantId: owner.tenantId, workspaceId: input.workspaceId },
+        ownerSubjectId: subjectId!,
+        exclusivityKey: null,
+        spec: {
+          resourceId,
+          kind: request.kind,
+          providerId: caps.providerId,
+          providerVersion: caps.providerVersion,
+          nodeId: selected.nodeId,
+          launchMode: 'isolated',
+          ...(request.kind === 'computer' ? { appRef: request.appRef } : {})
+        }
+      });
     });
+    provisioningQueue = allocation.catch(() => {});
+    const provisioned = await allocation;
     if (provisioned.status !== 'ready')
       throw new ClientPortError(
         'view_not_negotiable',
@@ -134,6 +141,7 @@ export function createHumanInteractionLauncher(input: {
       );
     try {
       await requireOwner();
+      let url: string | undefined;
       if (request.kind === 'browser') {
         const browser = selected.provider as BrowserDriverProvider;
         browser.noteBinding(resourceId, {
@@ -141,7 +149,11 @@ export function createHumanInteractionLauncher(input: {
           generation: provisioned.binding.generation
         });
         try {
-          await browser.navigate(provisioned.binding, request.url, { timeoutMs: 30_000 });
+          const navigation = await browser.navigate(provisioned.binding, request.url, {
+            timeoutMs: 30_000,
+            ...(local ? { waitUntil: 'commit' } : {})
+          });
+          url = /^https?:\/\//i.test(navigation.url) ? navigation.url : request.url;
         } catch (error) {
           if (error instanceof ClientPortError) throw error;
           throw new ClientPortError(
@@ -158,8 +170,8 @@ export function createHumanInteractionLauncher(input: {
       });
       if ('refused' in takeover)
         throw new ClientPortError('already_human_controlled', '未能取得该资源的控制权。');
-      if (request.kind === 'browser' && !request.replacesResourceId)
-        await input.recordBrowserPage?.(resourceId, request.url);
+      if (request.kind === 'browser' && !request.replacesResourceId && url)
+        await input.recordBrowserPage?.(resourceId, url);
       if (request.sessionId) {
         await input.assertSession!(principal, request.sessionId);
         await input.store.associateSessionResource({
@@ -172,6 +184,7 @@ export function createHumanInteractionLauncher(input: {
       return {
         resourceId,
         kind: request.kind,
+        ...(url ? { url } : {}),
         status: 'ready',
         fence: Number((await input.store.getResource(resourceId))!.fence),
         createdAt: provisioned.resource.createdAt,
@@ -181,11 +194,5 @@ export function createHumanInteractionLauncher(input: {
       await manager.close({ resourceId, reason: 'user_stop' }).catch(() => {});
       throw error;
     }
-  };
-  let queue: Promise<unknown> = Promise.resolve();
-  return (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
-    const result = queue.then(() => launch(principal, request));
-    queue = result.catch(() => {});
-    return result;
   };
 }

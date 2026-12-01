@@ -1,23 +1,23 @@
 /**
- * A harness model dispatch repeats a transient refusal (HTTP 429/5xx before any
- * output or usage) instead of failing the turn, and only that:
- * - The governed adapter answers from a retried attempt and streams that attempt alone.
- * - Persistent refusals, streamed output, permanent statuses and caller aborts do not repeat.
- * - On the real bridge path one logical ledger call covers every attempt, so a run
- *   that survives a refusal settles as an ordinary completed turn.
+ * Governed model requests retry transient failures before a tool is declared.
+ * Replacement streams reset uncommitted output and one durable dispatch
+ * records the final result or the last failure after the retry budget.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AgentRunOrchestrator, GovernedLlmAdapter, HarnessBootstrap } from '@keeco/execution-plane';
 import { isTransientProviderRefusal, ProviderHttpError } from '@keeco/model-adapters';
-import type {
-  ModelClient,
-  ModelGenerateRequest,
-  ModelResponse,
-  ModelStreamDelta
+import { QuotaExceededError } from '@keeco/quota';
+import {
+  ModelAuthorityError,
+  type ModelClient,
+  type ModelGenerateRequest,
+  type ModelResponse
 } from '@keeco/agent-runtime';
+import type { SessionModelRetry } from '@keeco/contracts';
 import type { SessionClaimInput } from '@keeco/harness';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
+import { readDeviceModelResponse } from '../apps/api/src/device-model-stream.js';
 import {
   FixtureSessionTable,
   MemoryRunLedger,
@@ -28,9 +28,32 @@ import {
   until
 } from './fixtures/dsh-run-path/helpers.js';
 
+vi.mock('@keeco/model-adapters', async (importOriginal) => {
+  const adapters = await importOriginal<typeof import('@keeco/model-adapters')>();
+  return {
+    ...adapters,
+    // Exercise the real abortable wait with a small delay in this fixture.
+    transientRetryDelay: (_retry: number, signal?: AbortSignal) =>
+      adapters.transientRetryDelay(-10, signal)
+  };
+});
+
 const ANSWER: ModelResponse = { content: 'ok', toolCalls: [] };
 const refusal = (status: number) =>
   new ProviderHttpError('provider_http_error', status, `model provider HTTP ${status}`);
+const connectedUnavailable = (request: ModelGenerateRequest): Promise<never> =>
+  readDeviceModelResponse(
+    new Response('{"type":"error","code":"connected_model_unavailable"}\n', {
+      headers: { 'content-type': 'application/x-ndjson' }
+    }),
+    {
+      signal: request.signal ?? new AbortController().signal,
+      assertCurrent: async () => {},
+      onProgress: () => {}
+    }
+  ).then(() => {
+    throw new Error('expected the device stream to fail');
+  });
 
 type Script = (
   attempt: number,
@@ -86,9 +109,12 @@ describe('transient refusal classification', () => {
     expect(isTransientProviderRefusal(refusal(status))).toBe(true);
   });
 
-  it.each([400, 401, 403, 404, 408, 413, 422, 500, 501, 502, 504])('leaves HTTP %i alone', (status) => {
-    expect(isTransientProviderRefusal(refusal(status))).toBe(false);
-  });
+  it.each([400, 401, 403, 404, 408, 413, 422, 500, 501, 502, 504])(
+    'leaves HTTP %i alone',
+    (status) => {
+      expect(isTransientProviderRefusal(refusal(status))).toBe(false);
+    }
+  );
 
   it('requires an unused request and a definite refusal', () => {
     expect(
@@ -139,24 +165,78 @@ describe('governed model dispatch', () => {
     expect(chunks.some((chunk) => chunk.type === 'stream-reset')).toBe(false);
   });
 
-  it('gives up after the third refusal with the provider error', async () => {
+  it('gives up after ten retries with the last provider error', async () => {
     const client = new ScriptedClient();
-    client.script = () => Promise.reject(refusal(503));
+    client.script = (attempt) => Promise.reject(refusal(attempt === 11 ? 429 : 503));
     await expect(collect(streamOf(client))).rejects.toMatchObject({
-      code: 'provider_http_error',
-      status: 503
+      code: 'provider_rate_limited',
+      failure: { retryCount: 10, status: 429, message: 'model provider HTTP 429' }
     });
-    expect(client.calls).toHaveLength(3);
+    expect(client.calls.map((request) => request.recoveryAttempt)).toEqual([
+      undefined,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10
+    ]);
   });
 
-  it('does not repeat a refusal once text was streamed', async () => {
+  it('resets streamed text before retrying an interrupted model response', async () => {
+    const client = new ScriptedClient();
+    client.script = (attempt, request) => {
+      if (attempt > 1) return ANSWER;
+      request.onDelta?.({ text: 'partial answer' });
+      throw new ProviderHttpError('provider_stream_interrupted', 0, 'interrupted stream');
+    };
+    const chunks = await collect(streamOf(client));
+    expect(chunks.filter((chunk) => chunk.type === 'stream-reset')).toHaveLength(1);
+    expect(textOf(chunks)).toBe('ok');
+    expect(client.calls).toHaveLength(2);
+  });
+
+  it('retries a connected model peer that returned a terminal server error', async () => {
+    const client = new ScriptedClient();
+    client.script = (attempt) => {
+      if (attempt > 1) return ANSWER;
+      throw Object.assign(new Error('provider_service_unavailable'), {
+        code: 'provider_service_unavailable'
+      });
+    };
+    expect(textOf(await collect(streamOf(client)))).toBe('ok');
+    expect(client.calls).toHaveLength(2);
+  });
+
+  it.each(['provider_stream_interrupted', 'provider_timeout', 'provider_unreachable'] as const)(
+    'does not retry %s after the provider reports usage',
+    async (code) => {
+      const client = new ScriptedClient();
+      const usage = { promptTokens: 4, completionTokens: 2, totalTokens: 6 };
+      client.script = (attempt) => {
+        if (attempt > 1) return ANSWER;
+        throw new ProviderHttpError(code, 0, code, usage);
+      };
+      await expect(collect(streamOf(client))).rejects.toMatchObject({ code, usage });
+      expect(client.calls).toHaveLength(1);
+    }
+  );
+
+  it('does not retry after a streamed tool declaration may have reached the scheduler', async () => {
     const client = new ScriptedClient();
     client.script = (_attempt, request) => {
-      const delta: ModelStreamDelta = { text: 'partial answer' };
-      request.onDelta?.(delta);
-      throw refusal(503);
+      const call = { index: 0, id: 'example-1', name: 'example.read', arguments: '{}' };
+      request.onDelta?.({ toolCall: call });
+      request.onDelta?.({ toolCallComplete: call });
+      throw new ProviderHttpError('provider_stream_interrupted', 0, 'interrupted stream');
     };
-    await expect(collect(streamOf(client))).rejects.toMatchObject({ status: 503 });
+    await expect(collect(streamOf(client))).rejects.toMatchObject({
+      code: 'provider_stream_interrupted'
+    });
     expect(client.calls).toHaveLength(1);
   });
 
@@ -171,7 +251,7 @@ describe('governed model dispatch', () => {
     const client = new ScriptedClient();
     const controller = new AbortController();
     client.script = () => {
-      setTimeout(() => controller.abort(), 50);
+      setTimeout(() => controller.abort(), 0);
       return Promise.reject(refusal(429));
     };
     await expect(collect(streamOf(client, controller.signal))).rejects.toMatchObject({
@@ -186,7 +266,22 @@ describe('a bridged run meets a transient refusal', () => {
   const ledger = new MemoryRunLedger({ table });
   const client = new ScriptedClient();
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'transient-owner' });
-  const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+  const retryFrames: { runId: string; progress: SessionModelRetry | null; calls: number }[] = [];
+  const orchestrator = new AgentRunOrchestrator({
+    bootstrap,
+    ledger,
+    preview: {
+      publish(frame) {
+        if (frame.modelRetry !== undefined) {
+          retryFrames.push({
+            runId: frame.runId,
+            progress: frame.modelRetry,
+            calls: client.calls.length
+          });
+        }
+      }
+    }
+  });
   const backends: MemorySessionPersistence[] = [];
 
   const ownershipFor = (suffix: string): SessionClaimInput => ({
@@ -203,7 +298,11 @@ describe('a bridged run meets a transient refusal', () => {
   const runToSettlement = async (suffix: string, script: Script) => {
     const ownership = ownershipFor(suffix);
     ledger.seedRun(ownership.runId);
-    const settlements: (string | undefined)[] = [];
+    const settlements: {
+      controlFailure?: string;
+      failureCode?: string;
+      failureRetryCount?: number;
+    }[] = [];
     const selection = await orchestrator.selectOrCreate(
       {
         ownership,
@@ -211,19 +310,24 @@ describe('a bridged run meets a transient refusal', () => {
         resume: false
       },
       async (_runId, context) => {
-        settlements.push(context.controlFailure);
+        settlements.push(context);
       }
     );
     if (selection.path !== 'bridge') throw new Error('expected the bridge path');
     const before = client.calls.length;
-    client.script = script;
+    client.script = (attempt, request) => script(attempt - before, request);
     expect(await orchestrator.deliver(ownership.runId, 'initial', 'Say ok')).toBe(true);
     await selection.run.whenIdle();
     await until(() => settlements.length === 1, 2000);
     const events = selection.run.agent.session.workingEvents();
     return {
-      controlFailure: settlements[0],
+      controlFailure: settlements[0]?.controlFailure,
+      failureCode: settlements[0]?.failureCode,
+      failureRetryCount: settlements[0]?.failureRetryCount,
       attempts: client.calls.length - before,
+      retryFrames: retryFrames
+        .filter((frame) => frame.runId === ownership.runId)
+        .map((frame) => ({ progress: frame.progress, calls: frame.calls - before })),
       modelCalls: ledger.correlationsOf(ownership.runId).filter((row) => row.kind === 'model'),
       turnEnd: events.findLast((event) => event.type === 'turn/end')?.data.reason,
       replies: events.filter((event) => event.type === 'assistant/message').length
@@ -263,25 +367,178 @@ describe('a bridged run meets a transient refusal', () => {
     await bootstrap.close();
   });
 
-  it('retries inside one durable dispatch and settles as a completed turn', async () => {
-    const result = await runToSettlement('retry', (attempt) =>
-      attempt === 1 ? Promise.reject(refusal(429)) : ANSWER
-    );
-    expect(result.controlFailure).toBeUndefined();
-    expect(result.attempts).toBe(2);
+  it.each([
+    ['rate-recovers', () => refusal(429), 'provider_rate_limited'],
+    [
+      'quota-recovers',
+      () => new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。'),
+      'provider_quota_exceeded'
+    ]
+  ])(
+    'clears the status on recovery inside one durable dispatch (%s)',
+    async (key, fail, reason) => {
+      const result = await runToSettlement(key, (attempt, request) => {
+        if (attempt === 1) throw fail();
+        request.onDelta?.({ text: 'ok' });
+        return ANSWER;
+      });
+      expect(result.controlFailure).toBeUndefined();
+      expect(result.attempts).toBe(2);
+      expect(result.retryFrames).toEqual([
+        { calls: 1, progress: { attempt: 1, maxRetries: 10, reason } },
+        { calls: 2, progress: null }
+      ]);
+      expect(result.modelCalls).toHaveLength(1);
+      expect(result.modelCalls[0]!.receipt?.outcome).toBe('succeeded');
+      expect(result.turnEnd).toEqual({ kind: 'completed' });
+      expect(result.replies).toBe(1);
+      expect(result.modelCalls[0]?.receipt?.result).toMatchObject({
+        contextStatistics: { version: 1, precision: 'estimate', method: 'utf8-json-bytes' }
+      });
+    }
+  );
+
+  it.each([
+    [
+      'provider-quota',
+      () => new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。'),
+      'provider_quota_exceeded'
+    ],
+    ['provider-rate', () => refusal(429), 'provider_rate_limited'],
+    [
+      'connected-quota',
+      () =>
+        Object.assign(new Error('budget'), { code: 'connected_model_inference_budget_exhausted' }),
+      'provider_quota_exceeded'
+    ],
+    [
+      'local-quota',
+      () => new QuotaExceededError('provider:example:cost', 86_400_000),
+      'provider_quota_exceeded'
+    ],
+    [
+      'local-rate',
+      () => new QuotaExceededError('provider:example:tokens', 60_000),
+      'provider_rate_limited'
+    ]
+  ])('shows all ten retries and the final reason for %s', async (key, fail, reason) => {
+    const result = await runToSettlement(key, () => {
+      throw fail();
+    });
+    expect(result.attempts).toBe(11);
+    expect(result.retryFrames).toEqual([
+      ...Array.from({ length: 10 }, (_, index) => ({
+        calls: index + 1,
+        progress: { attempt: index + 1, maxRetries: 10, reason }
+      }))
+    ]);
+    expect(result.failureCode).toBe(reason);
+    expect(result.failureRetryCount).toBe(10);
     expect(result.modelCalls).toHaveLength(1);
-    expect(result.modelCalls[0]!.receipt?.outcome).toBe('succeeded');
-    expect(result.turnEnd).toEqual({ kind: 'completed' });
-    expect(result.replies).toBe(1);
+    expect(result.modelCalls[0]!.receipt?.outcome).toBe('failed');
+  });
+
+  it('retries the connected peer’s terminal refusal and retains the failure after exhaustion', async () => {
+    const result = await runToSettlement('connected-unavailable', (_attempt, request) =>
+      connectedUnavailable(request)
+    );
+    const reason = 'connected_model_unavailable';
+    expect(result.attempts).toBe(11);
+    expect(result.retryFrames).toEqual([
+      ...Array.from({ length: 10 }, (_, index) => ({
+        calls: index + 1,
+        progress: { attempt: index + 1, maxRetries: 10, reason }
+      }))
+    ]);
+    expect(result.failureCode).toBe(reason);
+    expect(result.failureRetryCount).toBe(10);
+    expect(result.modelCalls).toHaveLength(1);
+    expect(result.modelCalls[0]!.receipt?.result).toMatchObject({
+      finish: { kind: 'error', failure: { code: reason, retryCount: 10 } }
+    });
+    expect(result.replies).toBe(0);
+  });
+
+  it('preserves the model authority refusal at settlement without retrying it', async () => {
+    const result = await runToSettlement('connected-authority-refusal', () => {
+      throw new ModelAuthorityError('model_unavailable', 'connected_model_unavailable');
+    });
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.failureCode).toBe('model_unavailable');
+    expect(result.failureRetryCount).toBeUndefined();
+    expect(result.modelCalls[0]!.receipt?.result).toMatchObject({
+      finish: { kind: 'error', failure: { code: 'model_unavailable' } }
+    });
+  });
+
+  it('does not retry a quota error that already reports inference usage', async () => {
+    const result = await runToSettlement('quota-after-inference', () => {
+      throw new ProviderHttpError('provider_quota_exceeded', 429, '模型服务额度不足。', {
+        promptTokens: 1,
+        completionTokens: 0,
+        totalTokens: 1
+      });
+    });
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.modelCalls[0]!.receipt?.outcome).toBe('failed');
+  });
+
+  it('preserves the public summary, usage and failure code of a billed interruption', async () => {
+    const usage = { promptTokens: 7, completionTokens: 5, totalTokens: 12 };
+    const result = await runToSettlement('billed-interruption', (_attempt, request) => {
+      request.onDelta?.({ reasoning: 'Provider continuity' });
+      request.onDelta?.({ reasoningSummary: '先核对条件。' });
+      throw new ProviderHttpError(
+        'provider_stream_interrupted',
+        502,
+        'Model stream interrupted',
+        usage
+      );
+    });
+
+    expect(result.attempts).toBe(1);
+    expect(result.retryFrames).toEqual([]);
+    expect(result.failureCode).toBe('provider_stream_interrupted');
+    expect(result.modelCalls[0]!.receipt).toMatchObject({
+      outcome: 'failed',
+      usage,
+      result: {
+        finish: { kind: 'error', failure: { code: 'provider_stream_interrupted', status: 502 } }
+      },
+      blocks: [
+        { type: 'reasoning', text: 'Provider continuity' },
+        { type: 'reasoning', text: '先核对条件。', publicSummary: true }
+      ]
+    });
+    expect(result.modelCalls[0]!.receipt?.blocks?.[0]).not.toHaveProperty('publicSummary');
   });
 
   it('ends the turn with the provider failure once the provider keeps refusing', async () => {
-    const result = await runToSettlement('exhausted', () => Promise.reject(refusal(503)));
+    const result = await runToSettlement('exhausted', (attempt) =>
+      Promise.reject(refusal(attempt <= 2 ? 429 : 503))
+    );
     expect(result.controlFailure).toContain('HTTP 503');
-    expect(result.attempts).toBe(3);
+    expect(result.attempts).toBe(11);
+    expect(result.retryFrames).toEqual([
+      ...Array.from({ length: 10 }, (_, index) => ({
+        calls: index + 1,
+        progress: {
+          attempt: index + 1,
+          maxRetries: 10,
+          reason: index < 2 ? 'provider_rate_limited' : 'provider_service_unavailable'
+        }
+      }))
+    ]);
     expect(result.modelCalls).toHaveLength(1);
     expect(result.modelCalls[0]!.receipt?.outcome).toBe('failed');
-    expect(result.turnEnd).toMatchObject({ kind: 'error' });
+    expect(result.turnEnd).toMatchObject({ kind: 'error', error: { retryCount: 10 } });
+    expect(result.failureCode).toBe('provider_service_unavailable');
+    expect(result.failureRetryCount).toBe(10);
+    expect(result.modelCalls[0]!.receipt?.result).toMatchObject({
+      finish: { kind: 'error', failure: { retryCount: 10, status: 503 } }
+    });
     expect(result.replies).toBe(0);
   });
 });

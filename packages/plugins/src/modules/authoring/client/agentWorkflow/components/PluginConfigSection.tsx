@@ -643,7 +643,7 @@ export function PluginConfigSection({
       return (
         <div className="agent-plugin-actions">
           <Button
-            type="text"
+            variant="outlined"
             size={size}
             disabled={disabled}
             icon={<Compass size={14} />}

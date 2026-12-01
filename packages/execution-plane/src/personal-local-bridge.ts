@@ -40,7 +40,7 @@ import {
  *  - Publication pinning: the ownership seals the run's OWN sealed
  *    publication when it has one, else the active generation's; a sealed
  *    publication the active generation cannot serve routes 'unrouted' — a
- *    visible recovery wait (R09.2/R09.3), never a legacy fallback and never
+ *    visible recovery wait, never a legacy fallback and never
  *    a refusal (the sealing process may come back).
  *  - R09.5: a binding with skill pins (or an agent recipe) fails CLOSED when
  *    the instruction authority is absent or refuses — zero model requests,
@@ -56,7 +56,7 @@ import {
  *    settlement on that delivery. Settlement writes through
  *    settleBridgedRun under the holder's immutable claim-time fence; a
  *    `run-not-running` block means the row is already terminal (a user
- *    cancel) and returns so the orchestrator releases cleanly (P11/V94);
+ *    cancel) and returns so the orchestrator releases cleanly;
  *    every other blocked verdict throws so the orchestrator retries with
  *    backoff instead of swallowing it.
  *
@@ -101,7 +101,7 @@ export interface PersonalLocalBridgedRunRouterOptions {
    * receipt-driven bridged-run settlement under the writer fence.
    */
   readonly ledger: Pick<SqliteRunLedgerPort, 'settleBridgedRun'>;
-  /** Run facts and terminal refusal (R09.2). */
+  /** Run facts and terminal refusal. */
   readonly runs: Pick<RunStore, 'getRun' | 'refuseQueuedRun'>;
   /**
    * F01.5 bridge-side adoption scan (SqliteRunLedgerPort implements it): the
@@ -126,7 +126,7 @@ export interface PersonalLocalBridgedRunRouterOptions {
     binding: ExecutionBinding
   ) => AgentOptions | null | Promise<AgentOptions | null>;
   /**
-   * Verified skill instruction documents for pinned bindings (R09.5). The
+   * Verified skill instruction documents for pinned bindings. The
    * ExecutionBindingAuthority the composition already built satisfies this
    * structurally. Absent + a pinned binding = fail-closed refusal, exactly
    * like a refused read.
@@ -177,7 +177,7 @@ export interface PersonalLocalBridgedRunRouter {
   /** Route one run: claim it onto the bridge loop and deliver its prompt. */
   route(runId: string): Promise<PersonalLocalRunRoute>;
   /**
-   * Restart/crash adoption (F01.5): the bridge-side recovery scan's nominees —
+   * Restart/crash adoption: the bridge-side recovery scan's nominees —
    * active runs of executionKind 'harness' with no live mapping lease —
    * re-routed through {@link route}, which re-loads every durable fact and
    * re-validates the claim atomically before any side effect. A live foreign
@@ -210,14 +210,17 @@ export function createPersonalLocalBridgedRunRouter(
       `terminal refusal (${refusal.refused ? 'applied' : 'no longer pending'}): ${message}`
     );
   };
-  // Receipt-driven settlement (R01.4/R04.8; F02.6/F03) — the same callback
+  // Receipt-driven settlement — the same callback
   // contract the API lane registers. Throwing retries with the orchestrator's
   // bounded backoff; run-not-running returns so a user-cancelled row releases
   // cleanly instead of retrying a settlement that can never apply.
   const settlement: RunSettlementCallback = async (runId, context) => {
     const verdict = await options.ledger.settleBridgedRun(runId, {
       output: null,
-      failureCode: 'bridge_settled_failed',
+      failureCode: context.failureCode ?? 'bridge_settled_failed',
+      ...(context.failureRetryCount === undefined
+        ? {}
+        : { failureRetryCount: context.failureRetryCount }),
       ...(context.controlFailure ? { failureMessage: context.controlFailure } : {}),
       forceFailure: !!context.controlFailure,
       writerFence: context.writerFence
@@ -436,7 +439,7 @@ export function createPersonalLocalBridgedRunRouter(
         // recorded before delivery, so replay never re-triggers calls.
         // F02.3: this first successful delivery arms settlement. A refused
         // delivery means this holder lost its writer lease; the persisted
-        // input reconciles at the next holder's claim (F02.4).
+        // input reconciles at the next holder's claim.
         if (run.input.prompt !== '') {
           const delivered = await options.orchestrator.deliver(runId, 'initial', run.input.prompt);
           if (delivered) {

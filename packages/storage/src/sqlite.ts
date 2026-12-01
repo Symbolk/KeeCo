@@ -61,12 +61,13 @@ const WRITE_VERBS = new Set([
 ]);
 const WORD = /[A-Za-z_][A-Za-z0-9_]*/y;
 
-/** Skip leading whitespace and comments so a commented statement still counts. */
-function statementStart(sql: string): string {
+/** Skip whitespace/comments, and optionally empty statements before a command.
+ * Between PRAGMA tokens a semicolon still ends the real statement. */
+function statementStart(sql: string, skipEmptyStatements = false): string {
   let index = 0;
   while (index < sql.length) {
     const char = sql[index]!;
-    if (/\s/u.test(char)) {
+    if (/\s/u.test(char) || (skipEmptyStatements && char === ';')) {
       index += 1;
       continue;
     }
@@ -170,13 +171,14 @@ const READ_ONLY_PRAGMAS = new Set([
  * Trailing comments never supply the assignment operator. */
 function pragmaWrites(statement: string): boolean {
   // SQLite accepts quoted pragma/schema names and comments between tokens.
-  const identifier = /^(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*)/u;
+  const identifier =
+    /^(?:'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|[A-Za-z_][A-Za-z0-9_]*)/u;
   let rest = statementStart(statement.slice('PRAGMA'.length));
   const readName = () => {
     const token = identifier.exec(rest)?.[0];
     if (!token) return undefined;
     rest = statementStart(rest.slice(token.length));
-    return token.replace(/^["`[]|["`\]]$/gu, '').toLowerCase();
+    return token.replace(/^["'`[]|["'`\]]$/gu, '').toLowerCase();
   };
   let name = readName();
   if (rest.startsWith('.')) {
@@ -191,7 +193,7 @@ function pragmaWrites(statement: string): boolean {
 /** Only inspect the command, stopping before the query body. A CTE's command
  * follows its closing body parenthesis; identifiers/functions are not verbs. */
 function isMutatingSql(sql: string): boolean {
-  const statement = statementStart(sql);
+  const statement = statementStart(sql, true);
   const words = topLevelWords(statement);
   const verb = words.next().value;
   if (!verb || verb === 'EXPLAIN') return false;
@@ -302,7 +304,7 @@ export interface SqliteBackupHostFacts {
   diskType?: string;
 }
 
-/** Verified backup manifest produced inside the owner worker (T13). */
+/** Verified backup manifest produced inside the owner worker. */
 export interface SqliteBackupManifest {
   path: string;
   createdAt: string;

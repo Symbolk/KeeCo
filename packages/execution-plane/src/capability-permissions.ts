@@ -12,6 +12,7 @@ import {
 } from './capability-policy-evidence.js';
 import { ownedSessionProjectFile } from '@keeco/plugins/sessions';
 import { PgRunStore } from '@keeco/agent-runtime';
+import { pgSessionOwnershipPolicy } from './session-tool-waivers.js';
 import { pgExecutor } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
@@ -50,6 +51,7 @@ export class CapabilityPermissions extends Core {
       catalog,
       {
         participation: (pool) => new AccountParticipationService(pool),
+        sessionOwnership: pgSessionOwnershipPolicy,
         runs: (pool) => new PgRunStore(pool),
         sessionFolder: async (pool, actor, id) => {
           const target = await ownedSessionProjectFile(pool, actor, id);

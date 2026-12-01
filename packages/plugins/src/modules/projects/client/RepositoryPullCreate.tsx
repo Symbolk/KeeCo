@@ -247,6 +247,7 @@ export function RepositoryPullCreate({
               </Button>
             ) : result.status === 'rejected' ? (
               <Button
+                variant="outlined"
                 onClick={() => {
                   setSubmitted(undefined);
                   setResult(undefined);

@@ -18,6 +18,8 @@ declare module 'fast-formula-parser' {
   export default class FormulaParser {
     /** The effective table, including the library functions an override does not replace. */
     functions: Record<string, ParserFunction>;
+    /** Functions receiving parser context and unresolved references (IF/SUMIF by default). */
+    funsNeedContextAndNoDataRetrieve: string[];
     constructor(options: {
       functions?: Record<string, ParserFunction>;
       onCell: (reference: CellReference) => unknown;
@@ -25,9 +27,12 @@ declare module 'fast-formula-parser' {
       onVariable: () => never;
     });
     parse(formula: string, position: CellReference): unknown;
-    static Types: { NUMBER: number };
-    static FormulaError: { VALUE: Error };
+    static Types: { NUMBER: number; BOOLEAN: number };
+    static FormulaError: { VALUE: Error; REF: Error; NA: Error };
     static FormulaHelpers: {
+      accept(value: unknown, type?: number): unknown;
+      retrieveRanges(context: ParserContext, range: unknown, sumRange: unknown): unknown[][][];
+      retrieveArg(context: ParserContext, value: unknown): { value: unknown; isArray: boolean };
       flattenParams(
         parameters: unknown[],
         valueType: number,

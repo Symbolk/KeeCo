@@ -297,6 +297,46 @@ spec:
           en:
             title: Create a video from a brief
             description: Turn the latest brief into a narrated, captioned video. Requires a configured video service.
+    knowledge.speech.get:
+      order: 10
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看配音设置
+            description: 查看当前配音方式、语音模型和音色，以及可选的语音模型。
+          en:
+            title: View narration settings
+            description: See the current narration mode, speech model and voice, and the available speech models.
+    knowledge.speech.save:
+      order: 11
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存配音设置
+            description: 切换配音方式、语音模型或音色，每个模型分别记住音色。
+          en:
+            title: Save narration settings
+            description: Switch the narration mode, speech model or voice; each model remembers its own voice.
+    knowledge.config.get:
+      order: 12
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看本机运行配置
+            description: 查看 FFmpeg 和 FFprobe 路径，以及额外放行的配图域名。
+          en:
+            title: View host settings
+            description: See the FFmpeg and FFprobe paths and the extra allowed image hosts.
+    knowledge.config.save:
+      order: 13
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存本机运行配置
+            description: 设置 FFmpeg 和 FFprobe 路径，或增删额外放行的配图域名，保存即生效。
+          en:
+            title: Save host settings
+            description: Set the FFmpeg and FFprobe paths, or add and remove allowed image hosts. Takes effect immediately.
   operationGroups:
     sources:
       order: 1
@@ -327,6 +367,20 @@ spec:
       operations:
         - knowledge.brief
         - knowledge.video
+    settings:
+      order: 3
+      title: 配音与本机配置
+      description: 选择视频配音方式和音色，设置 FFmpeg 路径与配图放行域名。
+      metadata:
+        i18n:
+          en:
+            title: Narration and host settings
+            description: Choose the narration voice, set FFmpeg paths and allowed image hosts.
+      operations:
+        - knowledge.speech.get
+        - knowledge.speech.save
+        - knowledge.config.get
+        - knowledge.config.save
 ---
 apiVersion: keeco.dev/v1alpha1
 kind: Skill

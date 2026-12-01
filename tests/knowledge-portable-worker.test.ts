@@ -134,8 +134,10 @@ it('persists selected image domains globally until they are removed from setting
       {
         configuration: {},
         bundle: {
-          supply: { files: [{ path: 'engine/catalog.json', content: catalog }] }
-        } as ProducerToolContext['bundle'],
+          supply: { files: [{ path: 'engine/catalog.json', content: catalog }] },
+          entries: [],
+          platforms: []
+        } as unknown as ProducerToolContext['bundle'],
         register(_adapter, definitions) {
           tools = definitions;
           return [];

@@ -776,19 +776,21 @@ export function KnowledgePlanManager() {
               <div className="knowledge-plan-content">
                 <div className="knowledge-plan-heading">
                   <strong>{plan.name}</strong>
-                  <IconButton
-                    label={copy('编辑 {{v0}}', { v0: plan.name })}
-                    icon={<Pencil size={16} />}
-                    onClick={() => start(plan)}
-                  />
-                  <IconButton
-                    label={copy('删除 {{v0}}', { v0: plan.name })}
-                    icon={<Trash2 size={16} />}
-                    onClick={() => {
-                      setSourceError('');
-                      setRemovingPlan(plan);
-                    }}
-                  />
+                  <div className="knowledge-plan-heading-actions">
+                    <IconButton
+                      label={copy('编辑 {{v0}}', { v0: plan.name })}
+                      icon={<Pencil size={16} />}
+                      onClick={() => start(plan)}
+                    />
+                    <IconButton
+                      label={copy('删除 {{v0}}', { v0: plan.name })}
+                      icon={<Trash2 size={16} />}
+                      onClick={() => {
+                        setSourceError('');
+                        setRemovingPlan(plan);
+                      }}
+                    />
+                  </div>
                 </div>
                 <dl className="knowledge-plan-fields">
                   <dt>{copy('数据源')}</dt>

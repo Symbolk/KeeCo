@@ -360,7 +360,12 @@ export class KnowledgeSubscriptionPlans {
         ]);
         await this.refreshCdnHosts();
       });
-      return (await this.customSources(actor.ownerId)).find((source) => source.id === sourceId);
+      const renamed = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!renamed)
+        throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
+      return renamed;
     });
   }
 

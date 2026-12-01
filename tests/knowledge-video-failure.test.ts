@@ -564,7 +564,10 @@ const renderedVideo = {
 const completeVideo = async (
   options: {
     brief?: ReturnType<typeof report> & { pendingImages?: string[]; pendingImageSources?: Record<string, string>; refusedImageHosts?: Record<string, string[]> };
-    network?: Record<string, (() => { contentType: string; body: string }) | Error>;
+    network?: Record<
+      string,
+      (() => { contentType: string; body: string }) | { contentType: string; body: string } | Error
+    >;
     render?: () => unknown;
   },
   calls: string[] = []

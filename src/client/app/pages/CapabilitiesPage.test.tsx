@@ -1491,7 +1491,7 @@ it.each(['form', 'chat', 'custom source'])(
     const createPlan = await screen.findByRole('button', { name: '新建方案' });
     await waitFor(() => expect(createPlan.matches(':disabled')).toBe(false));
     expect(createPlan.classList.contains('ant-btn-variant-solid')).toBe(true);
-    for (const name of ['在会话中配置', '添加来源']) {
+    for (const name of ['在会话中配置', '配置来源']) {
       expect(
         screen.getByRole('button', { name }).classList.contains('ant-btn-variant-outlined')
       ).toBe(true);

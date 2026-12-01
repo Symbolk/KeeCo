@@ -166,4 +166,10 @@ const api = {
   pickFiles: (options) => ipcRenderer.invoke(CHANNELS.pickFiles, sanitizePickOptions(options))
 };
 
-contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));
+if (
+  process.isMainFrame &&
+  globalThis.location.protocol === 'http:' &&
+  globalThis.location.hostname === '127.0.0.1'
+) {
+  contextBridge.exposeInMainWorld('keecoHost', Object.freeze(api));
+}

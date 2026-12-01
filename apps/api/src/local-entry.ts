@@ -24,7 +24,11 @@ import {
   localizedAssetField,
   sessionPluginSelectionKey
 } from '@keeco/contracts';
-import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import {
+  LOCAL_HOST_STARTUP_MESSAGE,
+  type LocalHostProofPurpose,
+  type LocalHostStartupStage
+} from '@keeco/contracts/local-browser-access';
 import { DEFAULT_MAX_TOKENS } from '@keeco/contracts/language-protocol';
 import {
   ConnectorConnectionInteractions,
@@ -1027,6 +1031,7 @@ export interface PersonalLocalOptions {
   readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
+  readonly onStartupStage?: (stage: LocalHostStartupStage) => void;
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
   nativeAgentLibrary?: import('@keeco/plugins/external-agents').DesktopExternalAgentLibrary;
   readonly feishuConnectionApi?: import('@keeco/plugins/feishu').FeishuApi;
@@ -1683,6 +1688,7 @@ export async function startPersonalLocal(
   if (selectApplicationStorage(config).engine !== 'sqlite')
     throw new Error('Trusted host requires its configured SQLite storage adapter');
   assertPersonalLocalConfig(config);
+  options.onStartupStage?.('local-data');
   const layout = resolvePersonalDataRoot(config.personal!.dataRoot!);
   await ensurePersonalDataLayout(layout);
   const capacity = await measurePersonalDataCapacity(layout.root);
@@ -5497,6 +5503,7 @@ export async function startPersonalLocal(
     service: Parameters<typeof initializeHostBundle>[0],
     actor: StandardActor
   ) => {
+    options.onStartupStage?.('builtin-apps');
     await restoreLocalBundleResources(service, actor, hostBundles);
     for (const bundle of hostBundles) {
       const available = runtime.composition.snapshot();
@@ -11476,7 +11483,15 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
   // callers stay on the explicit startPersonalLocal option as their own
   // authority and never read this field; absent keeps A1 exactly as before.
   const local = await startPersonalLocal(config, {
-    ...(hostKey === null ? {} : { hostKey }),
+    ...(hostKey === null
+      ? {}
+      : {
+          hostKey,
+          onStartupStage: (stage) => {
+            if (process.connected)
+              process.send?.({ type: LOCAL_HOST_STARTUP_MESSAGE, stage }, () => {});
+          }
+        }),
     admissionRuns: config.personal?.admissionRuns ?? false
   });
   // The OS-created parent/child channel is independent of the public loopback

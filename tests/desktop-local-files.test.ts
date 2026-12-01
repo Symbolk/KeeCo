@@ -137,7 +137,8 @@ it.each([
     runInNewContext(
       await readFile(new URL('../apps/desktop/src/preload.cjs', import.meta.url), 'utf8'),
       {
-        process: { platform, argv },
+        process: { platform, argv, isMainFrame: true },
+        location: new URL('http://127.0.0.1:43210/'),
         require: () => ({
           ipcRenderer: { invoke },
           contextBridge: {

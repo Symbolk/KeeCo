@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { changedScope, classifyPaths } from './system-scope.mjs';
 import { packBuild, restoreBuild } from './build-artifact.mjs';
+import { releaseBuildStorage } from './release-build-storage.mjs';
 import { digest, relativeFile, root, writeJson } from './common.mjs';
 import { summarizeResults, validateResult } from './run-tests.mjs';
 import {
@@ -768,6 +769,36 @@ test('packing rejects symbolic links that could expose files outside generated o
   assert.throws(() => packBuild(directory, destination, ['dist'], context), /symbolic link/);
 });
 
+test('build storage release deletes this run artifacts and tolerates API failures', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url, options.method, options.headers.authorization]);
+    return { ok: calls.length === 1, status: calls.length === 1 ? 204 : 403 };
+  };
+  const env = {
+    BUILD_ARTIFACT_ID: '11',
+    PLAN_ARTIFACT_ID: '22',
+    GITHUB_REPOSITORY: 'TongmingLAIC/KeeCo',
+    GH_TOKEN: 'token'
+  };
+  assert.equal(await releaseBuildStorage(env, fetchImpl), 2);
+  assert.deepEqual(calls, [
+    [
+      'https://api.github.com/repos/TongmingLAIC/KeeCo/actions/artifacts/11',
+      'DELETE',
+      'Bearer token'
+    ],
+    [
+      'https://api.github.com/repos/TongmingLAIC/KeeCo/actions/artifacts/22',
+      'DELETE',
+      'Bearer token'
+    ]
+  ]);
+  calls.length = 0;
+  assert.equal(await releaseBuildStorage({ ...env, PLAN_ARTIFACT_ID: '' }, fetchImpl), 1);
+  assert.equal(calls.length, 1);
+});
+
 test('workflow matrices and final needs cover the registered suites', () => {
   const workflow = parse(readFileSync(join(root, '.github/workflows/verify.yml'), 'utf8'));
   const jobs = workflow.jobs;
@@ -841,6 +872,17 @@ test('workflow matrices and final needs cover the registered suites', () => {
       step.with.pattern
         ? "needs.scope.outputs.client-tests == 'true'"
         : "needs.scope.outputs.prepare == 'true'"
+    );
+  assert.deepEqual(jobs.verify.permissions, { contents: 'read', actions: 'write' });
+  const cleanup = jobs.verify.steps.at(-1);
+  assert.equal(cleanup.run, 'node scripts/ci/release-build-storage.mjs');
+  assert.equal(cleanup.if, "needs.scope.outputs.prepare == 'true'");
+  assert.equal(cleanup.env.BUILD_ARTIFACT_ID, '${{ needs.prepare.outputs.build-id }}');
+  assert.equal(cleanup.env.PLAN_ARTIFACT_ID, '${{ needs.prepare.outputs.plan-id }}');
+  for (const id of ['build-upload', 'plan-upload'])
+    assert(
+      Number(jobs.prepare.steps.find((step) => step.id === id).with['retention-days']) <= 2,
+      `${id} retention must stay short; the green gate also deletes the artifact`
     );
   assert.deepEqual(jobs['deployment-image'].needs, ['scope', 'prepare']);
   const sandboxPreparation = jobs['backend-tests'].steps.find(

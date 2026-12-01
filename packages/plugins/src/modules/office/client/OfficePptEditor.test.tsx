@@ -2000,6 +2000,23 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
+it('sets the deck zoom from the View ribbon and falls back to 100% for 适应窗口', async () => {
+  const onZoom = vi.fn();
+  render(workspace(true, 'slide-1', { zoomPercent: 75, onZoom }));
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const select = (await screen.findByRole('combobox', {
+    name: '幻灯片缩放'
+  })) as HTMLSelectElement;
+  expect(select.value).toBe('75');
+
+  fireEvent.change(select, { target: { value: '125' } });
+  expect(onZoom).toHaveBeenLastCalledWith(125);
+
+  fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));
+  expect(onZoom).toHaveBeenLastCalledWith(100);
+});
+
 it('snaps a dragged object onto the slide centre line when 智能吸附 is on', async () => {
   canvas();
   // Default inspect page is 9144000 EMU wide (10in), centred at 4572000.

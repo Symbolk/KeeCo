@@ -97,6 +97,9 @@ import {
 
 interface Props {
   zoom?: number;
+  /** The deck's document zoom in percent, shared with the status bar. */
+  zoomPercent?: number;
+  onZoom?: (zoom: number) => void;
   session: OfficeSession;
   slide: OfficeSlide;
   svg: string;
@@ -415,6 +418,8 @@ const SNAP_EMU = 95_250; // 0.1 in — the same step the arrow keys use.
 export function OfficePptEditor({
   session,
   zoom = 1,
+  zoomPercent,
+  onZoom,
   slide,
   svg,
   label,
@@ -2039,6 +2044,8 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        zoom={zoomPercent}
+        onZoom={onZoom}
         snap={snapEnabled}
         onToggleSnap={() => setPptView((current) => ({ ...current, snap: current.snap !== true }))}
         ruler={rulerVisible}

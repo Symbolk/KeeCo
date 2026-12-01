@@ -160,6 +160,8 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  zoom,
+  onZoom,
   snap,
   onToggleSnap,
   ruler,
@@ -196,6 +198,9 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Deck zoom in percent shared with the status bar; undefined disables the control. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
   /** Whether drags snap to the slide centre lines; a drawing aid only. */
   snap?: boolean;
   onToggleSnap?: () => void;
@@ -365,6 +370,8 @@ export function OfficePptAdvancedTools({
                 onPresent={onPresent}
                 notesOpen={notesOpen}
                 onNotes={() => setNotesOpen(!notesOpen)}
+                zoom={zoom}
+                onZoom={onZoom}
                 snap={snap}
                 onToggleSnap={onToggleSnap}
                 ruler={ruler}

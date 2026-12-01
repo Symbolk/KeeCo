@@ -1106,6 +1106,8 @@ function parseFilterColumns(autoFilter: XmlElement): FilterColumn[] {
     const values = directChildren(filters, SHEET, 'filter').map(
       (filter) => attr(filter, 'val') ?? ''
     );
+    if (['1', 'true'].includes(attr(filters, 'blank') ?? '') && !values.includes(''))
+      values.push('');
     if (values.length > 0) columns.push({ colId, values });
   }
   return columns;

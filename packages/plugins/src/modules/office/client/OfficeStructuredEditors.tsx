@@ -225,6 +225,8 @@ const wordReadingSchema = z.object({
   blockId: z.string().max(256),
   // Page layout is a reading preference; the saved file keeps its own sections.
   layout: z.enum(['pages', 'continuous', 'web']).optional(),
+  // Hiding comment marks is a reading preference; the annotations stay saved.
+  comments: z.boolean().optional(),
   range: z
     .object({
       start: z.number().int().min(0).max(16384),
@@ -497,6 +499,9 @@ export function OfficeTextEditor({
   }, [session.document?.documentId]);
   const lastWordInput = useRef<HTMLElement | undefined>(undefined);
   const wordPages = useRef<HTMLDivElement>(null);
+  const commentsVisible = reading.comments !== false;
+  const toggleComments = () =>
+    setReading((current) => ({ ...current, comments: current.comments === false }));
   // Reading layout only: `pages` keeps the paginated canvas, `continuous` drops
   // the page gaps, `web` renders one wide sheet. The saved document is unchanged.
   const wordLayout = reading.layout ?? 'pages';
@@ -1728,7 +1733,7 @@ export function OfficeTextEditor({
     const text = wordDraftText(block, session.values);
     const draftBlock = wordDraftBlock(block, structuralDraft.staged);
     const style: WordFormat = draftBlock.format ?? {};
-    const noteTargets = (annotations ?? [])
+    const noteTargets = (commentsVisible ? (annotations ?? []) : [])
       .filter((note) => note.status === 'open' && note.selection.blockId === block.blockId)
       .filter(
         (note, index, notes) =>
@@ -2984,7 +2989,7 @@ export function OfficeTextEditor({
         locked={locked}
         dirty={session.dirty}
         commentRequest={commentRequest}
-        annotations={annotations}
+        annotations={commentsVisible ? annotations : []}
         submittedAnnotationIds={submittedAnnotationIds}
         proposalReviewScopes={proposalReviewScopes}
         selectionForTarget={selectionForTarget}
@@ -3011,6 +3016,8 @@ export function OfficeTextEditor({
         onToggleFullscreen={toggleWordFullscreen}
         viewLayout={wordLayout}
         onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
+        comments={commentsVisible}
+        onToggleComments={toggleComments}
         pageBreakTool={
           <TextButton
             type="text"

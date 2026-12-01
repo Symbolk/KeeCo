@@ -117,6 +117,8 @@ export function OfficeWordTools({
   onToggleFullscreen,
   viewLayout,
   onViewLayout,
+  comments,
+  onToggleComments,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -158,6 +160,9 @@ export function OfficeWordTools({
   /** Reading layout of the page canvas; the saved document is unaffected. */
   viewLayout?: 'pages' | 'continuous' | 'web';
   onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
+  /** Whether saved comment marks are painted on the page; toggling is view-only. */
+  comments?: boolean;
+  onToggleComments?: () => void;
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -492,6 +497,11 @@ export function OfficeWordTools({
       }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
       if (key === 'bookmarks') setPanel(panel === 'bookmarks' ? undefined : 'bookmarks');
+      // Comment marks are a view layer, so the toggle works while locked.
+      if (key === 'comments') {
+        onToggleComments?.();
+        return;
+      }
       // Zoom is a view action, so it stays available while the document is locked.
       if (key === 'scale-100') {
         onZoom?.(100);
@@ -541,9 +551,9 @@ export function OfficeWordTools({
         { key: 'ruler', label: interfaceCopy('显示标尺'), icon: Ruler, disabled: true },
         {
           key: 'comments',
-          label: interfaceCopy('显示批注'),
+          label: (onToggleComments && comments !== false ? '✓ ' : '') + interfaceCopy('显示批注'),
           icon: MessageSquarePlus,
-          disabled: true
+          disabled: !onToggleComments
         },
         {
           key: 'fullscreen',

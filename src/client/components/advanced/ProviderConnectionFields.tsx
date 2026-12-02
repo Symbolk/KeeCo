@@ -257,7 +257,7 @@ export function changedConnectionEndpoint(saved?: string, current?: string) {
     if (!saved || !current) return false;
     const endpoint = (value: string) => {
       const url = new URL(value);
-      return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+      return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
     };
     return endpoint(saved) !== endpoint(current);
   } catch {
@@ -305,7 +305,7 @@ export function ProviderKeyField({
       preserve={false}
       extra={
         changed ? (
-          interfaceCopy('服务地址已跨站，更换连接需要输入新密钥。')
+          interfaceCopy('服务地址已变更，更换连接需要输入新密钥。')
         ) : canKeep ? (
           <Button
             type="link"

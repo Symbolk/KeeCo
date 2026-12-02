@@ -52,12 +52,16 @@ function pivotFixture(): Uint8Array {
   });
 }
 
-test('exposes a pivot table on its sheet and names the read-only reason', () => {
+test('keeps a pivot-only sheet editable, exposing the pivot output range', () => {
   const result = engine.inspect(pivotFixture());
   const sheet = (result.metadata.sheets as Record<string, unknown>[])[0]!;
-  expect(sheet['editable']).toBe(false);
-  expect(sheet['readOnlyCode']).toBe('structured_workbook');
-  expect(sheet['readOnlyReason']).toBe('此工作表含数据透视表，暂为只读。');
+  // A pivot-only workbook no longer locks the whole sheet; only the output
+  // range (pivotRanges) stays read-only.
+  expect(sheet['editable']).toBe(true);
+  expect(sheet['readOnlyCode']).toBeUndefined();
+  expect(sheet['readOnlyReason']).toBeUndefined();
+  expect(sheet['pivotRanges']).toEqual(['A3:B6']);
+  expect(sheet['pivotReadOnly']).toBe(true);
   expect(sheet['pivots']).toEqual([
     {
       name: 'PivotTable1',
@@ -71,6 +75,37 @@ test('exposes a pivot table on its sheet and names the read-only reason', () => 
       }
     }
   ]);
+});
+
+test('edits cells outside the pivot output but refuses edits inside it', () => {
+  const source = pivotFixture();
+  // A1 is outside the pivot's A3:B6 output: the write goes through.
+  const written = engine.apply(source, [
+    { type: 'setTableCell', sheetId: 's1', cell: 'A1', number: 42 }
+  ]).document;
+  const sheet = (engine.inspect(written).metadata.sheets as Record<string, unknown>[])[0]!;
+  expect((sheet['cells'] as Array<{ cell: string; value: string }>)[0]).toMatchObject({
+    cell: 'A1',
+    value: '42'
+  });
+  // A4 is inside the pivot output: the write is refused.
+  expect(() =>
+    engine.apply(source, [{ type: 'setTableCell', sheetId: 's1', cell: 'A4', number: 1 }])
+  ).toThrow(/数据透视表|pivot/i);
+  // A range straddling the pivot is refused too.
+  expect(() =>
+    engine.apply(source, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A3:B4',
+        values: [
+          ['x', 'y'],
+          ['z', 'w']
+        ]
+      }
+    ])
+  ).toThrow(/数据透视表|pivot/i);
 });
 
 test('leaves an ordinary sheet editable with no pivot or reason', () => {

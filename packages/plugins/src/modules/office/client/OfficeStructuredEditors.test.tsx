@@ -4118,6 +4118,24 @@ it('shows the engine read-only reason for a sheet that carries a pivot table', a
   expect(await screen.findByText('此工作表含数据透视表，暂为只读。')).toBeTruthy();
 });
 
+it('keeps a pivot-only sheet editable outside the pivot output range', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.editable = true;
+  sheet.pivotReadOnly = true;
+  sheet.pivotRanges = ['A3:B6'];
+  sheet.pivots = [
+    { name: 'PivotTable1', ref: 'A3:B6', cacheId: 'xl/pivotCache/pivotCacheDefinition1.xml' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="透视表.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  // A1 is outside the pivot output: the cell input is enabled.
+  expect((gridCell('A1').querySelector('input') as HTMLInputElement | null)?.disabled).toBe(false);
+  // A3 is inside A3:B6: the cell input is disabled.
+  expect((gridCell('A3').querySelector('input') as HTMLInputElement | null)?.disabled).toBe(true);
+  expect(await screen.findByText('透视表的输出区域为只读，其余单元格可正常编辑。')).toBeTruthy();
+});
+
 it('summarises a pivot table source and fields above the grid', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;

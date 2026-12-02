@@ -199,6 +199,12 @@ export interface XlsxSheet {
       values: { name: string; field?: number }[];
     };
   }>;
+  /** Pivot output ranges (`A3:B6`, …) that stay read-only while the rest of a
+   *  pivot-only sheet is editable. */
+  pivotRanges?: string[];
+  /** True when the sheet carries a pivot-only structure: editable outside the
+   *  pivot outputs, read-only inside them. */
+  pivotReadOnly?: boolean;
 
   sheetId: string;
   name: string;

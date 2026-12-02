@@ -6194,6 +6194,55 @@ function linkedSheetParts(
   return { tables, charts, pivots };
 }
 
+/** The cell/range a write command targets, as bounds. A sheet-wide command
+ *  (column width, row height, filter) has no cell target and returns null. */
+function commandCellBounds(command: CellEdit): RangeBounds | null {
+  switch (command.type) {
+    case 'setTableCell':
+    case 'setCellFormula':
+    case 'setCellStyle': {
+      const cell = cellPosition(command.cell);
+      return cell
+        ? { left: cell.column, top: cell.row, right: cell.column, bottom: cell.row }
+        : null;
+    }
+    case 'setRangeStyle':
+    case 'setRangeValues':
+    case 'mergeCells':
+    case 'unmergeCells':
+    case 'setAutoFilter':
+    case 'setDataValidation':
+    case 'setConditionalFormat':
+    case 'setTable':
+    case 'insertChart':
+      return rangeBounds(command.range);
+    case 'reorderRangeRows':
+      return rangeBounds(command.range);
+    default:
+      return null;
+  }
+}
+
+function boundsIntersect(a: RangeBounds, b: RangeBounds): boolean {
+  return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+}
+
+/** Refuse a write that would overwrite a pivot table's output region. The
+ *  pivot's cached cells are owned by Excel until a refresh; writing them would
+ *  desync the pivot from its layout. A pivot-only sheet is editable elsewhere. */
+function refusePivotWrite(pivots: Array<{ ref: string }>, command: CellEdit): void {
+  const target = commandCellBounds(command);
+  if (!target) return;
+  for (const pivot of pivots) {
+    const bounds = pivot.ref ? rangeBounds(pivot.ref) : null;
+    if (bounds && boundsIntersect(target, bounds))
+      throw new OfficeError(
+        'operationUnsupported',
+        '数据透视表的输出区域为只读，请刷新或在透视表外编辑。'
+      );
+  }
+}
+
 function chartCacheDisagrees(
   xml: string,
   sheetName: string,
@@ -6940,13 +6989,25 @@ export class XlsxFormatEngine {
         truncated: true,
         ...(entry.visibility === 'visible' ? {} : { visibility: entry.visibility, hidden: true })
       };
+      const linked = linkedSheetParts(archive, entry);
+      // A pivot-only workbook (no external links or calculation chain) no longer
+      // locks the whole sheet: its pivot output region stays read-only, but the
+      // surrounding cells are editable. External links and the calculation chain
+      // keep their whole-sheet lock.
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      // A pivot we can place (its output `ref` parses) is what makes the
+      // partial-editability split meaningful; an unplaceable pivot keeps the lock.
+      const pivotOutputs = linked.pivots
+        .map((pivot) => pivot.ref)
+        .filter((ref) => Boolean(ref) && rangeBounds(ref) !== null);
+      const pivotOnly = pivotOutputs.length > 0 && !hasExternalLinks && !hasCalcChain;
       const blocksCells =
         safety.protected ||
         parsed.protected ||
-        archive.has('xl/calcChain.xml') ||
-        archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+        hasCalcChain ||
+        hasExternalLinks ||
+        (linked.pivots.length > 0 && !pivotOnly);
       view['editable'] = !blocksCells;
       if (blocksCells)
         view['readOnlyCode'] = parsed.protected
@@ -6954,9 +7015,14 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      const linked = linkedSheetParts(archive, entry);
-      if (linked.pivots.length > 0)
+      if (linked.pivots.length > 0) {
         view['pivots'] = linked.pivots.map(({ part: _part, ...rest }) => rest);
+        if (pivotOnly) {
+          const ranges = linked.pivots.map((pivot) => pivot.ref).filter(Boolean);
+          if (ranges.length) view['pivotRanges'] = ranges;
+          view['pivotReadOnly'] = true;
+        }
+      }
       if (blocksCells)
         // A pivot table, calculation chain or external link makes the engine
         // read-only; name the actual cause so the client explains why instead
@@ -7601,11 +7667,17 @@ export class XlsxFormatEngine {
       const entry = catalog.find((sheet) => sheet.id === command.sheetId);
       if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
       const safety = workbookSafety(archive);
-      const tableOrChartOnly =
-        safety.packageConstraint &&
-        !archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
+      // A pivot-only sheet (its own placeable pivots, no external links or
+      // calculation chain) is editable outside its pivot output; the pivot cells
+      // themselves stay read-only (checked per command below). A pivot part the
+      // engine cannot place - or an external link or calc chain - keeps the lock.
+      const sheetPivots = linkedSheetParts(archive, entry).pivots;
+      const placeablePivots = sheetPivots.filter((pivot) => pivot.ref && rangeBounds(pivot.ref));
+      const pivotOnly = placeablePivots.length > 0 && !hasExternalLinks && !hasCalcChain;
+      const tableOrChartOnly = safety.packageConstraint && !hasExternalLinks && !hasPivotParts;
       const tableEdit =
         command.type === 'setTableCell' ||
         command.type === 'setCellFormula' ||
@@ -7641,9 +7713,10 @@ export class XlsxFormatEngine {
         !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
-        archive.has('xl/calcChain.xml') ||
+        hasCalcChain ||
         (safety.packageConstraint &&
           !(tableOrChartOnly && tableEdit) &&
+          !pivotOnly &&
           !chartMerge &&
           !chartFilter)
       )
@@ -7654,6 +7727,7 @@ export class XlsxFormatEngine {
       const parsed = sheetData(archive, entry, sharedStrings(archive));
       if (parsed.protected)
         throw new OfficeError('operationUnsupported', 'Protected worksheet is read-only.');
+      if (pivotOnly) refusePivotWrite(placeablePivots, command);
       let replacement: Uint8Array;
       if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
         const bounds = rangeBounds(command.type === 'setCellStyle' ? command.cell : command.range)!;

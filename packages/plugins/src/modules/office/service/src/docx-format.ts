@@ -164,6 +164,9 @@ function wordText(element: XmlElement, scopes?: WeakMap<XmlElement, Map<string, 
     if (element.localName === 'tab') return '\t';
     if (element.localName === 'br' || element.localName === 'cr') return '\n';
   }
+  // A text box's content is a nested story, not body text: its runs must not
+  // shift the paragraph's character offsets. Skip the whole `w:txbxContent`.
+  if (element.ns === WORD && element.localName === 'txbxContent') return '';
   let value = '';
   for (const node of element.children) if (node.kind === 'element') value += wordText(node, scopes);
   return value;
@@ -588,25 +591,58 @@ function styleViews(
   return catalog;
 }
 
+/** The nested `w:txbxContent` story a `wps:wsp` carries when it is a text box. */
+function textBoxContent(shape: XmlElement): XmlElement | undefined {
+  let found: XmlElement | undefined;
+  walkElements(shape, (node) => {
+    if (!found && node.ns === WORD && node.localName === 'txbxContent') found = node;
+  });
+  return found;
+}
+
+/** Text of a text box's nested story, one line per body paragraph. The body's
+ *  `wordText` skips `w:txbxContent`, so read the paragraphs inside it directly. */
+function textBoxText(content: XmlElement): string {
+  const lines: string[] = [];
+  const visit = (node: XmlElement): void => {
+    if (node.ns === WORD && node.localName === 'p') {
+      lines.push(wordText(node));
+      return;
+    }
+    for (const item of node.children) if (item.kind === 'element') visit(item);
+  };
+  visit(content);
+  return lines.join('\n');
+}
+
+function shapeExtent(shape: XmlElement): { cx: number; cy: number } {
+  let cx = 0;
+  let cy = 0;
+  walkElements(shape, (item) => {
+    if (item.ns === DRAWINGML && item.localName === 'ext') {
+      cx = Number(attr(item, 'cx')) || cx;
+      cy = Number(attr(item, 'cy')) || cy;
+    }
+  });
+  return { cx, cy };
+}
+
 /** Preset shapes a paragraph carries as inline `wps:wsp` objects. A picture's
- *  `pic:pic` is not a shape, so only `a:prstGeom` inside a `wps:wsp` counts. */
+ *  `pic:pic` is not a shape, so only `a:prstGeom` inside a `wps:wsp` counts.
+ *  A text box is a `wps:wsp` with a nested story; it is reported separately. */
 function wordParagraphShapes(
   paragraph: XmlElement
 ): Array<{ preset: string; widthPt: number; heightPt: number }> {
   const shapes: Array<{ preset: string; widthPt: number; heightPt: number }> = [];
   walkElements(paragraph, (node) => {
     if (node.ns !== WORD_SHAPE || node.localName !== 'wsp') return;
+    if (textBoxContent(node)) return;
     let preset = '';
-    let cx = 0;
-    let cy = 0;
     walkElements(node, (item) => {
       if (item.ns === DRAWINGML && item.localName === 'prstGeom') preset = attr(item, 'prst') ?? '';
-      if (item.ns === DRAWINGML && item.localName === 'ext') {
-        cx = Number(attr(item, 'cx')) || cx;
-        cy = Number(attr(item, 'cy')) || cy;
-      }
     });
     if (!preset) return;
+    const { cx, cy } = shapeExtent(node);
     shapes.push({
       preset,
       widthPt: cx ? Math.round((cx / 12700) * 100) / 100 : 0,
@@ -614,6 +650,26 @@ function wordParagraphShapes(
     });
   });
   return shapes;
+}
+
+/** Text boxes a paragraph carries as inline `wps:wsp` objects. Their nested text
+ *  is a separate story and never enters the paragraph's body text/offsets. */
+function wordParagraphTextBoxes(
+  paragraph: XmlElement
+): Array<{ text: string; widthPt: number; heightPt: number }> {
+  const boxes: Array<{ text: string; widthPt: number; heightPt: number }> = [];
+  walkElements(paragraph, (node) => {
+    if (node.ns !== WORD_SHAPE || node.localName !== 'wsp') return;
+    const content = textBoxContent(node);
+    if (!content) return;
+    const { cx, cy } = shapeExtent(node);
+    boxes.push({
+      text: textBoxText(content),
+      widthPt: cx ? Math.round((cx / 12700) * 100) / 100 : 0,
+      heightPt: cy ? Math.round((cy / 12700) * 100) / 100 : 0
+    });
+  });
+  return boxes;
 }
 
 function paragraphView(
@@ -657,6 +713,7 @@ function paragraphView(
   const firstRun = wordParagraphRuns(paragraph)[0];
   const editable = editableParagraph(paragraph);
   const shapes = wordParagraphShapes(paragraph);
+  const textBoxes = wordParagraphTextBoxes(paragraph);
   const regions = editable ? paragraphRegions(paragraph) : [];
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
@@ -695,6 +752,7 @@ function paragraphView(
       ? { pageBreakBefore: !['0', 'false', 'off'].includes(attribute(pageBreak, 'val')) }
       : {}),
     ...(shapes.length ? { shapes } : {}),
+    ...(textBoxes.length ? { textBoxes } : {}),
     ...(runs.map((run) => run.text).join('') === text ? { runs } : {})
   };
 }
@@ -1215,6 +1273,19 @@ interface InsertShapeCommand {
   heightPt: number;
 }
 
+/** Insert a Word text box as its own object paragraph. The text lives in a
+ *  nested `w:txbxContent` story that never enters the body's character offsets,
+ *  so surrounding paragraphs keep their offsets and stay editable. */
+interface InsertTextBoxCommand {
+  type: 'insertTextBox';
+  /** Insert after this paragraph; omit to append before the trailing sectPr. */
+  afterBlockId?: string;
+  widthPt: number;
+  heightPt: number;
+  /** The text box's single-paragraph text; 1–1024 characters. */
+  text: string;
+}
+
 /** Build a static table of contents: bookmark every heading and insert one
  * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
  * so a click jumps to the heading. */
@@ -1431,6 +1502,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | InsertShapeCommand
+  | InsertTextBoxCommand
   | InsertTableOfContentsCommand
   | UpdateTableOfContentsCommand
   | SplitParagraphCommand
@@ -1693,6 +1765,33 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word shape command needs a DRAWING_KINDS preset and width/height 1–1440 points.'
         );
       parsed.push(command as unknown as InsertShapeCommand);
+      continue;
+    }
+    if (command['type'] === 'insertTextBox') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'widthPt', 'heightPt', 'text'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        typeof command['widthPt'] !== 'number' ||
+        !Number.isFinite(command['widthPt']) ||
+        command['widthPt'] < 1 ||
+        command['widthPt'] > 1440 ||
+        typeof command['heightPt'] !== 'number' ||
+        !Number.isFinite(command['heightPt']) ||
+        command['heightPt'] < 1 ||
+        command['heightPt'] > 1440 ||
+        typeof command['text'] !== 'string' ||
+        [...command['text']].length < 1 ||
+        [...command['text']].length > 1024
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word text box command needs width/height 1–1440 points and text of 1–1024 characters.'
+        );
+      parsed.push(command as unknown as InsertTextBoxCommand);
       continue;
     }
     if (command['type'] === 'insertTableOfContents') {
@@ -2486,6 +2585,54 @@ function applyShape(documentPart: Uint8Array, command: InsertShapeCommand): Uint
   const markup =
     `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
     `<${name('r')}>${shape}</${name('r')}></${name('p')}>`;
+  return insertAt(documentPart, body, anchor, markup);
+}
+
+/** Insert a text box as its own object paragraph. The `wps:wsp` carries a nested
+ *  `w:txbxContent` story holding the text; `wordText` skips that story, so the
+ *  body's offsets and the surrounding paragraphs stay untouched. The client
+ *  reads the box's text from `block.textBoxes` and renders it read-only. */
+function applyTextBox(documentPart: Uint8Array, command: InsertTextBoxCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError('operationInvalid', 'Word text boxes must be inserted in the body.');
+  const name = (local: string): string => xmlName(body.prefix, local);
+  const cx = Math.round(command.widthPt * 12700);
+  const cy = Math.round(command.heightPt * 12700);
+  const id = paragraphIdAllocator(ids)();
+  const docPrId = id + 1;
+  // The text box's own paragraphs live in the nested story's `w:` namespace; they
+  // are prefixed like the body so the part stays well-formed.
+  const text = textParts(command.text, body.prefix);
+  const box =
+    `<${name('drawing')} xmlns:wp="${WORD_DRAWING}" xmlns:a="${DRAWINGML}" xmlns:wps="${WORD_SHAPE}">` +
+    `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:docPr id="${docPrId}" name="Text Box ${docPrId}"/>` +
+    `<wp:cNvGraphicFramePr/>` +
+    `<a:graphic><a:graphicData uri="${WORD_SHAPE}">` +
+    `<wps:wsp><wps:cNvSpPr/><wps:spPr>` +
+    `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>` +
+    `<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>` +
+    `<a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>` +
+    `</wps:spPr>` +
+    `<wps:txbx><${name('txbxContent')}><${name('p')}><${name('r')}>${text}</${name('r')}></${name('p')}></${name('txbxContent')}></wps:txbx>` +
+    `<wps:bodyPr wrap="square" anchor="t"/>` +
+    `</wps:wsp>` +
+    `</a:graphicData></a:graphic>` +
+    `</wp:inline></${name('drawing')}>`;
+  const markup =
+    `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${name('r')}>${box}</${name('r')}></${name('p')}>`;
   return insertAt(documentPart, body, anchor, markup);
 }
 
@@ -3954,7 +4101,6 @@ function applyInsertNote(
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
   const partName = notePartName(kind);
-  const rootName = noteRootName(kind);
   // Read or initialize the note part.
   const existing = archive.has(partName) ? new TextDecoder().decode(archive.part(partName)) : '';
   const noteXml = existing || emptyNotePartXml(kind);
@@ -5552,6 +5698,7 @@ export class DocxFormatEngine {
         'insertParagraph',
         'insertColumnBreak',
         'insertShape',
+        'insertTextBox',
         'splitParagraph',
         'insertSectionBreak',
         'deleteParagraph',
@@ -5612,6 +5759,30 @@ export class DocxFormatEngine {
             },
             widthPt: { type: 'number', minimum: 1, maximum: 1440 },
             heightPt: { type: 'number', minimum: 1, maximum: 1440 }
+          }
+        },
+        insertTextBox: {
+          type: 'object',
+          required: ['type', 'widthPt', 'heightPt', 'text'],
+          additionalProperties: false,
+          description:
+            'Insert a text box as its own object paragraph. The text lives in a nested story (w:txbxContent) that never enters the body text or character offsets, so surrounding paragraphs keep their offsets and stay editable. The box renders read-only from block.textBoxes.',
+          properties: {
+            type: { const: 'insertTextBox' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description:
+                'Insert after this body paragraph; omit to append before the trailing section.'
+            },
+            widthPt: { type: 'number', minimum: 1, maximum: 1440 },
+            heightPt: { type: 'number', minimum: 1, maximum: 1440 },
+            text: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 1024,
+              description: 'The text box contents; a single paragraph of body text.'
+            }
           }
         },
         insertSectionBreak: {
@@ -6328,6 +6499,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'insertShape') {
         documentPart = applyShape(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertTextBox') {
+        documentPart = applyTextBox(documentPart, command);
         continue;
       }
       if (command.type === 'insertPageNumber' || command.type === 'removePageNumber') {

@@ -5296,6 +5296,32 @@ it('inserts a preset shape through the compact Insert menu', async () => {
   );
 });
 
+it('inserts a text box through the compact Insert menu after collecting its text', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="文本框.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文本框' }));
+  const input = (await screen.findByRole('textbox', { name: '文本框内容' })) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '重点提示' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '插入' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({
+            type: 'insertTextBox',
+            afterBlockId: 'p1',
+            text: '重点提示'
+          })
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
+
 it.each(['header', 'footer'] as const)(
   'inserts a %s page number through the compact Insert menu',
   async (target) => {

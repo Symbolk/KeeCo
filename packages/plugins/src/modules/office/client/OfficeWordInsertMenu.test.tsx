@@ -578,6 +578,31 @@ it('enables the shape entry only when a shape tool is supplied', async () => {
   expect(insert).toHaveBeenCalledTimes(1);
 });
 
+it('enables the text box entry only when a text box tool is supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  expect(
+    (within(panel).getByRole('button', { name: '文本框' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({ textBoxTool: <button onClick={insert}>文本框</button> })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '文本框' }));
+  expect(insert).toHaveBeenCalledTimes(1);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

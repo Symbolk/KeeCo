@@ -94,6 +94,7 @@ export function OfficeWordTools({
   expandedPanelId,
   pictureTool,
   shapeTool,
+  textBoxTool,
   tableTool,
   toolbarToggle,
   linkTools,
@@ -149,6 +150,7 @@ export function OfficeWordTools({
   expandedPanelId?: string;
   pictureTool?: ReactNode;
   shapeTool?: ReactNode;
+  textBoxTool?: ReactNode;
   tableTool?: ReactNode;
   toolbarToggle?: ReactNode;
   linkTools?: ReactNode;
@@ -287,6 +289,7 @@ export function OfficeWordTools({
         children: wordInsertItems({
           pictureTool,
           shapeTool,
+          textBoxTool,
           tableTool,
           linkTool: linkTools,
           symbolTool,

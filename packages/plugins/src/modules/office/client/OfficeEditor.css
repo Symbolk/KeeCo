@@ -1291,6 +1291,24 @@
   max-width: 100%;
   vertical-align: baseline;
 }
+.office-word-shape-content {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6pt;
+  max-width: 100%;
+}
+.office-word-text-box {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 4pt 6pt;
+  overflow: hidden;
+  white-space: pre-wrap;
+  border: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text);
+  text-align: left;
+  vertical-align: top;
+}
 .office-word-image-content {
   display: inline-flex;
   flex-direction: column;

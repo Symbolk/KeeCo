@@ -239,7 +239,7 @@ export function OfficeWordText(
     props.block.textSegments?.length === props.block.images.length + 1
   )
     return <MixedOfficeWordText {...props} />;
-  if (props.block.images?.length || props.block.shapes?.length)
+  if (props.block.images?.length || props.block.shapes?.length || props.block.textBoxes?.length)
     return (
       <div
         role="group"
@@ -252,7 +252,7 @@ export function OfficeWordText(
         <OfficeWordContent block={props.block} renderImage={props.renderImage} />
         {props.block.text ? (
           <StatusNotice as="small" tone="info" className="office-word-object-notice">
-            {interfaceCopy('含图片或形状的段落暂为只读，原件内容已保留。')}
+            {interfaceCopy('含图片、形状或文本框的段落暂为只读，原件内容已保留。')}
           </StatusNotice>
         ) : null}
       </div>

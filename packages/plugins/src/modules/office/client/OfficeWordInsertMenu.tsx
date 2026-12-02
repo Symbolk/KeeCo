@@ -165,6 +165,7 @@ export function wordBreakItems(
 export function wordInsertItems({
   pictureTool,
   shapeTool,
+  textBoxTool,
   tableTool,
   linkTool,
   symbolTool,
@@ -190,6 +191,7 @@ export function wordInsertItems({
 }: {
   pictureTool?: ReactNode;
   shapeTool?: ReactNode;
+  textBoxTool?: ReactNode;
   tableTool?: ReactNode;
   linkTool?: ReactNode;
   symbolTool?: ReactNode;
@@ -227,7 +229,12 @@ export function wordInsertItems({
       disabled: !shapeTool
     },
     { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
-    { ...pending('text-box', '文本框'), icon: TextCursorInput },
+    {
+      key: 'text-box',
+      label: textBoxTool ?? interfaceCopy('文本框'),
+      icon: TextCursorInput,
+      disabled: !textBoxTool
+    },
     { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },
     {
       key: 'bookmark',

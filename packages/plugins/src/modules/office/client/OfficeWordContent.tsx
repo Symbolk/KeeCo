@@ -18,7 +18,7 @@ export function OfficeWordContent({
   renderImage?: (image: WordImage, index: number) => ReactNode;
 }) {
   const text = [...(block.text ?? '')];
-  if (!text.length && !block.images?.length && !block.shapes?.length)
+  if (!text.length && !block.images?.length && !block.shapes?.length && !block.textBoxes?.length)
     return <>{String.fromCodePoint(160)}</>;
   if (block.shapes?.length)
     return (
@@ -30,6 +30,22 @@ export function OfficeWordContent({
             widthPt={shape.widthPt}
             heightPt={shape.heightPt}
           />
+        ))}
+      </span>
+    );
+  if (block.textBoxes?.length)
+    return (
+      <span className="office-word-shape-content">
+        {block.textBoxes.map((box, index) => (
+          <span
+            key={index}
+            className="office-word-text-box"
+            role="group"
+            aria-label={box.text}
+            style={{ width: `${box.widthPt || 144}pt`, height: `${box.heightPt || 108}pt` }}
+          >
+            {box.text}
+          </span>
         ))}
       </span>
     );

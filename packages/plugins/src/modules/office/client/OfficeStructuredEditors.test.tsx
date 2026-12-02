@@ -4118,6 +4118,33 @@ it('shows the engine read-only reason for a sheet that carries a pivot table', a
   expect(await screen.findByText('此工作表含数据透视表，暂为只读。')).toBeTruthy();
 });
 
+it('summarises a pivot table source and fields above the grid', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.editable = false;
+  sheet.readOnlyCode = 'structured_workbook';
+  sheet.readOnlyReason = '此工作表含数据透视表，暂为只读。';
+  sheet.pivots = [
+    {
+      name: 'PivotTable1',
+      ref: 'A3:B6',
+      cacheId: 'xl/pivotCache/pivotCacheDefinition1.xml',
+      summary: {
+        source: 'Data!A1:C20',
+        rows: [{ name: '地区', field: 0 }],
+        columns: [{ name: '季度', field: 1 }],
+        values: [{ name: '求和项:金额', field: 2 }]
+      }
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="透视表.xlsx" onClose={() => {}} />);
+  const summary = await screen.findByLabelText('数据透视表');
+  expect(within(summary).getByText('Data!A1:C20')).toBeTruthy();
+  expect(within(summary).getByText('地区')).toBeTruthy();
+  expect(within(summary).getByText('季度')).toBeTruthy();
+  expect(within(summary).getByText('求和项:金额')).toBeTruthy();
+});
+
 function gridCell(address: string) {
   return screen.getByLabelText(`数据 ${address} 单元格`, { selector: '[role="gridcell"]' });
 }

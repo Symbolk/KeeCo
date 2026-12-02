@@ -1398,6 +1398,28 @@
   color: #677587;
   font-size: 12px;
 }
+.office-grid-pivots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.office-grid-pivots p {
+  margin: 0;
+}
+.office-grid-pivots dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.office-grid-pivots dt {
+  color: #7b8492; /* token-exempt: the sheet read-only summary uses the same fixed neutral palette as the grid status. */
+  font-weight: 400;
+}
+.office-grid-pivots dd {
+  margin: 0;
+  word-break: break-all;
+}
 .office-grid-scroll {
   flex: 1;
   min-height: 0;

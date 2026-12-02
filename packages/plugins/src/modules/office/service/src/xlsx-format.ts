@@ -5951,6 +5951,96 @@ function refreshExcelChartCaches(
   return replacements;
 }
 
+/** The row/column/value fields a pivot table is built from, by name. Names come
+ *  from the cache definition's shared items and fields; a field the pivot only
+ *  positions in `<pivotField>` falls back to its index. */
+interface PivotFieldSummary {
+  name: string;
+  /** Cache field index the pivot refers to, when known. */
+  field?: number;
+}
+
+interface PivotSummary {
+  /** The source worksheet and range the cache pivots from, e.g. `Data!A1:C20`. */
+  source?: string;
+  /** Fields placed on the row axis. */
+  rows: PivotFieldSummary[];
+  /** Fields placed on the column axis. */
+  columns: PivotFieldSummary[];
+  /** Value (data) fields with their aggregation function. */
+  values: PivotFieldSummary[];
+}
+
+/** Cache field names, indexed as the pivot's `x`/`fld` attributes address them.
+ *  A cache either lists a `<cacheField name=…>` per column or omits the names;
+ *  a missing name is left blank so the caller can fall back to the index. */
+function pivotCacheFieldNames(cacheRoot: XmlElement): string[] {
+  const names: string[] = [];
+  // The fields live in a `<cacheFields>` container, not directly on the root.
+  for (const container of directChildren(cacheRoot, SHEET, 'cacheFields'))
+    for (const field of directChildren(container, SHEET, 'cacheField'))
+      names.push(attr(field, 'name') ?? '');
+  return names;
+}
+
+/** The worksheet + range a cache pivots from. A source defined by name
+ *  (`worksheetSource@name`) has no fixed range, so it is reported by name. */
+function pivotCacheSource(cacheRoot: XmlElement): string | undefined {
+  let source: string | undefined;
+  walkElements(cacheRoot, (element) => {
+    if (source !== undefined || element.ns !== SHEET || element.localName !== 'worksheetSource')
+      return;
+    const name = attr(element, 'name');
+    if (name) {
+      source = name;
+      return;
+    }
+    const sheet = attr(element, 'sheet');
+    const ref = attr(element, 'ref');
+    if (sheet && ref) source = `${sheet}!${ref}`;
+    else if (sheet) source = sheet;
+  });
+  return source;
+}
+
+/** Read the row/column/value placement from a pivot table definition. The axes
+ *  are `<rowFields count><field x="…"/>`, `<colFields>` and `<dataFields><dataField
+ *  fld="…" subtotal="…">`. Field names resolve through the cache's `cacheField`s. */
+function pivotDefinitionSummary(definition: XmlElement, cacheRoot?: XmlElement): PivotSummary {
+  const names = cacheRoot ? pivotCacheFieldNames(cacheRoot) : [];
+  const named = (field: number): PivotFieldSummary =>
+    names[field] !== undefined && names[field] !== ''
+      ? { name: names[field]!, field }
+      : { name: `字段 ${field + 1}`, field };
+  const axis = (local: 'rowFields' | 'colFields'): PivotFieldSummary[] => {
+    const container = child(definition, local);
+    if (!container) return [];
+    const result: PivotFieldSummary[] = [];
+    for (const field of directChildren(container, SHEET, 'field')) {
+      const index = Number(attr(field, 'x'));
+      if (Number.isSafeInteger(index) && index >= 0) result.push(named(index));
+    }
+    return result;
+  };
+  const values: PivotFieldSummary[] = [];
+  const dataFields = child(definition, 'dataFields');
+  if (dataFields)
+    for (const dataField of directChildren(dataFields, SHEET, 'dataField')) {
+      const index = Number(attr(dataField, 'fld'));
+      if (!Number.isSafeInteger(index) || index < 0) continue;
+      const entry = named(index);
+      const label = attr(dataField, 'name');
+      values.push(label ? { ...entry, name: label } : entry);
+    }
+  const source = cacheRoot ? pivotCacheSource(cacheRoot) : undefined;
+  return {
+    rows: axis('rowFields'),
+    columns: axis('colFields'),
+    values,
+    ...(source !== undefined ? { source } : {})
+  };
+}
+
 function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
@@ -5987,6 +6077,8 @@ function linkedSheetParts(
     /** The cache definition part the pivot reads its records from. */
     cacheId: string;
     part: string;
+    /** Row/column/value fields and the source range, when the cache is readable. */
+    summary?: PivotSummary;
   }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
@@ -5999,7 +6091,13 @@ function linkedSheetParts(
   // A pivot table belongs to exactly one worksheet; the cache definition behind
   // it is shared. The worksheet's `.rels` names the pivot table part, whose own
   // `.rels` names the cache — one hop each, no directory listing.
-  const pivots: Array<{ name: string; ref: string; cacheId: string; part: string }> = [];
+  const pivots: Array<{
+    name: string;
+    ref: string;
+    cacheId: string;
+    part: string;
+    summary?: PivotSummary;
+  }> = [];
   for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
     const part = resolve('xl/worksheets', match[1] ?? '');
     if (!archive.has(part)) continue;
@@ -6013,11 +6111,15 @@ function linkedSheetParts(
       const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
       if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
     }
+    const cacheRoot = cacheId && archive.has(cacheId) ? parseXml(archive.part(cacheId)) : undefined;
+    const summary =
+      definition && cacheRoot ? pivotDefinitionSummary(definition, cacheRoot) : undefined;
     pivots.push({
       name: attr(root, 'name') ?? '',
       ref: location ? (attr(location, 'ref') ?? '') : '',
       cacheId,
-      part
+      part,
+      ...(summary ? { summary } : {})
     });
   }
   for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {

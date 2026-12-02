@@ -5382,12 +5382,51 @@ export function OfficeSheetEditor({
         </StatusNotice>
       ) : null}
       {(() => {
-        const readOnlyReason = (sheetWindow.sheet ?? sheet)?.readOnlyReason;
-        return readOnlyReason ? (
-          <StatusNotice as="p" tone="neutral" className="office-grid-status" role="status">
-            {interfaceCopy(readOnlyReason)}
-          </StatusNotice>
-        ) : null;
+        const active = sheetWindow.sheet ?? sheet;
+        const readOnlyReason = active?.readOnlyReason;
+        const pivots = active?.pivots ?? [];
+        if (!readOnlyReason && !pivots.length) return null;
+        return (
+          <div className="office-grid-status office-grid-pivots" role="status">
+            {readOnlyReason ? <p>{interfaceCopy(readOnlyReason)}</p> : null}
+            {pivots.map((pivot, index) => (
+              <dl key={`${pivot.name}-${index}`} aria-label={interfaceCopy('数据透视表')}>
+                <dt>{interfaceCopy('数据透视表')}</dt>
+                <dd>{pivot.name || interfaceCopy('未命名')}</dd>
+                {pivot.ref ? (
+                  <>
+                    <dt>{interfaceCopy('输出区域')}</dt>
+                    <dd>{pivot.ref}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.source ? (
+                  <>
+                    <dt>{interfaceCopy('数据源')}</dt>
+                    <dd>{pivot.summary.source}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.rows.length ? (
+                  <>
+                    <dt>{interfaceCopy('行')}</dt>
+                    <dd>{pivot.summary.rows.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.columns.length ? (
+                  <>
+                    <dt>{interfaceCopy('列')}</dt>
+                    <dd>{pivot.summary.columns.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.values.length ? (
+                  <>
+                    <dt>{interfaceCopy('值')}</dt>
+                    <dd>{pivot.summary.values.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+              </dl>
+            ))}
+          </div>
+        );
       })()}
       {addressError ? (
         <StatusNotice as="p" tone="error" className="office-grid-status" role="alert">

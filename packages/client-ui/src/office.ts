@@ -190,6 +190,14 @@ export interface XlsxSheet {
     ref: string;
     /** The cache definition part the pivot reads its records from. */
     cacheId: string;
+    /** Row/column/value fields and the source range, when the cache is readable. */
+    summary?: {
+      /** The source worksheet and range the cache pivots from, e.g. `Data!A1:C20`. */
+      source?: string;
+      rows: { name: string; field?: number }[];
+      columns: { name: string; field?: number }[];
+      values: { name: string; field?: number }[];
+    };
   }>;
 
   sheetId: string;

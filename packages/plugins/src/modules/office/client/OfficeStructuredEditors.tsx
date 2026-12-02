@@ -144,7 +144,11 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
-import { OfficeWordListMenu, OfficeWordUnderlineMenu } from './OfficeWordStyleMenus';
+import {
+  OfficeWordListMenu,
+  OfficeWordUnderlineMenu,
+  type WordListFormat
+} from './OfficeWordStyleMenus';
 import { OfficeWordColorTool } from './OfficeWordColorTools';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
@@ -1621,6 +1625,21 @@ export function OfficeTextEditor({
       }
     ]);
   };
+  // A list applies to whole paragraphs; stage one command per selected block.
+  const setList = (format: WordListFormat | 'none') => {
+    if (formatLocked) return;
+    const targets =
+      multiSelection.length > 1
+        ? multiBlocks.map(({ block }) => block)
+        : selectedBlock
+          ? [selectedBlock]
+          : [];
+    for (const block of targets)
+      if (block)
+        session.stage(`list:${block.blockId}`, [
+          { type: 'setParagraphList', blockId: block.blockId, format }
+        ]);
+  };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
     if (multiSelection.length > 1) {
       stageMultiFormat('setRunStyle', change);
@@ -2269,12 +2288,14 @@ export function OfficeTextEditor({
         style={format.style ?? selectedBlock?.style}
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
+        onList={setList}
       />
       <OfficeWordListMenu
         kind="number"
         style={format.style ?? selectedBlock?.style}
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
+        onList={setList}
       />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton

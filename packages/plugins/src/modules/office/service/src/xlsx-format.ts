@@ -6990,12 +6990,15 @@ export class XlsxFormatEngine {
         ...(entry.visibility === 'visible' ? {} : { visibility: entry.visibility, hidden: true })
       };
       const linked = linkedSheetParts(archive, entry);
-      // A pivot-only workbook (no external links or calculation chain) no longer
-      // locks the whole sheet: its pivot output region stays read-only, but the
-      // surrounding cells are editable. External links and the calculation chain
-      // keep their whole-sheet lock.
+      // A pivot-only sheet (it owns placeable pivots, no external links or
+      // calculation chain) no longer locks the whole sheet: its pivot output
+      // region stays read-only, but the surrounding cells are editable. Every
+      // other sheet of a pivot workbook stays locked, matching the write guard,
+      // which is judged workbook-wide: editing a source sheet would desync the
+      // pivot cache. External links and the calculation chain lock every sheet.
       const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
       const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
       // A pivot we can place (its output `ref` parses) is what makes the
       // partial-editability split meaningful; an unplaceable pivot keeps the lock.
       const pivotOutputs = linked.pivots
@@ -7007,7 +7010,7 @@ export class XlsxFormatEngine {
         parsed.protected ||
         hasCalcChain ||
         hasExternalLinks ||
-        (linked.pivots.length > 0 && !pivotOnly);
+        (hasPivotParts && !pivotOnly);
       view['editable'] = !blocksCells;
       if (blocksCells)
         view['readOnlyCode'] = parsed.protected

@@ -237,11 +237,20 @@ function editablePicture(picture: XmlElement): boolean {
   return references === 1 && !nestedWordContent;
 }
 
+/** Body paragraphs, descending into content controls and custom XML but never
+ *  into a drawing, picture or text box: those hold a nested story whose
+ *  paragraphs are not body blocks and must not consume body paragraph ids. */
 function paragraphsUnder(element: XmlElement): XmlElement[] {
   const found: XmlElement[] = [];
-  walkElements(element, (node) => {
-    if (node.ns === WORD && node.localName === 'p') found.push(node);
-  });
+  const visit = (node: XmlElement): void => {
+    if (node.ns === WORD && node.localName === 'p') {
+      found.push(node);
+      return;
+    }
+    if (node.ns === WORD && ['drawing', 'pict', 'txbxContent'].includes(node.localName)) return;
+    for (const child of node.children) if (child.kind === 'element') visit(child);
+  };
+  visit(element);
   return found;
 }
 

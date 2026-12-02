@@ -60,6 +60,38 @@ describe('insertTextBox', () => {
     expect(second['blockId']).toBeDefined();
   });
 
+  it('does not let the nested story paragraphs consume body paragraph ids', () => {
+    let doc = blank();
+    doc = engine.apply(doc, [{ type: 'insertParagraph', text: '正文A' }]).document;
+    const first = blocks(doc)[0]!;
+    doc = engine.apply(doc, [
+      {
+        type: 'insertTextBox',
+        afterBlockId: String(first['blockId']),
+        widthPt: 100,
+        heightPt: 50,
+        text: '框一'
+      }
+    ]).document;
+    const boxA = blocks(doc).find((block) => block['textBoxes'])!;
+    doc = engine.apply(doc, [
+      {
+        type: 'insertTextBox',
+        afterBlockId: String(boxA['blockId']),
+        widthPt: 100,
+        heightPt: 50,
+        text: '框二'
+      }
+    ]).document;
+    const after = blocks(doc);
+    const ids = after.map((block) => String(block['blockId']));
+    // Sequential ids stay small: the nested story never triggers the hash
+    // fallback that pollutes the paragraph-id counter.
+    for (const id of ids) expect(Number(id.slice(1))).toBeLessThan(100);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(after.filter((block) => block['textBoxes']).length).toBe(2);
+  });
+
   it('appends before the trailing section when afterBlockId is omitted', () => {
     const saved = engine.apply(blank(), [
       { type: 'insertTextBox', widthPt: 100, heightPt: 50, text: '末尾' }

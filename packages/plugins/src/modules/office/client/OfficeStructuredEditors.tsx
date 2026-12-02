@@ -5381,6 +5381,14 @@ export function OfficeSheetEditor({
           )}
         </StatusNotice>
       ) : null}
+      {(() => {
+        const readOnlyReason = (sheetWindow.sheet ?? sheet)?.readOnlyReason;
+        return readOnlyReason ? (
+          <StatusNotice as="p" tone="neutral" className="office-grid-status" role="status">
+            {interfaceCopy(readOnlyReason)}
+          </StatusNotice>
+        ) : null;
+      })()}
       {addressError ? (
         <StatusNotice as="p" tone="error" className="office-grid-status" role="alert">
           {addressError}

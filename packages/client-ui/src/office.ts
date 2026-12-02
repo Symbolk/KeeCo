@@ -182,6 +182,15 @@ export interface XlsxSheet {
     /** The chart title referenced a source range that no longer exists. */
     titleSourceDeleted?: boolean;
   }>;
+  /** Pivot tables placed on this sheet. Their presence makes the sheet
+   *  read-only until the engine models pivot lifecycle. */
+  pivots?: Array<{
+    name: string;
+    /** The pivot's output range on this sheet. */
+    ref: string;
+    /** The cache definition part the pivot reads its records from. */
+    cacheId: string;
+  }>;
 
   sheetId: string;
   name: string;

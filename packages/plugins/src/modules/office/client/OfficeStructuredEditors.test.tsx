@@ -4105,6 +4105,19 @@ it('renders fill across merged spreadsheet cells with vertical alignment', async
   expect(cell.getAttribute('colspan')).toBe('1');
 });
 
+it('shows the engine read-only reason for a sheet that carries a pivot table', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.editable = false;
+  sheet.readOnlyCode = 'structured_workbook';
+  sheet.readOnlyReason = '此工作表含数据透视表，暂为只读。';
+  sheet.pivots = [
+    { name: 'PivotTable1', ref: 'A3:B6', cacheId: 'xl/pivotCache/pivotCacheDefinition1.xml' }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="透视表.xlsx" onClose={() => {}} />);
+  expect(await screen.findByText('此工作表含数据透视表，暂为只读。')).toBeTruthy();
+});
+
 function gridCell(address: string) {
   return screen.getByLabelText(`数据 ${address} 单元格`, { selector: '[role="gridcell"]' });
 }

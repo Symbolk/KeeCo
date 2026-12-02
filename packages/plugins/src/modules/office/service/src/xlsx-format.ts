@@ -5980,14 +5980,46 @@ function linkedSheetParts(
     column: number;
     svg: string;
   }>;
+  pivots: Array<{
+    name: string;
+    /** The pivot's output range on this sheet. */
+    ref: string;
+    /** The cache definition part the pivot reads its records from. */
+    cacheId: string;
+    part: string;
+  }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
-  if (!archive.has(relPart)) return { tables: [], charts: [] };
+  if (!archive.has(relPart)) return { tables: [], charts: [], pivots: [] };
   const rels = new TextDecoder().decode(archive.part(relPart));
   const resolve = (base: string, target: string) =>
     target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
   const tables = [];
   const resolveTableStyle = tableStyleResolver(archive);
+  // A pivot table belongs to exactly one worksheet; the cache definition behind
+  // it is shared. The worksheet's `.rels` names the pivot table part, whose own
+  // `.rels` names the cache — one hop each, no directory listing.
+  const pivots: Array<{ name: string; ref: string; cacheId: string; part: string }> = [];
+  for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
+    const part = resolve('xl/worksheets', match[1] ?? '');
+    if (!archive.has(part)) continue;
+    const root = parseXml(archive.part(part));
+    const definition = root.localName === 'pivotTableDefinition' ? root : undefined;
+    const location = definition ? child(definition, 'location') : undefined;
+    const pivotRels = posix.join('xl/pivotTables/_rels', `${posix.basename(part)}.rels`);
+    let cacheId = '';
+    if (archive.has(pivotRels)) {
+      const inner = new TextDecoder().decode(archive.part(pivotRels));
+      const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
+      if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
+    }
+    pivots.push({
+      name: attr(root, 'name') ?? '',
+      ref: location ? (attr(location, 'ref') ?? '') : '',
+      cacheId,
+      part
+    });
+  }
   for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
     const part = resolve('xl/worksheets', match[1] ?? '');
     if (!archive.has(part)) continue;
@@ -6057,7 +6089,7 @@ function linkedSheetParts(
       }
     }
   }
-  return { tables, charts };
+  return { tables, charts, pivots };
 }
 
 function chartCacheDisagrees(
@@ -6821,6 +6853,19 @@ export class XlsxFormatEngine {
             ? 'protected_workbook'
             : 'structured_workbook';
       const linked = linkedSheetParts(archive, entry);
+      if (linked.pivots.length > 0)
+        view['pivots'] = linked.pivots.map(({ part: _part, ...rest }) => rest);
+      if (blocksCells)
+        // A pivot table, calculation chain or external link makes the engine
+        // read-only; name the actual cause so the client explains why instead
+        // of the bare "structured workbook".
+        view['readOnlyReason'] = parsed.protected
+          ? '此工作表受保护，暂为只读。'
+          : safety.protected
+            ? '此工作簿受保护，暂为只读。'
+            : linked.pivots.length > 0
+              ? '此工作表含数据透视表，暂为只读。'
+              : '此工作簿含数据透视表、外部链接或计算链，暂为只读。';
       if (linked.tables.length > 0) view['tables'] = linked.tables;
       if (linked.charts.length > 0) {
         const calculated = calculatedSheetValues(

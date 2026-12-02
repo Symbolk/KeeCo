@@ -164,6 +164,7 @@ export function wordBreakItems(
 /** Both compact insert entry points use the same observed command order. */
 export function wordInsertItems({
   pictureTool,
+  shapeTool,
   tableTool,
   linkTool,
   symbolTool,
@@ -188,6 +189,7 @@ export function wordInsertItems({
   onLocateNote
 }: {
   pictureTool?: ReactNode;
+  shapeTool?: ReactNode;
   tableTool?: ReactNode;
   linkTool?: ReactNode;
   symbolTool?: ReactNode;
@@ -218,7 +220,12 @@ export function wordInsertItems({
       icon: ImagePlus,
       disabled: !pictureTool
     },
-    { ...pending('shape', '形状'), icon: Shapes },
+    {
+      key: 'shape',
+      label: shapeTool ?? interfaceCopy('形状'),
+      icon: Shapes,
+      disabled: !shapeTool
+    },
     { key: 'table', label: tableTool ?? interfaceCopy('表格'), icon: Table2, disabled: !tableTool },
     { ...pending('text-box', '文本框'), icon: TextCursorInput },
     { key: 'link', label: linkTool ?? interfaceCopy('链接'), icon: Link2, disabled: !linkTool },

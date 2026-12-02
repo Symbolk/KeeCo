@@ -17,6 +17,7 @@ import {
   recolorDocxStyles,
   recolorStoredPart,
   themeVariantColors,
+  DRAWING_KINDS,
   type XmlElement
 } from '@keeco/office-kernel';
 import { officePlatform } from './platform.js';
@@ -53,6 +54,9 @@ import {
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const WORD14 = 'http://schemas.microsoft.com/office/word/2010/wordml';
+const WORD_DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing';
+const DRAWINGML = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const WORD_SHAPE = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const WORD_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -584,6 +588,34 @@ function styleViews(
   return catalog;
 }
 
+/** Preset shapes a paragraph carries as inline `wps:wsp` objects. A picture's
+ *  `pic:pic` is not a shape, so only `a:prstGeom` inside a `wps:wsp` counts. */
+function wordParagraphShapes(
+  paragraph: XmlElement
+): Array<{ preset: string; widthPt: number; heightPt: number }> {
+  const shapes: Array<{ preset: string; widthPt: number; heightPt: number }> = [];
+  walkElements(paragraph, (node) => {
+    if (node.ns !== WORD_SHAPE || node.localName !== 'wsp') return;
+    let preset = '';
+    let cx = 0;
+    let cy = 0;
+    walkElements(node, (item) => {
+      if (item.ns === DRAWINGML && item.localName === 'prstGeom') preset = attr(item, 'prst') ?? '';
+      if (item.ns === DRAWINGML && item.localName === 'ext') {
+        cx = Number(attr(item, 'cx')) || cx;
+        cy = Number(attr(item, 'cy')) || cy;
+      }
+    });
+    if (!preset) return;
+    shapes.push({
+      preset,
+      widthPt: cx ? Math.round((cx / 12700) * 100) / 100 : 0,
+      heightPt: cy ? Math.round((cy / 12700) * 100) / 100 : 0
+    });
+  });
+  return shapes;
+}
+
 function paragraphView(
   paragraph: XmlElement,
   id: string,
@@ -624,6 +656,7 @@ function paragraphView(
     .filter((run) => run.text !== '' || run.note !== undefined);
   const firstRun = wordParagraphRuns(paragraph)[0];
   const editable = editableParagraph(paragraph);
+  const shapes = wordParagraphShapes(paragraph);
   const regions = editable ? paragraphRegions(paragraph) : [];
   const format = { ...paragraphFormat(props), ...(firstRun ? runFormat(firstRun) : {}) };
   const pageBreak = props ? child(props, 'pageBreakBefore') : undefined;
@@ -661,6 +694,7 @@ function paragraphView(
     ...(pageBreak
       ? { pageBreakBefore: !['0', 'false', 'off'].includes(attribute(pageBreak, 'val')) }
       : {}),
+    ...(shapes.length ? { shapes } : {}),
     ...(runs.map((run) => run.text).join('') === text ? { runs } : {})
   };
 }
@@ -1168,6 +1202,19 @@ interface InsertColumnBreakCommand {
   afterBlockId?: string;
 }
 
+/** Insert a Word shape as its own object paragraph. The shape is a `wps:wsp`
+ *  inside an inline `w:drawing`; it carries no text, so surrounding paragraphs
+ *  keep their character offsets and stay editable. */
+interface InsertShapeCommand {
+  type: 'insertShape';
+  /** Insert after this paragraph; omit to append before the trailing sectPr. */
+  afterBlockId?: string;
+  /** A DrawingML preset from the kernel's DRAWING_KINDS. */
+  preset: string;
+  widthPt: number;
+  heightPt: number;
+}
+
 /** Build a static table of contents: bookmark every heading and insert one
  * paragraph of heading text per entry, each wrapped in a `#bookmark` hyperlink
  * so a click jumps to the heading. */
@@ -1383,6 +1430,7 @@ type WordCommand =
   | BulkCommand
   | InsertParagraphCommand
   | InsertColumnBreakCommand
+  | InsertShapeCommand
   | InsertTableOfContentsCommand
   | UpdateTableOfContentsCommand
   | SplitParagraphCommand
@@ -1619,6 +1667,32 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', COLUMN_BREAK_GUIDANCE);
       parsed.push(command as unknown as InsertColumnBreakCommand);
+      continue;
+    }
+    if (command['type'] === 'insertShape') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'afterBlockId', 'preset', 'widthPt', 'heightPt'].includes(key)
+        ) ||
+        (command['afterBlockId'] !== undefined &&
+          command['afterBlockId'] !== '' &&
+          !validParagraphId(command['afterBlockId'])) ||
+        typeof command['preset'] !== 'string' ||
+        !(DRAWING_KINDS as readonly string[]).includes(command['preset']) ||
+        typeof command['widthPt'] !== 'number' ||
+        !Number.isFinite(command['widthPt']) ||
+        command['widthPt'] < 1 ||
+        command['widthPt'] > 1440 ||
+        typeof command['heightPt'] !== 'number' ||
+        !Number.isFinite(command['heightPt']) ||
+        command['heightPt'] < 1 ||
+        command['heightPt'] > 1440
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word shape command needs a DRAWING_KINDS preset and width/height 1–1440 points.'
+        );
+      parsed.push(command as unknown as InsertShapeCommand);
       continue;
     }
     if (command['type'] === 'insertTableOfContents') {
@@ -2369,6 +2443,49 @@ function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCo
   const markup =
     `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
     `<${name('r')}><${name('br')} w:type="column"/></${name('r')}></${name('p')}>`;
+  return insertAt(documentPart, body, anchor, markup);
+}
+
+/** Insert a preset shape as its own object paragraph. The `wps:wsp` sits in an
+ *  inline `w:drawing` and carries no text, so the paragraph reads as an object
+ *  boundary: surrounding text keeps its offsets and stays editable, and the
+ *  client renders the shape read-only from `block.shapes`. */
+function applyShape(documentPart: Uint8Array, command: InsertShapeCommand): Uint8Array {
+  const root = parseXml(documentPart);
+  const body = child(root, 'body');
+  if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
+  const ids = paragraphIDs(root, body, documentPart);
+  const named = new Map([...ids].map(([paragraph, id]) => [id, paragraph]));
+  const afterBlockId = command.afterBlockId ?? '';
+  const anchor = afterBlockId ? named.get(afterBlockId) : undefined;
+  if (afterBlockId && !anchor)
+    throw new OfficeError('targetMissing', `Word paragraph ${afterBlockId} is missing.`);
+  if (anchor && parentOf(body, anchor) !== body)
+    throw new OfficeError('operationInvalid', 'Word shapes must be inserted in the body.');
+  const name = (local: string): string => xmlName(body.prefix, local);
+  const cx = Math.round(command.widthPt * 12700);
+  const cy = Math.round(command.heightPt * 12700);
+  // The wp:docPr id must be unique within the document; reuse the paragraph
+  // counter (already monotonic across the body) as the drawing id.
+  const id = paragraphIdAllocator(ids)();
+  const docPrId = id + 1;
+  const preset = escapeXmlText(command.preset).replaceAll('"', '&quot;');
+  const shape =
+    `<${name('drawing')} xmlns:wp="${WORD_DRAWING}" xmlns:a="${DRAWINGML}" xmlns:wps="${WORD_SHAPE}">` +
+    `<wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:docPr id="${docPrId}" name="Shape ${docPrId}"/>` +
+    `<wp:cNvGraphicFramePr/>` +
+    `<a:graphic><a:graphicData uri="${WORD_SHAPE}">` +
+    `<wps:wsp><wps:cNvSpPr/><wps:spPr>` +
+    `<a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    `<a:prstGeom prst="${preset}"><a:avLst/></a:prstGeom>` +
+    `</wps:spPr><wps:bodyPr/></wps:wsp>` +
+    `</a:graphicData></a:graphic>` +
+    `</wp:inline></${name('drawing')}>`;
+  const markup =
+    `<${name('p')} w14:paraId="${id.toString(16).padStart(8, '0').toUpperCase()}">` +
+    `<${name('r')}>${shape}</${name('r')}></${name('p')}>`;
   return insertAt(documentPart, body, anchor, markup);
 }
 
@@ -5434,6 +5551,7 @@ export class DocxFormatEngine {
         'replaceAllText',
         'insertParagraph',
         'insertColumnBreak',
+        'insertShape',
         'splitParagraph',
         'insertSectionBreak',
         'deleteParagraph',
@@ -5472,6 +5590,28 @@ export class DocxFormatEngine {
               description:
                 'Insert after this body paragraph; omit to append before the trailing section.'
             }
+          }
+        },
+        insertShape: {
+          type: 'object',
+          required: ['type', 'preset', 'widthPt', 'heightPt'],
+          additionalProperties: false,
+          description:
+            'Insert a DrawingML preset shape as its own object paragraph. preset must be a kernel DRAWING_KINDS value (rect, roundRect, ellipse, triangle, …). The shape carries no text, so the surrounding paragraphs keep their offsets and stay editable; it renders read-only.',
+          properties: {
+            type: { const: 'insertShape' },
+            afterBlockId: {
+              type: 'string',
+              pattern: '^(?:p[1-9]\\d{0,9})?$',
+              description:
+                'Insert after this body paragraph; omit to append before the trailing section.'
+            },
+            preset: {
+              type: 'string',
+              enum: [...DRAWING_KINDS]
+            },
+            widthPt: { type: 'number', minimum: 1, maximum: 1440 },
+            heightPt: { type: 'number', minimum: 1, maximum: 1440 }
           }
         },
         insertSectionBreak: {
@@ -6184,6 +6324,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'insertColumnBreak') {
         documentPart = applyColumnBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'insertShape') {
+        documentPart = applyShape(documentPart, command);
         continue;
       }
       if (command.type === 'insertPageNumber' || command.type === 'removePageNumber') {

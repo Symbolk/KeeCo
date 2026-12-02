@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { layoutWordScale } from './OfficeWordScale';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { wordTextStyle } from './OfficeWordStyle';
+import { OfficeShapeFigure } from './OfficeShapePreview';
 
 export type WordImage = NonNullable<DocxBlock['images']>[number];
 
@@ -17,7 +18,21 @@ export function OfficeWordContent({
   renderImage?: (image: WordImage, index: number) => ReactNode;
 }) {
   const text = [...(block.text ?? '')];
-  if (!text.length && !block.images?.length) return <>{String.fromCodePoint(160)}</>;
+  if (!text.length && !block.images?.length && !block.shapes?.length)
+    return <>{String.fromCodePoint(160)}</>;
+  if (block.shapes?.length)
+    return (
+      <span className="office-word-shape-content">
+        {block.shapes.map((shape, index) => (
+          <OfficeShapeFigure
+            key={index}
+            preset={shape.preset}
+            widthPt={shape.widthPt}
+            heightPt={shape.heightPt}
+          />
+        ))}
+      </span>
+    );
   const cuts = new Set([0, text.length]);
   let offset = 0;
   const runs = (block.runs?.map((run) => run.text).join('') === block.text

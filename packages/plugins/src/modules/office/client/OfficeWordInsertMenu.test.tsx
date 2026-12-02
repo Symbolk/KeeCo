@@ -553,6 +553,31 @@ it('enables the compact locate-note entry only when navigation is wired', async 
   expect(disabled.getAttribute('aria-disabled')).toBe('true');
 });
 
+it('enables the shape entry only when a shape tool is supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  expect((within(panel).getByRole('button', { name: '形状' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({ shapeTool: <button onClick={insert}>形状</button> })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '形状' }));
+  expect(insert).toHaveBeenCalledTimes(1);
+});
+
 it('enables the divider entry only when a divider tool is supplied', async () => {
   const insert = vi.fn();
   const { rerender } = render(

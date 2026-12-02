@@ -5270,6 +5270,32 @@ it.each(['compact', 'professional', 'quick'])(
   }
 );
 
+it('inserts a preset shape through the compact Insert menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="形状.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '形状' }));
+  const gallery = await screen.findByRole('region', { name: '形状库' });
+  // Pick the plain rectangle from the gallery.
+  fireEvent.click(within(gallery).getByRole('button', { name: '矩形' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({
+            type: 'insertShape',
+            afterBlockId: 'p1',
+            preset: 'rect'
+          })
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
+
 it.each(['header', 'footer'] as const)(
   'inserts a %s page number through the compact Insert menu',
   async (target) => {

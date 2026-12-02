@@ -165,6 +165,7 @@ import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
 import {
   wordDraftBlock,
   wordDraftText,
@@ -1170,6 +1171,29 @@ export function OfficeTextEditor({
             text: '',
             afterBlockId: selectedBlock.blockId,
             border: 'horizontal'
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  // A shape is inserted as its own object paragraph after the current one; it
+  // carries no text, so the surrounding paragraphs keep their offsets.
+  const insertShape = (preset: string) => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertShape',
+            afterBlockId: selectedBlock.blockId,
+            preset,
+            widthPt: 144,
+            heightPt: 108
           }
         ]
       })
@@ -2852,6 +2876,13 @@ export function OfficeTextEditor({
       {interfaceCopy('分隔线')}
     </TextButton>
   );
+  const shapeTool = (
+    <OfficeShapeGallery
+      inline
+      disabled={pageBreakUnavailable}
+      onInsert={(preset) => insertShape(preset)}
+    />
+  );
   const tocTool = (
     <TextButton
       type="text"
@@ -3047,6 +3078,7 @@ export function OfficeTextEditor({
     <OfficeWordInsertPanel
       items={wordInsertItems({
         pictureTool,
+        shapeTool,
         tableTool,
         footnoteTool,
         endnoteTool,
@@ -3475,6 +3507,7 @@ export function OfficeTextEditor({
           ) : undefined
         }
         pictureTool={pictureTool}
+        shapeTool={shapeTool}
         tableTool={tableTool}
         expanded={toolbarView.expanded}
         hidden={toolbarView.hidden}

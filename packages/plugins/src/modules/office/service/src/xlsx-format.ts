@@ -2537,16 +2537,15 @@ function workbookStructureSafety(
 }
 
 /** The exact reason one worksheet cannot be deleted yet. The objects the
- * sheet owns now die with it (#378), so a refusal names what actually blocks:
- * a pivot table whose cache lifecycle is not modelled, a query table with its
- * workbook-level connection, an object the engine does not know how to
- * remove, a chart or pivot cache on another tab, or an unmaintained part - a
- * data connection, a VML control - that still addresses the sheet. */
+ * sheet owns now die with it (#378) - query tables included, their
+ * workbook-level connections recycled once nothing else uses them - so a
+ * refusal names what actually blocks: an object the engine does not know how
+ * to remove, a chart or pivot cache on another tab, or an unmaintained part -
+ * a VML control - that still addresses the sheet. */
 type SheetDeleteBlocker =
   | 'protected'
   | 'last_visible_sheet'
   | 'shared_part'
-  | 'owns_query_table'
   | 'unsupported_owned_part'
   | 'referenced_by_unsupported_part'
   | 'referenced_by_structured_reference';
@@ -2566,10 +2565,6 @@ const SHEET_DELETE_BLOCKERS: Record<
   shared_part: {
     reason: () => '该工作表与另一张工作表共享同一个部件，不能安全删除',
     message: () => 'Worksheet package part is shared.'
-  },
-  owns_query_table: {
-    reason: () => '该工作表拥有查询表，暂不支持随删清理',
-    message: () => 'A query table on this worksheet is not removable yet.'
   },
   unsupported_owned_part: {
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
@@ -2597,9 +2592,9 @@ function relationshipOwnerPart(rels: string): string {
  * relationships disappear with the sheet, once shared users are sorted out.
  * A pivot table belongs to exactly one worksheet, so it goes with the sheet;
  * the cache definition behind it is shared across tabs and is recycled only
- * once nothing else uses it (#378). A query table brings a workbook-level
- * connection whose command text cannot be maintained, so it still states its
- * own blocker instead of dying silently. */
+ * once nothing else uses it (#378). A query table also belongs to exactly one
+ * worksheet; the workbook-level connection behind it is shared, and the delete
+ * recycles it once no surviving query table uses it. */
 const SHEET_OWNED_TYPES = new Set([
   'drawing',
   'table',
@@ -2607,7 +2602,8 @@ const SHEET_OWNED_TYPES = new Set([
   'vmlDrawing',
   'threadedComment',
   'printerSettings',
-  'pivotTable'
+  'pivotTable',
+  'queryTable'
 ]);
 
 /** Relationship types a pivot table can reach below itself: the cache
@@ -2640,7 +2636,7 @@ function sheetOwnedParts(
   const pivotCaches = new Set<string>();
   const follow = (
     rels: string,
-    belowWorksheet: boolean
+    ownerType: string
   ): { code: SheetDeleteBlocker; detail?: string } | undefined => {
     const owner = relationshipOwnerPart(rels);
     const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
@@ -2659,9 +2655,10 @@ function sheetOwnedParts(
       // not this sheet's to remove.
       if (!archive.has(part)) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
-      if (!belowWorksheet) {
-        if (suffix === 'queryTable') return { code: 'owns_query_table' };
+      if (ownerType === 'worksheet') {
         if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
+      } else if (ownerType === 'table') {
+        if (suffix !== 'queryTable') return { code: 'unsupported_owned_part', detail: part };
       } else if (!DRAWING_OWNED_TYPES.has(suffix) && !PIVOT_TABLE_OWNED_TYPES.has(suffix))
         return { code: 'unsupported_owned_part', detail: part };
       if (suffix === 'pivotCacheDefinition') pivotCaches.add(part);
@@ -2681,13 +2678,13 @@ function sheetOwnedParts(
         // Charts bring their own relationships (colors, style, fills); a
         // legacy drawing may bring control properties, which state their
         // blocker through the same recursion.
-        const blocker = follow(nested, true);
+        const blocker = follow(nested, suffix);
         if (blocker) return blocker;
       }
     }
     return undefined;
   };
-  const blocker = archive.has(sheetRels) ? follow(sheetRels, false) : undefined;
+  const blocker = archive.has(sheetRels) ? follow(sheetRels, 'worksheet') : undefined;
   return blocker
     ? { blocker, parts: [], pivotCaches: [] }
     : { parts: [...parts], pivotCaches: [...pivotCaches] };
@@ -2885,6 +2882,61 @@ function removeWorkbookPivotCaches(
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** The workbook connections a delete recycles with the sheet's query tables.
+ * A connection leaves once every query table using it dies with the sheet;
+ * when the last connection goes, the part itself leaves too. A connection any
+ * surviving part still names stays byte-for-byte, and its SQL command text
+ * keeps the deleted sheet's name as a historical snapshot - the same
+ * semantics a surviving pivot cache has over its deleted source (#378). */
+function recycledWorkbookConnections(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>
+): { ids: Set<string>; dropPart: boolean } {
+  const empty = { ids: new Set<string>(), dropPart: false };
+  if (!archive.has('xl/connections.xml')) return empty;
+  const candidates = new Set<string>();
+  for (const part of removed) {
+    if (!part.startsWith('xl/queryTables/') || !part.endsWith('.xml')) continue;
+    const id = attr(parseXml(archive.part(part)), 'connectionId');
+    if (id) candidates.add(id);
+  }
+  if (candidates.size === 0) return empty;
+  // Anything that survives and still names a connection id keeps it alive: a
+  // query table on another tab, or a part the engine does not model.
+  for (const name of archive.names()) {
+    if (candidates.size === 0) break;
+    if (removed.has(name) || name === 'xl/connections.xml' || !name.endsWith('.xml')) continue;
+    walkElements(parseXml(archive.part(name)), (element) => {
+      const id = attr(element, 'connectionId');
+      if (id) candidates.delete(id);
+    });
+  }
+  if (candidates.size === 0) return empty;
+  const root = parseXml(archive.part('xl/connections.xml'));
+  if (root.ns !== SHEET || root.localName !== 'connections') return empty;
+  const kept = directChildren(root, SHEET, 'connection').filter(
+    (connection) => !candidates.has(attr(connection, 'id') ?? '')
+  );
+  return { ids: candidates, dropPart: kept.length === 0 };
+}
+
+/** Drop the `<connection>` elements a delete recycles, so the workbook never
+ * names a connection whose query tables are all gone. */
+function removeWorkbookConnections(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'connections')
+    throw new OfficeError('packageInvalid', 'Connections root is invalid.');
+  const patches = directChildren(root, SHEET, 'connection')
+    .filter((connection) => ids.has(attr(connection, 'id') ?? ''))
+    .map((connection) => ({
+      start: connection.start,
+      end: connection.end,
+      bytes: new Uint8Array()
+    }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
 /** A table the deleted sheet owns dies with it, but another worksheet's
  * formula may still use `Table1[Col]`. Excel invalidates such references;
  * until that rewrite is modelled, the table states its own blocker instead of
@@ -2980,6 +3032,11 @@ type SheetDeletionPlan = {
    * registrations and relationships for these have to leave too, or the
    * workbook names a cache that no longer exists. */
   recycledPivotCaches: string[];
+  /** Connection ids this delete recycles with the sheet's query tables. When
+   * the last connection goes, `xl/connections.xml` joins the removals and its
+   * workbook relationship leaves too; otherwise the elements are dropped from
+   * a surviving part (#378). */
+  recycledConnectionIds: string[];
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -2998,7 +3055,8 @@ function sheetDeletionPlan(
   const refuse = (code: SheetDeleteBlocker, detail?: string): SheetDeletionPlan => ({
     blocker: detail === undefined ? { code } : { code, detail },
     removals: [],
-    recycledPivotCaches: []
+    recycledPivotCaches: [],
+    recycledConnectionIds: []
   });
   if (protectedWorkbook) return refuse('protected');
   if (
@@ -3013,6 +3071,15 @@ function sheetDeletionPlan(
   const kept = sharedOwnedParts(archive, entry.part, owned.parts);
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
+  // The query tables this sheet owns die with it, and the workbook
+  // connections only they used follow: the `<connection>` elements leave
+  // connections.xml, and once the last connection goes the part itself joins
+  // the removals (#378).
+  const connections = recycledWorkbookConnections(archive, removed);
+  if (connections.dropPart) {
+    removals.push('xl/connections.xml');
+    removed.add('xl/connections.xml');
+  }
   // Charts that survive the delete follow it like cell formulas: their series,
   // category and title references to the deleted sheet become #REF! (3D spans
   // shrink), and the rendered chart reports the deleted source instead of
@@ -3039,12 +3106,18 @@ function sheetDeletionPlan(
     for (const part of pivotCacheExtensionDependents(archive, definition))
       return refuse('unsupported_owned_part', part);
   }
-  for (const part of context.unsupportedParts.get(entry.name) ?? [])
-    if (!removed.has(part))
-      return refuse('referenced_by_unsupported_part', unsupportedPartLabel(part));
+  for (const part of context.unsupportedParts.get(entry.name) ?? []) {
+    if (removed.has(part)) continue;
+    // A surviving query table or connection keeps its SQL command text as a
+    // historical snapshot of the deleted sheet, the way a surviving pivot
+    // cache keeps its rows: neither follows the delete, and once the query
+    // tables' own lifecycle is maintained neither blocks it (#378).
+    if (part.startsWith('xl/queryTables/') || part === 'xl/connections.xml') continue;
+    return refuse('referenced_by_unsupported_part', unsupportedPartLabel(part));
+  }
   const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
   if (table) return refuse('referenced_by_structured_reference', table);
-  return { removals, recycledPivotCaches };
+  return { removals, recycledPivotCaches, recycledConnectionIds: [...connections.ids] };
 }
 
 /** Parts keyed to a pivot cache definition that the delete cannot rewire: a
@@ -7309,6 +7382,13 @@ export class XlsxFormatEngine {
               workbookRelationships,
               definition
             );
+          // The connections part leaves its workbook relationship behind when
+          // the last connection died with this sheet's query tables (#378).
+          if (removals.has('xl/connections.xml'))
+            workbookRelationships = removeOptionalWorkbookRelationship(
+              workbookRelationships,
+              'xl/connections.xml'
+            );
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': removeWorkbookPivotCaches(
               requestWorkbookRecalculation(workbook.document),
@@ -7316,6 +7396,14 @@ export class XlsxFormatEngine {
             ),
             'xl/_rels/workbook.xml.rels': workbookRelationships,
             '[Content_Types].xml': types,
+            ...(plan.recycledConnectionIds.length > 0 && !removals.has('xl/connections.xml')
+              ? {
+                  'xl/connections.xml': removeWorkbookConnections(
+                    archive.part('xl/connections.xml'),
+                    new Set(plan.recycledConnectionIds)
+                  )
+                }
+              : {}),
             ...deleteReferenceReplacements(
               archive,
               catalog,

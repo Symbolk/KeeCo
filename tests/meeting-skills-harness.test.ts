@@ -1,4 +1,5 @@
 import { setLocalPluginAvailability } from './helpers/local-application-permissions.js';
+import { meetingToolResultJson } from '../scripts/acceptance/meeting-model.mjs';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -39,7 +40,7 @@ it('loads a published meeting skill and reads the full transcript through author
           const last = body.messages
             .filter((message: { role: string }) => message.role === 'tool')
             .at(-1);
-          const page = JSON.parse(String(last.content));
+          const page = JSON.parse(meetingToolResultJson(last.content));
           expect(page.section).toBe('transcript');
           expect(page.through).toBe(85);
           pages.push(page);

@@ -87,10 +87,20 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
       )
         return undefined;
       const goalLaunchFailed = 'goalLaunchFailed' in saved && saved.goalLaunchFailed === true;
+      // A confirmed receipt survives a reload; keep its session id so the
+      // recovery link can acknowledge the exact result it just showed.
+      const recoveredSessionId =
+        'recoveredSessionId' in saved &&
+        typeof saved.recoveredSessionId === 'string' &&
+        saved.recoveredSessionId.length > 0 &&
+        saved.recoveredSessionId.length <= 256
+          ? saved.recoveredSessionId
+          : undefined;
       const attempt: Attempt = {
         token: saved.token,
         body: saved.body,
         unknownOutcome: true,
+        ...(recoveredSessionId ? { recoveredSessionId } : {}),
         ...(goalLaunchFailed ? { goalLaunchFailed: true as const } : {})
       };
       attempts.set(key, attempt);

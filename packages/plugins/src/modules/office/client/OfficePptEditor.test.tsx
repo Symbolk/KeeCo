@@ -2000,6 +2000,98 @@ it('restores a scalar selection after an emoji and repeated focus navigation', a
   await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
+it('sets the deck zoom from the View ribbon and falls back to 100% for 适应窗口', async () => {
+  const onZoom = vi.fn();
+  render(workspace(true, 'slide-1', { zoomPercent: 75, onZoom }));
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const select = (await screen.findByRole('combobox', {
+    name: '幻灯片缩放'
+  })) as HTMLSelectElement;
+  expect(select.value).toBe('75');
+
+  fireEvent.change(select, { target: { value: '125' } });
+  expect(onZoom).toHaveBeenLastCalledWith(125);
+
+  fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));
+  expect(onZoom).toHaveBeenLastCalledWith(100);
+});
+
+it('snaps a dragged object onto the slide centre line when 智能吸附 is on', async () => {
+  canvas();
+  // Default inspect page is 9144000 EMU wide (10in), centred at 4572000.
+  render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '智能吸附' }));
+
+  const item = elements[1]!;
+  const node = screen.getByRole('button', { name: '选择 说明' });
+  capture(node);
+  const pageWidthEmu = 9144000;
+  const stageWidth = 960;
+  // Aim the box centre 0.05in short of the slide centre: inside the snap band.
+  const desiredCentre = pageWidthEmu / 2 - 47625;
+  const dxEmu = desiredCentre - (item.xEmu! + item.cxEmu! / 2);
+  const startX = 200;
+  const targetX = startX + (dxEmu * stageWidth) / pageWidthEmu;
+  pointer(node, 'pointerdown', startX, 200);
+  pointer(node, 'pointermove', targetX, 200);
+  pointer(node, 'pointerup', targetX, 200);
+
+  const moved = vi
+    .mocked(session.apply)
+    .mock.calls.at(-1)![1]
+    .find((command) => command.elementId === item.elementId) as unknown as { xEmu: number };
+  expect(moved.xEmu + item.cxEmu! / 2).toBe(pageWidthEmu / 2);
+});
+
+it('shows a slide ruler from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  expect(container.querySelector('.office-ppt-ruler')).toBeNull();
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).not.toBeNull());
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '标尺' }));
+  await waitFor(() => expect(container.querySelector('.office-ppt-ruler')).toBeNull());
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('overlays a drawing grid from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-grid')).toBe(false);
+
+  const toggle = await screen.findByRole('checkbox', { name: '网格线' });
+  fireEvent.click(toggle);
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '网格线' }));
+  await waitFor(() => expect(board.classList.contains('is-grid')).toBe(false));
+  // The grid is a pure overlay: no command is ever sent to the engine.
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('overlays centre guides from the View ribbon without editing the slide', async () => {
+  const { container } = render(workspace());
+  await chooseToolbarMode('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const board = container.querySelector('.office-ppt-board') as HTMLElement;
+  expect(board.classList.contains('is-guides')).toBe(false);
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(true));
+
+  fireEvent.click(screen.getByRole('checkbox', { name: '参考线' }));
+  await waitFor(() => expect(board.classList.contains('is-guides')).toBe(false));
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {
   render(workspace());
   fireEvent.click(object('说明'));

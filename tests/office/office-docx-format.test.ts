@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import Ajv from 'ajv';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
 import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
@@ -1379,6 +1380,128 @@ describe('Word format computation', () => {
       { code: 'emptySection', index: 2 },
       { code: 'raggedTable', index: 1 }
     ]);
+  });
+
+  test('toggles East Asian typography and reads the switches back', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>中文</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    // true writes the element without a value; false writes the explicit off value.
+    const on = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', kinsoku: true, autoSpaceDE: true }
+    ]);
+    expect(on.metadata).toMatchObject({
+      blocks: [{ format: { kinsoku: true, autoSpaceDE: true } }]
+    });
+    expect(documentXml(on.document)).toMatch(/<w:kinsoku\s*\/>/);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', kinsoku: false }
+    ]);
+    expect(off.metadata).toMatchObject({ blocks: [{ format: { kinsoku: false } }] });
+    expect(documentXml(off.document)).toContain('<w:kinsoku w:val="0"/>');
+    // textAlignment round-trips; an out-of-range value is rejected.
+    const aligned = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'center' }
+    ]);
+    expect(aligned.metadata).toMatchObject({ blocks: [{ format: { textAlignment: 'center' } }] });
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'middle' as never }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test('validates the setParagraphStyle schema for tabs and East Asian fields', () => {
+    const engine = new DocxFormatEngine();
+    const schema = (engine.capabilities()['commandSchemas'] as Record<string, object>)
+      .setParagraphStyle!;
+    const validate = new Ajv().compile(schema);
+    expect(
+      validate({
+        type: 'setParagraphStyle',
+        blockId: 'p1',
+        tabs: [{ positionPt: 36, align: 'left', leader: 'dot' }]
+      })
+    ).toBe(true);
+    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', kinsoku: true })).toBe(true);
+    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'top' })).toBe(true);
+    // Unknown alignment, out-of-range position and non-boolean toggle are rejected.
+    expect(
+      validate({ type: 'setParagraphStyle', blockId: 'p1', tabs: [{ positionPt: 10, align: 'x' }] })
+    ).toBe(false);
+    expect(
+      validate({
+        type: 'setParagraphStyle',
+        blockId: 'p1',
+        tabs: [{ positionPt: 2000, align: 'left' }]
+      })
+    ).toBe(false);
+    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', kinsoku: 'yes' })).toBe(false);
+  });
+
+  test('writes and clears tab stops without collapsing repeated w:tab children', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>制表</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const tabbed = engine.apply(source, [
+      {
+        type: 'setParagraphStyle',
+        blockId: 'p1',
+        tabs: [
+          { positionPt: 36, align: 'left' },
+          { positionPt: 72, align: 'right', leader: 'dot' }
+        ]
+      }
+    ]);
+    const xml = documentXml(tabbed.document);
+    // 36pt * 20 = 720 twips; both stops survive (no child collapse).
+    expect(xml).toContain('<w:tab w:pos="720" w:val="left"/>');
+    expect(xml).toContain('<w:tab w:pos="1440" w:val="right" w:leader="dot"/>');
+    expect(tabbed.metadata).toMatchObject({
+      blocks: [
+        {
+          format: {
+            tabs: [
+              { positionPt: 36, align: 'left', leader: 'none' },
+              { positionPt: 72, align: 'right', leader: 'dot' }
+            ]
+          }
+        }
+      ]
+    });
+    // An empty array clears the tab stops.
+    const cleared = engine.apply(tabbed.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', tabs: [] }
+    ]);
+    expect(documentXml(cleared.document)).not.toContain('<w:tabs');
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
+    // Out-of-range position and unknown alignment are rejected.
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setParagraphStyle', blockId: 'p1', tabs: [{ positionPt: 2000, align: 'left' }] }
+      ])
+    ).toThrow(/paragraph formatting/);
+    expect(() =>
+      engine.apply(source, [
+        {
+          type: 'setParagraphStyle',
+          blockId: 'p1',
+          tabs: [{ positionPt: 10, align: 'x' as never }]
+        }
+      ])
+    ).toThrow(/paragraph formatting/);
   });
 
   test('refuses a style that is not in a template style mapping', () => {

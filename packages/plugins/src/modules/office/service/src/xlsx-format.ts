@@ -139,9 +139,31 @@ type CellEdit =
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
+  | { type: 'setRowOutline'; sheetId: string; row: string; level: number }
+  | { type: 'setColumnOutline'; sheetId: string; column: string; level: number }
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
+  | {
+      type: 'setDataValidation';
+      sheetId: string;
+      range: string;
+      kind: 'list' | 'none';
+      values?: string[];
+    }
+  | {
+      type: 'setConditionalFormat';
+      sheetId: string;
+      range: string;
+      rule:
+        | {
+            operator: 'greaterThan' | 'lessThan' | 'between';
+            value1: string;
+            value2?: string;
+            fill: string;
+          }
+        | 'none';
+    }
   | {
       type: 'setTable';
       sheetId: string;
@@ -190,9 +212,13 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
+        'setRowOutline',
+        'setColumnOutline',
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setDataValidation',
+        'setConditionalFormat',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -423,6 +449,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       command['type'] === 'mergeCells' ||
       command['type'] === 'unmergeCells' ||
       command['type'] === 'setAutoFilter' ||
+      command['type'] === 'setDataValidation' ||
+      command['type'] === 'setConditionalFormat' ||
       command['type'] === 'reorderRangeRows' ||
       command['type'] === 'setRangeValues'
     ) {
@@ -436,10 +464,44 @@ function parseCellEdits(raw: unknown): CellEdit[] {
               'range',
               ...(command['type'] === 'reorderRangeRows' ? ['sourceRows'] : []),
               ...(command['type'] === 'setAutoFilter' ? ['enabled'] : []),
+              ...(command['type'] === 'setDataValidation' ? ['kind', 'values'] : []),
+              ...(command['type'] === 'setConditionalFormat' ? ['rule'] : []),
               ...(command['type'] === 'setRangeValues' ? ['values', 'parseFormulas'] : [])
             ].includes(key)
         ) ||
         (command['type'] === 'setAutoFilter' && typeof command['enabled'] !== 'boolean') ||
+        (command['type'] === 'setConditionalFormat' &&
+          !(
+            command['rule'] === 'none' ||
+            (typeof command['rule'] === 'object' &&
+              command['rule'] !== null &&
+              ['greaterThan', 'lessThan', 'between'].includes(
+                (command['rule'] as Record<string, unknown>)['operator'] as string
+              ) &&
+              typeof (command['rule'] as Record<string, unknown>)['value1'] === 'string' &&
+              ((command['rule'] as Record<string, unknown>)['operator'] !== 'between' ||
+                typeof (command['rule'] as Record<string, unknown>)['value2'] === 'string') &&
+              typeof (command['rule'] as Record<string, unknown>)['fill'] === 'string' &&
+              /^#[0-9A-Fa-f]{6}$/.test(
+                (command['rule'] as Record<string, unknown>)['fill'] as string
+              ))
+          )) ||
+        (command['type'] === 'setDataValidation' &&
+          !(
+            command['kind'] === 'none' ||
+            (command['kind'] === 'list' &&
+              Array.isArray(command['values']) &&
+              command['values'].length >= 1 &&
+              command['values'].length <= 32 &&
+              (command['values'] as unknown[]).every(
+                (item) =>
+                  typeof item === 'string' &&
+                  item.trim() !== '' &&
+                  [...item].length <= 255 &&
+                  validCellText(item) &&
+                  !item.includes(',')
+              ))
+          )) ||
         !bounds
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet range is invalid.');
@@ -531,6 +593,22 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['height'] > 409
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet row height is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setRowOutline' || command['type'] === 'setColumnOutline') {
+      const isRow = command['type'] === 'setRowOutline';
+      const target = isRow ? command['row'] : command['column'];
+      const boundsOk =
+        typeof target === 'string' &&
+        (isRow ? rowBounds(target) !== null : columnBounds(target) !== null);
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', (isRow ? 'row' : 'column') as string, 'level'].includes(key)
+        ) ||
+        !boundsOk ||
+        boundedInteger(command['level'], 0, 7) === null
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet outline level is invalid.');
       return command as CellEdit;
     }
     if (typeof command['cell'] !== 'string' || !cellPosition(command['cell']))
@@ -1595,6 +1673,183 @@ function patchRowHidden(
   return applyBytePatches(source, patches);
 }
 
+/** Set (or clear, with level 0) the outline level of a row range. OOXML only
+ *  writes `outlineLevel` on a row that is grouped; level 0 drops the attribute
+ *  so an ungrouped row reads as a plain one. */
+function patchRowOutline(
+  source: Uint8Array,
+  rows: { top: number; bottom: number },
+  level: number
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const name = data.prefix ? `${data.prefix}:row` : 'row';
+  const existing = new Map<number, XmlElement>();
+  let previous = 0;
+  for (const row of directChildren(data, SHEET, 'row')) {
+    const number = attr(row, 'r') === undefined ? previous + 1 : Number(attr(row, 'r'));
+    if (!Number.isInteger(number) || number <= previous || number > 1_048_576)
+      throw new OfficeError('packageInvalid', 'Worksheet row index is invalid.');
+    previous = number;
+    existing.set(number, row);
+  }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (row)
+      patches.push({
+        start: row.start,
+        end: row.openEnd,
+        bytes: encode(
+          openMarkup(row, level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' })
+        )
+      });
+  }
+  const missing: number[] = [];
+  if (level > 0)
+    for (let number = rows.top; number <= rows.bottom; number += 1)
+      if (!existing.has(number)) missing.push(number);
+  if (missing.length > 0 && data.end === data.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.end,
+        bytes: encode(
+          `${openMarkup(data, {}).slice(0, -2)}>${missing
+            .map((number) => `<${name} r="${number}" outlineLevel="${level}"/>`)
+            .join('')}</${data.rawName}>`
+        )
+      }
+    ]);
+  for (const number of missing) {
+    const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
+    const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
+    patches.push({
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} r="${number}" outlineLevel="${level}"/>`)
+    });
+  }
+  return applyBytePatches(source, patches);
+}
+
+/** Set (or clear) the outline level of a column range. Columns share the single
+ *  `<cols>` container, so the range is split the same way hidden/width do. */
+function patchColumnOutline(
+  source: Uint8Array,
+  columns: { left: number; right: number },
+  level: number
+): Uint8Array {
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const { container, ranges } = columnRanges(root);
+  const name = container?.prefix
+    ? `${container.prefix}:col`
+    : root.prefix
+      ? `${root.prefix}:col`
+      : 'col';
+  const levelAttr = level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' };
+  // Grouping a range that has no `<col>` yet needs one; clearing does not, so a
+  // level-0 pass over ungrouped columns leaves the worksheet untouched.
+  const plainCol = (min: number, max: number): string =>
+    level > 0 ? `<${name} min="${min}" max="${max}" outlineLevel="${level}"/>` : '';
+  if (!container) {
+    if (level === 0) return source;
+    const group = root.prefix ? `${root.prefix}:cols` : 'cols';
+    return applyBytePatches(source, [
+      {
+        start: data.start,
+        end: data.start,
+        bytes: encode(`<${group}>${plainCol(columns.left, columns.right)}</${group}>`)
+      }
+    ]);
+  }
+  let markup = '';
+  let column = columns.left;
+  for (const range of ranges) {
+    if (range.max < columns.left) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    if (column <= columns.right && range.min > column) {
+      const end = Math.min(columns.right, range.min - 1);
+      markup += plainCol(column, end);
+      column = end + 1;
+    }
+    if (range.min > columns.right) {
+      markup += columnMarkup(range.element, {});
+      continue;
+    }
+    const before = Math.max(range.min, columns.left);
+    const after = Math.min(range.max, columns.right);
+    if (before > range.min)
+      markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });
+    markup += columnMarkup(range.element, {
+      min: String(before),
+      max: String(after),
+      ...levelAttr
+    });
+    if (after < range.max)
+      markup += columnMarkup(range.element, { min: String(after + 1), max: String(range.max) });
+    column = after + 1;
+  }
+  if (column <= columns.right) markup += plainCol(column, columns.right);
+  if (container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`)
+      }
+    ]);
+  return applyBytePatches(source, [
+    {
+      start: container.children[0]?.start ?? container.closeStart,
+      end: container.closeStart,
+      bytes: encode(markup)
+    }
+  ]);
+}
+
+/** Keep `<sheetFormatPr outlineLevelRow/Col>` in step with the deepest group so
+ *  Excel shows the grouping controls without recomputing the summary levels. */
+function patchOutlineSummary(
+  source: Uint8Array,
+  kind: 'row' | 'column',
+  level: number
+): Uint8Array {
+  // Only ever raise the summary level; clearing a group (level 0) leaves the
+  // reported depth alone so a still-grouped range keeps its controls.
+  if (level <= 0) return source;
+  const root = parseXml(source);
+  const data = child(root, 'sheetData');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const attrName = kind === 'row' ? 'outlineLevelRow' : 'outlineLevelCol';
+  const defaults = child(root, 'sheetFormatPr');
+  if (defaults) {
+    if (Number(attr(defaults, attrName) ?? 0) >= level) return source;
+    return applyBytePatches(source, [
+      {
+        start: defaults.start,
+        end: defaults.openEnd,
+        bytes: encode(openMarkup(defaults, { [attrName]: String(level) }))
+      }
+    ]);
+  }
+  if (!data) return source;
+  // sheetFormatPr precedes cols and sheetData in the worksheet child order.
+  const cols = child(root, 'cols');
+  const offset = cols?.start ?? data.start;
+  const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
+  return applyBytePatches(source, [
+    { start: offset, end: offset, bytes: encode(`<${name} ${attrName}="${level}"/>`) }
+  ]);
+}
+
 const WORKSHEET_CHILD_ORDER = [
   'sheetPr',
   'dimension',
@@ -1992,6 +2247,223 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new TextEncoder().encode(markup) }
     ]);
   return insertWorksheetChild(source, root, 'autoFilter', markup);
+}
+
+/** Set a dropdown (list) validation over `range`, or clear validations on it.
+ *  The list is written as an inline `formula1` so the file needs no extra
+ *  defined name; items are comma-joined, which is why values may not contain a
+ *  comma (the engine's validation rejects one). A matching existing entry is
+ *  replaced in place; otherwise one `dataValidation` is appended to the sheet's
+ *  single `dataValidations` container. */
+function patchDataValidation(
+  source: Uint8Array,
+  range: RangeBounds,
+  kind: 'list' | 'none',
+  values: string[]
+): Uint8Array {
+  const root = parseXml(source);
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  const containers = directChildren(root, SHEET, 'dataValidations');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple data validation groups.');
+  const container = containers[0];
+  const prefix = container?.prefix ?? root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const entries = container
+    ? directChildren(container, SHEET, 'dataValidation').filter(
+        (node) => attr(node, 'sqref') === ref
+      )
+    : [];
+  if (kind === 'none') {
+    if (!entries.length || !container) return source;
+    const remaining = directChildren(container, SHEET, 'dataValidation').length - entries.length;
+    const removals = entries.map((node) => ({
+      start: node.start,
+      end: node.end,
+      bytes: new Uint8Array()
+    }));
+    // An empty container is invalid in Excel, so drop it with its last entry.
+    if (!remaining)
+      return applyBytePatches(source, [
+        { start: container.start, end: container.end, bytes: new Uint8Array() }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { count: String(remaining) }))
+      },
+      ...removals
+    ]);
+  }
+  const escaped = values.map((value) => `"${value.replaceAll('"', '""')}"`).join(',');
+  const validation =
+    `<${name('dataValidation')} type="list" allowBlank="1" sqref="${ref}">` +
+    `<${name('formula1')}>${escapeXmlText(escaped)}</${name('formula1')}>` +
+    `</${name('dataValidation')}>`;
+  if (entries.length)
+    return applyBytePatches(
+      source,
+      entries.map((node) => ({ start: node.start, end: node.end, bytes: encode(validation) }))
+    );
+  if (container) {
+    // Keep the count attribute in step so Excel reads the new entry.
+    const total = directChildren(container, SHEET, 'dataValidation').length + 1;
+    if (container.end === container.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: container.start,
+          end: container.end,
+          bytes: encode(
+            `${openMarkup(container, { count: String(total) }).slice(0, -2)}>${validation}</${container.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.openEnd,
+        bytes: encode(openMarkup(container, { count: String(total) }))
+      },
+      { start: container.closeStart, end: container.closeStart, bytes: encode(validation) }
+    ]);
+  }
+  return insertWorksheetChild(
+    source,
+    root,
+    'dataValidations',
+    `<${name('dataValidations')} count="1">${validation}</${name('dataValidations')}>`
+  );
+}
+
+/** A cellIs conditional-format rule: the fill applies when the cell value
+ *  compares as `operator` against `value1` (and `value2` for between). */
+type ConditionalFormatRule = {
+  operator: 'greaterThan' | 'lessThan' | 'between';
+  value1: string;
+  value2?: string;
+  fill: string;
+};
+
+/** Append a `dxf` (differential format) with the given solid fill to
+ *  `xl/styles.xml`, or reuse an identical one. Returns the patched styles
+ *  bytes and the 0-based `dxfId` the rule references. */
+function ensureDxfFill(
+  stylesSource: Uint8Array,
+  fill: string
+): { bytes: Uint8Array; dxfId: number } {
+  const root = parseXml(stylesSource);
+  const prefix = root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const rgb = `FF${fill.replace('#', '').toUpperCase()}`;
+  const dxfMarkup =
+    `<${name('dxf')}><${name('fill')}><${name('patternFill')}>` +
+    `<${name('bgColor')} rgb="${rgb}"/>` +
+    `</${name('patternFill')}></${name('fill')}></${name('dxf')}>`;
+  const containers = directChildren(root, SHEET, 'dxfs');
+  const container = containers[0];
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple dxf groups.');
+  if (container) {
+    const dxfs = directChildren(container, SHEET, 'dxf');
+    for (let index = 0; index < dxfs.length; index += 1) {
+      const node = dxfs[index]!;
+      const bg = child(child(node, 'fill') ?? node, 'patternFill');
+      const colorNode = bg ? child(bg, 'bgColor') : undefined;
+      if (attr(colorNode ?? node, 'rgb') === rgb) return { bytes: stylesSource, dxfId: index };
+    }
+    const total = dxfs.length + 1;
+    const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+    if (container.end === container.openEnd)
+      return {
+        bytes: applyBytePatches(stylesSource, [
+          {
+            start: container.start,
+            end: container.end,
+            bytes: encode(
+              `${openMarkup(container, { count: String(total) }).slice(0, -2)}>${dxfMarkup}</${container.rawName}>`
+            )
+          }
+        ]),
+        dxfId: total - 1
+      };
+    return {
+      bytes: applyBytePatches(stylesSource, [
+        {
+          start: container.start,
+          end: container.openEnd,
+          bytes: encode(openMarkup(container, { count: String(total) }))
+        },
+        { start: container.closeStart, end: container.closeStart, bytes: encode(dxfMarkup) }
+      ]),
+      dxfId: total - 1
+    };
+  }
+  // No dxfs container yet: insert it after cellXfs (schema order).
+  const cellXfs = child(root, 'cellXfs');
+  if (!cellXfs || root.end === root.openEnd)
+    throw new OfficeError('operationUnsupported', 'Workbook styles cannot be safely extended.');
+  const markup = `<${name('dxfs')} count="1">${dxfMarkup}</${name('dxfs')}>`;
+  return {
+    bytes: applyBytePatches(stylesSource, [
+      { start: cellXfs.end, end: cellXfs.end, bytes: new TextEncoder().encode(markup) }
+    ]),
+    dxfId: 0
+  };
+}
+
+/** Set a cellIs conditional-format rule over `range`, or clear the rules on
+ *  it. The fill lives in a shared `dxf` in `xl/styles.xml`; the worksheet gets
+ *  one `conditionalFormatting` block per range. Re-applying to the same range
+ *  replaces its rule. */
+function patchConditionalFormat(
+  sheetSource: Uint8Array,
+  stylesSource: Uint8Array,
+  range: RangeBounds,
+  rule: ConditionalFormatRule | 'none'
+): { sheet: Uint8Array; styles: Uint8Array } {
+  const root = parseXml(sheetSource);
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const blocks = directChildren(root, SHEET, 'conditionalFormatting').filter(
+    (node) => attr(node, 'sqref') === ref
+  );
+  if (rule === 'none') {
+    if (!blocks.length) return { sheet: sheetSource, styles: stylesSource };
+    return {
+      sheet: applyBytePatches(
+        sheetSource,
+        blocks.map((node) => ({ start: node.start, end: node.end, bytes: new Uint8Array() }))
+      ),
+      styles: stylesSource
+    };
+  }
+  const { bytes: styles, dxfId } = ensureDxfFill(stylesSource, rule.fill);
+  const prefix = root.prefix;
+  const name = (local: string) => (prefix ? `${prefix}:${local}` : local);
+  const formulas =
+    rule.operator === 'between'
+      ? `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>` +
+        `<${name('formula')}>${escapeXmlText(rule.value2 ?? rule.value1)}</${name('formula')}>`
+      : `<${name('formula')}>${escapeXmlText(rule.value1)}</${name('formula')}>`;
+  const markup =
+    `<${name('conditionalFormatting')} sqref="${ref}">` +
+    `<${name('cfRule')} type="cellIs" dxfId="${dxfId}" priority="1" operator="${rule.operator}">` +
+    formulas +
+    `</${name('cfRule')}></${name('conditionalFormatting')}>`;
+  if (blocks.length)
+    return {
+      sheet: applyBytePatches(
+        sheetSource,
+        blocks.map((node) => ({ start: node.start, end: node.end, bytes: encode(markup) }))
+      ),
+      styles
+    };
+  return {
+    sheet: insertWorksheetChild(sheetSource, root, 'conditionalFormatting', markup),
+    styles
+  };
 }
 
 const WORKBOOK_CHILD_ORDER = [
@@ -6024,6 +6496,48 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setDataValidation: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'kind'],
+    additionalProperties: false,
+    description:
+      'Add a dropdown (list) data validation over a range, or clear the validations on it with kind "none". values lists 1–32 dropdown options, each up to 255 characters and without a comma (the list is comma-joined inline). Re-applying to the same range replaces the entry.',
+    properties: {
+      type: { const: 'setDataValidation' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      kind: { type: 'string', enum: ['list', 'none'] },
+      values: { type: 'array', items: { type: 'string' } }
+    }
+  },
+  setConditionalFormat: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range', 'rule'],
+    additionalProperties: false,
+    description:
+      'Add a cellIs conditional-format rule over a range, or clear the rules on it with rule "none". The rule compares the cell value (greaterThan, lessThan or between) and paints the fill "#RRGGBB" when it matches. Re-applying to the same range replaces its rule.',
+    properties: {
+      type: { const: 'setConditionalFormat' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' },
+      rule: {
+        anyOf: [
+          { const: 'none' },
+          {
+            type: 'object',
+            required: ['operator', 'value1', 'fill'],
+            additionalProperties: false,
+            properties: {
+              operator: { type: 'string', enum: ['greaterThan', 'lessThan', 'between'] },
+              value1: { type: 'string' },
+              value2: { type: 'string' },
+              fill: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' }
+            }
+          }
+        ]
+      }
+    }
+  },
   setColumnWidth: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'width'],
@@ -6061,6 +6575,32 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       sheetId: { type: 'string' },
       row: { type: 'string' },
       hidden: { type: 'boolean' }
+    }
+  },
+  setRowOutline: {
+    type: 'object',
+    required: ['type', 'sheetId', 'row', 'level'],
+    additionalProperties: false,
+    description:
+      'Group a run of rows into an Excel outline, using row "3" or "3:7". level is the outline depth 0–7; 0 removes the group. The sheet summary outline level is raised to match, so the grouping controls appear.',
+    properties: {
+      type: { const: 'setRowOutline' },
+      sheetId: { type: 'string' },
+      row: { type: 'string' },
+      level: { type: 'integer', minimum: 0, maximum: 7 }
+    }
+  },
+  setColumnOutline: {
+    type: 'object',
+    required: ['type', 'sheetId', 'column', 'level'],
+    additionalProperties: false,
+    description:
+      'Group a contiguous column range A:C into an Excel outline. level is the outline depth 0–7; 0 removes the group. The sheet summary outline level is raised to match.',
+    properties: {
+      type: { const: 'setColumnOutline' },
+      sheetId: { type: 'string' },
+      column: { type: 'string' },
+      level: { type: 'integer', minimum: 0, maximum: 7 }
     }
   },
   duplicateSheet: {
@@ -6208,9 +6748,13 @@ export class XlsxFormatEngine {
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
+        'setRowOutline',
+        'setColumnOutline',
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setDataValidation',
+        'setConditionalFormat',
         'setTable',
         'setTableStyle',
         'removeTable',
@@ -6926,6 +7470,10 @@ export class XlsxFormatEngine {
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
+        command.type === 'setRowOutline' ||
+        command.type === 'setColumnOutline' ||
+        command.type === 'setDataValidation' ||
+        command.type === 'setConditionalFormat' ||
         command.type === 'setTable' ||
         command.type === 'setTableStyle' ||
         command.type === 'removeTable' ||
@@ -7043,6 +7591,30 @@ export class XlsxFormatEngine {
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         continue;
+      } else if (command.type === 'setDataValidation') {
+        const bounds = rangeBounds(command.range)!;
+        updated = archive.replaceParts({
+          [entry.part]: patchDataValidation(
+            archive.part(entry.part),
+            bounds,
+            command.kind,
+            command.values ?? []
+          )
+        });
+        continue;
+      } else if (command.type === 'setConditionalFormat') {
+        const bounds = rangeBounds(command.range)!;
+        const patched = patchConditionalFormat(
+          archive.part(entry.part),
+          archive.part('xl/styles.xml'),
+          bounds,
+          command.rule
+        );
+        updated = archive.replaceParts({
+          [entry.part]: patched.sheet,
+          'xl/styles.xml': patched.styles
+        });
+        continue;
       } else if (command.type === 'setRangeValues' || command.type === 'reorderRangeRows') {
         recalculate = true;
         const bounds = rangeBounds(command.range)!;
@@ -7106,6 +7678,22 @@ export class XlsxFormatEngine {
             'Sparse worksheet exceeds the safe edit range.'
           );
         replacement = patchRowHeight(archive.part(entry.part), command.row, command.height);
+      } else if (command.type === 'setRowOutline') {
+        replacement = patchOutlineSummary(
+          patchRowOutline(archive.part(entry.part), rowBounds(command.row)!, command.level),
+          'row',
+          command.level
+        );
+      } else if (command.type === 'setColumnOutline') {
+        replacement = patchOutlineSummary(
+          patchColumnOutline(
+            archive.part(entry.part),
+            columnBounds(command.column)!,
+            command.level
+          ),
+          'column',
+          command.level
+        );
       } else if (command.type === 'setTableCell' || command.type === 'setCellFormula') {
         recalculate = true;
         const position = cellPosition(command.cell)!;

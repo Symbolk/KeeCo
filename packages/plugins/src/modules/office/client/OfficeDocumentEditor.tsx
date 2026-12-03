@@ -1703,6 +1703,8 @@ function EditableOfficeDocument({
                 }}
                 session={session}
                 zoom={zoom / 100}
+                zoomPercent={zoom}
+                onZoom={setZoom}
                 slide={stageSlide}
                 svg={stageSvg}
                 label={stageLabel}

@@ -405,6 +405,40 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const bottom = border ? child(border, 'bottom') : undefined;
   if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
     format['border'] = 'horizontal';
+  const tabs = child(properties, 'tabs');
+  if (tabs) {
+    const stops = directChildren(tabs, WORD, 'tab')
+      .map((stop) => {
+        const pos = Number(attribute(stop, 'pos'));
+        if (!Number.isFinite(pos) || pos < 0) return undefined;
+        const align = attribute(stop, 'val');
+        return {
+          positionPt: Math.round((pos / 20) * 100) / 100,
+          align: WORD_TAB_ALIGNS.includes(align) ? align : 'left',
+          leader: WORD_TAB_LEADERS.includes(attribute(stop, 'leader'))
+            ? attribute(stop, 'leader')
+            : 'none'
+        };
+      })
+      .filter((stop): stop is NonNullable<typeof stop> => stop !== undefined)
+      .sort((left, right) => left.positionPt - right.positionPt);
+    if (stops.length) format['tabs'] = stops;
+  }
+  for (const [field, localName] of [
+    ['kinsoku', 'kinsoku'],
+    ['wordWrap', 'wordWrap'],
+    ['autoSpaceDE', 'autoSpaceDE'],
+    ['autoSpaceDN', 'autoSpaceDN']
+  ] as const) {
+    const toggle = child(properties, localName);
+    if (toggle) format[field] = !['0', 'false', 'off'].includes(attribute(toggle, 'val'));
+  }
+  const textAlignment = child(properties, 'textAlignment');
+  if (textAlignment) {
+    const value = attribute(textAlignment, 'val');
+    if (['top', 'center', 'baseline', 'bottom', 'auto'].includes(value))
+      format['textAlignment'] = value;
+  }
   return format;
 }
 
@@ -1330,6 +1364,19 @@ interface ParagraphStyleCommand extends RunStyleFields {
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
+  /** Tab stops; an empty array clears them. Positions are in points. */
+  tabs?: Array<{
+    positionPt: number;
+    align: 'left' | 'center' | 'right' | 'decimal';
+    leader?: 'none' | 'dot' | 'hyphen' | 'underscore';
+  }>;
+  /** East Asian typography toggles; false writes the explicit off value. */
+  kinsoku?: boolean;
+  wordWrap?: boolean;
+  autoSpaceDE?: boolean;
+  autoSpaceDN?: boolean;
+  /** Vertical alignment of text on the line. */
+  textAlignment?: 'top' | 'center' | 'baseline' | 'bottom' | 'auto';
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1408,6 +1455,32 @@ function validTocLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
 }
 
+const WORD_TAB_ALIGNS = ['left', 'center', 'right', 'decimal'];
+const WORD_TAB_LEADERS = ['none', 'dot', 'hyphen', 'underscore'];
+
+/** A bounded list of tab stops; positions are 0–1584 pt (page text width). */
+function validWordTabStops(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length <= 32 &&
+    value.every((stop) => {
+      if (typeof stop !== 'object' || stop === null || Array.isArray(stop)) return false;
+      const entry = stop as Record<string, unknown>;
+      if (Object.keys(entry).some((key) => !['positionPt', 'align', 'leader'].includes(key)))
+        return false;
+      if (
+        typeof entry['positionPt'] !== 'number' ||
+        !Number.isFinite(entry['positionPt']) ||
+        entry['positionPt'] < 0 ||
+        entry['positionPt'] > 1584 ||
+        !WORD_TAB_ALIGNS.includes(entry['align'] as string)
+      )
+        return false;
+      return entry['leader'] === undefined || WORD_TAB_LEADERS.includes(entry['leader'] as string);
+    })
+  );
+}
+
 const HIGHLIGHT_COLORS = [
   'none',
   'black',
@@ -1472,7 +1545,7 @@ const RUN_STYLE_GUIDANCE =
   'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. tabs is an array of {positionPt,align,leader}; align is left/center/right/decimal, leader is none/dot/hyphen/underscore; an empty array clears the tab stops. kinsoku/wordWrap/autoSpaceDE/autoSpaceDN are East Asian typography toggles; textAlignment is top/center/baseline/bottom/auto. For whole-heading character formatting use setRunStyle without start/count.';
 
 const COLUMN_BREAK_GUIDANCE =
   'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
@@ -1965,7 +2038,13 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
-            'border'
+            'border',
+            'tabs',
+            'kinsoku',
+            'wordWrap',
+            'autoSpaceDE',
+            'autoSpaceDN',
+            'textAlignment'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2026,6 +2105,14 @@ function textCommands(raw: unknown): WordCommand[] {
               (command['leftChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
+          (command['tabs'] !== undefined && !validWordTabStops(command['tabs'])) ||
+          ['kinsoku', 'wordWrap', 'autoSpaceDE', 'autoSpaceDN'].some(
+            (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
+          ) ||
+          (command['textAlignment'] !== undefined &&
+            !['top', 'center', 'baseline', 'bottom', 'auto'].includes(
+              command['textAlignment'] as string
+            )) ||
           ![
             'style',
             'align',
@@ -2035,6 +2122,12 @@ function textCommands(raw: unknown): WordCommand[] {
             'firstLineChars',
             'leftChars',
             'border',
+            'tabs',
+            'kinsoku',
+            'wordWrap',
+            'autoSpaceDE',
+            'autoSpaceDN',
+            'textAlignment',
             'fontSizePt',
             'bold',
             'italic',
@@ -3837,7 +3930,6 @@ function applyInsertNote(
   if (!editableParagraph(paragraph))
     throw new OfficeError('unsupportedFeature', 'Paragraph has protected fields or objects.');
   const partName = notePartName(kind);
-  const rootName = noteRootName(kind);
   // Read or initialize the note part.
   const existing = archive.has(partName) ? new TextDecoder().decode(archive.part(partName)) : '';
   const noteXml = existing || emptyNotePartXml(kind);
@@ -3918,6 +4010,9 @@ interface WordProperty {
   values?: Record<string, string>;
   remove?: true;
   clearAttrs?: string[];
+  /** Rewrite the whole element instead of merging children (e.g. w:tabs, whose
+   *  repeated w:tab children must not collapse into one). */
+  replace?: true;
   /** Nested child properties, such as a paragraph bottom border. */
   children?: WordProperty[];
 }
@@ -3929,9 +4024,15 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'pageBreakBefore',
   'numPr',
   'pBdr',
+  'tabs',
+  'kinsoku',
+  'wordWrap',
+  'autoSpaceDE',
+  'autoSpaceDN',
   'spacing',
   'ind',
   'jc',
+  'textAlignment',
   'outlineLvl',
   'rPr',
   'sectPr'
@@ -4064,6 +4165,16 @@ function wordPropertyPatches(
     if (property.remove) continue;
     const values = property.values ?? {};
     const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
+    if (existing && property.replace) {
+      // Rewrite the whole element: children like repeated w:tab must not merge.
+      const binding = resolveWordAttrPrefix(ancestors, existing);
+      patches.push({
+        start: existing.start,
+        end: existing.end,
+        bytes: encode(wordPropertyMarkup(container.prefix, property, binding))
+      });
+      continue;
+    }
     if (existing && property.children) {
       // Update only the requested children, preserving other borders and extensions.
       patches.push(
@@ -4333,6 +4444,40 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       localName: 'jc',
       values: { val: command.align === 'justify' ? 'both' : command.align }
     });
+  if (command.tabs !== undefined)
+    properties.push(
+      command.tabs.length === 0
+        ? { localName: 'tabs', remove: true }
+        : {
+            localName: 'tabs',
+            replace: true,
+            values: {},
+            children: command.tabs.map((stop) => ({
+              localName: 'tab',
+              values: {
+                pos: String(Math.round(stop.positionPt * 20)),
+                val: stop.align,
+                ...(stop.leader && stop.leader !== 'none' ? { leader: stop.leader } : {})
+              }
+            }))
+          }
+    );
+  // East Asian toggles: true keeps the element without a value (the OOXML
+  // default), false writes the explicit off value.
+  for (const [field, localName] of [
+    ['kinsoku', 'kinsoku'],
+    ['wordWrap', 'wordWrap'],
+    ['autoSpaceDE', 'autoSpaceDE'],
+    ['autoSpaceDN', 'autoSpaceDN']
+  ] as const)
+    if (command[field] !== undefined)
+      properties.push(
+        command[field]
+          ? { localName, values: {}, clearAttrs: ['val'] }
+          : { localName, values: { val: '0' } }
+      );
+  if (command.textAlignment !== undefined)
+    properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
   return properties;
 }
 
@@ -5752,6 +5897,29 @@ export class DocxFormatEngine {
               enum: ['horizontal', 'none'],
               description:
                 'Paragraph bottom border: horizontal draws a Word horizontal line, none clears it.'
+            },
+            tabs: {
+              type: 'array',
+              maxItems: 32,
+              description: 'Tab stops in points; an empty array clears them.',
+              items: {
+                type: 'object',
+                required: ['positionPt', 'align'],
+                additionalProperties: false,
+                properties: {
+                  positionPt: { type: 'number', minimum: 0, maximum: 1584 },
+                  align: { type: 'string', enum: WORD_TAB_ALIGNS },
+                  leader: { type: 'string', enum: WORD_TAB_LEADERS }
+                }
+              }
+            },
+            kinsoku: { type: 'boolean' },
+            wordWrap: { type: 'boolean' },
+            autoSpaceDE: { type: 'boolean' },
+            autoSpaceDN: { type: 'boolean' },
+            textAlignment: {
+              type: 'string',
+              enum: ['top', 'center', 'baseline', 'bottom', 'auto']
             },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },

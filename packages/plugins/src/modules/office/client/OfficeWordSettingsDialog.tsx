@@ -5,6 +5,7 @@ import { Palette } from 'lucide-react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
 import type { DocxBlock, UnderlineStyle } from '@keeco/shared/api/types/office';
+import type { OfficeSession } from './useOfficeSession';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import { underlineCssStyle, underlineStyle } from './OfficeWordStyle';
 import { underlineStyles } from './OfficeWordStyleMenus';
@@ -23,15 +24,32 @@ function underlineDraftStyle(label: string | number | boolean): UnderlineStyle {
 export function OfficeWordSettingsDialog({
   kind,
   format,
+  session,
+  blockId,
+  locked = true,
+  onOpenTabs,
   onClose
 }: {
   kind: WordSettingsKind;
   format: Format;
+  /** Writes the East Asian tab's switches; absent leaves that tab read-only. */
+  session?: OfficeSession;
+  blockId?: string;
+  locked?: boolean;
+  /** Opens the tab-stops dialog; absent disables the footer button. */
+  onOpenTabs?: () => void;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
   const id = useId();
   const [tab, setTab] = useState('0');
+  const eastAsianWritable = Boolean(session && blockId) && !locked;
+  const applyEastAsian = (fields: Record<string, boolean | string>) => {
+    if (!session || !blockId || locked) return;
+    void session.run('transact', {
+      commands: [{ type: 'setParagraphStyle', blockId, ...fields }]
+    });
+  };
   const [draft, setDraft] = useState<Record<string, string | number | boolean>>({
     fontEa: format.fontEa || '默认字体',
     fontLatin: format.fontLatin || '(使用中文字体)',
@@ -137,6 +155,21 @@ export function OfficeWordSettingsDialog({
       {children}
     </fieldset>
   );
+  // An East Asian toggle writes straight back; the OOXML default is the fallback
+  // when the paragraph has no explicit switch.
+  const eastAsianCheck = (
+    field: 'kinsoku' | 'wordWrap' | 'autoSpaceDE' | 'autoSpaceDN',
+    label: string,
+    fallback: boolean
+  ) => (
+    <Checkbox
+      checked={format[field] ?? fallback}
+      disabled={!eastAsianWritable}
+      onChange={(event) => applyEastAsian({ [field]: event.target.checked })}
+    >
+      {label}
+    </Checkbox>
+  );
   const font = kind === 'font';
   const tabs = font
     ? [interfaceCopy('字体'), interfaceCopy('高级')]
@@ -152,7 +185,12 @@ export function OfficeWordSettingsDialog({
       footer={
         <div className="office-word-settings-footer">
           {!font ? (
-            <Button type="text" disabled title={interfaceCopy('制表位暂未接入')}>
+            <Button
+              type="text"
+              disabled={!onOpenTabs || locked}
+              title={!onOpenTabs || locked ? interfaceCopy('制表位暂未接入') : undefined}
+              onClick={onOpenTabs}
+            >
               {interfaceCopy('制表位')}
             </Button>
           ) : null}
@@ -379,25 +417,35 @@ export function OfficeWordSettingsDialog({
               {group(
                 interfaceCopy('换行'),
                 <div className="office-word-settings-checks">
-                  {check('chineseBreak', interfaceCopy('按中文习惯控制首尾字符'))}
-                  {check('wordBreak', interfaceCopy('允许西文在单词中间换行'))}
+                  {eastAsianCheck('kinsoku', interfaceCopy('按中文习惯控制首尾字符'), true)}
+                  {eastAsianCheck('wordWrap', interfaceCopy('允许西文在单词中间换行'), false)}
                 </div>
               )}
               {group(
                 interfaceCopy('字符间距'),
                 <div className="office-word-settings-checks">
-                  {check('autoLatin', interfaceCopy('自动调整中文与西文的间距'))}
-                  {check('autoNumber', interfaceCopy('自动调整中文与数字的间距'))}
+                  {eastAsianCheck('autoSpaceDE', interfaceCopy('自动调整中文与西文的间距'), true)}
+                  {eastAsianCheck('autoSpaceDN', interfaceCopy('自动调整中文与数字的间距'), true)}
                 </div>
               )}
               <div className="office-word-settings-grid">
-                {choice('textAlign', interfaceCopy('文本对齐方式'), [
-                  '顶端',
-                  '居中',
-                  '基线',
-                  '底部',
-                  '自动'
-                ])}
+                <label className="office-word-settings-field">
+                  <span>{interfaceCopy('文本对齐方式')}</span>
+                  <Select
+                    size="small"
+                    aria-label={interfaceCopy('文本对齐方式')}
+                    disabled={!eastAsianWritable}
+                    value={format.textAlignment ?? 'auto'}
+                    options={[
+                      { value: 'top', label: interfaceCopy('顶端') },
+                      { value: 'center', label: interfaceCopy('居中') },
+                      { value: 'baseline', label: interfaceCopy('基线') },
+                      { value: 'bottom', label: interfaceCopy('底部') },
+                      { value: 'auto', label: interfaceCopy('自动') }
+                    ]}
+                    onChange={(value) => applyEastAsian({ textAlignment: String(value) })}
+                  />
+                </label>
                 <Button type="text" disabled title={interfaceCopy('中文版式选项暂未接入')}>
                   {interfaceCopy('选项')}
                 </Button>

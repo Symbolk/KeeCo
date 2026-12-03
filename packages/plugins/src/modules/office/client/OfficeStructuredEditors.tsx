@@ -146,6 +146,7 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
+import { OfficeWordTabsDialog, type WordTabStop } from './OfficeWordTabsDialog';
 import {
   OfficeWordListMenu,
   OfficeWordUnderlineMenu,
@@ -388,6 +389,7 @@ export function OfficeTextEditor({
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [tabsDialog, setTabsDialog] = useState<{ blockId: string; tabs: WordTabStop[] }>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
@@ -397,6 +399,7 @@ export function OfficeTextEditor({
     at?: number;
   }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setTabsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
@@ -3755,8 +3758,34 @@ export function OfficeTextEditor({
         <OfficeWordSettingsDialog
           kind={settingsDialog}
           format={format}
+          session={session}
+          blockId={selectedBlock?.blockId}
+          locked={Boolean(formatLocked)}
+          onOpenTabs={
+            selectedBlock?.type === 'paragraph' && selectedBlock.editable !== false
+              ? () => {
+                  setTabsDialog({
+                    blockId: selectedBlock.blockId,
+                    tabs: format.tabs ?? []
+                  });
+                  setSettingsDialog(undefined);
+                }
+              : undefined
+          }
           onClose={() => {
             setSettingsDialog(undefined);
+            returnToText();
+          }}
+        />
+      ) : null}
+      {tabsDialog && active ? (
+        <OfficeWordTabsDialog
+          session={session}
+          blockId={tabsDialog.blockId}
+          tabs={tabsDialog.tabs}
+          locked={Boolean(formatLocked)}
+          onClose={() => {
+            setTabsDialog(undefined);
             returnToText();
           }}
         />

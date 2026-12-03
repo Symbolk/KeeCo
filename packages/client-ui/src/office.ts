@@ -295,7 +295,14 @@ export interface OfficeInspectResult {
   }>;
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
-  styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  styles?: {
+    id: string;
+    name: string;
+    default?: boolean;
+    format?: DocxBlock['format'];
+    /** A short human note describing the style, such as font size or color. */
+    note?: string;
+  }[];
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';

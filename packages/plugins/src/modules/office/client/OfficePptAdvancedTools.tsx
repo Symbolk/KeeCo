@@ -36,6 +36,7 @@ import {
   OfficePptStartToolbar
 } from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
+import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
@@ -156,6 +157,9 @@ export function OfficePptAdvancedTools({
   fillAction,
   onOrder,
   orderDisabled,
+  onAlign,
+  alignDisabled,
+  alignCount,
   backgroundAction,
   slideSize,
   onSlideSize,
@@ -194,6 +198,9 @@ export function OfficePptAdvancedTools({
   fillAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  alignCount?: number;
   backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
@@ -286,6 +293,9 @@ export function OfficePptAdvancedTools({
             locked={locked}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            onAlign={onAlign}
+            alignDisabled={alignDisabled}
+            alignCount={alignCount}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -339,6 +349,9 @@ export function OfficePptAdvancedTools({
                     fillAction={fillAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
+                    onAlign={onAlign}
+                    alignDisabled={alignDisabled}
+                    alignCount={alignCount}
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />

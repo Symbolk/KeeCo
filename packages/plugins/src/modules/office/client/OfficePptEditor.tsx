@@ -47,6 +47,7 @@ import {
 } from 'react';
 import { z } from 'zod';
 import { OfficeViewActive, useOfficeViewState } from './officeViewState';
+import { pptAlignBounds, type PptAlignKind } from './OfficePptAlign';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -164,6 +165,8 @@ const geometry = (element: OfficeElement): Bounds => ({
   cxEmu: element.cxEmu ?? 0,
   cyEmu: element.cyEmu ?? 0
 });
+const sameBounds = (a: Bounds, b: Bounds) =>
+  a.xEmu === b.xEmu && a.yEmu === b.yEmu && a.cxEmu === b.cxEmu && a.cyEmu === b.cyEmu;
 /** Nudge a drag delta so the moved box's edges or centre land on the slide
  * centre lines. Only the delta changes; the drag stays free everywhere else. */
 function snapDelta(
@@ -1958,6 +1961,43 @@ export function OfficePptEditor({
     ]);
   };
   const orderAction = orderTarget && !locked ? reorder : undefined;
+  // Alignment rewrites geometry across the whole selection, so it only takes
+  // top-level transform-editable objects: a placeholder inside a group never
+  // moves on its own.
+  const alignMembers = projected.filter(
+    (candidate) =>
+      selectedIds.includes(candidate.elementId) &&
+      candidate.transformEditable &&
+      !candidate.parentId
+  );
+  const align = (kind: PptAlignKind) => {
+    if (locked || alignMembers.length < 2) return;
+    const bases = alignMembers.map(geometry);
+    const targets = alignMembers.map((_, index) => pptAlignBounds(bases, index, kind));
+    if (targets.every((target, index) => sameBounds(target, bases[index]!))) return;
+    const saved = apply(
+      `align:${kind}:${alignMembers
+        .map((candidate) => candidate.elementId)
+        .sort()
+        .join(':')}`,
+      alignMembers.map((candidate, index) => ({
+        type: 'setTransform',
+        elementId: candidate.elementId,
+        ...targets[index]!
+      }))
+    );
+    holdOptimistic(
+      saved,
+      Object.fromEntries(
+        alignMembers.map((candidate, index) => [candidate.elementId, targets[index]!])
+      ),
+      Object.fromEntries(
+        alignMembers.map((candidate) => [candidate.elementId, geometry(candidate)])
+      )
+    );
+  };
+  const alignAction = alignMembers.length >= 2 && !locked ? align : undefined;
+  const alignCount = alignMembers.length;
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -2066,6 +2106,9 @@ export function OfficePptEditor({
         lineSpacingAction={lineSpacingAction}
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
+        onAlign={alignAction}
+        alignDisabled={locked}
+        alignCount={alignCount}
         backgroundAction={backgroundAction}
         slideSize={slideSize}
         onSlideSize={slideSizeAction}

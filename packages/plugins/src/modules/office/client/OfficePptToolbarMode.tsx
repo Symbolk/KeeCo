@@ -26,6 +26,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCompactParagraphTools } from './OfficePptCompactParagraphTools';
 import { useOfficePptToolbarWidth } from './OfficePptToolbarLayout';
 import { OfficePptDrawingTools, OfficePptPageSettings } from './OfficePptStartMenus';
+import type { PptAlignKind } from './OfficePptAlign';
 
 export type OfficePptToolbarMode = 'compact' | 'professional';
 
@@ -126,6 +127,9 @@ export function OfficePptCompactTools({
   locked = false,
   onOrder,
   orderDisabled,
+  onAlign,
+  alignDisabled,
+  alignCount,
   presentDisabled,
   onPresent
 }: {
@@ -144,6 +148,9 @@ export function OfficePptCompactTools({
   locked?: boolean;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  alignCount?: number;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -257,6 +264,9 @@ export function OfficePptCompactTools({
             fillAction={fillAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            onAlign={onAlign}
+            alignDisabled={alignDisabled}
+            alignCount={alignCount}
             inline
           />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />

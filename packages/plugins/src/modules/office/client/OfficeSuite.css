@@ -823,6 +823,24 @@
 .office-pdf-zoom-value {
   min-width: 38px;
 }
+.office-pdf-find {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  width: min(320px, calc(100vw - 64px));
+}
+.office-pdf-find .keeco-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.office-pdf-find-count {
+  flex: 0 0 auto;
+  min-width: 64px;
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .office-pdf-outline {
   max-width: 320px;
   max-height: 60vh;

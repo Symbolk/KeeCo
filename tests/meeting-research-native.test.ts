@@ -11,6 +11,7 @@ import { newEntityId } from '@keeco/ids';
 import { MEETING_RESEARCH_BUDGET } from '@keeco/contracts';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
+import { meetingToolResultJson } from '../scripts/acceptance/meeting-model.mjs';
 
 // Deterministic transport verifies authorization, native budgets and persistence only.
 // It does not validate model reasoning, recording or transcription.
@@ -46,7 +47,7 @@ it('automatically researches a finalized meeting in a bounded native read-only r
           .filter((item: { role: string }) => item.role === 'tool')
           .map((item: { content: string }) => {
             try {
-              const value = JSON.parse(item.content);
+              const value = JSON.parse(meetingToolResultJson(item.content));
               return value.value ?? value;
             } catch {
               return {};

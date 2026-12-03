@@ -213,13 +213,13 @@ it('uses the shared browse controls for filtering and layout in direct collabora
       </AntApp>
     </ConfigProvider>
   );
-  const filters = within(screen.getByRole('listbox', { name: '已安装的会话插件筛选' }));
+  const filters = within(screen.getByLabelText('已安装的会话插件筛选'));
   fireEvent.click(filters.getByRole('option', { name: '可配置 0' }));
   expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
   fireEvent.click(filters.getByRole('option', { name: '全部插件 16' }));
   fireEvent.click(
-    within(screen.getByRole('group', { name: '已安装的会话插件展示方式' })).getByRole('button', {
-      name: '网格'
+    within(screen.getByLabelText('已安装的会话插件展示方式')).getByLabelText('网格', {
+      selector: 'button'
     })
   );
   expect(
@@ -271,8 +271,8 @@ describe('PluginCombinationModal market', () => {
     expect(rows[0]?.textContent).toContain('插件 1');
     expect(rows[1]?.textContent).toContain('插件 10');
     fireEvent.click(
-      within(screen.getByRole('group', { name: '会话插件目录展示方式' })).getByRole('button', {
-        name: '网格'
+      within(screen.getByLabelText('会话插件目录展示方式')).getByLabelText('网格', {
+        selector: 'button'
       })
     );
     expect(document.querySelector('.plugin-combination-list')?.getAttribute('data-layout')).toBe(
@@ -404,7 +404,7 @@ describe('PluginCombinationModal market', () => {
 
     const pluginCard = screen.getByText('插件 9').closest('article');
     expect(pluginCard).toBeTruthy();
-    fireEvent.click(within(pluginCard!).getByRole('button', { name: /添\s*加/ }));
+    fireEvent.click(within(pluginCard!).getByLabelText('添加', { selector: 'button' }));
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-1', 'plugin-9'],
       agentOverrides: []
@@ -436,7 +436,9 @@ describe('PluginCombinationModal market', () => {
     expect(screen.queryByText('插件 2')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
     const row = screen.getByText('插件 13').closest('article')!;
-    fireEvent.click(within(row).getByRole('button', { name: '移除', pressed: true }));
+    fireEvent.click(
+      within(row).getByLabelText('移除', { selector: 'button[aria-pressed="true"]' })
+    );
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-1'],
       agentOverrides: []

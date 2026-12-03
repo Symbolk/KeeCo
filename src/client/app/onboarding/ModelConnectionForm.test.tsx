@@ -12,6 +12,7 @@ import { i18n } from '@keeco/shared/i18n';
 import { ApiError } from '@keeco/shared/api/errors';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { checkModelReadiness, type ModelReadiness } from './modelReadiness';
+import { changedConnectionEndpoint } from '@keeco/components/advanced/ProviderConnectionFields';
 
 vi.mock('./modelReadiness', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./modelReadiness')>()),
@@ -162,7 +163,7 @@ it('loads searchable choices without creating a model and clears them when the s
     target: { value: 'https://other.test/v1' }
   });
   expect(input.value).toBe('');
-  await screen.findByText('服务地址已跨站，更换连接需要输入新密钥。');
+  await screen.findByText('服务地址已变更，更换连接需要输入新密钥。');
   expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('');
   load();
   await waitFor(() =>
@@ -181,6 +182,33 @@ it('loads searchable choices without creating a model and clears them when the s
     )
   );
   expect(selfMaasProvidersApi.create).toHaveBeenCalledTimes(1);
+});
+
+it('requires a new key when only the endpoint path changes on the same origin', async () => {
+  mount('custom');
+  fillConnection();
+  load();
+  await screen.findByText('Friendly · model-a');
+  fireEvent.change(screen.getByLabelText('API 地址'), {
+    target: { value: 'https://example.test/v2' }
+  });
+  expect(await screen.findByLabelText('API Key')).toBeTruthy();
+  await screen.findByText('服务地址已变更，更换连接需要输入新密钥。');
+  load();
+  await waitFor(() =>
+    expect(screen.getByLabelText('API Key').getAttribute('aria-invalid')).toBe('true')
+  );
+  expect(selfMaasProvidersApi.update).not.toHaveBeenCalled();
+});
+
+it('treats a changed query-string version as a different endpoint', () => {
+  expect(
+    changedConnectionEndpoint(
+      'https://h.test/v1?api-version=2023-05-15',
+      'https://h.test/v1?api-version=2025-01-01'
+    )
+  ).toBe(true);
+  expect(changedConnectionEndpoint('https://h.test/v1/', 'https://h.test/v1')).toBe(false);
 });
 
 it('preserves manual input and the saved provider after discovery fails, then retries', async () => {

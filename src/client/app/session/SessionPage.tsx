@@ -1341,8 +1341,9 @@ function SessionPageContent() {
         sourceJumpDone.current = key;
         return;
       }
-      if (session.hasOlder && !session.loadingOlder) void session.loadOlder();
-      else if (!session.hasOlder) {
+      if (session.hasOlder) {
+        if (!session.loadingOlder && !session.olderHistoryFailed) void session.loadOlder();
+      } else {
         sourceJumpDone.current = key;
         setHighlightNotice({ text: '来源当前不可见或已删除。', key: ++highlightNoticeSeq.current });
       }
@@ -1355,6 +1356,7 @@ function SessionPageContent() {
     state.session,
     session.hasOlder,
     session.loadingOlder,
+    session.olderHistoryFailed,
     session.loadOlder
   ]);
   const referenceArtifact = (resourceReference: { resourceId: string; versionRef: string }) => {

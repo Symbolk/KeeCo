@@ -10,6 +10,8 @@ export interface MeetingModelReply {
   }>;
 }
 
+export { nativeToolResultJson as meetingToolResultJson } from './native-tool-result.mjs';
+
 export function meetingModelReply(
   body: {
     stream?: boolean;

@@ -190,6 +190,7 @@ export function OfficePptDrawingTools({
   fillAction,
   onOrder,
   orderDisabled = false,
+  layersAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -200,6 +201,8 @@ export function OfficePptDrawingTools({
    * capability roadmap. */
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  /** The 全部图层 selection pane; absent keeps the entry as a roadmap placeholder. */
+  layersAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -275,7 +278,7 @@ export function OfficePptDrawingTools({
           {arrange('置顶', 'front', ArrowUpToLine)}
           {arrange('下移一层', 'backward', ArrowDown)}
           {arrange('置底', 'back', ArrowDownToLine)}
-          <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />
+          {layersAction ?? <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />}
           {alignment}
         </div>
       </Flyout>

@@ -741,6 +741,36 @@
 .office-ppt-submenu-trigger > svg:last-child {
   margin-left: auto;
 }
+.office-ppt-layers {
+  display: grid;
+  min-width: 200px;
+  max-height: min(360px, 50dvh);
+  overflow-y: auto;
+  gap: 1px;
+}
+.office-ppt-layers-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-ppt-layers-row[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+}
+.office-ppt-layers-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-ppt-layers-empty {
+  padding: 8px 10px;
+  color: var(--keeco-color-text-secondary);
+}
 
 .office-shape-gallery {
   width: min(280px, calc(100vw - 64px));

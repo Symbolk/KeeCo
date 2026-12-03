@@ -8,8 +8,9 @@ const pdf = {
   getPage: vi.fn(async (page: number) => ({
     getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
     render: (args: unknown) => {
-      renderPage({ ...(args as object), page });
-      return { promise: Promise.resolve() };
+      return (
+        renderPage({ ...(args as object), page }) ?? { promise: Promise.resolve(), cancel: vi.fn() }
+      );
     }
   }))
 } as never;
@@ -40,4 +41,14 @@ it('opens a thumbnail strip, marks the current page and jumps on click', async (
   );
   fireEvent.click(items[2]!);
   expect(onPageChange).toHaveBeenCalledWith(3);
+});
+
+it('cancels an unfinished canvas render when the thumbnails unmount', async () => {
+  const cancel = vi.fn();
+  renderPage.mockReturnValue({ promise: new Promise(() => {}), cancel });
+  const view = render(<OfficePdfThumbnails pdf={pdf} count={1} page={1} onPageChange={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '缩略图' }));
+  await waitFor(() => expect(renderPage).toHaveBeenCalledTimes(1));
+  view.unmount();
+  expect(cancel).toHaveBeenCalledTimes(1);
 });

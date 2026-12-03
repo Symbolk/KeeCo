@@ -97,6 +97,8 @@ function PdfThumbnail({
   useEffect(() => {
     if (!active || !visible || !pdf || !canvas.current) return;
     let cancelled = false;
+    let stop: (() => void) | undefined;
+    setFailed(false);
     const target = canvas.current;
     void (async () => {
       const proxy = await pdf.getPage(pageNumber);
@@ -109,10 +111,16 @@ function PdfThumbnail({
       target.width = Math.max(1, Math.ceil(viewport.width));
       target.height = Math.max(1, Math.ceil(viewport.height));
       const task = proxy.render({ canvas: target, canvasContext: context, viewport });
-      await task.promise.catch(() => setFailed(true));
-    })().catch(() => setFailed(true));
+      stop = () => task.cancel();
+      await task.promise.catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    })().catch(() => {
+      if (!cancelled) setFailed(true);
+    });
     return () => {
       cancelled = true;
+      stop?.();
     };
   }, [active, visible, pdf, pageNumber]);
   return (

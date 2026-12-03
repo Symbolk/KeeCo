@@ -1082,6 +1082,7 @@ export default function OfficePdfEditor({
         count={count}
         scale={viewport?.scale}
         zoom={zoom}
+        outline={inspect?.outline}
         onZoom={setZoom}
         onPageChange={setPage}
       />

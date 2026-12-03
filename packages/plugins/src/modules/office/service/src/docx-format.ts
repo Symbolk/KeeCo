@@ -2554,6 +2554,17 @@ function applyColumnBreak(documentPart: Uint8Array, command: InsertColumnBreakCo
   return insertAt(documentPart, body, anchor, markup);
 }
 
+function nextDrawingId(root: XmlElement): number {
+  let highest = 0;
+  walkElements(root, (node) => {
+    if (node.ns === WORD_DRAWING && node.localName === 'docPr')
+      highest = Math.max(highest, Number(attr(node, 'id')) || 0);
+  });
+  if (!Number.isSafeInteger(highest) || highest >= 4294967295)
+    throw new OfficeError('operationUnsupported', 'Word drawing identifiers are exhausted.');
+  return highest + 1;
+}
+
 /** Insert a preset shape as its own object paragraph. The `wps:wsp` sits in an
  *  inline `w:drawing` and carries no text, so the paragraph reads as an object
  *  boundary: surrounding text keeps its offsets and stays editable, and the
@@ -2573,10 +2584,8 @@ function applyShape(documentPart: Uint8Array, command: InsertShapeCommand): Uint
   const name = (local: string): string => xmlName(body.prefix, local);
   const cx = Math.round(command.widthPt * 12700);
   const cy = Math.round(command.heightPt * 12700);
-  // The wp:docPr id must be unique within the document; reuse the paragraph
-  // counter (already monotonic across the body) as the drawing id.
   const id = paragraphIdAllocator(ids)();
-  const docPrId = id + 1;
+  const docPrId = nextDrawingId(root);
   const preset = escapeXmlText(command.preset).replaceAll('"', '&quot;');
   const shape =
     `<${name('drawing')} xmlns:wp="${WORD_DRAWING}" xmlns:a="${DRAWINGML}" xmlns:wps="${WORD_SHAPE}">` +
@@ -2617,7 +2626,7 @@ function applyTextBox(documentPart: Uint8Array, command: InsertTextBoxCommand): 
   const cx = Math.round(command.widthPt * 12700);
   const cy = Math.round(command.heightPt * 12700);
   const id = paragraphIdAllocator(ids)();
-  const docPrId = id + 1;
+  const docPrId = nextDrawingId(root);
   // The text box's own paragraphs live in the nested story's `w:` namespace; they
   // are prefixed like the body so the part stays well-formed.
   const text = textParts(command.text, body.prefix);

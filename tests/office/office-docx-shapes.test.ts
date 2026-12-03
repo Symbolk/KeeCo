@@ -96,3 +96,21 @@ describe('insertShape', () => {
     );
   });
 });
+
+for (const type of ['insertShape', 'insertTextBox'] as const) {
+  it(`allocates a fresh drawing id for ${type} independently of paragraph ids`, () => {
+    const shape = { type: 'insertShape', preset: 'rect', widthPt: 72, heightPt: 72 };
+    const source = engine.apply(blank(), [shape]).document;
+    const archive = new OoxmlPackage(source);
+    const imported = archive.replace(
+      'word/document.xml',
+      new TextEncoder().encode(documentXml(source).replace(/(<wp:docPr id=")[^"]+/, '$14'))
+    );
+    const command =
+      type === 'insertShape' ? shape : { type, text: 'Note', widthPt: 72, heightPt: 72 };
+    const saved = engine.apply(imported, [command]).document;
+    const ids = [...documentXml(saved).matchAll(/<wp:docPr id="(\d+)"/g)].map((match) => match[1]);
+    expect(ids[0]).toBe('4');
+    expect(new Set(ids).size).toBe(2);
+  });
+}

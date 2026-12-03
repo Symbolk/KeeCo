@@ -3858,6 +3858,18 @@ function storyHasPageField(archive: OoxmlPackage, part: string): boolean {
   return pageFieldNodes(parseXml(archive.part(part))).length > 0;
 }
 
+function defaultStoryReference(section: XmlElement, target: 'header' | 'footer') {
+  return directChildren(section, WORD, `${target}Reference`).find(
+    (reference) => (attribute(reference, 'type') || 'default') === 'default'
+  );
+}
+
+function finalDefaultStoryReference(body: XmlElement, target: 'header' | 'footer') {
+  return wordSections(body)
+    .map((section) => defaultStoryReference(section, target))
+    .findLast((reference) => reference !== undefined);
+}
+
 function removeDefaultPageNumber(
   archive: OoxmlPackage,
   documentPart: Uint8Array,
@@ -3866,13 +3878,7 @@ function removeDefaultPageNumber(
   const root = parseXml(documentPart);
   const body = child(root, 'body');
   if (!body) throw new OfficeError('packageInvalid', 'Word document has no body.');
-  const reference = wordSections(body)
-    .flatMap((section) =>
-      directChildren(section, WORD, `${target}Reference`).filter(
-        (node) => (attribute(node, 'type') || 'default') === 'default'
-      )
-    )
-    .at(-1);
+  const reference = finalDefaultStoryReference(body, target);
   const parts: Record<string, Uint8Array> = {};
   if (!reference) return { document: documentPart, parts };
   const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
@@ -3951,25 +3957,20 @@ function applyStoryParagraph(
   const q = prefix ? `${prefix}:` : '';
   const referenceLocal = target === 'footer' ? 'footerReference' : 'headerReference';
   const section = child(body, 'sectPr');
-  if (section) {
-    const existing = directChildren(section, WORD, referenceLocal).find(
-      (reference) => (attribute(reference, 'type') || 'default') === 'default'
-    );
-    if (existing) {
-      const id = attr(existing, 'id', WORD_REL) ?? '';
-      const part = relatedWordPart(archive, id);
-      if (!part)
-        throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
-      const content = archive.part(part);
-      const story = parseXml(content);
-      if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
-        throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
-      if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
-      return {
-        document: documentPart,
-        parts: { [part]: appendXmlChild(content, story, insert.paragraphXml) }
-      };
-    }
+  const existing = finalDefaultStoryReference(body, target);
+  if (existing) {
+    const part = relatedWordPart(archive, attr(existing, 'id', WORD_REL) ?? '');
+    if (!part)
+      throw new OfficeError('packageInvalid', 'Word header/footer relationship is missing.');
+    const content = archive.part(part);
+    const story = parseXml(content);
+    if (story.ns !== WORD || story.localName !== (target === 'header' ? 'hdr' : 'ftr'))
+      throw new OfficeError('packageInvalid', 'Word header/footer root is invalid.');
+    if (insert.alreadyPresent(part)) return { document: documentPart, parts: {} };
+    return {
+      document: documentPart,
+      parts: { [part]: appendXmlChild(content, story, insert.paragraphXml) }
+    };
   }
   const existingRelations = archive.has('word/_rels/document.xml.rels')
     ? new TextDecoder().decode(archive.part('word/_rels/document.xml.rels'))
@@ -5572,10 +5573,8 @@ function wordPageStories(
 ): Array<Record<string, unknown>> {
   const inherited: Record<string, Array<Record<string, unknown>>> = {};
   return sections.map((section) => {
-    for (const kind of ['header', 'footer']) {
-      const reference = directChildren(section, WORD, `${kind}Reference`).find(
-        (node) => (attribute(node, 'type') || 'default') === 'default'
-      );
+    for (const kind of ['header', 'footer'] as const) {
+      const reference = defaultStoryReference(section, kind);
       if (!reference) continue;
       const part = relatedWordPart(archive, attr(reference, 'id', WORD_REL) ?? '');
       inherited[kind] = part ? pageStoryParagraphs(parseXml(archive.part(part))) : [];

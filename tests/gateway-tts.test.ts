@@ -331,3 +331,37 @@ describe('plugin host log fields', () => {
     expect(JSON.stringify(fields)).not.toContain('sk-live-secret');
   });
 });
+
+it('redacts the actual short credential and echoed narration from a provider refusal', async () => {
+  const key = 'short-key';
+  const text = '私有的测试旁白';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { message: `Unsupported voice for ${text}; credential=${key}` }
+          }),
+          { status: 400 }
+        )
+    )
+  );
+  const scoped = {
+    ...options,
+    credentials: { resolve: () => key }
+  } as unknown as GatewayTtsOptions;
+  const error = await gatewayTtsSynthesize(
+    scoped,
+    binding
+  )({
+    text,
+    model: 'qwen3-tts-flash',
+    voice: 'Cherry',
+    signal: new AbortController().signal
+  }).catch((cause) => cause);
+  const logged = JSON.stringify(pluginHostErrorLogFields(error));
+  expect(logged).toContain('Unsupported voice');
+  expect(logged).not.toContain(key);
+  expect(logged).not.toContain(text);
+});

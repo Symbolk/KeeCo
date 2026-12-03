@@ -58,7 +58,7 @@ export function rejectionReason(body: string): string {
  * Whole ANSI sequences are removed rather than the ESC byte alone, which
  * would leave the "[31m" parameters behind in the log line.
  */
-export function upstreamExcerpt(body: string): string {
+export function upstreamExcerpt(body: string, sensitive: readonly string[] = []): string {
   let message = body;
   try {
     const parsed = JSON.parse(body) as { error?: { message?: unknown } } | null;
@@ -66,6 +66,7 @@ export function upstreamExcerpt(body: string): string {
   } catch {
     /* not JSON: fall back to the raw body */
   }
+  for (const value of sensitive) if (value) message = message.replaceAll(value, '[redacted]');
   return (
     message
       // Provider text is untrusted and goes to the operator log: whole ANSI
@@ -235,7 +236,7 @@ export function gatewayTtsSynthesize(
       throw failure(`app_host_speech_upstream_rejected_${response.status}`, {
         status: response.status,
         reason: rejectionReason(rejected),
-        upstreamMessage: upstreamExcerpt(rejected)
+        upstreamMessage: upstreamExcerpt(rejected, [apiKey, text])
       });
     }
     const audio = new Uint8Array(

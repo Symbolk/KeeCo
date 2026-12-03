@@ -251,9 +251,10 @@ it('keeps PDF page controls below the page and validates page navigation without
   ).toBe(true);
   fireEvent.click(within(footer).getByRole('button', { name: 'PDF 第一页' }));
   await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
-  expect(
-    within(footer).getByRole('button', { name: '缩略图／目录' }).hasAttribute('disabled')
-  ).toBe(true);
+  // Thumbnails are a live view control now, not a disabled placeholder.
+  expect(within(footer).getByRole('button', { name: '缩略图' }).hasAttribute('disabled')).toBe(
+    false
+  );
   // Zoom is a live view control, not a placeholder: it renders enabled and
   // changes only the reading scale, never the file.
   expect(within(footer).getByRole('button', { name: 'PDF 放大' }).hasAttribute('disabled')).toBe(

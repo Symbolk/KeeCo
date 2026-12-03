@@ -1082,6 +1082,7 @@ export default function OfficePdfEditor({
         count={count}
         scale={viewport?.scale}
         zoom={zoom}
+        pdf={pdf}
         onZoom={setZoom}
         onPageChange={setPage}
       />

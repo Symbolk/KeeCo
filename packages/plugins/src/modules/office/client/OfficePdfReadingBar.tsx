@@ -2,16 +2,9 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  PanelLeft,
-  Minus,
-  Plus
-} from 'lucide-react';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Minus, Plus } from 'lucide-react';
+import { OfficePdfThumbnails } from './OfficePdfThumbnails';
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 4;
@@ -24,6 +17,7 @@ export function OfficePdfReadingBar({
   count,
   scale,
   zoom,
+  pdf,
   onZoom,
   onPageChange
 }: {
@@ -32,6 +26,8 @@ export function OfficePdfReadingBar({
   scale?: number;
   /** Multiplier over the page-fit scale; 1 is fit-to-window. */
   zoom?: number;
+  /** The loaded PDF, used to render page thumbnails; omitted while loading. */
+  pdf?: PDFDocumentProxy;
   onZoom?: (zoom: number) => void;
   onPageChange: (page: number) => void;
 }) {
@@ -45,7 +41,7 @@ export function OfficePdfReadingBar({
       role="toolbar"
       aria-label={interfaceCopy('PDF 阅读导航')}
     >
-      <OfficePendingCommand label={interfaceCopy('缩略图／目录')} icon={PanelLeft} compact />
+      <OfficePdfThumbnails pdf={pdf} count={count} page={page} onPageChange={onPageChange} />
       <div
         className="office-pdf-page-navigation"
         role="group"

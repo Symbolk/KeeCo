@@ -1500,6 +1500,9 @@ interface SetParagraphListCommand {
   format: WordListFormat | 'none';
   /** List depth 0–8; defaults to 0. */
   level?: number;
+  /** Start a fresh numbering sequence at 1 instead of continuing the previous
+   *  list of the same format. Ignored for `format: 'none'`. */
+  restart?: boolean;
 }
 
 type WordCommand =
@@ -2260,17 +2263,21 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setParagraphList') {
       const format = command['format'];
       const level = command['level'];
+      const restart = command['restart'];
       if (
-        Object.keys(command).some((key) => !['type', 'blockId', 'format', 'level'].includes(key)) ||
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'format', 'level', 'restart'].includes(key)
+        ) ||
         !validParagraphId(command['blockId']) ||
         typeof format !== 'string' ||
         !(format === 'none' || WORD_LIST_FORMATS.includes(format as WordListFormat)) ||
         (level !== undefined &&
-          (!Number.isInteger(level) || (level as number) < 0 || (level as number) > 8))
+          (!Number.isInteger(level) || (level as number) < 0 || (level as number) > 8)) ||
+        (restart !== undefined && typeof restart !== 'boolean')
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word list command needs blockId and format (bullet, decimal, lowerLetter, chineseCounting, … or none), with optional level 0–8.'
+          'Word list command needs blockId and format (bullet, decimal, lowerLetter, chineseCounting, … or none), with optional level 0–8 and restart.'
         );
       parsed.push(command as unknown as SetParagraphListCommand);
       continue;
@@ -4887,7 +4894,8 @@ function applyParagraphList(
     const ensured = ensureParagraphNumbering(
       archive.replace('word/document.xml', documentPart),
       command.format,
-      command.level ?? 0
+      command.level ?? 0,
+      command.restart ?? false
     );
     const numbered = new OoxmlPackage(ensured.content);
     for (const name of numbered.names()) {
@@ -6002,7 +6010,12 @@ export class DocxFormatEngine {
                 'none'
               ]
             },
-            level: { type: 'integer', minimum: 0, maximum: 8 }
+            level: { type: 'integer', minimum: 0, maximum: 8 },
+            restart: {
+              type: 'boolean',
+              description:
+                'Start a fresh numbering sequence at 1 instead of continuing the previous list of the same format. Ignored for format "none".'
+            }
           }
         },
         deleteParagraphRange: {

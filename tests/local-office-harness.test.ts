@@ -14,12 +14,13 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore } from '@keeco/document';
 import { createSqliteSessionApprovalPolicy } from '../apps/api/src/local-session-approval.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { nativeToolResultJson } from '../scripts/acceptance/native-tool-result.mjs';
 
 type Version = { documentId: string; version: number; digest: string };
 function versionOf(value: unknown): Version | undefined {
   if (typeof value === 'string') {
     try {
-      return versionOf(JSON.parse(value));
+      return versionOf(JSON.parse(nativeToolResultJson(value)));
     } catch {
       return;
     }
@@ -40,7 +41,7 @@ function versionOf(value: unknown): Version | undefined {
 function titleBlock(value: unknown): string | undefined {
   if (typeof value === 'string') {
     try {
-      return titleBlock(JSON.parse(value));
+      return titleBlock(JSON.parse(nativeToolResultJson(value)));
     } catch {
       return;
     }

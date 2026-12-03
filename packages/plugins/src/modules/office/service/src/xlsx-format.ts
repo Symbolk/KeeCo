@@ -6026,6 +6026,96 @@ function refreshExcelChartCaches(
   return replacements;
 }
 
+/** The row/column/value fields a pivot table is built from, by name. Names come
+ *  from the cache definition's shared items and fields; a field the pivot only
+ *  positions in `<pivotField>` falls back to its index. */
+interface PivotFieldSummary {
+  name: string;
+  /** Cache field index the pivot refers to, when known. */
+  field?: number;
+}
+
+interface PivotSummary {
+  /** The source worksheet and range the cache pivots from, e.g. `Data!A1:C20`. */
+  source?: string;
+  /** Fields placed on the row axis. */
+  rows: PivotFieldSummary[];
+  /** Fields placed on the column axis. */
+  columns: PivotFieldSummary[];
+  /** Value (data) fields with their aggregation function. */
+  values: PivotFieldSummary[];
+}
+
+/** Cache field names, indexed as the pivot's `x`/`fld` attributes address them.
+ *  A cache either lists a `<cacheField name=…>` per column or omits the names;
+ *  a missing name is left blank so the caller can fall back to the index. */
+function pivotCacheFieldNames(cacheRoot: XmlElement): string[] {
+  const names: string[] = [];
+  // The fields live in a `<cacheFields>` container, not directly on the root.
+  for (const container of directChildren(cacheRoot, SHEET, 'cacheFields'))
+    for (const field of directChildren(container, SHEET, 'cacheField'))
+      names.push(attr(field, 'name') ?? '');
+  return names;
+}
+
+/** The worksheet + range a cache pivots from. A source defined by name
+ *  (`worksheetSource@name`) has no fixed range, so it is reported by name. */
+function pivotCacheSource(cacheRoot: XmlElement): string | undefined {
+  let source: string | undefined;
+  walkElements(cacheRoot, (element) => {
+    if (source !== undefined || element.ns !== SHEET || element.localName !== 'worksheetSource')
+      return;
+    const name = attr(element, 'name');
+    if (name) {
+      source = name;
+      return;
+    }
+    const sheet = attr(element, 'sheet');
+    const ref = attr(element, 'ref');
+    if (sheet && ref) source = `${sheet}!${ref}`;
+    else if (sheet) source = sheet;
+  });
+  return source;
+}
+
+/** Read the row/column/value placement from a pivot table definition. The axes
+ *  are `<rowFields count><field x="…"/>`, `<colFields>` and `<dataFields><dataField
+ *  fld="…" subtotal="…">`. Field names resolve through the cache's `cacheField`s. */
+function pivotDefinitionSummary(definition: XmlElement, cacheRoot?: XmlElement): PivotSummary {
+  const names = cacheRoot ? pivotCacheFieldNames(cacheRoot) : [];
+  const named = (field: number): PivotFieldSummary =>
+    names[field] !== undefined && names[field] !== ''
+      ? { name: names[field]!, field }
+      : { name: `字段 ${field + 1}`, field };
+  const axis = (local: 'rowFields' | 'colFields'): PivotFieldSummary[] => {
+    const container = child(definition, local);
+    if (!container) return [];
+    const result: PivotFieldSummary[] = [];
+    for (const field of directChildren(container, SHEET, 'field')) {
+      const index = Number(attr(field, 'x'));
+      if (Number.isSafeInteger(index) && index >= 0) result.push(named(index));
+    }
+    return result;
+  };
+  const values: PivotFieldSummary[] = [];
+  const dataFields = child(definition, 'dataFields');
+  if (dataFields)
+    for (const dataField of directChildren(dataFields, SHEET, 'dataField')) {
+      const index = Number(attr(dataField, 'fld'));
+      if (!Number.isSafeInteger(index) || index < 0) continue;
+      const entry = named(index);
+      const label = attr(dataField, 'name');
+      values.push(label ? { ...entry, name: label } : entry);
+    }
+  const source = cacheRoot ? pivotCacheSource(cacheRoot) : undefined;
+  return {
+    rows: axis('rowFields'),
+    columns: axis('colFields'),
+    values,
+    ...(source !== undefined ? { source } : {})
+  };
+}
+
 function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
@@ -6055,14 +6145,58 @@ function linkedSheetParts(
     column: number;
     svg: string;
   }>;
+  pivots: Array<{
+    name: string;
+    /** The pivot's output range on this sheet. */
+    ref: string;
+    /** The cache definition part the pivot reads its records from. */
+    cacheId: string;
+    part: string;
+    /** Row/column/value fields and the source range, when the cache is readable. */
+    summary?: PivotSummary;
+  }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
-  if (!archive.has(relPart)) return { tables: [], charts: [] };
+  if (!archive.has(relPart)) return { tables: [], charts: [], pivots: [] };
   const rels = new TextDecoder().decode(archive.part(relPart));
   const resolve = (base: string, target: string) =>
     target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
   const tables = [];
   const resolveTableStyle = tableStyleResolver(archive);
+  // A pivot table belongs to exactly one worksheet; the cache definition behind
+  // it is shared. The worksheet's `.rels` names the pivot table part, whose own
+  // `.rels` names the cache — one hop each, no directory listing.
+  const pivots: Array<{
+    name: string;
+    ref: string;
+    cacheId: string;
+    part: string;
+    summary?: PivotSummary;
+  }> = [];
+  for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
+    const part = resolve('xl/worksheets', match[1] ?? '');
+    if (!archive.has(part)) continue;
+    const root = parseXml(archive.part(part));
+    const definition = root.localName === 'pivotTableDefinition' ? root : undefined;
+    const location = definition ? child(definition, 'location') : undefined;
+    const pivotRels = posix.join('xl/pivotTables/_rels', `${posix.basename(part)}.rels`);
+    let cacheId = '';
+    if (archive.has(pivotRels)) {
+      const inner = new TextDecoder().decode(archive.part(pivotRels));
+      const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
+      if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
+    }
+    const cacheRoot = cacheId && archive.has(cacheId) ? parseXml(archive.part(cacheId)) : undefined;
+    const summary =
+      definition && cacheRoot ? pivotDefinitionSummary(definition, cacheRoot) : undefined;
+    pivots.push({
+      name: attr(root, 'name') ?? '',
+      ref: location ? (attr(location, 'ref') ?? '') : '',
+      cacheId,
+      part,
+      ...(summary ? { summary } : {})
+    });
+  }
   for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
     const part = resolve('xl/worksheets', match[1] ?? '');
     if (!archive.has(part)) continue;
@@ -6132,7 +6266,76 @@ function linkedSheetParts(
       }
     }
   }
-  return { tables, charts };
+  return { tables, charts, pivots };
+}
+
+/** Partial editing requires every output to be placed and this sheet to be
+ * outside every known cache source; otherwise cached pivot values can diverge. */
+function editablePivotOutputs(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  pivots: Array<{ ref: string }>
+): boolean {
+  if (!pivots.length || pivots.some((pivot) => !pivot.ref || !rangeBounds(pivot.ref))) return false;
+  const caches = archive
+    .names()
+    .filter((part) => /^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(part));
+  if (!caches.length) return false;
+  return caches.every((part) => {
+    const cacheSource = child(parseXml(archive.part(part)), 'cacheSource');
+    const source = cacheSource && child(cacheSource, 'worksheetSource');
+    const sheet = source && attr(source, 'sheet');
+    return Boolean(sheet && sheet !== entry.name && !attr(source!, 'name'));
+  });
+}
+
+/** The cell/range a write command targets, as bounds. A sheet-wide command
+ *  (column width, row height, filter) has no cell target and returns null. */
+function commandCellBounds(command: CellEdit): RangeBounds | null {
+  switch (command.type) {
+    case 'setTableCell':
+    case 'setCellFormula':
+    case 'setCellStyle': {
+      const cell = cellPosition(command.cell);
+      return cell
+        ? { left: cell.column, top: cell.row, right: cell.column, bottom: cell.row }
+        : null;
+    }
+    case 'setRangeStyle':
+    case 'setRangeValues':
+    case 'mergeCells':
+    case 'unmergeCells':
+    case 'setAutoFilter':
+    case 'setDataValidation':
+    case 'setConditionalFormat':
+    case 'setTable':
+    case 'insertChart':
+      return rangeBounds(command.range);
+    case 'reorderRangeRows':
+      return rangeBounds(command.range);
+    default:
+      return null;
+  }
+}
+
+function boundsIntersect(a: RangeBounds, b: RangeBounds): boolean {
+  return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+}
+
+/** Refuse a write that would overwrite a pivot table's output region. The
+ *  pivot's cached cells are owned by Excel until a refresh; writing them would
+ *  desync the pivot from its layout. A pivot-only sheet is editable elsewhere. */
+function refusePivotWrite(pivots: Array<{ ref: string }>, command: CellEdit): void {
+  const target = commandCellBounds(command);
+  if (!target) return;
+  for (const pivot of pivots) {
+    const bounds = pivot.ref ? rangeBounds(pivot.ref) : null;
+    if (bounds && boundsIntersect(target, bounds))
+      throw new OfficeError(
+        'operationUnsupported',
+        '数据透视表的输出区域为只读，请刷新或在透视表外编辑。'
+      );
+  }
 }
 
 function chartCacheDisagrees(
@@ -6881,13 +7084,26 @@ export class XlsxFormatEngine {
         truncated: true,
         ...(entry.visibility === 'visible' ? {} : { visibility: entry.visibility, hidden: true })
       };
+      const linked = linkedSheetParts(archive, entry);
+      // A pivot-only sheet (it owns placeable pivots, no external links or
+      // calculation chain) no longer locks the whole sheet: its pivot output
+      // region stays read-only, but the surrounding cells are editable. Every
+      // other sheet of a pivot workbook stays locked, matching the write guard,
+      // which is judged workbook-wide: editing a source sheet would desync the
+      // pivot cache. External links and the calculation chain lock every sheet.
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
+      // A pivot we can place (its output `ref` parses) is what makes the
+      // partial-editability split meaningful; an unplaceable pivot keeps the lock.
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, linked.pivots) && !hasExternalLinks && !hasCalcChain;
       const blocksCells =
         safety.protected ||
         parsed.protected ||
-        archive.has('xl/calcChain.xml') ||
-        archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+        hasCalcChain ||
+        hasExternalLinks ||
+        (hasPivotParts && !pivotOnly);
       view['editable'] = !blocksCells;
       if (blocksCells)
         view['readOnlyCode'] = parsed.protected
@@ -6895,7 +7111,25 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      const linked = linkedSheetParts(archive, entry);
+      if (linked.pivots.length > 0) {
+        view['pivots'] = linked.pivots.map(({ part: _part, ...rest }) => rest);
+        if (pivotOnly) {
+          const ranges = linked.pivots.map((pivot) => pivot.ref).filter(Boolean);
+          if (ranges.length) view['pivotRanges'] = ranges;
+          view['pivotReadOnly'] = true;
+        }
+      }
+      if (blocksCells)
+        // A pivot table, calculation chain or external link makes the engine
+        // read-only; name the actual cause so the client explains why instead
+        // of the bare "structured workbook".
+        view['readOnlyReason'] = parsed.protected
+          ? '此工作表受保护，暂为只读。'
+          : safety.protected
+            ? '此工作簿受保护，暂为只读。'
+            : linked.pivots.length > 0
+              ? '此工作表含数据透视表，暂为只读。'
+              : '此工作簿含数据透视表、外部链接或计算链，暂为只读。';
       if (linked.tables.length > 0) view['tables'] = linked.tables;
       if (linked.charts.length > 0) {
         const calculated = calculatedSheetValues(
@@ -7544,11 +7778,18 @@ export class XlsxFormatEngine {
       const entry = catalog.find((sheet) => sheet.id === command.sheetId);
       if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
       const safety = workbookSafety(archive);
-      const tableOrChartOnly =
-        safety.packageConstraint &&
-        !archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
+      // A pivot-only sheet (its own placeable pivots, no external links or
+      // calculation chain) is editable outside its pivot output; the pivot cells
+      // themselves stay read-only (checked per command below). A pivot part the
+      // engine cannot place - or an external link or calc chain - keeps the lock.
+      const sheetPivots = linkedSheetParts(archive, entry).pivots;
+      const placeablePivots = sheetPivots.filter((pivot) => pivot.ref && rangeBounds(pivot.ref));
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, sheetPivots) && !hasExternalLinks && !hasCalcChain;
+      const tableOrChartOnly = safety.packageConstraint && !hasExternalLinks && !hasPivotParts;
       const tableEdit =
         command.type === 'setTableCell' ||
         command.type === 'setCellFormula' ||
@@ -7584,9 +7825,10 @@ export class XlsxFormatEngine {
         !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
-        archive.has('xl/calcChain.xml') ||
+        hasCalcChain ||
         (safety.packageConstraint &&
           !(tableOrChartOnly && tableEdit) &&
+          !pivotOnly &&
           !chartMerge &&
           !chartFilter)
       )
@@ -7597,6 +7839,7 @@ export class XlsxFormatEngine {
       const parsed = sheetData(archive, entry, sharedStrings(archive));
       if (parsed.protected)
         throw new OfficeError('operationUnsupported', 'Protected worksheet is read-only.');
+      if (pivotOnly) refusePivotWrite(placeablePivots, command);
       let replacement: Uint8Array;
       if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
         const bounds = rangeBounds(command.type === 'setCellStyle' ? command.cell : command.range)!;

@@ -841,6 +841,40 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.office-pdf-outline {
+  max-width: 320px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.office-pdf-outline ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-pdf-outline .keeco-button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  height: auto;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  font-size: 12px;
+  text-align: start;
+}
+.office-pdf-outline .keeco-button.is-current {
+  color: var(--keeco-color-primary);
+  font-weight: 500;
+}
+.office-pdf-outline-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-pdf-outline-page {
+  flex: 0 0 auto;
+  color: var(--keeco-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
 .office-grid-pages.office-context-actions {
   font-size: 12px;
   min-height: 32px;

@@ -4,7 +4,16 @@ import { PdfFormatEngine } from '../../packages/plugins/src/modules/office/servi
 import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
 import { documentDigest, InMemoryDocumentStore } from '../../packages/document/src/index.js';
 import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
-import { PDFDocument, PDFName, PDFArray, PDFRawStream, PDFString, PDFDict } from 'pdf-lib';
+import {
+  PDFDocument,
+  PDFName,
+  PDFArray,
+  PDFRawStream,
+  PDFString,
+  PDFDict,
+  PDFNumber,
+  type PDFRef
+} from 'pdf-lib';
 import { createHash } from 'node:crypto';
 import { isEntityId } from '@keeco/ids';
 import {
@@ -803,6 +812,67 @@ describe('PDF format groundwork', () => {
       await host.dispose();
     }
   });
+});
+
+async function outlineFixture(): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  for (let index = 0; index < 3; index += 1) doc.addPage([200, 100]);
+  const ctx = doc.context;
+  const pageRef = (index: number) => doc.getPage(index).ref;
+  const dest = (index: number) =>
+    ctx.obj([
+      pageRef(index),
+      PDFName.of('XYZ'),
+      PDFNumber.of(0),
+      PDFNumber.of(100),
+      PDFNumber.of(0)
+    ]);
+  const rootRef = ctx.nextRef();
+  const chapter1 = ctx.nextRef(),
+    section = ctx.nextRef(),
+    chapter2 = ctx.nextRef();
+  const item = (ref: PDFRef, entries: Record<string, unknown>) => {
+    const dict = PDFDict.withContext(ctx);
+    for (const [key, value] of Object.entries(entries)) dict.set(PDFName.of(key), value as never);
+    ctx.assign(ref, dict);
+  };
+  const root = PDFDict.withContext(ctx);
+  root.set(PDFName.of('Type'), PDFName.of('Outlines'));
+  root.set(PDFName.of('First'), chapter1);
+  root.set(PDFName.of('Last'), chapter2);
+  root.set(PDFName.of('Count'), PDFNumber.of(3));
+  ctx.assign(rootRef, root);
+  item(chapter1, {
+    Title: PDFString.of('Chapter 1'),
+    Parent: rootRef,
+    Next: chapter2,
+    First: section,
+    Last: section,
+    Count: PDFNumber.of(1),
+    Dest: dest(0)
+  });
+  item(section, { Title: PDFString.of('Section 1.1'), Parent: chapter1, Dest: dest(1) });
+  item(chapter2, {
+    Title: PDFString.of('Chapter 2'),
+    Parent: rootRef,
+    Prev: chapter1,
+    Dest: dest(2)
+  });
+  doc.catalog.set(PDFName.of('Outlines'), rootRef);
+  return new Uint8Array(await doc.save());
+}
+
+test('reads a depth-first PDF outline with resolved target pages', async () => {
+  const engine = new PdfFormatEngine();
+  const inspected = await engine.inspect(await outlineFixture());
+  expect(inspected.metadata['outline']).toEqual([
+    { title: 'Chapter 1', page: 1, level: 0 },
+    { title: 'Section 1.1', page: 2, level: 1 },
+    { title: 'Chapter 2', page: 3, level: 0 }
+  ]);
+  // A scoped page read does not carry the document-wide outline.
+  const page = await engine.inspect(await outlineFixture(), { page: 2 });
+  expect(page.metadata['outline']).toBeUndefined();
 });
 
 test('renders bounded PDF page images in the worker with explicit remaining coverage', async () => {

@@ -168,6 +168,7 @@ export function OfficePptAdvancedTools({
   slideSize,
   onSlideSize,
   onPresent,
+  onPrint,
   zoom,
   onZoom,
   snap,
@@ -209,6 +210,8 @@ export function OfficePptAdvancedTools({
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
+  onPrint?: () => void;
   /** Deck zoom in percent shared with the status bar; undefined disables the control. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -390,7 +393,14 @@ export function OfficePptAdvancedTools({
                     disabled={locked}
                   />
                 ) : null}
-                <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
+                {onPrint ? (
+                  <TextButton type="text" aria-label={interfaceCopy('打印')} onClick={onPrint}>
+                    <Printer size={15} aria-hidden />
+                    <span>{interfaceCopy('打印')}</span>
+                  </TextButton>
+                ) : (
+                  <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
+                )}
               </OfficePptStartToolbar>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (

@@ -49,6 +49,8 @@ import {
 import { z } from 'zod';
 import { OfficeViewActive, useOfficeViewState } from './officeViewState';
 import { pptAlignBounds, type PptAlignKind } from './OfficePptAlign';
+import { OfficePptPrintPreview } from './OfficePptPrintPreview';
+import { createOfficeSlideRenderer } from './OfficeSlideThumbnails';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -467,6 +469,7 @@ export function OfficePptEditor({
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  const [printing, setPrinting] = useState(false);
   // Format painter: a copied text style waiting for the next object click.
   const [painter, setPainter] = useState<PptTextStylePatch>();
   const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
@@ -529,6 +532,12 @@ export function OfficePptEditor({
   >(undefined);
   const textTimers = useRef(new Map<string, number>());
   const inspect = session.document?.result?.inspect;
+  // One renderer per document version, shared by the print preview so it can
+  // draw every slide, not just the stage's.
+  const renderSlide = useMemo(
+    () => createOfficeSlideRenderer(session.document),
+    [session.document]
+  );
   const themes = useMemo(
     () => ({ ...FALLBACK_THEMES, ...(session.capabilities?.themes ?? {}) }),
     [session.capabilities?.themes]
@@ -2111,6 +2120,7 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        onPrint={session.document ? () => setPrinting(true) : undefined}
         zoom={zoomPercent}
         onZoom={onZoom}
         snap={snapEnabled}
@@ -2984,6 +2994,13 @@ export function OfficePptEditor({
         <p className="office-editor-note">
           {interfaceCopy('组合、旋转或继承布局的对象暂不可在画布拖动；原始对象仍保留。')}
         </p>
+      ) : null}
+      {printing ? (
+        <OfficePptPrintPreview
+          slides={inspect?.slides ?? []}
+          renderSlide={renderSlide}
+          onClose={() => setPrinting(false)}
+        />
       ) : null}
     </div>
   );

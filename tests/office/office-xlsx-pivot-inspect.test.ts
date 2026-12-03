@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
@@ -17,12 +18,15 @@ function pivotFixture(): Uint8Array {
       `<Types xmlns="${CONTENT_TYPES}"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-document.spreadsheetml.worksheet+xml"/></Types>`
     ),
     'xl/workbook.xml': bytes(
-      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/></sheets></workbook>`
+      `<workbook xmlns="${SHEET}" xmlns:r="${REL}"><sheets><sheet name="Data" sheetId="1" r:id="rId1"/><sheet name="Source" sheetId="2" r:id="rId3"/></sheets></workbook>`
     ),
     'xl/_rels/workbook.xml.rels': bytes(
-      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/></Relationships>`
+      `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId3" Type="${REL}/worksheet" Target="worksheets/source.xml"/></Relationships>`
     ),
     'xl/worksheets/sheet1.xml': bytes(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
+    ),
+    'xl/worksheets/source.xml': bytes(
       `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`
     ),
     'xl/worksheets/_rels/sheet1.xml.rels': bytes(
@@ -40,7 +44,7 @@ function pivotFixture(): Uint8Array {
     ),
     'xl/pivotCache/pivotCacheDefinition1.xml': bytes(
       `<pivotCacheDefinition xmlns="${SHEET}" recordCount="2">` +
-        `<cacheSource><worksheetSource sheet="Data" ref="A1:C20"/></cacheSource>` +
+        `<cacheSource><worksheetSource sheet="Source" ref="A1:C20"/></cacheSource>` +
         `<cacheFields count="3">` +
         `<cacheField name="地区"/><cacheField name="季度"/><cacheField name="金额"/>` +
         `</cacheFields>` +
@@ -68,7 +72,7 @@ test('keeps a pivot-only sheet editable, exposing the pivot output range', () =>
       ref: 'A3:B6',
       cacheId: 'xl/pivotCache/pivotCacheDefinition1.xml',
       summary: {
-        source: 'Data!A1:C20',
+        source: 'Source!A1:C20',
         rows: [{ name: '地区', field: 0 }],
         columns: [{ name: '季度', field: 1 }],
         values: [{ name: '求和项:金额', field: 2 }]
@@ -225,4 +229,46 @@ test('locks the source sheet of a pivot workbook, matching the write guard', () 
       { type: 'setTableCell', sheetId: String(source['sheetId']), cell: 'A1', number: 5 }
     ])
   ).toThrow(/structured content|protected/i);
+});
+
+test('keeps a sheet read-only when its own cells feed the pivot cache', () => {
+  const source = sourceAndPivotFixture();
+  const archive = new OoxmlPackage(source);
+  const cache = 'xl/pivotCache/pivotCacheDefinition1.xml';
+  const changed = archive.replace(
+    cache,
+    bytes(new TextDecoder().decode(archive.part(cache)).replace('sheet="源数据"', 'sheet="透视"'))
+  );
+  const sheet = (engine.inspect(changed).metadata.sheets as Record<string, unknown>[]).find(
+    (sheet) => sheet['name'] === '透视'
+  )!;
+  expect(sheet['editable']).toBe(false);
+  expect(() =>
+    engine.apply(changed, [{ type: 'setTableCell', sheetId: 's2', cell: 'A1', number: 42 }])
+  ).toThrow();
+});
+
+test('keeps the sheet locked if any owned pivot has no usable output range', () => {
+  const archive = new OoxmlPackage(sourceAndPivotFixture());
+  const rel = 'xl/worksheets/_rels/sheet2.xml.rels';
+  const changed = archive.replaceParts({
+    [rel]: bytes(
+      new TextDecoder()
+        .decode(archive.part(rel))
+        .replace(
+          '</Relationships>',
+          `<Relationship Id="rId2" Type="${REL}/pivotTable" Target="../pivotTables/pivotTable2.xml"/></Relationships>`
+        )
+    ),
+    'xl/pivotTables/pivotTable2.xml': bytes(
+      `<pivotTableDefinition xmlns="${SHEET}" name="Unknown"/>`
+    )
+  });
+  const sheet = (engine.inspect(changed).metadata.sheets as Record<string, unknown>[]).find(
+    (sheet) => sheet['name'] === '透视'
+  )!;
+  expect(sheet['editable']).toBe(false);
+  expect(() =>
+    engine.apply(changed, [{ type: 'setTableCell', sheetId: 's2', cell: 'A1', number: 42 }])
+  ).toThrow();
 });

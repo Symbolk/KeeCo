@@ -6269,6 +6269,26 @@ function linkedSheetParts(
   return { tables, charts, pivots };
 }
 
+/** Partial editing requires every output to be placed and this sheet to be
+ * outside every known cache source; otherwise cached pivot values can diverge. */
+function editablePivotOutputs(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  pivots: Array<{ ref: string }>
+): boolean {
+  if (!pivots.length || pivots.some((pivot) => !pivot.ref || !rangeBounds(pivot.ref))) return false;
+  const caches = archive
+    .names()
+    .filter((part) => /^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(part));
+  if (!caches.length) return false;
+  return caches.every((part) => {
+    const cacheSource = child(parseXml(archive.part(part)), 'cacheSource');
+    const source = cacheSource && child(cacheSource, 'worksheetSource');
+    const sheet = source && attr(source, 'sheet');
+    return Boolean(sheet && sheet !== entry.name && !attr(source!, 'name'));
+  });
+}
+
 /** The cell/range a write command targets, as bounds. A sheet-wide command
  *  (column width, row height, filter) has no cell target and returns null. */
 function commandCellBounds(command: CellEdit): RangeBounds | null {
@@ -7076,10 +7096,8 @@ export class XlsxFormatEngine {
       const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
       // A pivot we can place (its output `ref` parses) is what makes the
       // partial-editability split meaningful; an unplaceable pivot keeps the lock.
-      const pivotOutputs = linked.pivots
-        .map((pivot) => pivot.ref)
-        .filter((ref) => Boolean(ref) && rangeBounds(ref) !== null);
-      const pivotOnly = pivotOutputs.length > 0 && !hasExternalLinks && !hasCalcChain;
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, linked.pivots) && !hasExternalLinks && !hasCalcChain;
       const blocksCells =
         safety.protected ||
         parsed.protected ||
@@ -7769,7 +7787,8 @@ export class XlsxFormatEngine {
       // engine cannot place - or an external link or calc chain - keeps the lock.
       const sheetPivots = linkedSheetParts(archive, entry).pivots;
       const placeablePivots = sheetPivots.filter((pivot) => pivot.ref && rangeBounds(pivot.ref));
-      const pivotOnly = placeablePivots.length > 0 && !hasExternalLinks && !hasCalcChain;
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, sheetPivots) && !hasExternalLinks && !hasCalcChain;
       const tableOrChartOnly = safety.packageConstraint && !hasExternalLinks && !hasPivotParts;
       const tableEdit =
         command.type === 'setTableCell' ||

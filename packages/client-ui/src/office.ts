@@ -162,6 +162,15 @@ export interface DocxBlock {
     spaceAfterPt?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */
     border?: 'horizontal';
+    /** Tab stops; absent when the paragraph has none. */
+    tabs?: Array<{ positionPt: number; align: string; leader?: string }>;
+    /** East Asian typography toggles. */
+    kinsoku?: boolean;
+    wordWrap?: boolean;
+    autoSpaceDE?: boolean;
+    autoSpaceDN?: boolean;
+    /** Vertical alignment of text on the line. */
+    textAlignment?: 'top' | 'center' | 'baseline' | 'bottom' | 'auto';
   };
 }
 

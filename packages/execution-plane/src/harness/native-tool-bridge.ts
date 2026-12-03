@@ -8,6 +8,7 @@ import { localizedAssetField } from '@keeco/contracts';
 import { assertSessionToolNamespace } from '@keeco/plugins/sessions';
 import { ownedToolMediaBlocks } from './tool-media.js';
 import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
+import { renderNativeToolReceiptLocator } from './native-tool-receipt.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
  *
@@ -400,7 +401,7 @@ export function defineNativeToolDefinitions(
           ...result.content,
           {
             type: 'text',
-            text: 'Receipt callId: ' + JSON.stringify(exec.callId)
+            text: renderNativeToolReceiptLocator(exec.callId)
           }
         ];
         const operation =

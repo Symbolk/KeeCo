@@ -1,6 +1,6 @@
 {
   "name": "@keeco/plugins",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "description": "知识订阅",
   "type": "module",

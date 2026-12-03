@@ -10,18 +10,21 @@ import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   subscriptionPlanChoice,
   knowledgePlanSelection,
+  knowledgeSourceImageHosts,
   subscriptionPlanFields,
   subscriptionPlanSchema,
+  hostNetworkHostLimit,
   type SubscriptionPlan
 } from '@keeco/contracts';
-import type { SqliteDatabase, SqliteValue } from '@keeco/storage';
+import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage';
 import { z } from 'zod';
 import type {
   LocalActor,
   LocalPluginAdmission
 } from '../../../composition/local-authority-contracts.js';
+import { cdnSettingsLock, cdnTable } from './cdn-settings.js';
 
-type Settings = { configuration: Record<string, string>; networkHosts: string[] };
+type Settings = { configuration: Record<string, string> };
 export class KnowledgeSubscriptionError extends Error {
   constructor(
     message: string,
@@ -38,11 +41,26 @@ function readPlan(row: Record<string, SqliteValue>): SubscriptionPlan {
   return subscriptionPlanSchema.parse({ ...row, sources: JSON.parse(String(row.sources)) });
 }
 const columns = 'id,name,sources,focus,version';
+const sourceColumns = 'id,name,listing';
+
+function readSource(row: Record<string, SqliteValue>) {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    listing: String(row.listing)
+  };
+}
 
 export class KnowledgeSubscriptionPlans {
-  private readonly previews = new Map<string, number>();
+  private readonly previews = new Map<string, { expires: number; imageHosts: Set<string> }>();
   /** Authorized TTS model ids; injected by the host assembly for save validation. */
   ttsModelIds: (actor: LocalActor) => Promise<string[]> = async () => [];
+  /**
+   * Whether video is available right now. The host assembly injects the live
+   * check (paths still present on disk); the default only reads the setting so
+   * a plan store built without a host keeps its documented behaviour.
+   */
+  videoAvailable: () => Promise<boolean> = async () => Boolean(this.settings.configuration.ffmpeg);
   constructor(
     private db: SqliteDatabase,
     private settings: Settings,
@@ -52,7 +70,8 @@ export class KnowledgeSubscriptionPlans {
       actor: LocalActor,
       check: () => Promise<void>,
       signal?: AbortSignal
-    ) => Promise<KnowledgeSourcePreview>
+    ) => Promise<KnowledgeSourcePreview>,
+    private refreshCdnHosts: () => Promise<void>
   ) {}
 
   async initialize() {
@@ -72,6 +91,20 @@ export class KnowledgeSubscriptionPlans {
       )`
       }
     ]);
+    await this.db.migrate('knowledge-subscription-source-image-hosts', 1, [
+      {
+        sql: "ALTER TABLE knowledge_subscription_sources ADD COLUMN image_hosts TEXT NOT NULL DEFAULT '[]'"
+      }
+    ]);
+    await this.db.migrate('knowledge-subscription-promote-source-image-hosts', 1, [
+      {
+        sql: `INSERT OR IGNORE INTO ${cdnTable}(host,source_name)
+          SELECT DISTINCT lower(images.value), source.name
+          FROM knowledge_subscription_sources AS source, json_each(source.image_hosts) AS images
+          WHERE images.type = 'text' ORDER BY source.id`
+      }
+    ]);
+    await this.refreshCdnHosts();
     const speechVersion = Number(
       (
         await this.db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [
@@ -105,16 +138,14 @@ export class KnowledgeSubscriptionPlans {
   }
 
   private async builtinSources() {
-    const { configuration: c, networkHosts } = this.settings;
+    const { configuration: c } = this.settings;
     try {
       const path = c.sourcesPath ?? join(c.crawlerRoot!, 'tech_news', 'sources.json');
       const bytes = await readFile(path);
       if (c.sourcesPath && createHash('sha256').update(bytes).digest('hex') !== c.sourcesSha256)
         throw Error('sources_changed');
-      const sources = sourceCatalog.parse(
-        JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
-      );
-      return sources.filter((s) => networkHosts.includes(new URL(s.listing).hostname));
+      // Every built-in listing host is always admitted, so no host filter is needed here.
+      return sourceCatalog.parse(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')));
     } catch {
       throw new KnowledgeSubscriptionError('订阅来源无法读取，请检查本机知识订阅配置后重试。', 503);
     }
@@ -133,16 +164,18 @@ export class KnowledgeSubscriptionPlans {
     );
   }
 
+  private admittedSourceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
+    return this.admitted(actor, () =>
+      this.db.coordinate('knowledge-subscription-sources:' + actor.ownerId, task)
+    );
+  }
+
   private async customSources(ownerId: string) {
     const { rows } = await this.db.query(
-      'SELECT id,name,listing FROM knowledge_subscription_sources WHERE owner_id=? ORDER BY name,id',
+      `SELECT ${sourceColumns} FROM knowledge_subscription_sources WHERE owner_id=? ORDER BY name,id`,
       [ownerId]
     );
-    return rows.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      listing: String(row.listing)
-    }));
+    return rows.map(readSource);
   }
 
   private async sources(ownerId: string) {
@@ -182,9 +215,14 @@ export class KnowledgeSubscriptionPlans {
       const preview = await this.previewSource(listing, actor, check, signal);
       await check();
       const now = Date.now();
-      for (const [key, expires] of this.previews) if (expires <= now) this.previews.delete(key);
+      for (const [key, entry] of this.previews) if (entry.expires <= now) this.previews.delete(key);
+      const key = JSON.stringify([actor.ownerId, listing]);
+      this.previews.delete(key);
       if (this.previews.size >= 256) this.previews.delete(this.previews.keys().next().value!);
-      this.previews.set(JSON.stringify([actor.ownerId, listing]), now + 15 * 60000);
+      this.previews.set(key, {
+        expires: now + 15 * 60000,
+        imageHosts: new Set(preview.imageHosts)
+      });
       return preview;
     });
   }
@@ -192,35 +230,225 @@ export class KnowledgeSubscriptionPlans {
   addSource(actor: LocalActor, body: unknown) {
     return this.admitted(actor, async () => {
       const fields = z
-        .strictObject({ name: z.string().trim().min(1).max(100), listing: z.string() })
+        .strictObject({
+          name: z.string().trim().min(1).max(100),
+          listing: z.string(),
+          imageHosts: knowledgeSourceImageHosts.optional()
+        })
         .safeParse(body);
       if (!fields.success) throw new KnowledgeSubscriptionError('请填写来源名称和网址。', 400);
       const { name } = fields.data;
       const listing = this.listing(fields.data.listing);
+      const imageHosts = [...new Set(fields.data.imageHosts)].sort();
       if (
         (await this.builtinSources()).some(
           (source) => source.name === name || new URL(source.listing).href === listing
         )
       )
         throw new KnowledgeSubscriptionError('该名称或网址已属于内置来源。', 409);
-      const existing = (await this.customSources(actor.ownerId)).find(
-        (source) => source.listing === listing && source.name === name
-      );
-      if (existing) return existing;
-      if ((this.previews.get(JSON.stringify([actor.ownerId, listing])) ?? 0) <= Date.now())
-        throw new KnowledgeSubscriptionError('请先预览这个网址，再添加来源。', 409);
-      const { rows } = await this.db.query(
-        `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing) VALUES(?,?,?,?)
-         ON CONFLICT DO NOTHING RETURNING id,name,listing`,
-        [newEntityId(), actor.ownerId, name, listing]
-      );
-      const saved =
-        rows[0] ??
-        (await this.customSources(actor.ownerId)).find(
+      return this.db.coordinate(cdnSettingsLock, async () => {
+        const current = new Set(
+          (await this.db.query(`SELECT host FROM ${cdnTable}`)).rows.map((row) => String(row.host))
+        );
+        const pending = imageHosts.filter((host) => !current.has(host));
+        const existing = (await this.customSources(actor.ownerId)).find(
           (source) => source.listing === listing && source.name === name
         );
-      if (!saved) throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
-      return saved;
+        if (existing && !pending.length) return existing;
+        const previewKey = JSON.stringify([actor.ownerId, listing]);
+        const preview = this.previews.get(previewKey);
+        if (!preview || preview.expires <= Date.now())
+          throw new KnowledgeSubscriptionError('请先预览这个网址，再添加来源。', 409);
+        if (pending.some((host) => !preview.imageHosts.has(host)))
+          throw new KnowledgeSubscriptionError('配图域名与预览不一致，请重新预览后选择。', 409);
+        if (pending.length && current.size + pending.length > hostNetworkHostLimit)
+          throw new KnowledgeSubscriptionError(
+            '额外放行的域名最多可添加 64 个，请减少勾选项。',
+            409
+          );
+        const id = existing?.id ?? newEntityId();
+        const statements: SqliteStatement[] = [
+          {
+            sql: `INSERT INTO knowledge_subscription_sources(id,owner_id,name,listing)
+            VALUES(?,?,?,?) ON CONFLICT DO NOTHING`,
+            params: [id, actor.ownerId, name, listing]
+          }
+        ];
+        for (const host of pending) {
+          statements.push({
+            sql: `INSERT INTO ${cdnTable}(host,source_name) SELECT ?,?
+              WHERE EXISTS (SELECT 1 FROM knowledge_subscription_sources
+                WHERE id=? AND owner_id=? AND name=? AND listing=?)
+              ON CONFLICT(host) DO NOTHING`,
+            params: [host, name, id, actor.ownerId, name, listing]
+          });
+        }
+        statements.push({
+          sql: `SELECT ${sourceColumns} FROM knowledge_subscription_sources WHERE owner_id=? AND name=? AND listing=?`,
+          params: [actor.ownerId, name, listing]
+        });
+        const result = (await this.db.transaction(statements)).at(-1)?.rows[0];
+        if (!result) throw new KnowledgeSubscriptionError('该来源名称或网址已被使用。', 409);
+        if (pending.length) {
+          this.previews.delete(previewKey);
+          await this.refreshCdnHosts();
+        }
+        return readSource(result);
+      });
+    });
+  }
+
+  /** Rename a custom source; plans referencing the old name follow atomically. */
+  updateSource(actor: LocalActor, body: unknown) {
+    return this.admittedSourceChange(actor, async () => {
+      const fields = z
+        .strictObject({
+          sourceId: z.uuidv7(),
+          name: z.string().trim().min(1).max(100)
+        })
+        .safeParse(body);
+      if (!fields.success)
+        throw new KnowledgeSubscriptionError('请检查要修改的来源和新的来源名称。', 400);
+      const { sourceId, name } = fields.data;
+      const current = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!current) throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
+      if (current.name === name) return current;
+      if (
+        (await this.builtinSources()).some((source) => source.name === name) ||
+        (await this.customSources(actor.ownerId)).some(
+          (source) => source.id !== sourceId && source.name === name
+        )
+      )
+        throw new KnowledgeSubscriptionError('该来源名称已被使用，请换一个名称。', 409);
+      {
+        const plans = (
+          await this.db.query(
+            `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND EXISTS (SELECT 1 FROM json_each(knowledge_subscription_plans.sources) WHERE value=?)`,
+            [actor.ownerId, current.name]
+          )
+        ).rows.map(readPlan);
+        const statements: {
+          sql: string;
+          params?: (string | number | null | Uint8Array)[];
+        }[] = [
+          {
+            sql: 'UPDATE knowledge_subscription_sources SET name=? WHERE owner_id=? AND id=?',
+            params: [name, actor.ownerId, sourceId]
+          }
+        ];
+        for (const plan of plans)
+          if (plan.sources.includes(current.name))
+            statements.push({
+              sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
+              params: [
+                JSON.stringify(
+                  plan.sources.map((source) => (source === current.name ? name : source))
+                ),
+                actor.ownerId,
+                plan.id,
+                plan.version
+              ]
+            });
+        const failed = await this.db.transaction(statements).then(
+          () => false,
+          () => true
+        );
+        if (failed)
+          throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
+      }
+      // The attribution is named data, not a plan reference, so it is updated
+      // under the CDN lock that every other writer of that table holds.
+      await this.db.coordinate(cdnSettingsLock, async () => {
+        await this.db.transaction([
+          {
+            sql: `UPDATE ${cdnTable} SET source_name=? WHERE source_name=?`,
+            params: [name, current.name]
+          }
+        ]);
+        await this.refreshCdnHosts();
+      });
+      const renamed = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!renamed) throw new KnowledgeSubscriptionError('该来源已不存在，请刷新后重试。', 404);
+      return renamed;
+    });
+  }
+
+  /** Remove a custom source and drop it from every plan that references it. */
+  removeSource(actor: LocalActor, body: unknown) {
+    return this.admittedSourceChange(actor, async () => {
+      const fields = z.strictObject({ sourceId: z.uuidv7() }).safeParse(body);
+      if (!fields.success) throw new KnowledgeSubscriptionError('请指明要删除的来源。', 400);
+      const sourceId = fields.data.sourceId;
+      const current = (await this.customSources(actor.ownerId)).find(
+        (source) => source.id === sourceId
+      );
+      if (!current) return { removed: true };
+      const affected: SubscriptionPlan[] = [];
+      {
+        const plans = (
+          await this.db.query(
+            `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? AND EXISTS (SELECT 1 FROM json_each(knowledge_subscription_plans.sources) WHERE value=?)`,
+            [actor.ownerId, current.name]
+          )
+        ).rows.map(readPlan);
+        const statements: SqliteStatement[] = [
+          {
+            sql: 'DELETE FROM knowledge_subscription_sources WHERE owner_id=? AND id=?',
+            params: [actor.ownerId, sourceId]
+          }
+        ];
+        for (const plan of plans) {
+          if (!plan.sources.includes(current.name)) continue;
+          const sources = plan.sources.filter((source) => source !== current.name);
+          // A plan without sources cannot run; removing the source removes the plan.
+          if (!sources.length) {
+            statements.push({
+              sql: 'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? AND version=?',
+              params: [actor.ownerId, plan.id, plan.version]
+            });
+            affected.push(plan);
+          } else
+            statements.push({
+              sql: 'UPDATE knowledge_subscription_plans SET sources=?,version=version+1 WHERE owner_id=? AND id=? AND version=?',
+              params: [JSON.stringify(sources), actor.ownerId, plan.id, plan.version]
+            });
+        }
+        const failed = await this.db.transaction(statements).then(
+          () => false,
+          () => true
+        );
+        if (failed)
+          throw new KnowledgeSubscriptionError('来源或方案已被其他操作修改，请刷新后重试。', 409);
+      }
+      // The source's own CDN hosts go with it: its pictures can no longer be
+      // fetched once it is gone, so an allowlist entry for it is dead weight.
+      // This writes the CDN table and so takes that table's lock (the one
+      // addSource and the page hold). Hosts attributed to another source, or added by
+      // hand, are left alone.
+      await this.db.coordinate(cdnSettingsLock, async () => {
+        await this.db.transaction([
+          { sql: `DELETE FROM ${cdnTable} WHERE source_name=?`, params: [current.name] }
+        ]);
+        await this.refreshCdnHosts();
+      });
+      return { removed: true, removedPlanIds: affected.map((plan) => plan.id) };
+    });
+  }
+
+  /** Delete a saved plan. Sources stay available for other plans. */
+  removePlan(actor: LocalActor, planId: string) {
+    return this.admitted(actor, async () => {
+      if (!isEntityId(planId)) throw new KnowledgeSubscriptionError('请指明要删除的方案。', 400);
+      const { rows } = await this.db.query(
+        'DELETE FROM knowledge_subscription_plans WHERE owner_id=? AND id=? RETURNING id',
+        [actor.ownerId, planId]
+      );
+      if (!rows[0]) throw new KnowledgeSubscriptionError('该方案已不存在，请刷新后重试。', 404);
+      return { removed: true };
     });
   }
 
@@ -243,7 +471,7 @@ export class KnowledgeSubscriptionPlans {
           )
         ],
         ...(customSources.length ? { customSources } : {}),
-        videoAvailable: Boolean(this.settings.configuration.ffmpeg),
+        videoAvailable: await this.videoAvailable(),
         plans: (
           await this.db.query(
             `SELECT ${columns} FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id`,
@@ -262,6 +490,7 @@ export class KnowledgeSubscriptionPlans {
     };
     const binding = await this.plugin.resolve(principal);
     if (!binding) return [];
+    const videoAvailable = await this.videoAvailable();
     return this.plugin.withCommit(principal, binding, async () => {
       const { rows } = await this.db.query(
         'SELECT id,name FROM knowledge_subscription_plans WHERE owner_id=? ORDER BY name,id',
@@ -270,10 +499,7 @@ export class KnowledgeSubscriptionPlans {
       return rows.map((row) => ({
         id: String(row.id),
         name: String(row.name),
-        selection: knowledgePlanSelection(
-          String(row.id),
-          Boolean(this.settings.configuration.ffmpeg)
-        )
+        selection: knowledgePlanSelection(String(row.id), videoAvailable)
       }));
     });
   }
@@ -285,7 +511,7 @@ export class KnowledgeSubscriptionPlans {
   }
 
   save(actor: LocalActor, body: unknown, planId?: string) {
-    return this.admitted(actor, async () => {
+    return this.admittedSourceChange(actor, async () => {
       const parsed = subscriptionPlanFields
         .extend({ version: z.number().int().positive().optional() })
         .safeParse(body);
@@ -339,9 +565,12 @@ export class KnowledgeSubscriptionPlans {
   }
 
   /** Narration exists only for video. Without FFmpeg the speech tools are not registered. */
-  private requireVideo() {
-    if (!this.settings.configuration.ffmpeg)
-      throw new KnowledgeSubscriptionError('本机未配置 FFmpeg，视频配音不可用。', 409);
+  private async requireVideo() {
+    if (!(await this.videoAvailable()))
+      throw new KnowledgeSubscriptionError(
+        '本机未配置可用的 FFmpeg，视频配音不可用。请到「能力 → 插件 → 知识订阅」页面的“本机运行配置”区域检查 ffmpeg 与 ffprobe 的路径后重试。',
+        409
+      );
   }
 
   private async rememberedVoices(ownerId: string) {
@@ -359,8 +588,8 @@ export class KnowledgeSubscriptionPlans {
 
   /** Per-owner video narration preferences; operator config is the fallback. */
   speechPrefs(actor: LocalActor) {
-    this.requireVideo();
     return this.admitted(actor, async () => {
+      await this.requireVideo();
       const voices = await this.rememberedVoices(actor.ownerId);
       const { rows } = await this.db.query(
         'SELECT provider, model_id, voice FROM knowledge_subscription_speech_prefs WHERE owner_id=?',
@@ -390,8 +619,8 @@ export class KnowledgeSubscriptionPlans {
   }
 
   saveSpeechPrefs(actor: LocalActor, body: unknown) {
-    this.requireVideo();
     return this.admitted(actor, async () => {
+      await this.requireVideo();
       const parsed = z
         .strictObject({
           provider: z.enum(['gateway-tts', 'macos-speech']),

@@ -10,7 +10,13 @@ from urllib.parse import urlsplit
 
 from tech_news import web as upstream
 from tech_news.cli import load_sources
-from .adapter import Artifact, CapabilityUnavailable, FetchResult, generate_brief
+from .adapter import (
+    Artifact,
+    CapabilityUnavailable,
+    FetchResult,
+    HostScopeDenied,
+    generate_brief,
+)
 
 
 def emit(value):
@@ -30,7 +36,12 @@ class Host:
             raise OSError("宿主连接中断")
         response = json.loads(line)
         if response.get("id") != self.sequence or "error" in response:
-            raise OSError("宿主能力调用失败：" + str(response.get("error", "invalid_response")))
+            code = str(response.get("error", "invalid_response"))
+            # The host names a refused network scope precisely, so keep that
+            # code reachable instead of flattening every failure into OSError.
+            if code == "app_host_network_scope_denied":
+                raise HostScopeDenied()
+            raise OSError("宿主能力调用失败：" + code)
         return response["value"]
 
     def require(self, *capabilities):

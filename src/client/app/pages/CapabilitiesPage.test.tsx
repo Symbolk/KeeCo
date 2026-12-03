@@ -1422,6 +1422,16 @@ it.each(['form', 'chat', 'custom source'])(
     let enabled = false;
     const plans: object[] = [];
     const sources = ['量子位'];
+    const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
+    const hostSettings = {
+      ffmpeg: '/usr/bin/ffmpeg',
+      ffprobe: '/usr/bin/ffprobe',
+      cdnHosts: [{ host: 'old.example.org', sourceName: null as string | null }]
+    };
+    const hostSettingsView = () => ({
+      ...hostSettings,
+      networkHosts: hostSettings.cdnHosts.map(({ host }) => host)
+    });
     vi.mocked(pluginApiCommand).mockImplementation(async (path, body) => {
       if (path.endsWith('/enable')) {
         enabled = true;
@@ -1430,10 +1440,22 @@ it.each(['form', 'chat', 'custom source'])(
       if (path.endsWith('/sources/preview'))
         return {
           listing: 'https://journal.example.org/news',
-          articles: [{ title: '本期文章', url: 'https://journal.example.org/article' }]
+          articles: [{ title: '本期文章', url: 'https://journal.example.org/article' }],
+          imageHosts: ['images.example.org', 'other-cdn.example.org']
         } as never;
+      if (path === hostSettingsPath + '/cdn') {
+        const { action, host } = body as { action: string; host: string };
+        hostSettings.cdnHosts =
+          action === 'add'
+            ? [...hostSettings.cdnHosts, { host, sourceName: null }]
+            : hostSettings.cdnHosts.filter((entry) => entry.host !== host);
+        return hostSettingsView() as never;
+      }
       if (path.endsWith('/sources')) {
         sources.push('期刊');
+        for (const host of (body as { imageHosts?: string[] }).imageHosts ?? []) {
+          hostSettings.cdnHosts.push({ host, sourceName: '期刊' });
+        }
         return { name: '期刊' } as never;
       }
       const plan = { ...(body as object), id: id(34), version: 1 };
@@ -1443,6 +1465,7 @@ it.each(['form', 'chat', 'custom source'])(
     vi.mocked(pluginApiGet).mockImplementation(async (path) => {
       if (path === '/api/v1/knowledge-subscription/plans')
         return { sources, plans, videoAvailable: true } as never;
+      if (path === hostSettingsPath) return hostSettingsView() as never;
       if (path.endsWith('/packages')) return { packages: [pkg] } as never;
       if (path === '/api/v1/standard-plugins/installations')
         return [
@@ -1468,7 +1491,7 @@ it.each(['form', 'chat', 'custom source'])(
     const createPlan = await screen.findByRole('button', { name: '新建方案' });
     await waitFor(() => expect(createPlan.matches(':disabled')).toBe(false));
     expect(createPlan.classList.contains('ant-btn-variant-solid')).toBe(true);
-    for (const name of ['在会话中配置', '添加来源']) {
+    for (const name of ['在会话中配置', '配置来源']) {
       expect(
         screen.getByRole('button', { name }).classList.contains('ant-btn-variant-outlined')
       ).toBe(true);
@@ -1483,8 +1506,13 @@ it.each(['form', 'chat', 'custom source'])(
             operations: [
               'knowledge.plans.list',
               'knowledge.plans.save',
+              'knowledge.plans.remove',
               'knowledge.sources.preview',
               'knowledge.sources.add',
+              'knowledge.sources.update',
+              'knowledge.sources.remove',
+              'knowledge.config.get',
+              'knowledge.config.save',
               'knowledge.speech.get',
               'knowledge.speech.save'
             ]
@@ -1506,6 +1534,9 @@ it.each(['form', 'chat', 'custom source'])(
       });
       fireEvent.click(screen.getByRole('button', { name: '预览文章' }));
       expect(await screen.findByRole('link', { name: '本期文章' })).toBeTruthy();
+      const imageDomain = screen.getByRole('checkbox', { name: 'images.example.org' });
+      expect((imageDomain as HTMLInputElement).checked).toBe(false);
+      fireEvent.click(imageDomain);
       fireEvent.change(screen.getByLabelText(/来源名称/), { target: { value: '期刊' } });
       fireEvent.click(
         within(screen.getByRole('dialog', { name: '添加新闻来源' })).getByRole('button', {
@@ -1515,6 +1546,11 @@ it.each(['form', 'chat', 'custom source'])(
       expect(
         (await screen.findByRole('button', { name: '期刊' })).getAttribute('aria-pressed')
       ).toBe('true');
+      expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/knowledge-subscription/sources', {
+        name: '期刊',
+        listing: 'https://journal.example.org/news',
+        imageHosts: ['images.example.org']
+      });
     }
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() =>
@@ -1524,6 +1560,42 @@ it.each(['form', 'chat', 'custom source'])(
         focus: ''
       })
     );
+    if (entry === 'custom source') {
+      // The CDN allowlist is its own card beside the FFmpeg card.
+      const cdn = within(screen.getByRole('region', { name: '放行的配图CDN' }));
+      expect(await cdn.findByText('images.example.org')).toBeTruthy();
+      expect(cdn.getByText('来自来源：期刊')).toBeTruthy();
+      expect(cdn.getByText('手动添加')).toBeTruthy();
+      expect(cdn.queryByText('other-cdn.example.org')).toBeNull();
+      expect(
+        vi.mocked(pluginApiCommand).mock.calls.some(([path]) => path === hostSettingsPath)
+      ).toBe(false);
+      const input = cdn.getByRole('textbox', { name: '新增域名' });
+      const add = cdn.getByRole('button', { name: '添加域名' });
+      const save = within(screen.getByRole('region', { name: '本机运行配置' })).getByRole(
+        'button',
+        { name: '保存配置' }
+      );
+      fireEvent.change(input, { target: { value: 'https://cdn.example.org/image' } });
+      fireEvent.click(add);
+      expect(cdn.getByText(/请输入公网主机名/)).toBeTruthy();
+      expect((save as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(input, { target: { value: 'OLD.EXAMPLE.ORG' } });
+      fireEvent.click(add);
+      expect(cdn.getByText('该域名已在列表中。')).toBeTruthy();
+      fireEvent.change(input, { target: { value: 'CDN.Example.org' } });
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
+      expect(await cdn.findByText('cdn.example.org')).toBeTruthy();
+      fireEvent.click(cdn.getByRole('button', { name: '移除域名 images.example.org' }));
+      await waitFor(() =>
+        expect(pluginApiCommand).toHaveBeenCalledWith(hostSettingsPath + '/cdn', {
+          action: 'remove',
+          host: 'images.example.org'
+        })
+      );
+      await waitFor(() => expect(cdn.queryByText('images.example.org')).toBeNull());
+      expect((save as HTMLButtonElement).disabled).toBe(true);
+    }
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));
     expect(screen.getByLabelText('location').textContent).toBe('/session');
     expect(JSON.parse(screen.getByLabelText('navigation-state').textContent!)).toMatchObject({
@@ -1533,6 +1605,8 @@ it.each(['form', 'chat', 'custom source'])(
           operations: [
             'knowledge.brief',
             'knowledge.video',
+            'knowledge.config.get',
+            'knowledge.config.save',
             'knowledge.speech.get',
             'knowledge.speech.save'
           ]

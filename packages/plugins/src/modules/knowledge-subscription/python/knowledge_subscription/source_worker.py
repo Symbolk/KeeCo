@@ -113,6 +113,7 @@ def main():
     if 'preview' in initial:
         source = Column('', initial['preview'])
         articles = []
+        image_hosts = set()
         try:
             candidates = column_links(host.web, source)
         except (OSError, HTTPException, ValueError):
@@ -126,11 +127,15 @@ def main():
                 article = upstream.extract(final, source, body, charset)
                 if article['published_at'] and article['title']:
                     articles.append({'url': url, 'title': article['title'][:180]})
+                    for image in article['images']:
+                        image_host = urlsplit(image['url']).hostname
+                        if image_host and image_host != source.host and len(image_host) <= 253:
+                            image_hosts.add(image_host)
                 if len(articles) == 3:
                     break
             except (ValueError, OSError, HTTPException):
                 continue
-        emit({'result': {'articles': articles}})
+        emit({'result': {'articles': articles, 'imageHosts': sorted(image_hosts)}})
         return
     args = initial['arguments']
     custom = [Column(row['name'], row['listing']) for row in args['customSources']]

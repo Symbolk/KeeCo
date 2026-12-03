@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-03T14:50:24.999Z",
+  "updatedAt": "2026-12-03T14:56:02.885Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -19690,6 +19690,118 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/knowledge-subscription/host-settings",
+      "method": "GET",
+      "path": "/api/v1/knowledge-subscription/host-settings",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 345,
+          "group": "settings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        },
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 459,
+          "group": "settings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        },
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 587,
+          "group": "hostSettings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:67",
+        "route": "GET /api/v1/knowledge-subscription/host-settings"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/host-settings",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/host-settings",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 366,
+          "group": "result",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:71",
+        "route": "POST /api/v1/knowledge-subscription/host-settings"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/host-settings/cdn",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/host-settings/cdn",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings/cdn",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 474,
+          "group": "result",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:75",
+        "route": "POST /api/v1/knowledge-subscription/host-settings/cdn"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/knowledge-subscription/plans",
       "method": "GET",
       "path": "/api/v1/knowledge-subscription/plans",
@@ -19701,13 +19813,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 50,
+          "line": 57,
           "group": "useKnowledgePlans",
           "anchor": "/api/v1/knowledge-subscription/plans"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:34",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:48",
         "route": "GET /api/v1/knowledge-subscription/plans"
       },
       "evidence": [
@@ -19729,6 +19841,36 @@
       "unsupportedDecision": null
     },
     {
+      "key": "POST /api/v1/knowledge-subscription/plans/remove",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/plans/remove",
+      "matchPath": "/api/v1/knowledge-subscription/plans/remove",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 653,
+          "group": "removePlan",
+          "anchor": "/api/v1/knowledge-subscription/plans/remove"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:42",
+        "route": "POST /api/v1/knowledge-subscription/plans/remove"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "POST /api/v1/knowledge-subscription/sources",
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/sources",
@@ -19740,13 +19882,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSourceDialog.tsx",
-          "line": 26,
+          "line": 28,
           "group": "source",
           "anchor": "/api/v1/knowledge-subscription/sources"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:31",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:33",
         "route": "POST /api/v1/knowledge-subscription/sources"
       },
       "evidence": [],
@@ -19770,14 +19912,74 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSourceDialog.tsx",
-          "line": 32,
+          "line": 38,
           "group": "result",
           "anchor": "/api/v1/knowledge-subscription/sources/preview"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:28",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:30",
         "route": "POST /api/v1/knowledge-subscription/sources/preview"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/sources/remove",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/sources/remove",
+      "matchPath": "/api/v1/knowledge-subscription/sources/remove",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 637,
+          "group": "removeSource",
+          "anchor": "/api/v1/knowledge-subscription/sources/remove"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:39",
+        "route": "POST /api/v1/knowledge-subscription/sources/remove"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/sources/update",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/sources/update",
+      "matchPath": "/api/v1/knowledge-subscription/sources/update",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 620,
+          "group": "renameSource",
+          "anchor": "/api/v1/knowledge-subscription/sources/update"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:36",
+        "route": "POST /api/v1/knowledge-subscription/sources/update"
       },
       "evidence": [],
       "status": "implemented-unverified",
@@ -19800,13 +20002,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 121,
+          "line": 129,
           "group": "defaults",
           "anchor": "/api/v1/knowledge-subscription/speech-defaults"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:51",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:65",
         "route": "GET /api/v1/knowledge-subscription/speech-defaults"
       },
       "evidence": [],
@@ -19830,13 +20032,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 114,
+          "line": 122,
           "group": "prefs",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:45",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:59",
         "route": "GET /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -19860,13 +20062,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 162,
+          "line": 172,
           "group": "save",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:48",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:62",
         "route": "POST /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -19890,13 +20092,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 130,
+          "line": 139,
           "group": "models",
           "anchor": "/api/v1/knowledge-subscription/tts-models"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:61",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:88",
         "route": "GET /api/v1/knowledge-subscription/tts-models"
       },
       "evidence": [],
@@ -36005,7 +36207,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3238",
+        "locator": "apps/api/src/local-entry.ts:3242",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -47156,13 +47358,13 @@
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans",
       "matchPath": "/api/v1/knowledge-subscription/plans",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:37"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:51"
     },
     {
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans/:id/update",
       "matchPath": "/api/v1/knowledge-subscription/plans/{}/update",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:40"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:54"
     },
     {
       "method": "GET",
@@ -48615,7 +48817,7 @@
       },
       {
         "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-        "line": 346,
+        "line": 676,
         "group": "plan",
         "kind": "apiCommand"
       },

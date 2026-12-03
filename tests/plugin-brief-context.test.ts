@@ -86,6 +86,61 @@ it.each([
     await expect(context.read(imageId)).rejects.toThrow('app_host_brief_context_missing');
   }
 );
+// A brief that published no picture used to be refused before the video pass
+// could try its pending URLs, so a CDN admitted after the brief ran could
+// never be used for that brief. The context now lets a brief through when it
+// left candidate URLs behind, and says which source each URL belongs to so a
+// refusal during the video can still be attributed.
+it.each([
+  [
+    'lets a pictureless brief through when it left pending URLs, with their sources',
+    {
+      report: { title: '新闻', items: [{ text: '文章', sources: ['S1'] }] },
+      articles: [
+        {
+          id: 'S1',
+          source: 'huggingface',
+          images: [],
+          pending_images: ['https://cdn-uploads.huggingface.co/a.png', 'https://x.test/b.png']
+        }
+      ]
+    },
+    'resolves',
+    {
+      imageIds: [],
+      pendingImages: ['https://cdn-uploads.huggingface.co/a.png', 'https://x.test/b.png'],
+      pendingImageSources: {
+        'https://cdn-uploads.huggingface.co/a.png': 'huggingface',
+        'https://x.test/b.png': 'huggingface'
+      }
+    }
+  ],
+  [
+    'still refuses a pictureless brief that left no pending URL',
+    {
+      report: { title: '新闻', items: [{ text: '文章', sources: ['S1'] }] },
+      articles: [{ id: 'S1', source: 'huggingface', images: [] }]
+    },
+    'rejects',
+    'app_host_brief_images_missing'
+  ]
+] as const)('%s', async (_name, evidence, outcome, expected) => {
+  const context = createPluginBriefContext({
+    installationId,
+    events: async () => [delivery()],
+    legacyKnowledgeBrief: async () => false,
+    read: async (id: string) => ({
+      mediaType: id === briefId ? 'text/markdown' : 'application/json',
+      content: Buffer.from(id === evidenceId ? JSON.stringify(evidence) : 'bytes')
+    })
+  });
+  const answer = context.context();
+  if (outcome === 'rejects') {
+    await expect(answer).rejects.toThrow(expected as string);
+    return;
+  }
+  expect(await answer).toMatchObject(expected as object);
+});
 it.each([false, true])(
   'replays progress as a timeline notice with its original source, legacy=%s',
   (legacy) => {

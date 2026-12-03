@@ -17,12 +17,20 @@ export const subscriptionPlanSchema = subscriptionPlanFields.extend({
 });
 export const subscriptionPlanChoice = z.strictObject({ planId: id.optional() });
 export const knowledgeSessionConfig = z.strictObject({ plan: subscriptionPlanSchema.optional() });
+export const knowledgeSourceImageHosts = z.array(z.string().max(253)).max(30);
+/** Extra image CDN hosts one operator may admit from the plugin page. */
+export const hostNetworkHostLimit = 64;
+/** A public DNS host name: the only thing a person may admit as an image CDN. */
+export function isPublicHost(value: string) {
+  return /^[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/i.test(value) && value.length <= 253;
+}
 export const knowledgeSourcePreview = z.object({
   listing: z.url(),
   articles: z
     .array(z.object({ title: z.string().min(1).max(180), url: z.url() }))
     .min(1)
-    .max(3)
+    .max(3),
+  imageHosts: knowledgeSourceImageHosts.optional()
 });
 export type KnowledgeSourcePreview = z.infer<typeof knowledgeSourcePreview>;
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
@@ -40,9 +48,15 @@ export function knowledgePlanSelection(
   return {
     cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
     config: { planId },
-    operations: videoAvailable
-      ? ['knowledge.brief', 'knowledge.video', 'knowledge.speech.get', 'knowledge.speech.save']
-      : ['knowledge.brief', 'knowledge.video']
+    operations: [
+      'knowledge.brief',
+      'knowledge.video',
+      // A brief can refuse an image CDN. Agreeing to admit it has to read and
+      // save networkHosts in this same session; speech tools are not a substitute.
+      'knowledge.config.get',
+      'knowledge.config.save',
+      ...(videoAvailable ? ['knowledge.speech.get', 'knowledge.speech.save'] : [])
+    ]
   };
 }
 

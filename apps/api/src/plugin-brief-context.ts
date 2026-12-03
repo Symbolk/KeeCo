@@ -24,7 +24,10 @@ const evidenceSchema = z.object({
         pending_images: z.array(z.string().max(2048)).max(9).optional()
       })
     )
-    .max(30)
+    .max(30),
+  // CDN hosts the allowlist refused during the brief, each with the custom
+  // sources whose images live there. Absent on briefs made before this field.
+  refusedImageHosts: z.record(z.string().min(1).max(253), z.array(z.string().max(200))).optional()
 });
 
 const brief = z.object({
@@ -84,17 +87,40 @@ export function createPluginBriefContext(ports: {
           )
         )
       ].slice(0, 20);
-      if (!imageIds.length) throw new Error('app_host_brief_images_missing');
       // Pending candidate URLs the brief pass skipped; the video pass may
       // re-download up to the remaining host image budget.
       const pendingImages = parsed.articles.flatMap((a) => a.pending_images ?? []);
+      // A brief with no published picture can still become a video when it left
+      // candidate URLs behind: the video pass re-downloads them under the CDN
+      // allowlist as it is now, which may have admitted the host since the
+      // brief ran. Only a brief with neither is refused outright.
+      if (!imageIds.length && !pendingImages.length)
+        throw new Error('app_host_brief_images_missing');
+      // Which article (and so which source) each pending URL came from, so a
+      // host the video pass sees refused can be attributed to its source even
+      // when the brief did not record that host itself.
+      const pendingImageSources: Record<string, string> = {};
+      for (const article of parsed.articles) {
+        const source = article.source;
+        if (!source) continue;
+        for (const url of article.pending_images ?? [])
+          if (!(url in pendingImageSources)) pendingImageSources[url] = source;
+      }
       // Real outlet names behind the report's S1/S2… citation ids, so the
       // video narration can attribute news to actual sources.
       const sourceNames = Object.fromEntries(
         parsed.articles.flatMap((a) => (a.id && a.source ? [[a.id, a.source]] : []))
       );
       allowed = new Set([selected.briefId, selected.evidenceId, ...imageIds]);
-      return { ...selected, report: parsed.report, imageIds, pendingImages, sourceNames };
+      return {
+        ...selected,
+        report: parsed.report,
+        imageIds,
+        pendingImages,
+        pendingImageSources,
+        sourceNames,
+        refusedImageHosts: parsed.refusedImageHosts ?? {}
+      };
     },
     async read(id: string) {
       if (!selected || !allowed.has(id)) throw new Error('app_host_artifact_scope_denied');

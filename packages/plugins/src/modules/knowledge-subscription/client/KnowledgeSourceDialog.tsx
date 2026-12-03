@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { KnowledgeSourcePreview } from '@keeco/contracts';
-import { Alert, Button, Form, Input, Modal } from '@keeco/components/basic';
+import { Alert, Button, Checkbox, Form, Input, Modal } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
@@ -15,8 +15,10 @@ export function KnowledgeSourceDialog({
   const [listing, setListing] = useState('');
   const [name, setName] = useState('');
   const [preview, setPreview] = useState<KnowledgeSourcePreview>();
+  const [selectedHosts, setSelectedHosts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const suggestedHosts = preview?.imageHosts ?? [];
   const submit = async () => {
     if (busy) return;
     setBusy(true);
@@ -25,7 +27,11 @@ export function KnowledgeSourceDialog({
       if (preview) {
         const source = await apiCommand<{ name: string }>(
           '/api/v1/knowledge-subscription/sources',
-          { listing: preview.listing, name: name.trim() }
+          {
+            listing: preview.listing,
+            name: name.trim(),
+            ...(selectedHosts.length ? { imageHosts: selectedHosts } : {})
+          }
         );
         onAdded(source.name);
       } else {
@@ -61,6 +67,7 @@ export function KnowledgeSourceDialog({
               disabled={busy}
               onClick={() => {
                 setPreview(undefined);
+                setSelectedHosts([]);
                 setError('');
               }}
             >
@@ -92,6 +99,7 @@ export function KnowledgeSourceDialog({
             onChange={(event) => {
               setListing(event.target.value);
               setPreview(undefined);
+              setSelectedHosts([]);
               setName('');
               setError('');
             }}
@@ -107,7 +115,7 @@ export function KnowledgeSourceDialog({
                 onChange={(event) => setName(event.target.value)}
               />
             </Form.Item>
-            <p>{copy('可采集的文章')}</p>
+            <p className="knowledge-preview-title">{copy('可采集的文章')}</p>
             <ul className="knowledge-source-preview">
               {preview.articles.map((article) => (
                 <li key={article.url}>
@@ -117,6 +125,28 @@ export function KnowledgeSourceDialog({
                 </li>
               ))}
             </ul>
+            {!!suggestedHosts.length && (
+              <fieldset className="knowledge-image-host-suggestions">
+                <legend>{copy('文章配图域名')}</legend>
+                <p>{copy('添加来源后，勾选的域名会立即加入配图 CDN 列表，供所有订阅方案使用。')}</p>
+                {suggestedHosts.map((host) => (
+                  <Checkbox
+                    key={host}
+                    checked={selectedHosts.includes(host)}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setSelectedHosts((hosts) =>
+                        event.target.checked
+                          ? [...hosts, host]
+                          : hosts.filter((item) => item !== host)
+                      )
+                    }
+                  >
+                    {host}
+                  </Checkbox>
+                ))}
+              </fieldset>
+            )}
           </>
         )}
         {error && <Alert type="error" title={error} />}

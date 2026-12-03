@@ -231,10 +231,15 @@ export const shippedResourcePermissions = {
   ],
   'knowledge-subscription': [
     'knowledge.brief',
+    'knowledge.config.get',
+    'knowledge.config.save',
     'knowledge.plans.list',
+    'knowledge.plans.remove',
     'knowledge.plans.save',
     'knowledge.sources.add',
     'knowledge.sources.preview',
+    'knowledge.sources.remove',
+    'knowledge.sources.update',
     'knowledge.speech.get',
     'knowledge.speech.save',
     'knowledge.video'

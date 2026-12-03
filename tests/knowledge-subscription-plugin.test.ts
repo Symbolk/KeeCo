@@ -24,7 +24,7 @@ it.each(['unconfigured', 'brief', 'video'])(
       const sources = JSON.stringify([
         { name: '科技日报', listing: 'https://example.org/news' },
         { name: '其他新闻', listing: 'https://example.org/other' },
-        { name: '未授权来源', listing: 'https://other.example.net/news' }
+        { name: '其他站点', listing: 'https://other.example.net/news' }
       ]);
       await writeFile(sourceFile, sources);
       host = await startPersonalLocal(
@@ -32,11 +32,12 @@ it.each(['unconfigured', 'brief', 'video'])(
           personal: { dataRoot: join(root, 'data') },
           artifacts: { directory: join(root, 'attachments') },
           identity: { mode: 'local-default', localOrigin: origin, cookieName: 'knowledge_test' },
+          // networkHosts / ffmpeg / ffprobe are page-owned: the YAML override
+          // below only selects custom sources.
           knowledgeSubscription:
             mode === 'unconfigured'
               ? undefined
               : {
-                  networkHosts: ['example.org'],
                   configuration: {
                     sourcesPath: sourceFile,
                     sourcesSha256: createHash('sha256').update(sources).digest('hex'),
@@ -102,13 +103,24 @@ it.each(['unconfigured', 'brief', 'video'])(
         'knowledge.video',
         'knowledge.plans.list',
         'knowledge.plans.save',
+        'knowledge.plans.remove',
         'knowledge.sources.preview',
-        'knowledge.sources.add'
+        'knowledge.sources.add',
+        'knowledge.sources.update',
+        'knowledge.sources.remove',
+        'knowledge.speech.get',
+        'knowledge.speech.save',
+        'knowledge.config.get',
+        'knowledge.config.save'
       ];
+      // The catalog groups operations by feature (plans, sources, settings,
+      // speech), so the projection order is not part of the contract: compare
+      // as sets rather than positionally.
       expect(item?.selection).toMatchObject({
-        cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
-        operations
+        cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' }
       });
+      const sorted = (values: readonly string[]) => [...values].sort();
+      expect(sorted(item?.selection?.operations ?? [])).toEqual(sorted(operations));
       const compose = (selection: unknown) =>
         host!.app.inject({
           method: 'POST',
@@ -119,10 +131,14 @@ it.each(['unconfigured', 'brief', 'video'])(
       expect((await compose(item.selection)).statusCode).toBe(200);
       if (!video) {
         const url = '/api/v1/knowledge-subscription/plans';
+        // Every entry of the sources file is listed: built-in listing hosts are
+        // always admitted, including one on a host in no operator allow-list.
+        // Untrusted addresses are refused at the custom-source boundary
+        // (`sources/preview`), which the unconfigured case covers.
         const sources =
           mode === 'unconfigured'
             ? ['量子位', '机器之心', 'InfoQ 中文站 · AI']
-            : ['科技日报', '其他新闻'];
+            : ['科技日报', '其他新闻', '其他站点'];
         const body = { name: '工程周报', sources: [sources[0]], focus: '部署成本' };
         const save = (payload: unknown, path = url) =>
           host!.app.inject({
@@ -136,7 +152,8 @@ it.each(['unconfigured', 'brief', 'video'])(
         ).toBe(401);
         const initial = await host.app.inject({ url, headers });
         expect(initial.json()).toEqual({ sources, plans: [], videoAvailable: false });
-        expect((await save({ ...body, sources: ['未授权来源'] })).statusCode).toBe(409);
+        // A plan may only reference sources that are in the catalog.
+        expect((await save({ ...body, sources: ['目录外的来源'] })).statusCode).toBe(409);
         const saved = await save(body);
         expect(saved.statusCode).toBe(200);
         const plan = saved.json();
@@ -225,7 +242,11 @@ it.each(['unconfigured', 'brief', 'video'])(
               '/story':
                 '<article><h1>期刊文章</h1><time datetime="2026-11-18"></time><p>' +
                 '期刊正文。'.repeat(40) +
-                '</p></article>'
+                '</p><img src="https://media.example.org/photo.jpg">' +
+                '<img src="https://media.example.org/second.jpg">' +
+                '<img src="https://assets.example.org/cover.jpg">' +
+                '<img src="https://i.qbitai.com/cover.jpg">' +
+                '<img src="https://127.0.0.1/photo.jpg"><img src="/local.jpg"></article>'
             };
             return {
               finalUrl: req.url,
@@ -244,12 +265,34 @@ it.each(['unconfigured', 'brief', 'video'])(
           expect(preview.json().articles).toEqual([
             { url: 'https://journal.example.org/story', title: '期刊文章' }
           ]);
+          expect(preview.json().imageHosts).toEqual(['assets.example.org', 'media.example.org']);
+          const hostSettings = await host.app.inject({
+            url: '/api/v1/knowledge-subscription/host-settings',
+            headers
+          });
+          expect(hostSettings.json().networkHosts).toEqual([]);
           const sourceHost = {
             ...sessionHost,
             plugins: [{ ...item.selection, operations: ['knowledge.sources.add'] }]
           };
+          expect(
+            (await post('sources', { ...source, imageHosts: ['unlisted.example.org'] })).statusCode
+          ).toBe(409);
+          const savedSource = await post('sources', {
+            ...source,
+            imageHosts: ['media.example.org']
+          });
+          expect(savedSource.statusCode, savedSource.body).toBe(200);
+          expect(savedSource.json()).toMatchObject(source);
+          const config = await host.app.inject({
+            url: '/api/v1/knowledge-subscription/host-settings',
+            headers
+          });
+          expect(config.json().cdnHosts).toEqual([
+            { host: 'media.example.org', sourceName: source.name }
+          ]);
           const added = await invokeNativePeerTool(sourceHost, 'knowledge.sources.add', source);
-          expect(added).toMatchObject(source);
+          expect(added).toEqual(savedSource.json());
           expect((await post('sources', source)).json()).toEqual(added);
           expect((await post('sources', { ...source, name: '重名网址' })).statusCode).toBe(409);
           const mixed = await post('plans', {

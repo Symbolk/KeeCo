@@ -89,7 +89,9 @@ try {
       artifacts: { directory: join(root, 'attachments') },
       logging: { level: values.diagnostics ? 'info' : 'warn' },
       ...(values.proxy ? { websearch: { proxyMode: 'proxy', proxyUrl: values.proxy } } : {}),
-      knowledgeSubscription: registration
+      // FFmpeg/FFprobe and the extra CDN allowlist are page-owned: only the
+      // crawler configuration comes from the registration.
+      knowledgeSubscription: { configuration: registration.configuration }
     }),
     {
       admissionRuns: true,

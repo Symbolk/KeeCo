@@ -286,6 +286,22 @@ it('keeps literal quotes and subsequent rows visible in TSV preview', () => {
   expect(screen.getByRole('cell', { name: 'sold out' })).toBeTruthy();
 });
 
+it('formats compact JSON in the file preview without changing values or dropping keys', async () => {
+  const json = '{"id":9223372036854775807,"n":1e-999,"label":"  keep  ","id":9007199254740993}';
+  render(
+    <FileVisualPreview
+      name="ids.json"
+      mediaType="application/json"
+      loadBlob={async () => new NodeBlob([json], { type: 'application/json' }) as Blob}
+    />
+  );
+
+  const preview = await screen.findByRole('region', { name: 'ids.json 源码' });
+  expect(preview.querySelector('code')?.textContent).toBe(
+    '{\n  "id": 9223372036854775807,\n  "n": 1e-999,\n  "label": "  keep  ",\n  "id": 9007199254740993\n}'
+  );
+});
+
 it('renders a final CSV row containing an empty quoted field', () => {
   render(<FileTextPreview name="notes.csv" kind="table" text={'note\r\n""'} />);
 

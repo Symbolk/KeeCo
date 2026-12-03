@@ -17,6 +17,7 @@ import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { setupI18n } from '@keeco/shared/domain/i18n';
 import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
+import { enforceUserTimingBudget } from './userTimingBudget';
 import { router } from './routes';
 
 // Authorized file bytes can be previewed before the document editing plugin is activated.
@@ -32,6 +33,7 @@ setClientApp('app');
 setupI18n();
 initFrontendTelemetry('app');
 productMeasurements.beginVisit();
+enforceUserTimingBudget(performance);
 function startApplication() {
   ReactDOM.createRoot(document.getElementById('root')!, {
     onUncaughtError: (error) => reportFrontendError(error, 'root', 'app'),

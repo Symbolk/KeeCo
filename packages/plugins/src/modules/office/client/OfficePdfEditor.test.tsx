@@ -70,7 +70,6 @@ beforeEach(() => {
           heightPt: 800,
           viewBox: [0, 0, 600, 800],
           rotation: 0,
-          text: `原件第 ${page} 页文字`,
           annotations:
             page === 1
               ? [
@@ -122,6 +121,7 @@ beforeEach(() => {
       numPages: 2,
       getPage: async (page: number) => ({
         streamTextContent: () => `原件第 ${page} 页文字`,
+        getTextContent: async () => ({ items: [{ str: `原件第 ${page} 页文字` }] }),
         getViewport: ({ scale }: { scale: number }) => ({
           scale,
           width: 600 * scale,

@@ -116,6 +116,10 @@ export default function OfficePdfEditor({
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState('');
   const [findIndex, setFindIndex] = useState(0);
+  const [findPageTexts, setFindPageTexts] = useState<Map<number, string>>(new Map());
+  const [findLoading, setFindLoading] = useState(false);
+  const [findError, setFindError] = useState(false);
+  const [findRetry, setFindRetry] = useState(0);
   const selectionPanelOpen = useRef(false);
   const [regionDrag, setRegionDrag] = useState<RegionDrag>();
   const [note, setNote] = useState<NoteDraft>();
@@ -536,16 +540,43 @@ export default function OfficePdfEditor({
     };
   }, [active, textIndex, selectedText]);
 
-  // Search runs over the same scalar text the selection index uses. Cross-page
-  // navigation reads each page's server-extracted text so it never has to
-  // render a page just to know whether it contains the term.
   const findTerm = findText.trim();
-  const inspectPageText = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const item of inspect?.pages ?? [])
-      if (typeof item.text === 'string') map.set(item.page, item.text);
-    return map;
-  }, [inspect?.pages]);
+  useEffect(() => {
+    setFindPageTexts(new Map());
+    setFindError(false);
+    if (!findOpen || !pdf) {
+      setFindLoading(false);
+      return;
+    }
+    let current = true;
+    setFindLoading(true);
+    void (async () => {
+      const texts = new Map<number, string>();
+      for (let page = 1; page <= pdf.numPages; page++) {
+        const source = await pdf.getPage(page);
+        if (!current) return;
+        const content = await source.getTextContent();
+        if (!current) return;
+        texts.set(
+          page,
+          content.items.flatMap((item) => ('str' in item && item.str ? [item.str] : [])).join(' ')
+        );
+      }
+      if (current) {
+        setFindPageTexts(texts);
+        setFindLoading(false);
+      }
+    })().catch(() => {
+      if (current) {
+        setFindError(true);
+        setFindLoading(false);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [pdf, findOpen, findRetry]);
+  const inspectPageText = findPageTexts;
   const currentText = textIndex?.text ?? inspectPageText.get(currentPage) ?? '';
   const pageMatches = useMemo(
     () => (findTerm ? pdfFindMatches(currentText, findTerm) : []),
@@ -566,6 +597,7 @@ export default function OfficePdfEditor({
       typeof Highlight === 'undefined' ||
       typeof CSS === 'undefined' ||
       !CSS.highlights ||
+      !findOpen ||
       !textIndex ||
       !pageMatches.length
     )
@@ -584,14 +616,14 @@ export default function OfficePdfEditor({
       if (active && CSS.highlights.get('office-pdf-find-current') === active)
         CSS.highlights.delete('office-pdf-find-current');
     };
-  }, [textIndex, pageMatches, currentMatch]);
+  }, [findOpen, textIndex, pageMatches, currentMatch]);
   // Bring the focused hit into view as the user steps through results.
   useEffect(() => {
-    if (!textIndex || !currentMatch) return;
+    if (!findOpen || !textIndex || !currentMatch) return;
     const range = restorePdfTextRange(textIndex, currentMatch);
     const host = range?.startContainer.parentElement;
     host?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
-  }, [textIndex, currentMatch]);
+  }, [findOpen, textIndex, currentMatch]);
   const findTotal = useMemo(() => {
     if (!findTerm) return 0;
     let total = 0;
@@ -608,13 +640,17 @@ export default function OfficePdfEditor({
       before += pdfFindMatches(inspectPageText.get(page) ?? '', findTerm).length;
     return before + findIndex;
   }, [findTerm, currentPage, findIndex, inspectPageText]);
-  const findLabel = findTerm
-    ? findTotal
-      ? interfaceCopy('第 {{v0}}/{{v1}} 处', { v0: findBefore + 1, v1: findTotal })
-      : interfaceCopy('无匹配')
-    : '';
+  const findLabel = findLoading
+    ? interfaceCopy('正在查找…')
+    : findError
+      ? ''
+      : findTerm
+        ? findTotal
+          ? interfaceCopy('第 {{v0}}/{{v1}} 处', { v0: findBefore + 1, v1: findTotal })
+          : interfaceCopy('无匹配')
+        : '';
   const stepFind = (direction: 1 | -1) => {
-    if (!findTerm) return;
+    if (!findTerm || findLoading || findError) return;
     const next = findIndex + direction;
     if (next >= 0 && next < pageMatches.length) {
       setFindIndex(next);
@@ -749,19 +785,32 @@ export default function OfficePdfEditor({
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     stepFind(event.shiftKey ? -1 : 1);
-                  } else if (event.key === 'Escape') setFindOpen(false);
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setFindOpen(false);
+                    setFindText('');
+                  }
                 }}
               />
               <span role="status" className="office-pdf-find-count">
                 {findLabel}
               </span>
+              {findError ? (
+                <StatusNotice tone="error" role="alert">
+                  {interfaceCopy('PDF 文字读取失败。')}
+                  <TextButton type="text" onClick={() => setFindRetry((value) => value + 1)}>
+                    {interfaceCopy('重试')}
+                  </TextButton>
+                </StatusNotice>
+              ) : null}
               <TextButton
                 type="text"
                 size="small"
                 htmlType="button"
                 aria-label={interfaceCopy('上一处')}
                 title={interfaceCopy('上一处')}
-                disabled={!findTotal}
+                disabled={!findTotal || findLoading || findError}
                 onClick={() => stepFind(-1)}
               >
                 <ChevronUp size={14} />
@@ -772,7 +821,7 @@ export default function OfficePdfEditor({
                 htmlType="button"
                 aria-label={interfaceCopy('下一处')}
                 title={interfaceCopy('下一处')}
-                disabled={!findTotal}
+                disabled={!findTotal || findLoading || findError}
                 onClick={() => stepFind(1)}
               >
                 <ChevronDown size={14} />

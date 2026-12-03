@@ -667,6 +667,11 @@ export function PersonalModelSettings({
               (model) => model.providerId === openedService.id
             )}
             storageKey="model-service-settings"
+            onAddModel={() => {
+              setSelectedId(openedService.id);
+              setAdding({ provider: openedService });
+              setOpenedService(undefined);
+            }}
             leadingAction={
               <Button
                 className="model-settings-delete"

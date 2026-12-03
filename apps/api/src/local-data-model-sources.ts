@@ -198,7 +198,15 @@ export function createLocalDataModelSourceValidator<Run extends { id: string }>(
         )
       )
         throw invalid();
-      const text = message.content.map((block) => (block as { text: string }).text).join('');
+      const parts = message.content.map((block) => (block as { text: string }).text);
+      if (
+        ports.format !== 'legacy' &&
+        receipt.callId === `tool:${callId}` &&
+        receipt.result.encoding === 'stored-json' &&
+        parts.at(-1) === `Receipt callId: ${JSON.stringify(callId)}`
+      )
+        parts.pop();
+      const text = parts.join('');
       let args: Record<string, unknown>, output: Record<string, unknown>;
       try {
         const requestedArgs: unknown = JSON.parse(declaration.args),

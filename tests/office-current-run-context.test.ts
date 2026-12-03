@@ -167,6 +167,44 @@ describe('current Run Office working window', () => {
     }
   );
 
+  it.each([
+    ['matching receipt', 'tool:call-0', 'call-0', 1, true],
+    ['different receipt locator', 'tool:call-0', 'other-call', 1, false],
+    ['different ledger call', 'tool:other-call', 'call-0', 1, false],
+    ['different result value', 'tool:call-0', 'call-0', 99, false]
+  ] as const)(
+    'matches the native receipt against current run evidence (%s)',
+    async (_caseName, ledgerId, locatorId, version, adopted) => {
+      const current = await fixture(true);
+      try {
+        const evidence = { ...current.entries.get('call-0')!, callId: ledgerId };
+        current.entries.set('call-0', evidence);
+        current.entries.set(ledgerId, evidence);
+        const receipt = JSON.stringify({ ...current.trace.result, version });
+        const toolResult = current.transcript[2]!;
+        toolResult.content = `${receipt}Receipt callId: ${JSON.stringify(locatorId)}`;
+
+        const output = await current.composer.assemble(current.request);
+        const entry = output.historyAdoption?.entries.find((item) => item.toolCallId === 'call-0');
+        if (adopted) {
+          expect(entry).toMatchObject({
+            reference: ledgerId,
+            digest: historyContentDigest(evidence.result.content)
+          });
+          await current.composer.validateHistory(
+            referenceRequestFacts(current.request),
+            output.historyAdoption!
+          );
+        } else {
+          expect(entry).toBeUndefined();
+          expect(output.transcript).toContainEqual(toolResult);
+        }
+      } finally {
+        current.composer.release();
+      }
+    }
+  );
+
   it('compacts native create and inspect receipts with exact ledger readback, retaining the newest exchanges', async () => {
     const f = await fixture(true);
     try {

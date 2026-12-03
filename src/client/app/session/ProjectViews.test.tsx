@@ -377,7 +377,7 @@ it('browses project files one level at a time and reads paginated text', async (
       expect.any(AbortSignal)
     )
   );
-  mocks.fileRead.mockResolvedValueOnce({
+  const firstPage = {
     file: {
       path: 'src/app.ts',
       version: 1,
@@ -388,8 +388,14 @@ it('browses project files one level at a time and reads paginated text', async (
     },
     formatClass: 'text',
     offset: 0,
-    text: 'export const value = 1;',
+    text: 'export const ',
     totalCharacters: 23,
+    nextOffset: 13
+  };
+  mocks.fileRead.mockResolvedValueOnce(firstPage).mockResolvedValueOnce({
+    ...firstPage,
+    offset: 13,
+    text: 'value = 1;',
     nextOffset: null
   });
   fireEvent.click(
@@ -399,7 +405,23 @@ it('browses project files one level at a time and reads paginated text', async (
     (await screen.findByRole('region', { name: 'src/app.ts 源码' })).querySelector('code')
       ?.textContent
   ).toBe('export const value = 1;');
-  expect(mocks.fileRead).toHaveBeenCalledWith('project-a', 'src/app.ts');
+  expect(mocks.fileRead).toHaveBeenCalledTimes(2);
+  expect(mocks.fileRead).toHaveBeenNthCalledWith(
+    1,
+    'project-a',
+    'src/app.ts',
+    0,
+    undefined,
+    expect.any(AbortSignal)
+  );
+  expect(mocks.fileRead).toHaveBeenNthCalledWith(
+    2,
+    'project-a',
+    'src/app.ts',
+    13,
+    firstPage.file.version,
+    expect.any(AbortSignal)
+  );
 });
 it('shows workspace branch, dirty count and last command, with diff and history readback', async () => {
   mocks.workspace.mockResolvedValue({
@@ -790,7 +812,7 @@ it('keeps legacy material links in Files and disables reference changes for arch
       <ProjectDetails projectId={project.id} onAvailability={() => {}} />
     </MemoryRouter>
   );
-  await screen.findByRole('button', { name: '归档参考.md' });
+  await screen.findByLabelText('归档参考.md', { selector: 'button' });
   expect(screen.queryByRole('button', { name: '新建文件' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '管理项目参考' }));
   expect(screen.queryByRole('tab', { name: '资料' })).toBeNull();

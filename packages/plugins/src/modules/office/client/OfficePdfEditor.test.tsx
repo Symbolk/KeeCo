@@ -1300,3 +1300,29 @@ it('skips redundant onPageChange calls on same-page submit and resets invalid dr
     expect(onPageChange).not.toHaveBeenCalled();
   }
 });
+
+it('jumps to an outline destination from the reading bar and marks the current entry', async () => {
+  const onPageChange = vi.fn();
+  render(
+    <OfficePdfReadingBar
+      page={1}
+      count={3}
+      outline={[
+        { title: 'Chapter 1', page: 1, level: 0 },
+        { title: 'Section 1.1', page: 2, level: 1 },
+        { title: 'Chapter 2', page: 3, level: 0 }
+      ]}
+      onPageChange={onPageChange}
+    />
+  );
+  const trigger = screen.getByRole('button', { name: '目录' });
+  expect(trigger.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(trigger);
+  const nav = await screen.findByRole('navigation', { name: 'PDF 目录' });
+  const entries = within(nav).getAllByRole('button');
+  expect(entries).toHaveLength(3);
+  expect(entries[0]!.getAttribute('aria-current')).toBe('page');
+  expect(entries[1]!.getAttribute('aria-current')).toBeNull();
+  fireEvent.click(entries.find((entry) => entry.textContent?.startsWith('Chapter 2'))!);
+  expect(onPageChange).toHaveBeenCalledWith(3);
+});

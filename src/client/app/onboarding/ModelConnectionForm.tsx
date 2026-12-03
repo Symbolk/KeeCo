@@ -84,7 +84,8 @@ export function ModelSetupWizard({
   manage = false,
   existingProvider,
   existingModels,
-  leadingAction
+  leadingAction,
+  onAddModel
 }: {
   onClose(): void;
   storageKey: string;
@@ -99,6 +100,7 @@ export function ModelSetupWizard({
   existingProvider?: SelfMaasProviderView;
   existingModels?: readonly SelfMaasCatalogView[];
   leadingAction?: ReactNode;
+  onAddModel?: () => void;
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -685,7 +687,7 @@ export function ModelSetupWizard({
                     variant="outlined"
                     icon={<Plus size={14} />}
                     disabled={working || !canConfigure}
-                    onClick={() => setAddingModel(true)}
+                    onClick={() => (onAddModel ? onAddModel() : setAddingModel(true))}
                   >
                     {interfaceCopy('添加模型')}
                   </Button>

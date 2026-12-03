@@ -172,11 +172,36 @@ function wordText(element: XmlElement, scopes?: WeakMap<XmlElement, Map<string, 
   return value;
 }
 
+/** A `w:sdt` is a checkbox content control when it carries `w14:checkbox` state
+ *  and its content holds no visible text (the box renders on its own, not as
+ *  body text). Only such controls are allowed inside an editable paragraph. */
+function isCheckboxControl(node: XmlElement): boolean {
+  if (node.ns !== WORD || node.localName !== 'sdt') return false;
+  const props = child(node, 'sdtPr');
+  if (!props || !directChildren(props, WORD14, 'checkbox').length) return false;
+  const content = child(node, 'sdtContent');
+  if (content && wordText(content) !== '') return false;
+  return true;
+}
+
+/** The checked state of a paragraph's checkbox control, or undefined when the
+ *  paragraph has no checkbox. `w14:checked/@w14:val` truthy values count. */
+function wordCheckboxState(paragraph: XmlElement): { checked: boolean } | undefined {
+  const control = directChildren(paragraph, WORD, 'sdt').find(isCheckboxControl);
+  if (!control) return undefined;
+  const props = child(control, 'sdtPr');
+  const checkbox = props ? directChildren(props, WORD14, 'checkbox')[0] : undefined;
+  const checkedNode = checkbox ? directChildren(checkbox, WORD14, 'checked')[0] : undefined;
+  const value = checkedNode ? (attr(checkedNode, 'val', WORD14) ?? '').toLowerCase() : '';
+  return { checked: ['1', 'true', 'on'].includes(value) };
+}
+
 function editableParagraph(paragraph: XmlElement): boolean {
   for (const node of paragraph.children) {
     if (node.kind !== 'element') continue;
     if (node.ns !== WORD) return false;
     if (['pPr', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)) continue;
+    if (isCheckboxControl(node)) continue;
     if (!['r', 'hyperlink'].includes(node.localName)) return false;
     if (node.localName === 'hyperlink' && !attr(node, 'id', WORD_REL) && !attribute(node, 'anchor'))
       return false;
@@ -743,6 +768,10 @@ function paragraphView(
     ...(columnBreak ? { columnBreak: true } : {}),
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
     ...(() => {
+      const checkbox = wordCheckboxState(paragraph);
+      return checkbox ? { checkbox } : {};
+    })(),
+    ...(() => {
       const bookmarks = wordParagraphBookmarks(paragraph, wordText);
       return bookmarks.length ? { bookmarks } : {};
     })(),
@@ -1269,6 +1298,18 @@ interface InsertColumnBreakCommand {
   afterBlockId?: string;
 }
 
+/** Add or remove an inline checkbox content control (待办事项) on a paragraph,
+ *  or toggle its checked state. The checkbox is a `w:sdt` with an empty
+ *  `sdtContent` and a `w14:checkbox` state, so the label text stays editable. */
+interface SetTodoCommand {
+  type: 'setTodo';
+  blockId: string;
+  /** true adds the checkbox (keeps an existing one), false removes it. */
+  present: boolean;
+  /** Checked state when present; defaults to false. Ignored when present is false. */
+  checked?: boolean;
+}
+
 /** Insert a Word shape as its own object paragraph. The shape is a `wps:wsp`
  *  inside an inline `w:drawing`; it carries no text, so surrounding paragraphs
  *  keep their character offsets and stay editable. */
@@ -1513,6 +1554,7 @@ type WordCommand =
   | BulkCommand
   | InsertParagraphCommand
   | InsertColumnBreakCommand
+  | SetTodoCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -1751,6 +1793,22 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError('operationInvalid', COLUMN_BREAK_GUIDANCE);
       parsed.push(command as unknown as InsertColumnBreakCommand);
+      continue;
+    }
+    if (command['type'] === 'setTodo') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'present', 'checked'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['present'] !== 'boolean' ||
+        (command['checked'] !== undefined && typeof command['checked'] !== 'boolean')
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
+        );
+      parsed.push(command as unknown as SetTodoCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -3120,7 +3178,8 @@ function splitParagraph(documentPart: Uint8Array, command: SplitParagraphCommand
     paragraph.children.some(
       (node) =>
         node.kind === 'element' &&
-        !['pPr', 'r', 'hyperlink', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName)
+        !['pPr', 'r', 'hyperlink', 'bookmarkStart', 'bookmarkEnd'].includes(node.localName) &&
+        !isCheckboxControl(node)
     ) ||
     (command.pageBreakBefore && parentOf(body, paragraph)?.localName === 'tc')
   )
@@ -4926,6 +4985,69 @@ function applyParagraphList(
   return { document, parts };
 }
 
+/** Add, update or remove the paragraph's inline checkbox content control. The
+ *  control keeps an empty `sdtContent`, so the paragraph's text runs (and their
+ *  styles) are untouched and the label stays editable. */
+function applyTodo(documentPart: Uint8Array, command: SetTodoCommand): Uint8Array {
+  const { paragraph } = paragraphById(documentPart, command.blockId);
+  if (!editableParagraph(paragraph))
+    throw new OfficeError('unsupportedFeature', 'Paragraph has fields, links or embedded objects.');
+  const controls = directChildren(paragraph, WORD, 'sdt').filter(isCheckboxControl);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  if (!command.present)
+    return controls.length
+      ? applyBytePatches(
+          documentPart,
+          controls.map((node) => ({ start: node.start, end: node.end, bytes: new Uint8Array() }))
+        )
+      : documentPart;
+  const checked = command.checked === true;
+  if (controls.length) {
+    const control = controls[0]!;
+    const props = child(control, 'sdtPr')!;
+    const checkbox = directChildren(props, WORD14, 'checkbox')[0]!;
+    const checkedNode = directChildren(checkbox, WORD14, 'checked')[0];
+    if (checkedNode) {
+      const existing = checkedNode.attrs.find(
+        (item) => item.localName === 'val' && item.ns === WORD14
+      );
+      if (existing)
+        return applyBytePatches(documentPart, [
+          { start: existing.valueStart, end: existing.valueEnd, bytes: encode(checked ? '1' : '0') }
+        ]);
+      const at = checkedNode.openEnd - (documentPart[checkedNode.openEnd - 2] === 47 ? 2 : 1);
+      return applyBytePatches(documentPart, [
+        { start: at, end: at, bytes: encode(` w14:val="${checked ? '1' : '0'}"`) }
+      ]);
+    }
+    const markup = `<w14:checked w14:val="${checked ? '1' : '0'}"/>`;
+    if (documentPart[checkbox.openEnd - 2] === 47)
+      return appendXmlChild(documentPart, checkbox, markup);
+    return applyBytePatches(documentPart, [
+      { start: checkbox.openEnd, end: checkbox.openEnd, bytes: encode(markup) }
+    ]);
+  }
+  const name = (local: string): string => xmlName(paragraph.prefix, local);
+  const markup =
+    `<${name('sdt')}><${name('sdtPr')}>` +
+    `<w14:checkbox><w14:checked w14:val="${checked ? '1' : '0'}"/>` +
+    `<w14:checkedState w14:val="2612"/><w14:uncheckedState w14:val="2610"/></w14:checkbox>` +
+    `</${name('sdtPr')}><${name('sdtContent')}/></${name('sdt')}>`;
+  const firstRun = wordParagraphRuns(paragraph)[0];
+  const props = child(paragraph, 'pPr');
+  // Empty self-closing paragraphs have no insertion slot inside their tag.
+  if (documentPart[paragraph.openEnd - 2] === 47)
+    return applyBytePatches(documentPart, [
+      {
+        start: paragraph.openEnd - 2,
+        end: paragraph.openEnd,
+        bytes: encode(`>${markup}</${paragraph.rawName}>`)
+      }
+    ]);
+  const at = firstRun?.start ?? props?.end ?? paragraph.openEnd;
+  return applyBytePatches(documentPart, [{ start: at, end: at, bytes: encode(markup) }]);
+}
+
 function applyParagraphFormatting(
   documentPart: Uint8Array,
   command: ParagraphStyleCommand
@@ -5722,6 +5844,7 @@ export class DocxFormatEngine {
         'replaceAllText',
         'insertParagraph',
         'insertColumnBreak',
+        'setTodo',
         'insertShape',
         'insertTextBox',
         'splitParagraph',
@@ -5762,6 +5885,19 @@ export class DocxFormatEngine {
               description:
                 'Insert after this body paragraph; omit to append before the trailing section.'
             }
+          }
+        },
+        setTodo: {
+          type: 'object',
+          required: ['type', 'blockId', 'present'],
+          additionalProperties: false,
+          description:
+            'Add or remove an inline checkbox (待办事项) content control on a paragraph, or toggle its checked state. present=true adds the checkbox (keeping an existing one) and checked sets its state; present=false removes it. The checkbox is a native w:sdt control with no text, so the paragraph text stays editable.',
+          properties: {
+            type: { const: 'setTodo' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            present: { type: 'boolean' },
+            checked: { type: 'boolean' }
           }
         },
         insertShape: {
@@ -6525,6 +6661,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'insertColumnBreak') {
         documentPart = applyColumnBreak(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTodo') {
+        documentPart = applyTodo(documentPart, command);
         continue;
       }
       if (command.type === 'insertShape') {

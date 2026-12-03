@@ -1828,6 +1828,33 @@ export function OfficeTextEditor({
           }
         ]);
   };
+  // 待办事项 toggles an inline checkbox control on whole paragraphs. A new box
+  // starts unchecked; toggling an existing one only flips its checked state.
+  const toggleTodo = () => {
+    if (formatLocked) return;
+    const targets =
+      multiSelection.length > 1
+        ? multiBlocks.map(({ block }) => block)
+        : selectedBlock
+          ? [selectedBlock]
+          : [];
+    for (const block of targets)
+      if (block && block.editable !== false && !block.truncated)
+        session.stage(`todo:${block.blockId}`, [
+          {
+            type: 'setTodo',
+            blockId: block.blockId,
+            present: block.checkbox === undefined,
+            checked: false
+          }
+        ]);
+  };
+  const toggleTodoCheck = (block: DocxBlock) => {
+    if (formatLocked || block.editable === false || block.truncated) return;
+    session.stage(`todo:${block.blockId}`, [
+      { type: 'setTodo', blockId: block.blockId, present: true, checked: !block.checkbox?.checked }
+    ]);
+  };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
     if (multiSelection.length > 1) {
       stageMultiFormat('setRunStyle', change);
@@ -2006,7 +2033,7 @@ export function OfficeTextEditor({
         key={block.blockId}
         data-office-block={block.blockId}
         data-list-label={block.list?.label}
-        className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}`}
+        className={`office-word-block${selected === block.blockId ? ' is-selected' : ''}${proposalKeys.includes(`word:${block.blockId}`) ? ' has-ai-proposal' : ''}${draftBlock.checkbox?.checked ? ' is-todo-done' : ''}`}
       >
         <div className="office-word-block-tools">
           {inlineProposal && proposalKeys.includes(`word:${block.blockId}`) ? (
@@ -2045,6 +2072,24 @@ export function OfficeTextEditor({
             />
           ))}
         </div>
+        {draftBlock.checkbox ? (
+          <span
+            role="checkbox"
+            aria-checked={draftBlock.checkbox.checked}
+            aria-label={interfaceCopy('待办事项')}
+            tabIndex={0}
+            className="office-word-todo-box"
+            onClick={() => toggleTodoCheck(block)}
+            onKeyDown={(event) => {
+              if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault();
+                toggleTodoCheck(block);
+              }
+            }}
+          >
+            {draftBlock.checkbox.checked ? '☒' : '☐'}
+          </span>
+        ) : null}
         <OfficeWordText
           block={draftBlock}
           segmentValues={block.textSegments?.map(
@@ -2503,7 +2548,28 @@ export function OfficeTextEditor({
         autoNumber={autoNumber}
         onAutoNumber={setAutoNumber}
       />
-      <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('待办事项')}
+        aria-pressed={selectedBlock?.checkbox !== undefined}
+        title={
+          selectedBlock?.checkbox !== undefined
+            ? interfaceCopy('待办事项 · 再次点击移除复选框')
+            : interfaceCopy('待办事项 · 为段落添加复选框')
+        }
+        disabled={
+          formatLocked ||
+          !selectedBlock ||
+          selectedBlock.editable === false ||
+          Boolean(selectedBlock.truncated)
+        }
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={toggleTodo}
+        type="text"
+      >
+        <ListTodo size={14} />
+      </TextButton>
       <TextButton
         autoInsertSpace={false}
         htmlType="button"

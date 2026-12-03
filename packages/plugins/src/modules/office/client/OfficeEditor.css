@@ -1250,6 +1250,25 @@
 .office-word-paragraph:hover {
   border-color: #e7ebf0;
 }
+/* Inline 待办事项 box sits before the paragraph text; a float keeps it on the
+   first line without shifting the paragraph's own box or selection offsets. */
+.office-word-todo-box {
+  float: left;
+  margin: 6px 6px 0 2px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--keeco-color-primary);
+}
+.office-word-todo-box:focus-visible {
+  outline: 1px solid var(--keeco-color-primary);
+  outline-offset: 1px;
+}
+.office-word-block.is-todo-done .office-word-paragraph {
+  text-decoration: line-through;
+  color: var(--keeco-color-text-secondary);
+}
 .office-word-paragraph:focus {
   outline: 1px solid var(--app-primary, #3264d6);
   background: #faf9fe;

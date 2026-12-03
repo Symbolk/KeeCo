@@ -4,23 +4,26 @@
  * DevTools needs instead of the whole session. */
 const MEASURE_LIMIT = 4000;
 
-export function boundUserTiming(
-  timing: Pick<Performance, 'getEntriesByType' | 'clearMarks' | 'clearMeasures'>,
-  schedule: (check: () => void) => void
-): void {
+const CHECK_INTERVAL_MS = 15_000;
+
+type TimingBuffer = Pick<Performance, 'getEntriesByType' | 'clearMeasures'>;
+
+export function boundUserTiming(timing: TimingBuffer, schedule: (check: () => void) => void): void {
   schedule(() => {
     if (timing.getEntriesByType('measure').length < MEASURE_LIMIT) return;
-    timing.clearMarks();
+    // The measure timeline is global; every producer shares this budget.
     timing.clearMeasures();
   });
 }
 
-/** Narrows the browser timing buffer to a bounded window when it is in use. */
-export function enforceUserTimingBudget(
-  timing: Pick<Performance, 'getEntriesByType' | 'clearMarks' | 'clearMeasures'>
-): void {
+/** Narrows the browser timing buffer to a bounded window while React measures:
+ * the dev build tracks components whenever the DevTools hook is installed. */
+export function enforceUserTimingBudget(timing: TimingBuffer): void {
+  // Production emits no tracks, but the DevTools extension still installs the
+  // hook there.
+  if (!import.meta.env.DEV) return;
   if (!('__REACT_DEVTOOLS_GLOBAL_HOOK__' in window)) return;
   boundUserTiming(timing, (check) => {
-    window.setInterval(check, 15_000);
+    window.setInterval(check, CHECK_INTERVAL_MS);
   });
 }

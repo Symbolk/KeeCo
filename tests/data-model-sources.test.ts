@@ -40,7 +40,7 @@ function fixture(
       toolCallId: callId,
       content: [{ type: 'text', text: JSON.stringify(result) }]
     }
-  ];
+  ] satisfies [unknown, unknown];
   const read = vi.fn(async (runId: string, selectedCallId: string) => {
     expect(runId).toBe(run.id);
     expect(selectedCallId).toBe(callId);
@@ -58,21 +58,58 @@ function fixture(
     validate: createLocalDataModelSourceValidator({ readToolEvidence: read, consume })
   };
 }
-it('passes only original query evidence versions to the source owner', async () => {
-  const original = source();
-  const w = fixture('data.query', { status: 'supported', sources: [{ version: original }] });
-  await w.validate(w.run, w.messages);
-  expect(w.consume).toHaveBeenCalledWith(
-    w.run,
-    'data.query',
-    w.args,
-    [original],
-    undefined,
-    undefined,
-    w.evidence
-  );
-  expect(w.consume.mock.calls[0]?.at(-1)).toBe(w.evidence);
-});
+it.each(['canonical JSON', 'native receipt locator'] as const)(
+  'passes original query evidence versions to the source owner with %s',
+  async (format) => {
+    const original = source();
+    const sample = fixture('data.query', {
+      status: 'supported',
+      sources: [{ version: original }]
+    });
+    if (format === 'native receipt locator')
+      sample.messages[1].content.push({
+        type: 'text',
+        text: `Receipt callId: ${JSON.stringify(sample.callId)}`
+      });
+    await sample.validate(sample.run, sample.messages);
+    expect(sample.consume).toHaveBeenCalledWith(
+      sample.run,
+      'data.query',
+      sample.args,
+      [original],
+      undefined,
+      undefined,
+      sample.evidence
+    );
+    expect(sample.consume.mock.calls[0]?.at(-1)).toBe(sample.evidence);
+  }
+);
+it.each([
+  'foreign locator',
+  'changed value',
+  'legacy ledger identity',
+  'plain text receipt'
+] as const)(
+  'rejects projected evidence with a %s before consulting the source owner',
+  async (change) => {
+    const sample = fixture();
+    const content = sample.messages[1].content;
+    if (change === 'changed value') content[0] = { type: 'text', text: '{}' };
+    if (change === 'legacy ledger identity')
+      sample.read.mockResolvedValueOnce({ ...sample.evidence, callId: sample.callId });
+    if (change === 'plain text receipt')
+      sample.read.mockResolvedValueOnce({
+        ...sample.evidence,
+        result: { ...sample.evidence.result, encoding: 'text' }
+      });
+    const locator = change === 'foreign locator' ? 'other-call' : sample.callId;
+    content.push({ type: 'text', text: `Receipt callId: ${JSON.stringify(locator)}` });
+    await expect(sample.validate(sample.run, sample.messages)).rejects.toThrow(
+      'data_model_evidence_invalid'
+    );
+    expect(sample.consume).not.toHaveBeenCalled();
+  }
+);
 it('revalidates original exploration provenance and propagates a current source revocation', async () => {
   const original = source();
   const w = fixture('data.read', {

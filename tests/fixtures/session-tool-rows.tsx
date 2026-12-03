@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChatProcessGroup } from '../../src/client/components/advanced/conversation/dsh/ChatProcessGroup';
+import { Button } from '../../src/client/components/basic/Controls';
 import HostToolRow from '../../src/client/app/session/dsh/HostToolRow';
 import { ToolBody } from '../../src/client/app/session/dsh/ToolBody';
 import ConversationProcessFlow from '../../src/client/app/session/ConversationProcessFlow';
@@ -40,13 +41,9 @@ function DocumentRows() {
             open={open}
             onToggle={() => setOpen(!open)}
             fileLink={
-              <button
-                type="button"
-                className="sess-tool-file-link"
-                onClick={() => setPreview(true)}
-              >
+              <Button inline className="sess-tool-file-link" onClick={() => setPreview(true)}>
                 <span>{documentName}</span>
-              </button>
+              </Button>
             }
           />
           {open && <p>文档回执</p>}

@@ -290,6 +290,49 @@ it('opens a connected service in the connection panel and keeps the service list
   expect(state.remove).not.toHaveBeenCalled();
 });
 
+it('adds a speech model from the services view of a connected provider', async () => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn()
+    }))
+  );
+  state.providers.data = [service];
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <App>
+          <PersonalModelSettings view="services" sharedSearch="" />
+        </App>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: /我的服务/ }));
+  const addModel = screen.getByRole('button', { name: '添加模型' }) as HTMLButtonElement;
+  await waitFor(() => expect(addModel.disabled).toBe(false));
+  fireEvent.click(addModel);
+  expect(await screen.findByRole('dialog', { name: '添加模型' })).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '类型' }));
+  fireEvent.click(await screen.findByText('语音合成'));
+  fireEvent.change(screen.getByLabelText('模型 ID'), { target: { value: 'tts-1' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加' }));
+  await waitFor(() =>
+    expect(state.createModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: service.id,
+        upstreamModelId: 'tts-1',
+        protocol: 'openai.audio.speech'
+      })
+    )
+  );
+});
+
 it('collapses authorized models in services and opens matches while searching', () => {
   state.available.data = [
     {

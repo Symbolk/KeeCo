@@ -4141,6 +4141,10 @@ export default function SessionTimeline({
         onScroll={(event) => updateReadingPosition(event.currentTarget)}
         onWheel={(event) => {
           if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+          if (event.deltaY > 0) {
+            historyWheel.current = undefined;
+            return;
+          }
           const at = performance.now();
           const previous = historyWheel.current;
           // Wheel and scroll events from one physical gesture share a request,
@@ -4149,7 +4153,7 @@ export default function SessionTimeline({
             at,
             requested: !!previous && at - previous.at <= wheelIdleMs && previous.requested
           };
-          if (event.deltaY < 0 && !historyWheel.current.requested)
+          if (!historyWheel.current.requested)
             readEarlierAtEdge(event.currentTarget, event.target, requestOlderForScroll);
         }}
         onTouchStart={(event) => {

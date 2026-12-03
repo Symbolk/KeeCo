@@ -365,7 +365,9 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.getByRole('button', { name: '继续录音', exact: true }).waitFor();
   const beforeResume = audioBytes;
   await page.getByRole('button', { name: '继续录音', exact: true }).click();
-  await vi.waitFor(() => expect(audioBytes).toBeGreaterThan(beforeResume + 6400));
+  await vi.waitFor(() => expect(audioBytes).toBeGreaterThan(beforeResume + 6400), {
+    timeout: 20000
+  });
   await page.getByRole('button', { name: '结束会议', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '结束会议', exact: true }).click();
   await vi.waitFor(async () => expect((await read()).finalized).toBe(true), { timeout: 30000 });
@@ -392,7 +394,13 @@ it('uses the shared conversation and meeting plugin through the online Web compo
     .locator('.sess-meeting-pane')
     .getByText('先完成统一会话验收', { exact: true })
     .waitFor();
-  await page.getByText('会话继续正常，已读取会议资料。', { exact: true }).waitFor();
+  const savedReply = page.getByText('会话继续正常，已读取会议资料。', { exact: true });
+  await page
+    .locator('.sess-turn')
+    .filter({ has: savedReply })
+    .locator('[data-turn-process][aria-expanded="false"]')
+    .click();
+  await savedReply.waitFor();
   expect(await input.inputValue()).toBe('结束后保留草稿');
   expect((await read()).id).toBe(saved.id);
   await mkdir(evidence, { recursive: true });

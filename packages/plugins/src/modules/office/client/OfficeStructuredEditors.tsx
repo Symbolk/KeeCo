@@ -20,6 +20,7 @@ import {
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
+import { OfficeWordPresentation } from './OfficeWordPresentation';
 import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
@@ -133,6 +134,8 @@ import {
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
+import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
+import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
@@ -143,7 +146,11 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
-import { OfficeWordListMenu, OfficeWordUnderlineMenu } from './OfficeWordStyleMenus';
+import {
+  OfficeWordListMenu,
+  OfficeWordUnderlineMenu,
+  type WordListFormat
+} from './OfficeWordStyleMenus';
 import { OfficeWordColorTool } from './OfficeWordColorTools';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
@@ -152,6 +159,9 @@ import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from 
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
+import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
+import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
@@ -211,6 +221,25 @@ const emptySheetViewport: SheetViewport = {
   hasCellSelection: false,
   scroll: emptyOfficeScroll
 };
+/** Tracks the OS light/dark preference for the 'system' sheet theme. */
+function usePrefersDark(): boolean {
+  const [dark, setDark] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setDark(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return dark;
+}
+
 const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
   // Zoom is a per-workbook reading preference, not part of the document.
@@ -220,6 +249,9 @@ const sheetReadingSchema = z.object({
   // Dark sheet chrome is a reading preference; explicit cell fills keep their
   // own colours, so the saved workbook is never recoloured.
   dark: z.boolean().optional(),
+  // The chosen theme; 'system' follows the OS light/dark preference at runtime
+  // and supersedes the legacy `dark` flag.
+  themeMode: z.enum(['light', 'dark', 'system']).optional(),
   // Smart invert flips only the *rendered* cell fill and ink so a light cell
   // stays readable on dark chrome; the file keeps its own colours.
   invert: z.boolean().optional(),
@@ -357,8 +389,17 @@ export function OfficeTextEditor({
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
+  const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
+  const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [noteDialog, setNoteDialog] = useState<{
+    kind: 'footnote' | 'endnote';
+    blockId: string;
+    at?: number;
+  }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   useEffect(() => {
@@ -521,6 +562,7 @@ export function OfficeTextEditor({
   // app, fills the screen. `fullscreenchange` is the authority: the user can leave
   // with Esc without touching our menu.
   const [wordFullscreen, setWordFullscreen] = useState(false);
+  const [wordPresenting, setWordPresenting] = useState(false);
   useEffect(() => {
     const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
     sync();
@@ -571,6 +613,46 @@ export function OfficeTextEditor({
     session.staged
   );
   const blocks = structuralDraft.blocks;
+  // Number note references in document order per kind, and index their text so
+  // the superscript marker and the page footnote list share one numbering.
+  const noteIndex = (() => {
+    const number: Record<string, number> = {};
+    const kindCount: Record<string, number> = { footnote: 0, endnote: 0 };
+    const text: Record<string, string> = {};
+    // Reference-bearing block ids in document order, for previous/next jumps.
+    const anchors: Record<'footnote' | 'endnote', string[]> = { footnote: [], endnote: [] };
+    for (const note of session.document?.result?.inspect?.notes ?? [])
+      text[`${note.kind}:${note.id}`] = note.text;
+    for (const block of blocks)
+      for (const run of block.runs ?? [])
+        if (run.note) {
+          const key = `${run.note.kind}:${run.note.id}`;
+          if (!(key in number)) {
+            number[key] = ++kindCount[run.note.kind]!;
+            anchors[run.note.kind].push(block.blockId);
+          }
+        }
+    return { number, text, anchors };
+  })();
+  const focusBlock = (id: string) => {
+    const block = [
+      ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
+    ].find((node) => node.dataset.officeBlock === id);
+    block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  };
+  const navigateNote = (kind: 'footnote' | 'endnote', direction: 'previous' | 'next' | 'first') => {
+    const list = noteIndex.anchors[kind];
+    if (!list.length) return;
+    const current = list.indexOf(selected ?? '');
+    const target =
+      direction === 'first'
+        ? list[0]
+        : direction === 'next'
+          ? list[current < 0 ? 0 : Math.min(current + 1, list.length - 1)]
+          : list[current < 0 ? list.length - 1 : Math.max(current - 1, 0)];
+    if (target) focusBlock(target);
+  };
   const selectedText = wordDraftText(
     blocks.find((block) => block.blockId === selected),
     session.values
@@ -1126,9 +1208,20 @@ export function OfficeTextEditor({
         ? block.outlineLevel < 9
         : /^Heading[1-6]$/i.test(block.style ?? ''))
   );
-  // An existing TOC is a run of at least two consecutive paragraphs that are
-  // only internal hyperlinks — the same shape the engine writes and detects.
+  // An existing TOC is a run of paragraphs that carry a TOC<n> style (what this
+  // engine now writes) or, for older revisions, at least two consecutive
+  // paragraphs that are only internal hyperlinks.
+  const tocEntries = blocks.filter(
+    (block) =>
+      block.type === 'paragraph' &&
+      !block.table &&
+      !/^Heading[1-6]$/i.test(block.style ?? '') &&
+      Boolean(block.runs?.length) &&
+      block.runs!.every((part) => part.link?.startsWith('#'))
+  );
+  const styledTocEntries = tocEntries.filter((block) => /^TOC[1-9]$/i.test(block.style ?? ''));
   const hasTableOfContents = (() => {
+    if (styledTocEntries.length) return true;
     let run = 0;
     for (const block of blocks) {
       const entry =
@@ -1143,6 +1236,12 @@ export function OfficeTextEditor({
     }
     return false;
   })();
+  // Deepest level currently listed, inferred from the TOC<n> styles so the
+  // settings dialog opens on the existing depth.
+  const currentTocLevel = styledTocEntries.reduce((deepest, block) => {
+    const level = Number(/^TOC([1-9])$/i.exec(block.style ?? '')?.[1] ?? 0);
+    return Math.max(deepest, level);
+  }, 0);
   const updateTocUnavailable =
     formatLocked || locked || !active || !session.document || !hasTableOfContents;
   const updateToc = () => {
@@ -1166,6 +1265,21 @@ export function OfficeTextEditor({
       {interfaceCopy('更新目录')}
     </TextButton>
   );
+  // A caption lands after the current paragraph, so it needs an editable,
+  // non-table body paragraph to anchor on.
+  const captionUnavailable =
+    formatLocked ||
+    locked ||
+    !active ||
+    !session.document ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false;
+  const openCaption = () => {
+    if (captionUnavailable || !selectedBlock) return;
+    setCaptionDialog({ afterBlockId: selectedBlock.blockId });
+  };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
   const insertToc = () => {
@@ -1192,6 +1306,66 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A note reference lives inside one editable body paragraph. Use the caret's
+  // block/offset when it points at an editable paragraph, else the first one.
+  const noteUnavailable = formatLocked || locked || !active || !session.document;
+  const openNote = (kind: 'footnote' | 'endnote') => {
+    if (noteUnavailable) return;
+    const cursorBlockId = reading.blockId;
+    const cursorBlock = blocks.find(
+      (block) =>
+        block.blockId === cursorBlockId && block.type === 'paragraph' && block.editable !== false
+    );
+    const target =
+      cursorBlock ??
+      blocks.find(
+        (block) => block.type === 'paragraph' && !block.table && block.editable !== false
+      );
+    if (!target) return;
+    cancelPainter();
+    const caret = reading.range;
+    const at =
+      cursorBlock && caret && caret.start === caret.start + caret.count ? caret.start : undefined;
+    setNoteDialog({ kind, blockId: target.blockId, at });
+  };
+  const footnoteTool = (
+    <TextButton
+      type="text"
+      disabled={noteUnavailable}
+      title={interfaceCopy('在当前段落插入脚注')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openNote('footnote')}
+    >
+      <FileText size={15} aria-hidden />
+      {interfaceCopy('插入脚注')}
+    </TextButton>
+  );
+  const endnoteTool = (
+    <TextButton
+      type="text"
+      disabled={noteUnavailable}
+      title={interfaceCopy('在当前段落插入尾注')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={() => openNote('endnote')}
+    >
+      <FileText size={15} aria-hidden />
+      {interfaceCopy('插入尾注')}
+    </TextButton>
+  );
+  const locateNoteTool =
+    noteIndex.anchors.footnote.length || noteIndex.anchors.endnote.length ? (
+      <TextButton
+        type="text"
+        title={interfaceCopy('跳到第一条脚注或尾注引用')}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() =>
+          navigateNote(noteIndex.anchors.footnote.length ? 'footnote' : 'endnote', 'first')
+        }
+      >
+        <FileText size={15} aria-hidden />
+        {interfaceCopy('定位到脚注尾注')}
+      </TextButton>
+    ) : undefined;
   // A page number is a whole-section command, so it needs no selection; it is
   // disabled only while locked or without a document.
   const pageNumberUnavailable = formatLocked || locked || !active || !session.document;
@@ -1598,6 +1772,21 @@ export function OfficeTextEditor({
       }
     ]);
   };
+  // A list applies to whole paragraphs; stage one command per selected block.
+  const setList = (format: WordListFormat | 'none') => {
+    if (formatLocked) return;
+    const targets =
+      multiSelection.length > 1
+        ? multiBlocks.map(({ block }) => block)
+        : selectedBlock
+          ? [selectedBlock]
+          : [];
+    for (const block of targets)
+      if (block)
+        session.stage(`list:${block.blockId}`, [
+          { type: 'setParagraphList', blockId: block.blockId, format }
+        ]);
+  };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
     if (multiSelection.length > 1) {
       stageMultiFormat('setRunStyle', change);
@@ -1939,6 +2128,22 @@ export function OfficeTextEditor({
           }}
           onChange={(value, caret) => stageInput(block, value, caret)}
         />
+        {block.runs?.some((run) => run.note) ? (
+          <span className="office-word-note-refs">
+            {block.runs.map((run, runIndex) =>
+              run.note ? (
+                <sup
+                  key={runIndex}
+                  className="office-word-note-ref"
+                  data-note-kind={run.note.kind}
+                  data-note-id={run.note.id}
+                >
+                  {noteIndex.number[`${run.note.kind}:${run.note.id}`] ?? ''}
+                </sup>
+              ) : null
+            )}
+          </span>
+        ) : null}
       </div>
     );
   };
@@ -2246,12 +2451,14 @@ export function OfficeTextEditor({
         style={format.style ?? selectedBlock?.style}
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
+        onList={setList}
       />
       <OfficeWordListMenu
         kind="number"
         style={format.style ?? selectedBlock?.style}
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
+        onList={setList}
       />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton
@@ -2663,6 +2870,19 @@ export function OfficeTextEditor({
       {interfaceCopy('文档目录')}
     </TextButton>
   );
+  // Settings only make sense once a TOC exists; the dialog rebuilds it in place.
+  const tocSettingsTool =
+    hasTableOfContents && !formatLocked && !locked && active ? (
+      <TextButton
+        type="text"
+        title={interfaceCopy('选择目录显示的标题层级')}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setTocSettingsOpen(true)}
+      >
+        <Settings2 size={15} aria-hidden />
+        {interfaceCopy('设置目录')}
+      </TextButton>
+    ) : undefined;
   const pageNumberTool = (
     <TextButton
       type="text"
@@ -2697,6 +2917,53 @@ export function OfficeTextEditor({
     >
       <Hash size={15} aria-hidden />
       {hasPageNumber('header') ? interfaceCopy('取消页眉') : interfaceCopy('设置页眉')}
+    </TextButton>
+  );
+  // "当前位置" inserts an automatic PAGE field at the caret in the body, like
+  // Word's Page Number > Current Position. It needs an editable body paragraph.
+  const pageFieldUnavailable =
+    pageNumberUnavailable ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated) ||
+    multiSelection.length > 1;
+  const insertPageFieldAtCaret = () => {
+    if (pageFieldUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    const paragraphText = wordDraftText(selectedBlock, session.values);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertPageField',
+            blockId: selectedBlock.blockId,
+            at: textRange.start,
+            expectedText: paragraphText
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
+  const pageNumberCurrentTool = (
+    <TextButton
+      type="text"
+      disabled={pageFieldUnavailable}
+      title={
+        pageFieldUnavailable
+          ? interfaceCopy('请将光标置于可编辑的正文段落')
+          : interfaceCopy('在光标处插入自动页码')
+      }
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={insertPageFieldAtCaret}
+    >
+      <Hash size={15} aria-hidden />
+      {interfaceCopy('当前位置')}
     </TextButton>
   );
   const storyTool = (target: 'header' | 'footer') => (
@@ -2781,6 +3048,9 @@ export function OfficeTextEditor({
       items={wordInsertItems({
         pictureTool,
         tableTool,
+        footnoteTool,
+        endnoteTool,
+        locateNoteTool,
         linkTool: (
           <TextButton
             type="text"
@@ -2841,6 +3111,7 @@ export function OfficeTextEditor({
         tocTool,
         pageNumberTool,
         pageNumberHeaderTool,
+        pageNumberCurrentTool,
         headerTool,
         footerTool
       })}
@@ -3016,8 +3287,14 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         updateTocTool={updateTocTool}
+        tocSettingsTool={tocSettingsTool}
+        onInsertCaption={openCaption}
+        captionUnavailable={captionUnavailable}
+        onInsertDivider={insertDivider}
+        dividerUnavailable={pageBreakUnavailable}
         pageNumberTool={pageNumberTool}
         pageNumberHeaderTool={pageNumberHeaderTool}
+        pageNumberCurrentTool={pageNumberCurrentTool}
         headerTool={headerTool}
         footerTool={footerTool}
         zoom={zoom}
@@ -3026,12 +3303,21 @@ export function OfficeTextEditor({
         onFitWidth={onFitWidth}
         fullscreen={wordFullscreen}
         onToggleFullscreen={toggleWordFullscreen}
+        onPresent={() => setWordPresenting(true)}
+        presentDisabled={Boolean(session.dirty)}
         viewLayout={wordLayout}
         onViewLayout={(layout) => setReading((current) => ({ ...current, layout }))}
         comments={commentsVisible}
         onToggleComments={toggleComments}
         ruler={rulerVisible}
         onToggleRuler={toggleRuler}
+        onInsertFootnote={() => openNote('footnote')}
+        onInsertEndnote={() => openNote('endnote')}
+        onNavigateNote={navigateNote}
+        noteNavigation={{
+          footnote: noteIndex.anchors.footnote.length > 0,
+          endnote: noteIndex.anchors.endnote.length > 0
+        }}
         pageBreakTool={
           <TextButton
             type="text"
@@ -3326,13 +3612,7 @@ export function OfficeTextEditor({
         }
         session={session}
         activeBlock={selected}
-        onFocusBlock={(id) => {
-          const block = [
-            ...(wordRoot.current?.querySelectorAll<HTMLElement>('[data-office-block]') ?? [])
-          ].find((node) => node.dataset.officeBlock === id);
-          block?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-          block?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
-        }}
+        onFocusBlock={focusBlock}
       >
         <div
           ref={wordPages}
@@ -3420,6 +3700,28 @@ export function OfficeTextEditor({
                   />
                 );
               })}
+              {(() => {
+                const seen = new Set<string>();
+                const entries = pageBlocks.flatMap((block) =>
+                  (block.runs ?? []).flatMap((run) => {
+                    if (!run.note) return [];
+                    const key = `${run.note.kind}:${run.note.id}`;
+                    if (seen.has(key)) return [];
+                    seen.add(key);
+                    return [{ key, number: noteIndex.number[key], text: noteIndex.text[key] }];
+                  })
+                );
+                if (!entries.length) return null;
+                return (
+                  <ol className="office-word-footnotes" aria-label={interfaceCopy('脚注')}>
+                    {entries.map((entry) => (
+                      <li key={entry.key}>
+                        <sup>{entry.number}</sup> {entry.text}
+                      </li>
+                    ))}
+                  </ol>
+                );
+              })()}
               <OfficeWordPageStory
                 kind="footer"
                 label={interfaceCopy('页脚')}
@@ -3434,6 +3736,21 @@ export function OfficeTextEditor({
           ))}
         </div>
       </OfficeWordTools>
+      {wordPresenting && active ? (
+        <OfficeWordPresentation
+          blocks={blocks}
+          layout={session.document?.result?.inspect?.pageLayout}
+          pageStories={session.document?.result?.inspect?.pageStories}
+          noteNumber={noteIndex.number}
+          noteText={noteIndex.text}
+          renderImage={(blockId, image) =>
+            session.document ? (
+              <OfficeWordImage document={session.document} blockId={blockId} image={image} />
+            ) : null
+          }
+          onClose={() => setWordPresenting(false)}
+        />
+      ) : null}
       {settingsDialog && active ? (
         <OfficeWordSettingsDialog
           kind={settingsDialog}
@@ -3450,6 +3767,32 @@ export function OfficeTextEditor({
           target={storyDialog}
           locked={Boolean(pageNumberUnavailable)}
           onClose={() => setStoryDialog(undefined)}
+        />
+      ) : null}
+      {tocSettingsOpen && active ? (
+        <OfficeWordTocSettingsDialog
+          session={session}
+          currentLevel={currentTocLevel}
+          disabled={formatLocked || locked}
+          onClose={() => setTocSettingsOpen(false)}
+        />
+      ) : null}
+      {captionDialog && active ? (
+        <OfficeWordCaptionDialog
+          session={session}
+          afterBlockId={captionDialog.afterBlockId}
+          locked={captionUnavailable}
+          onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {noteDialog && active ? (
+        <OfficeWordNoteDialog
+          session={session}
+          kind={noteDialog.kind}
+          blockId={noteDialog.blockId}
+          at={noteDialog.at}
+          locked={Boolean(formatLocked)}
+          onClose={() => setNoteDialog(undefined)}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
@@ -3700,6 +4043,8 @@ export function OfficeSheetEditor({
   const [renameError, setRenameError] = useState('');
   /** Format painter: a copied cell style waiting to be applied to the next selection. */
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
+  const [dataValidationOpen, setDataValidationOpen] = useState(false);
+  const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -3756,9 +4101,12 @@ export function OfficeSheetEditor({
   const gridlines = reading.gridlines !== false;
   const toggleGridlines = () =>
     setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
-  const darkSheet = reading.dark === true;
-  const toggleDarkSheet = () =>
-    setReading((current) => ({ ...current, dark: current.dark !== true }));
+  const prefersDark = usePrefersDark();
+  const themeMode = reading.themeMode ?? (reading.dark === true ? 'dark' : 'light');
+  const darkSheet = themeMode === 'dark' || (themeMode === 'system' && prefersDark);
+  const setThemeMode = (mode: 'light' | 'dark' | 'system') =>
+    setReading((current) => ({ ...current, themeMode: mode, dark: undefined }));
+  const toggleDarkSheet = () => setThemeMode(darkSheet ? 'light' : 'dark');
   const smartInvert = darkSheet && reading.invert === true;
   const toggleSmartInvert = () =>
     setReading((current) => ({ ...current, invert: current.invert !== true }));
@@ -4255,7 +4603,7 @@ export function OfficeSheetEditor({
       key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : key === 'Enter' ? (shift ? -1 : 1) : 0;
     const columnDelta =
       key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'Tab' ? (shift ? -1 : 1) : 0;
-    const row = Math.max(
+    let row = Math.max(
       1,
       Math.min(
         1048576,
@@ -4274,6 +4622,8 @@ export function OfficeSheetEditor({
     while (hiddenColumns.has(sheetColumnName(column)) && column >= 1 && column <= 16384)
       column += direction;
     if (column < 1 || column > 16384) return;
+    while (row >= 1 && row <= 1048576 && hiddenRows.has(row)) row += rowDelta || 1;
+    if (row < 1 || row > 1048576) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
   const findAction = (
@@ -4628,6 +4978,8 @@ export function OfficeSheetEditor({
         onToggleGridlines={toggleGridlines}
         dark={darkSheet}
         onToggleDark={toggleDarkSheet}
+        themeMode={themeMode}
+        onSetThemeMode={setThemeMode}
         invert={smartInvert}
         onToggleInvert={toggleSmartInvert}
         formatPainterAction={
@@ -4648,6 +5000,16 @@ export function OfficeSheetEditor({
           </TextButton>
         }
         findAction={findAction}
+        onDataValidation={
+          !cellLocked && xlsxCommands?.includes('setDataValidation')
+            ? () => setDataValidationOpen(true)
+            : undefined
+        }
+        onConditionalFormat={
+          !cellLocked && xlsxCommands?.includes('setConditionalFormat')
+            ? () => setConditionalFormatOpen(true)
+            : undefined
+        }
         clearFormatAction={
           <TextButton
             type="text"
@@ -5743,6 +6105,24 @@ export function OfficeSheetEditor({
             </StatusNotice>
           ) : null}
         </Modal>
+      ) : null}
+      {dataValidationOpen && sheet && range ? (
+        <OfficeSheetDataValidationDialog
+          sheetId={sheet.sheetId}
+          range={range}
+          session={session}
+          disabled={cellLocked || !xlsxCommands?.includes('setDataValidation')}
+          onClose={() => setDataValidationOpen(false)}
+        />
+      ) : null}
+      {conditionalFormatOpen && sheet && range ? (
+        <OfficeSheetConditionalFormatDialog
+          sheetId={sheet.sheetId}
+          range={range}
+          session={session}
+          disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
+          onClose={() => setConditionalFormatOpen(false)}
+        />
       ) : null}
     </div>
   );

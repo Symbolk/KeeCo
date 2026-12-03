@@ -259,3 +259,39 @@ test('inspect keeps an explicit blank filter value matching empty cells', () => 
   // Only the empty row 3 is kept; rows 2 and 4 (Alice, Bob) are hidden.
   expect(metadata.sheets[0]!.hiddenRows).toEqual([2, 4]);
 });
+
+test.each([
+  ['', [2, 4, 5, 6]],
+  ['<filter val="Keep"/>', [4, 5, 6]]
+])('honors the Excel blank flag with value filters %s', (values, hiddenRows) => {
+  const source = engine.apply(engine.create('Filter blank flag', 'briefing').document, [
+    {
+      type: 'setRangeValues',
+      sheetId: 's1',
+      range: 'A1:B6',
+      values: [
+        ['Status', 'Count'],
+        ['Keep', 1],
+        ['', 2],
+        ['Other', 3],
+        ['', 4],
+        [' ', 5]
+      ]
+    },
+    { type: 'setRowHidden', sheetId: 's1', row: '5', hidden: true },
+    { type: 'setAutoFilter', sheetId: 's1', range: 'A1:B6', enabled: true }
+  ]).document;
+  const imported = new OoxmlPackage(source).replace(
+    sheetPart,
+    bytes(
+      text(source, sheetPart).replace(
+        '<autoFilter ref="A1:B6"/>',
+        `<autoFilter ref="A1:B6"><filterColumn colId="0"><filters blank="1">${values}</filters></filterColumn></autoFilter>`
+      )
+    )
+  );
+
+  expect(engine.inspect(imported).metadata).toMatchObject({
+    sheets: [{ hiddenRows }]
+  });
+});

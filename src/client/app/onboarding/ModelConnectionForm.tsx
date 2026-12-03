@@ -8,7 +8,7 @@ import {
   ModelSetupHeading,
   ProviderDirectory,
   ProviderKeyField,
-  changedConnectionOrigin
+  changedConnectionEndpoint
 } from '@keeco/components/advanced/ProviderConnectionFields';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -84,7 +84,8 @@ export function ModelSetupWizard({
   manage = false,
   existingProvider,
   existingModels,
-  leadingAction
+  leadingAction,
+  onAddModel
 }: {
   onClose(): void;
   storageKey: string;
@@ -99,6 +100,7 @@ export function ModelSetupWizard({
   existingProvider?: SelfMaasProviderView;
   existingModels?: readonly SelfMaasCatalogView[];
   leadingAction?: ReactNode;
+  onAddModel?: () => void;
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -450,7 +452,7 @@ export function ModelSetupWizard({
         if ('baseUrl' in changed || 'apiKey' in changed) {
           if (
             'baseUrl' in changed &&
-            changedConnectionOrigin(savedConnection?.baseUrl, changed.baseUrl)
+            changedConnectionEndpoint(savedConnection?.baseUrl, changed.baseUrl)
           )
             form.setFieldValue('apiKey', '');
           clearDiscovery();
@@ -685,7 +687,7 @@ export function ModelSetupWizard({
                     variant="outlined"
                     icon={<Plus size={14} />}
                     disabled={working || !canConfigure}
-                    onClick={() => setAddingModel(true)}
+                    onClick={() => (onAddModel ? onAddModel() : setAddingModel(true))}
                   >
                     {interfaceCopy('添加模型')}
                   </Button>

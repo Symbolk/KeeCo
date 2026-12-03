@@ -105,8 +105,14 @@ export function OfficeWordTools({
   dividerTool,
   tocTool,
   updateTocTool,
+  tocSettingsTool,
+  onInsertCaption,
+  captionUnavailable,
+  onInsertDivider,
+  dividerUnavailable,
   pageNumberTool,
   pageNumberHeaderTool,
+  pageNumberCurrentTool,
   headerTool,
   footerTool,
   zoom,
@@ -115,12 +121,18 @@ export function OfficeWordTools({
   onFitWidth,
   fullscreen,
   onToggleFullscreen,
+  onPresent,
+  presentDisabled,
   viewLayout,
   onViewLayout,
   comments,
   onToggleComments,
   ruler,
   onToggleRuler,
+  onInsertFootnote,
+  onInsertEndnote,
+  onNavigateNote,
+  noteNavigation,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -147,8 +159,19 @@ export function OfficeWordTools({
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   updateTocTool?: ReactNode;
+  /** Opens the directory-level settings; present only when a TOC exists. */
+  tocSettingsTool?: ReactNode;
+  /** Opens the caption dialog for the active paragraph; omitted to stay disabled. */
+  onInsertCaption?: () => void;
+  /** True when no editable body paragraph is available to anchor a caption. */
+  captionUnavailable?: boolean;
+  /** Inserts a horizontal divider after the active paragraph; omitted to stay disabled. */
+  onInsertDivider?: () => void;
+  /** True when no editable body paragraph is available to anchor a divider. */
+  dividerUnavailable?: boolean;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  pageNumberCurrentTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
   /** Document zoom in percent and its setter; omitted when no zoom control is bound. */
@@ -159,6 +182,10 @@ export function OfficeWordTools({
   /** True while the document canvas owns the browser fullscreen element. */
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /** Enters the full-screen read-only slideshow over the document pages. */
+  onPresent?: () => void;
+  /** True while the document is unsaved or locked, so presenting would show stale pages. */
+  presentDisabled?: boolean;
   /** Reading layout of the page canvas; the saved document is unaffected. */
   viewLayout?: 'pages' | 'continuous' | 'web';
   onViewLayout?: (layout: 'pages' | 'continuous' | 'web') => void;
@@ -168,6 +195,13 @@ export function OfficeWordTools({
   /** Whether the horizontal page ruler is shown; toggling is view-only. */
   ruler?: boolean;
   onToggleRuler?: () => void;
+  /** Opens the footnote/endnote text prompt; omitted disables those entries. */
+  onInsertFootnote?: () => void;
+  onInsertEndnote?: () => void;
+  /** Jumps between note references; omitted disables the navigation entries. */
+  onNavigateNote?: (kind: 'footnote' | 'endnote', direction: 'previous' | 'next' | 'first') => void;
+  /** True when the document has no note reference of that kind to jump to. */
+  noteNavigation?: { footnote: boolean; endnote: boolean };
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -234,6 +268,15 @@ export function OfficeWordTools({
         : interfaceCopy('替换未保存，请核对文档状态后重试。')
     );
   };
+  const captionTool = onInsertCaption ? (
+    <TextButton
+      type="text"
+      disabled={captionUnavailable === true}
+      onClick={() => onInsertCaption()}
+    >
+      {interfaceCopy('题注')}
+    </TextButton>
+  ) : undefined;
   const wordMenu: { items: WordMenuItem[]; onClick: (event: { key: string }) => void } = {
     items: [
       {
@@ -251,10 +294,18 @@ export function OfficeWordTools({
           sectionBreakTool,
           dividerTool,
           tocTool,
+          captionTool,
           pageNumberTool,
           pageNumberHeaderTool,
+          pageNumberCurrentTool,
           headerTool,
-          footerTool
+          footerTool,
+          onInsertFootnote: onInsertFootnote ? () => onInsertFootnote() : undefined,
+          onInsertEndnote: onInsertEndnote ? () => onInsertEndnote() : undefined,
+          onLocateNote:
+            onNavigateNote && (noteNavigation?.footnote || noteNavigation?.endnote)
+              ? () => onNavigateNote(noteNavigation.footnote ? 'footnote' : 'endnote', 'first')
+              : undefined
         })
       },
       {
@@ -298,6 +349,7 @@ export function OfficeWordTools({
             icon: Hash,
             groupStart: true,
             children: wordPageNumberItems({
+              current: pageNumberCurrentTool,
               header: pageNumberHeaderTool,
               footer: pageNumberTool
             })
@@ -314,7 +366,12 @@ export function OfficeWordTools({
             icon: SeparatorHorizontal,
             children: wordBreakItems({ pageBreakTool, columnBreakTool, sectionBreakTool })
           },
-          { key: 'outline', label: interfaceCopy('大纲'), icon: ListTree, groupStart: true },
+          {
+            key: 'outline',
+            label: (panel === 'outline' ? '✓ ' : '') + interfaceCopy('大纲'),
+            icon: ListTree,
+            groupStart: true
+          },
           {
             key: 'bookmark',
             label: bookmarkTool ?? interfaceCopy('书签'),
@@ -368,56 +425,61 @@ export function OfficeWordTools({
           },
           {
             key: 'toc-settings',
-            label: interfaceCopy('设置目录'),
+            label: tocSettingsTool ?? interfaceCopy('设置目录'),
             icon: Settings2,
-            disabled: true
+            disabled: !tocSettingsTool
           },
           {
             key: 'footnote',
             label: interfaceCopy('插入脚注'),
             icon: FileText,
-            disabled: true,
+            disabled: !onInsertFootnote,
             groupStart: true
           },
           {
             key: 'previous-footnote',
             label: interfaceCopy('上一条脚注'),
             icon: ArrowUp,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.footnote
           },
           {
             key: 'next-footnote',
             label: interfaceCopy('下一条脚注'),
             icon: ArrowDown,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.footnote
           },
           {
             key: 'endnote',
             label: interfaceCopy('插入尾注'),
             icon: FileText,
-            disabled: true,
+            disabled: !onInsertEndnote,
             groupStart: true
           },
           {
             key: 'previous-endnote',
             label: interfaceCopy('上一条尾注'),
             icon: ArrowUp,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.endnote
           },
           {
             key: 'next-endnote',
             label: interfaceCopy('下一条尾注'),
             icon: ArrowDown,
-            disabled: true
+            disabled: !onNavigateNote || !noteNavigation?.endnote
           },
           {
             key: 'split-line',
             label: interfaceCopy('分隔线'),
             icon: Minus,
-            disabled: true,
+            disabled: !onInsertDivider || dividerUnavailable === true,
             groupStart: true
           },
-          { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true }
+          {
+            key: 'caption',
+            label: interfaceCopy('题注'),
+            icon: AlignLeft,
+            disabled: !onInsertCaption || captionUnavailable === true
+          }
         ]
       },
       {
@@ -484,7 +546,7 @@ export function OfficeWordTools({
             key: 'presentation',
             label: interfaceCopy('开始演示'),
             icon: Play,
-            disabled: true,
+            disabled: !onPresent || presentDisabled === true,
             groupStart: true
           }
         ]
@@ -503,6 +565,11 @@ export function OfficeWordTools({
       }
       if (key === 'fullscreen') {
         onToggleFullscreen?.();
+        return;
+      }
+      // The slideshow is a read-only view, so it opens while the document is locked.
+      if (key === 'presentation') {
+        onPresent?.();
         return;
       }
       if (key === 'find') setPanel(panel === 'find' ? undefined : 'find');
@@ -528,7 +595,37 @@ export function OfficeWordTools({
         else if (Number.isFinite(Number(value))) onZoom?.(Number(value));
         return;
       }
+      if (key === 'caption') {
+        onInsertCaption?.();
+        return;
+      }
+      // Note navigation is view-only, so it works while the document is locked.
+      if (key === 'previous-footnote' || key === 'next-footnote') {
+        onNavigateNote?.('footnote', key === 'previous-footnote' ? 'previous' : 'next');
+        return;
+      }
+      if (key === 'previous-endnote' || key === 'next-endnote') {
+        onNavigateNote?.('endnote', key === 'previous-endnote' ? 'previous' : 'next');
+        return;
+      }
+      if (key === 'locate-note') {
+        onNavigateNote?.(noteNavigation?.footnote ? 'footnote' : 'endnote', 'first');
+        return;
+      }
       if (locked) return;
+      // Inserting a note or divider writes the document, so both run after the lock gate.
+      if (key === 'split-line') {
+        onInsertDivider?.();
+        return;
+      }
+      if (key === 'footnote') {
+        onInsertFootnote?.();
+        return;
+      }
+      if (key === 'endnote') {
+        onInsertEndnote?.();
+        return;
+      }
       const [kind, value] = key.split(':');
       const pageLayout =
         kind === 'columns'
@@ -612,6 +709,7 @@ export function OfficeWordTools({
           label: interfaceCopy('页码'),
           icon: Hash,
           children: wordPageNumberItems({
+            current: pageNumberCurrentTool,
             header: pageNumberHeaderTool,
             footer: pageNumberTool
           })
@@ -634,13 +732,28 @@ export function OfficeWordTools({
           icon: List,
           disabled: !tocTool
         },
-        { key: 'footnote', label: interfaceCopy('插入脚注'), icon: FileText, disabled: true },
-        { key: 'endnote', label: interfaceCopy('插入尾注'), icon: FileText, disabled: true },
-        { key: 'caption', label: interfaceCopy('题注'), icon: AlignLeft, disabled: true },
+        {
+          key: 'footnote',
+          label: interfaceCopy('插入脚注'),
+          icon: FileText,
+          disabled: !onInsertFootnote
+        },
+        {
+          key: 'endnote',
+          label: interfaceCopy('插入尾注'),
+          icon: FileText,
+          disabled: !onInsertEndnote
+        },
+        {
+          key: 'caption',
+          label: interfaceCopy('题注'),
+          icon: AlignLeft,
+          disabled: !onInsertCaption || captionUnavailable === true
+        },
         {
           key: 'locate-note',
           label: interfaceCopy('定位到脚注尾注'),
-          disabled: true,
+          disabled: !onNavigateNote || !(noteNavigation?.footnote || noteNavigation?.endnote),
           groupStart: true
         }
       ]

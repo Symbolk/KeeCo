@@ -243,7 +243,13 @@ export function officeSheetFreezeItems(
 
 export function officeSheetQuickDataItems(
   range: string,
-  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean }
+  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean },
+  outline?: {
+    /** Group or ungroup the selected rows/columns at this outline level (0 clears). */
+    run: (kind: 'row' | 'column', level: number) => void;
+    disabled: boolean;
+  },
+  data?: { validation?: () => void; conditionalFormat?: () => void }
 ): Items {
   const selected = sheetRange(range);
   const columns = selected
@@ -263,15 +269,62 @@ export function officeSheetQuickDataItems(
         }))
       }
     : pending('quick-data:split', interfaceCopy('分列'));
+  const groupEntry = (
+    key: string,
+    label: string,
+    kind: 'row' | 'column',
+    level: number
+  ): Items[number] =>
+    outline
+      ? {
+          key,
+          label,
+          disabled: outline.disabled,
+          onClick: () => outline.run(kind, level)
+        }
+      : pending(key, label);
   return [
-    ...pendingItems('quick-data', [interfaceCopy('数据验证'), interfaceCopy('条件格式')]),
+    data?.validation
+      ? {
+          key: 'quick-data:validation',
+          label: interfaceCopy('数据验证'),
+          disabled: !selected,
+          onClick: data.validation
+        }
+      : pending('quick-data:validation', interfaceCopy('数据验证')),
+    data?.conditionalFormat
+      ? {
+          key: 'quick-data:conditional-format',
+          label: interfaceCopy('条件格式'),
+          disabled: !selected,
+          onClick: data.conditionalFormat
+        }
+      : pending('quick-data:conditional-format', interfaceCopy('条件格式')),
     splitEntry,
-    ...pendingItems('quick-data', [
+    groupEntry(
+      'quick-data:group-columns',
       interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
+      'column',
+      1
+    ),
+    groupEntry(
+      'quick-data:ungroup-columns',
       interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
+      'column',
+      0
+    ),
+    groupEntry(
+      'quick-data:group-rows',
       interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
-      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
-    ])
+      'row',
+      1
+    ),
+    groupEntry(
+      'quick-data:ungroup-rows',
+      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows }),
+      'row',
+      0
+    )
   ];
 }
 
@@ -346,6 +399,53 @@ export function officeSheetRangeHidden(range: string, hiddenColumns: string[] = 
   return true;
 }
 
+/** Light/dark/system theme entries with a single ✓ on the active mode. The
+ *  legacy `dark` boolean is mapped to light/dark when no mode setter is bound,
+ *  so older callers keep working while still offering the system entry. */
+function buildThemeItems(grid: {
+  dark?: boolean;
+  onToggleDark?: () => void;
+  themeMode?: 'light' | 'dark' | 'system';
+  onSetThemeMode?: (mode: 'light' | 'dark' | 'system') => void;
+  invert?: boolean;
+  onToggleInvert?: () => void;
+}): Items {
+  const mode = grid.themeMode ?? (grid.dark ? 'dark' : 'light');
+  const setMode = (next: 'light' | 'dark' | 'system') => {
+    if (grid.onSetThemeMode) {
+      if (mode !== next) grid.onSetThemeMode(next);
+      return;
+    }
+    // Without a mode setter, only light/dark are reachable through the toggle.
+    if (next === 'system') return;
+    const wantDark = next === 'dark';
+    if (Boolean(grid.dark) !== wantDark) grid.onToggleDark?.();
+  };
+  const entry = (key: string, label: string, value: 'light' | 'dark' | 'system') => ({
+    key,
+    label: (mode === value ? '✓ ' : '') + interfaceCopy(label),
+    onClick: () => setMode(value)
+  });
+  const items: Items = [
+    entry('view-theme:light', '浅色模式', 'light'),
+    entry('view-theme:dark', '深色模式', 'dark'),
+    entry('view-theme:system', '跟随系统', 'system')
+  ];
+  items.push(
+    grid.onToggleInvert
+      ? {
+          key: 'view-theme:invert',
+          label: (grid.invert ? '✓ ' : '') + interfaceCopy('表格智能反色'),
+          // Smart invert only matters on dark chrome; `system` resolves to dark
+          // at runtime, so keep it enabled whenever a mode can be dark.
+          disabled: mode === 'light',
+          onClick: () => grid.onToggleInvert!()
+        }
+      : pending('view-theme:invert', interfaceCopy('表格智能反色'))
+  );
+  return items;
+}
+
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
@@ -360,6 +460,8 @@ export function officeSheetViewItems(
     onToggleGridlines?: () => void;
     dark?: boolean;
     onToggleDark?: () => void;
+    themeMode?: 'light' | 'dark' | 'system';
+    onSetThemeMode?: (mode: 'light' | 'dark' | 'system') => void;
     invert?: boolean;
     onToggleInvert?: () => void;
   },
@@ -451,34 +553,15 @@ export function officeSheetViewItems(
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),
-      children: grid?.onToggleDark
-        ? [
-            {
-              key: 'view-theme:light',
-              label: (grid.dark ? '' : '✓ ') + interfaceCopy('浅色模式'),
-              onClick: () => grid.dark && grid.onToggleDark!()
-            },
-            {
-              key: 'view-theme:dark',
-              label: (grid.dark ? '✓ ' : '') + interfaceCopy('深色模式'),
-              onClick: () => !grid.dark && grid.onToggleDark!()
-            },
-            pending('view-theme:system', interfaceCopy('跟随系统')),
-            grid.onToggleInvert
-              ? {
-                  key: 'view-theme:invert',
-                  label: (grid.invert ? '✓ ' : '') + interfaceCopy('表格智能反色'),
-                  disabled: !grid.dark,
-                  onClick: () => grid.onToggleInvert!()
-                }
-              : pending('view-theme:invert', interfaceCopy('表格智能反色'))
-          ]
-        : pendingItems('view-theme', [
-            interfaceCopy('浅色模式'),
-            interfaceCopy('深色模式'),
-            interfaceCopy('跟随系统'),
-            interfaceCopy('表格智能反色')
-          ])
+      children:
+        grid?.onToggleDark || grid?.onSetThemeMode
+          ? buildThemeItems(grid)
+          : pendingItems('view-theme', [
+              interfaceCopy('浅色模式'),
+              interfaceCopy('深色模式'),
+              interfaceCopy('跟随系统'),
+              interfaceCopy('表格智能反色')
+            ])
     },
     {
       key: 'view-grid',

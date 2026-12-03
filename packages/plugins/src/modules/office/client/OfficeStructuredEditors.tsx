@@ -146,6 +146,7 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
+import { OfficeWordStylesPane } from './OfficeWordStylesPane';
 import {
   OfficeWordListMenu,
   OfficeWordUnderlineMenu,
@@ -387,6 +388,7 @@ export function OfficeTextEditor({
   );
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const [stylesPaneOpen, setStylesPaneOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
@@ -2690,7 +2692,16 @@ export function OfficeTextEditor({
             );
           })}
         </div>
-        <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
+        <TextButton
+          type="text"
+          aria-label={interfaceCopy('样式窗格')}
+          title={interfaceCopy('样式窗格')}
+          aria-pressed={stylesPaneOpen}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setStylesPaneOpen(true)}
+        >
+          <PanelRight size={14} aria-hidden />
+        </TextButton>
         <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
       </section>
       <div className="office-word-format-footer">
@@ -3759,6 +3770,20 @@ export function OfficeTextEditor({
             setSettingsDialog(undefined);
             returnToText();
           }}
+        />
+      ) : null}
+      {stylesPaneOpen ? (
+        <OfficeWordStylesPane
+          open={stylesPaneOpen}
+          styles={styles}
+          activeStyle={
+            selectionStyle.mixed.has('style')
+              ? undefined
+              : (format.style ?? selectedBlock?.style ?? 'Normal')
+          }
+          locked={Boolean(formatLocked) || !selectedBlock}
+          onApply={(styleId) => setFormat({ style: styleId })}
+          onClose={() => setStylesPaneOpen(false)}
         />
       ) : null}
       {storyDialog && active ? (

@@ -2325,6 +2325,35 @@ it('preserves paragraph format order and keeps the same paragraph selected after
   expect(screen.queryByRole('button', { name: '删除段落' })).toBeNull();
 });
 
+it('opens the styles pane from the toolbar and applies a paragraph style', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true, style: 'Normal' }],
+      styles: [
+        { id: 'Normal', name: 'Normal', default: true },
+        { id: 'Heading1', name: 'heading 1', note: '16 磅' }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(await wordFormatControl('button', '样式窗格'));
+  const list = await screen.findByRole('listbox', { name: '段落样式列表' });
+  const heading = within(list).getByRole('option', { name: /标题 1/ });
+  fireEvent.click(heading);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', style: 'Heading1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));

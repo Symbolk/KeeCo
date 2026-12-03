@@ -1700,3 +1700,30 @@ describe('Word todo checkbox content control', () => {
     ).toThrow();
   });
 });
+
+test.each(['<w14:checked/>', '', 'empty-checkbox'])(
+  'updates imported checkbox state with missing optional data: %s',
+  (checked) => {
+    const engine = new DocxFormatEngine();
+    const source = engine.create('Checkbox', 'blank').document;
+    const blockId = (engine.inspect(source).metadata.blocks as { blockId: string }[])[0]!.blockId;
+    const added = engine.apply(source, [{ type: 'setTodo', blockId, present: true }]).document;
+    const archive = new OoxmlPackage(added);
+    let xml = new TextDecoder().decode(archive.part('word/document.xml'));
+    xml =
+      checked === 'empty-checkbox'
+        ? xml.replace(/<w14:checkbox>.*?<\/w14:checkbox>/, '<w14:checkbox/>')
+        : xml.replace('<w14:checked w14:val="0"/>', checked);
+    const imported = archive.replace('word/document.xml', new TextEncoder().encode(xml));
+    const saved = engine.apply(imported, [
+      { type: 'setTodo', blockId, present: true, checked: true }
+    ]).document;
+    const block = (
+      engine.inspect(saved).metadata.blocks as {
+        blockId: string;
+        checkbox?: { checked: boolean };
+      }[]
+    ).find((block) => block.blockId === blockId)!;
+    expect(block.checkbox?.checked).toBe(true);
+  }
+);

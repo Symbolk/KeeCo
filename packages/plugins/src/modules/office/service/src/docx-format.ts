@@ -4725,27 +4725,23 @@ function applyTodo(documentPart: Uint8Array, command: SetTodoCommand): Uint8Arra
         return applyBytePatches(documentPart, [
           { start: existing.valueStart, end: existing.valueEnd, bytes: encode(checked ? '1' : '0') }
         ]);
+      const at = checkedNode.openEnd - (documentPart[checkedNode.openEnd - 2] === 47 ? 2 : 1);
       return applyBytePatches(documentPart, [
-        {
-          start: checkedNode.openEnd - 1,
-          end: checkedNode.openEnd - 1,
-          bytes: encode(` w14:val="${checked ? '1' : '0'}"`)
-        }
+        { start: at, end: at, bytes: encode(` w14:val="${checked ? '1' : '0'}"`) }
       ]);
     }
+    const markup = `<w14:checked w14:val="${checked ? '1' : '0'}"/>`;
+    if (documentPart[checkbox.openEnd - 2] === 47)
+      return appendXmlChild(documentPart, checkbox, markup);
     return applyBytePatches(documentPart, [
-      {
-        start: checkbox.openEnd - 1,
-        end: checkbox.openEnd - 1,
-        bytes: encode(`<w14:checked w14:val="${checked ? '1' : '0'}"/>`)
-      }
+      { start: checkbox.openEnd, end: checkbox.openEnd, bytes: encode(markup) }
     ]);
   }
   const name = (local: string): string => xmlName(paragraph.prefix, local);
   const markup =
     `<${name('sdt')}><${name('sdtPr')}>` +
     `<w14:checkbox><w14:checked w14:val="${checked ? '1' : '0'}"/>` +
-    `<w14:checkedState w14:val="☒"/><w14:uncheckedState w14:val="☐"/></w14:checkbox>` +
+    `<w14:checkedState w14:val="2612"/><w14:uncheckedState w14:val="2610"/></w14:checkbox>` +
     `</${name('sdtPr')}><${name('sdtContent')}/></${name('sdt')}>`;
   const firstRun = wordParagraphRuns(paragraph)[0];
   const props = child(paragraph, 'pPr');

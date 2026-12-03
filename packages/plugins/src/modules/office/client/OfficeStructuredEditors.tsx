@@ -158,6 +158,7 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
+import { OfficeWordRubyDialog, type WordRubySelection } from './OfficeWordRubyDialog';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
@@ -395,6 +396,7 @@ export function OfficeTextEditor({
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [rubyDialog, setRubyDialog] = useState<WordRubySelection>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
@@ -404,6 +406,7 @@ export function OfficeTextEditor({
   useEffect(() => setTabsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setRubyDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
@@ -1284,6 +1287,27 @@ export function OfficeTextEditor({
   const openCaption = () => {
     if (captionUnavailable || !selectedBlock) return;
     setCaptionDialog({ afterBlockId: selectedBlock.blockId });
+  };
+  const rubyUnavailable =
+    formatLocked ||
+    locked ||
+    !active ||
+    !session.document ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    selectedBlock.editable === false ||
+    Boolean(selectedBlock.truncated) ||
+    textRange.count === 0;
+  const openRuby = () => {
+    if (rubyUnavailable || !selectedBlock) return;
+    setRubyDialog({
+      blockId: selectedBlock.blockId,
+      start: textRange.start,
+      count: textRange.count,
+      paragraphText: selectedText,
+      text: [...selectedText].slice(textRange.start, textRange.start + textRange.count).join('')
+    });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -2444,7 +2468,20 @@ export function OfficeTextEditor({
             </TextButton>
           </Dropdown>
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
-          <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('拼音指南')}
+            title={
+              rubyUnavailable
+                ? interfaceCopy('请选择同一文本段内的文字')
+                : interfaceCopy('拼音指南')
+            }
+            disabled={rubyUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openRuby}
+          >
+            <Languages size={14} aria-hidden />
+          </TextButton>
         </>
       }
     />
@@ -3847,6 +3884,16 @@ export function OfficeTextEditor({
           at={noteDialog.at}
           locked={Boolean(formatLocked)}
           onClose={() => setNoteDialog(undefined)}
+        />
+      ) : null}
+      {rubyDialog && active ? (
+        <OfficeWordRubyDialog
+          session={session}
+          selection={rubyDialog}
+          onClose={() => {
+            setRubyDialog(undefined);
+            returnToText();
+          }}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

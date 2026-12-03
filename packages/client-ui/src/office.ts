@@ -114,6 +114,10 @@ export interface DocxBlock {
   pageBreakBefore?: boolean;
   /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
   columnBreak?: boolean;
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {

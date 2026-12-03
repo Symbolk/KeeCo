@@ -2636,7 +2636,7 @@ function sheetOwnedParts(
   const pivotCaches = new Set<string>();
   const follow = (
     rels: string,
-    belowWorksheet: boolean
+    ownerType: string
   ): { code: SheetDeleteBlocker; detail?: string } | undefined => {
     const owner = relationshipOwnerPart(rels);
     const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
@@ -2655,8 +2655,10 @@ function sheetOwnedParts(
       // not this sheet's to remove.
       if (!archive.has(part)) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
-      if (!belowWorksheet) {
+      if (ownerType === 'worksheet') {
         if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
+      } else if (ownerType === 'table') {
+        if (suffix !== 'queryTable') return { code: 'unsupported_owned_part', detail: part };
       } else if (!DRAWING_OWNED_TYPES.has(suffix) && !PIVOT_TABLE_OWNED_TYPES.has(suffix))
         return { code: 'unsupported_owned_part', detail: part };
       if (suffix === 'pivotCacheDefinition') pivotCaches.add(part);
@@ -2676,13 +2678,13 @@ function sheetOwnedParts(
         // Charts bring their own relationships (colors, style, fills); a
         // legacy drawing may bring control properties, which state their
         // blocker through the same recursion.
-        const blocker = follow(nested, true);
+        const blocker = follow(nested, suffix);
         if (blocker) return blocker;
       }
     }
     return undefined;
   };
-  const blocker = archive.has(sheetRels) ? follow(sheetRels, false) : undefined;
+  const blocker = archive.has(sheetRels) ? follow(sheetRels, 'worksheet') : undefined;
   return blocker
     ? { blocker, parts: [], pivotCaches: [] }
     : { parts: [...parts], pivotCaches: [...pivotCaches] };

@@ -4156,6 +4156,63 @@ describe('XLSX worksheet structure edits', () => {
     });
   }
 
+  test.each([undefined, 1])(
+    'deletes a query table through its owning table with surviving connection user %s',
+    (keeperConnectionId) => {
+      const engine = new XlsxFormatEngine();
+      const base = new OoxmlPackage(
+        queryTableWorkbook(
+          `<connections xmlns="${SHEET}"><connection id="1"/></connections>`,
+          keeperConnectionId
+        )
+      );
+      const source = base.replaceParts({
+        'xl/worksheets/_rels/sheet9.xml.rels': bytes(
+          `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdTable" Type="${REL}/table" Target="../tables/table1.xml"/></Relationships>`
+        ),
+        'xl/tables/table1.xml': bytes(
+          `<table xmlns="${SHEET}" id="1" name="Table1" displayName="Table1" ref="A1:B2"><tableColumns count="2"><tableColumn id="1" name="A"/><tableColumn id="2" name="B"/></tableColumns></table>`
+        ),
+        'xl/tables/_rels/table1.xml.rels': bytes(
+          `<Relationships xmlns="${PACKAGE_REL}"><Relationship Id="rIdQt" Type="${REL}/queryTable" Target="../queryTables/queryTable1.xml"/></Relationships>`
+        ),
+        '[Content_Types].xml': bytes(
+          new TextDecoder()
+            .decode(base.part('[Content_Types].xml'))
+            .replace(
+              '</Types>',
+              '<Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/></Types>'
+            )
+        )
+      });
+      const sheets = engine.inspect(source).metadata.sheets as Array<Record<string, unknown>>;
+      expect(sheets[0]).not.toHaveProperty('deleteBlocked');
+      const after = new OoxmlPackage(
+        engine.apply(source, [{ type: 'deleteSheet', sheetId: 's5' }]).document
+      );
+      for (const part of [
+        'xl/tables/table1.xml',
+        'xl/tables/_rels/table1.xml.rels',
+        'xl/queryTables/queryTable1.xml',
+        'xl/worksheets/_rels/sheet9.xml.rels'
+      ])
+        expect(after.has(part)).toBe(false);
+      const types = new TextDecoder().decode(after.part('[Content_Types].xml'));
+      expect(types).not.toContain('/xl/tables/table1.xml');
+      expect(types).not.toContain('/xl/queryTables/queryTable1.xml');
+      if (keeperConnectionId === undefined) {
+        expect(after.has('xl/connections.xml')).toBe(false);
+        expect(types).not.toContain('/xl/connections.xml');
+      } else {
+        expect(after.part('xl/connections.xml')).toEqual(base.part('xl/connections.xml'));
+        expect(after.part('xl/queryTables/queryTable2.xml')).toEqual(
+          base.part('xl/queryTables/queryTable2.xml')
+        );
+      }
+      expectPackageConsistent(after);
+    }
+  );
+
   test('keeps a workbook-level connection naming the deleted sheet as a snapshot', () => {
     const engine = new XlsxFormatEngine();
     const base = new OoxmlPackage(

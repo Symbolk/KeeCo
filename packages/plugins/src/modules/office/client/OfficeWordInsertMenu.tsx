@@ -74,10 +74,12 @@ export function wordHeaderFooterItems(
   return [entry('header', '插入页眉'), entry('footer', '插入页脚')];
 }
 export function wordPageNumberItems(
-  tools: { header?: ReactNode; footer?: ReactNode } = {}
+  tools: { current?: ReactNode; header?: ReactNode; footer?: ReactNode } = {}
 ): WordMenuItem[] {
   return [
-    pending('current', '当前位置'),
+    tools.current
+      ? { key: 'current', label: tools.current, disabled: false }
+      : pending('current', '当前位置'),
     {
       key: 'header',
       label: tools.header ?? interfaceCopy('设置页眉'),
@@ -90,11 +92,33 @@ export function wordPageNumberItems(
     }
   ];
 }
-export const wordFootnoteItems = [
-  pending('footnote', '插入脚注'),
-  pending('endnote', '插入尾注'),
-  pending('locate-note', '定位到脚注尾注')
-];
+export function wordFootnoteItems(
+  tools: {
+    footnoteTool?: ReactNode;
+    endnoteTool?: ReactNode;
+    locateNoteTool?: ReactNode;
+    onInsertFootnote?: () => void;
+    onInsertEndnote?: () => void;
+    onLocateNote?: () => void;
+  } = {}
+): WordMenuItem[] {
+  const entry = (key: 'footnote' | 'endnote', label: string) => {
+    // A rendered tool (toolbar panel) or a bound callback (menu dropdown) both
+    // enable the entry; the dropdown fires the callback through its parent's key.
+    const tool = key === 'footnote' ? tools.footnoteTool : tools.endnoteTool;
+    const handler = key === 'footnote' ? tools.onInsertFootnote : tools.onInsertEndnote;
+    return { key, label: tool ?? interfaceCopy(label), disabled: !tool && !handler };
+  };
+  return [
+    entry('footnote', '插入脚注'),
+    entry('endnote', '插入尾注'),
+    {
+      key: 'locate-note',
+      label: tools.locateNoteTool ?? interfaceCopy('定位到脚注尾注'),
+      disabled: !tools.locateNoteTool && !tools.onLocateNote
+    }
+  ];
+}
 /** Section break entries, keyed by the command's `breakType`. */
 export function wordBreakItems(
   tools: {
@@ -150,10 +174,18 @@ export function wordInsertItems({
   sectionBreakTool,
   dividerTool,
   tocTool,
+  captionTool,
   pageNumberTool,
   pageNumberHeaderTool,
+  pageNumberCurrentTool,
   headerTool,
-  footerTool
+  footerTool,
+  footnoteTool,
+  endnoteTool,
+  locateNoteTool,
+  onInsertFootnote,
+  onInsertEndnote,
+  onLocateNote
 }: {
   pictureTool?: ReactNode;
   tableTool?: ReactNode;
@@ -166,10 +198,18 @@ export function wordInsertItems({
   sectionBreakTool?: Partial<Record<'nextPage' | 'continuous' | 'evenPage' | 'oddPage', ReactNode>>;
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
+  captionTool?: ReactNode;
   pageNumberTool?: ReactNode;
   pageNumberHeaderTool?: ReactNode;
+  pageNumberCurrentTool?: ReactNode;
   headerTool?: ReactNode;
   footerTool?: ReactNode;
+  footnoteTool?: ReactNode;
+  endnoteTool?: ReactNode;
+  locateNoteTool?: ReactNode;
+  onInsertFootnote?: () => void;
+  onInsertEndnote?: () => void;
+  onLocateNote?: () => void;
 }): WordMenuItem[] {
   return [
     {
@@ -225,13 +265,31 @@ export function wordInsertItems({
       icon: List,
       disabled: !tocTool
     },
-    { key: 'notes', label: interfaceCopy('尾注脚注'), icon: FileText, children: wordFootnoteItems },
-    { ...pending('caption', '题注'), icon: AlignLeft },
+    {
+      key: 'notes',
+      label: interfaceCopy('尾注脚注'),
+      icon: FileText,
+      children: wordFootnoteItems({
+        footnoteTool,
+        endnoteTool,
+        locateNoteTool,
+        onInsertFootnote,
+        onInsertEndnote,
+        onLocateNote
+      })
+    },
+    {
+      key: 'caption',
+      label: captionTool ?? interfaceCopy('题注'),
+      icon: AlignLeft,
+      disabled: !captionTool
+    },
     {
       key: 'page-number',
       label: interfaceCopy('页码'),
       icon: Hash,
       children: wordPageNumberItems({
+        current: pageNumberCurrentTool,
         header: pageNumberHeaderTool,
         footer: pageNumberTool
       })

@@ -60,6 +60,13 @@ const lastProtocolRequest = () =>
       request.stream &&
       protocolTurnOf(request.messages as ProtocolMessage[]) === String(protocolTurn)
   );
+function parseProtocolResult({ content, tool_call_id }: ProtocolMessage) {
+  if (typeof content !== 'string') throw new Error('Expected a textual tool result');
+  const locator = `Receipt callId: ${JSON.stringify(tool_call_id)}`;
+  return JSON.parse(
+    tool_call_id && content.endsWith(locator) ? content.slice(0, -locator.length) : content
+  );
+}
 const protocolResults = (messages: ProtocolMessage[]) =>
   messages
     .filter(
@@ -68,7 +75,7 @@ const protocolResults = (messages: ProtocolMessage[]) =>
         typeof message.content === 'string' &&
         message.content.startsWith('{')
     )
-    .map((message) => JSON.parse(String(message.content)) as Record<string, unknown>);
+    .map((message) => parseProtocolResult(message) as Record<string, unknown>);
 const protocolErrors = () =>
   ((lastProtocolRequest()?.messages ?? []) as ProtocolMessage[])
     .filter(
@@ -895,19 +902,13 @@ it('uploads files through the real API and ingests with empty arguments, automat
   expect(toolText).toContain('replayed\\":true');
   expect(toolText).toContain('artifact');
   expect(toolText).toContain('office-inspect-v2');
-  const lastTool = (
-    lastProtocolRequest()!.messages as {
-      role: string;
-      content: string;
-      tool_call_id?: string;
-    }[]
-  )
+  const lastTool = (lastProtocolRequest()!.messages as ProtocolMessage[])
     .filter((message) => message.role === 'tool')
     .at(-1)!;
   expect(lastTool.tool_call_id).toBeTruthy();
   const evidence = await runtime.runs!.store.readToolEvidence!(run.id, lastTool.tool_call_id!);
   expect(evidence?.tool).toBe('data.query');
-  const result = JSON.parse(lastTool.content);
+  const result = parseProtocolResult(lastTool);
   expect(result.dataSourceEvidence).toMatchObject({
     version: 'keeco-data-source-evidence-v1',
     coverage: 'sources',
@@ -1024,11 +1025,8 @@ it('reuses an uploaded file by filename in the next chat turn without uploading 
       outcome: 'failed',
       callId: expect.any(String)
     });
-    const messages = lastProtocolRequest()!.messages as {
-      role: string;
-      content: string;
-    }[];
-    const result = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    const messages = lastProtocolRequest()!.messages as ProtocolMessage[];
+    const result = parseProtocolResult(messages.filter((m) => m.role === 'tool').at(-1)!);
     expect(result).toMatchObject({
       status: 'ready',
       files: [{ name: 'terms.docx', replayed: true }]
@@ -1046,13 +1044,10 @@ it('does not discover uploaded files from another chat merely by guessing their 
   try {
     const run = await turn();
     expect(run.status).toBe('succeeded');
-    const messages = lastProtocolRequest()!.messages as {
-      role: string;
-      content: string;
-    }[];
-    const content = messages.filter((m) => m.role === 'tool').at(-1)!.content;
-    expect(content).not.toMatch(/^Error:/);
-    const result = JSON.parse(content);
+    const messages = lastProtocolRequest()!.messages as ProtocolMessage[];
+    const lastTool = messages.filter((m) => m.role === 'tool').at(-1)!;
+    expect(lastTool.content).not.toMatch(/^Error:/);
+    const result = parseProtocolResult(lastTool);
     expect(result.status).toBe('needs_input');
     expect(result.files).toBeUndefined();
     expect(result.message).toContain('没有可用的关联项目');
@@ -1088,17 +1083,14 @@ it('ingests a real project PPTX without attachments and includes project context
     const receipts =
       run.status === 'succeeded' ? [] : await runtime.runs!.store.listNativeToolResults!(run.id);
     expect(run.status, JSON.stringify({ failure: run.failure, receipts })).toBe('succeeded');
-    const messages = lastProtocolRequest()!.messages as {
-      role: string;
-      content: string;
-    }[];
+    const messages = lastProtocolRequest()!.messages as ProtocolMessage[];
     expect(JSON.stringify(messages)).toContain('keeco.project-context.v1');
     expect(JSON.stringify(messages)).toContain('project.files.list');
     const toolMessages = messages.filter((m) => m.role === 'tool');
-    expect(toolMessages.filter((m) => m.content.startsWith('Error:'))).toEqual([]);
-    const result = toolMessages
-      .map((m) => JSON.parse(m.content))
-      .find((value) => value.status === 'ready');
+    expect(
+      toolMessages.filter((m) => typeof m.content === 'string' && m.content.startsWith('Error:'))
+    ).toEqual([]);
+    const result = toolMessages.map(parseProtocolResult).find((value) => value.status === 'ready');
     expect(result).toMatchObject({
       status: 'ready',
       files: [
@@ -1118,7 +1110,7 @@ it('ingests a real project PPTX without attachments and includes project context
     ).rows;
     expect(stored).toHaveLength(1);
     expect(String(stored[0]!.text)).toContain('首开项目主要内容');
-    const answer = JSON.parse(messages.filter((m) => m.role === 'tool').at(-1)!.content);
+    const answer = parseProtocolResult(toolMessages.at(-1)!);
     expect(answer).toMatchObject({
       status: 'supported',
       sources: [expect.objectContaining({ quote: '首开项目主要内容' })]
@@ -1396,8 +1388,8 @@ it('preserves native binding, original references across a real host restart', a
   statusOnly = true;
   const run = await turn(true, uploadedSessionId, 120_000);
   expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
-  const last = lastProtocolRequest()?.messages as { role: string; content: string }[];
-  const result = JSON.parse(last.filter((m) => m.role === 'tool').at(-1)!.content);
+  const last = lastProtocolRequest()?.messages as ProtocolMessage[];
+  const result = parseProtocolResult(last.filter((m) => m.role === 'tool').at(-1)!);
   expect(result.installationId).toBe(installationId);
   expect(result.sources).toHaveLength(4);
 }, 150_000);

@@ -6537,7 +6537,7 @@
   "服务地址": "Service URL",
   "服务地址不能包含查询参数，请在授权时填写令牌。": "Remove query parameters from the service URL and enter the token during authorization.",
   "服务地址与接口格式": "Service URL and API format",
-  "服务地址已跨站，更换连接需要输入新密钥。": "Enter a new key for this service origin.",
+  "服务地址已变更，更换连接需要输入新密钥。": "Enter a new key for this service endpoint.",
   "服务地址：": "Service URL:",
   "服务地址：{{v0}}": "Service URL: {{v0}}",
   "服务处理异常": "Service error",

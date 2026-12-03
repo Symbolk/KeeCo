@@ -11,7 +11,11 @@ import { createPool } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/plugins/sessions';
 import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
-import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
+import {
+  meetingModelReply,
+  meetingToolResultJson,
+  sendMeetingModelReply
+} from '../scripts/acceptance/meeting-model.mjs';
 import {
   expectMeetingToolProbe,
   meetingToolProbeReply,
@@ -51,7 +55,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       const seen = JSON.stringify(messages);
       const pages = messages.map((item: { content: string }) => {
         try {
-          const data = JSON.parse(item.content);
+          const data = JSON.parse(meetingToolResultJson(item.content));
           return data.value ?? data;
         } catch {
           return {};

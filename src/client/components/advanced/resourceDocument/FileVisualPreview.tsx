@@ -3,6 +3,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
 import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { applyEdits, format as formatJson } from 'jsonc-parser';
 import { Button, IconButton, StatusNotice } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
@@ -318,9 +319,10 @@ export function FileTextPreview({
 }) {
   useInterfaceLanguage();
   let shown = text;
-  if (mode !== 'source' && /\.json$/i.test(name)) {
+  if (mode !== 'source' && /\.json$/i.test(name) && text.length <= 20_000) {
     try {
-      shown = JSON.stringify(JSON.parse(text), null, 2);
+      JSON.parse(text);
+      shown = applyEdits(text, formatJson(text, undefined, { tabSize: 2, insertSpaces: true }));
     } catch {
       /* Preserve invalid source verbatim. */
     }

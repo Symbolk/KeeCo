@@ -4,6 +4,7 @@ import {
   officeSheetFreezeItems,
   officeSheetRangeHidden,
   officeSheetInsertItems,
+  officeSheetQuickDataItems,
   officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
@@ -241,6 +242,37 @@ it('offers smart invert only in dark mode and runs it when clicked', () => {
   expect(String(darkInvert.label)).toContain('✓');
   darkInvert.onClick!();
   expect(onToggleInvert).toHaveBeenCalledTimes(1);
+});
+
+it('switches between light, dark and system themes with a single active check', () => {
+  const onSetThemeMode = vi.fn();
+  const build = (themeMode: 'light' | 'dark' | 'system') =>
+    officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, undefined, {
+      themeMode,
+      onSetThemeMode,
+      onToggleInvert: vi.fn()
+    }) as Array<{ key?: string; children?: Array<Item & { label?: unknown }> }>;
+  const theme = build('light').find((item) => item.key === 'view-theme')!;
+  const labels = theme.children!.map((child) => String(child.label));
+  expect(labels).toEqual(['✓ 浅色模式', '深色模式', '跟随系统', '表格智能反色']);
+  const byKey = (mode: 'light' | 'dark' | 'system') =>
+    theme.children!.find((child: Item & { key?: string }) => child.key === `view-theme:${mode}`)!;
+
+  byKey('system').onClick!();
+  expect(onSetThemeMode).toHaveBeenLastCalledWith('system');
+  byKey('dark').onClick!();
+  expect(onSetThemeMode).toHaveBeenLastCalledWith('dark');
+  // Re-selecting the active mode is a no-op.
+  onSetThemeMode.mockClear();
+  byKey('light').onClick!();
+  expect(onSetThemeMode).not.toHaveBeenCalled();
+
+  // 'system' resolves to dark at runtime, so smart invert stays available.
+  const system = build('system').find((item) => item.key === 'view-theme')!;
+  const invert = system.children!.find(
+    (child: Item & { key?: string }) => child.key === 'view-theme:invert'
+  )!;
+  expect(invert.disabled).not.toBe(true);
 });
 
 it('toggles the filter through the view submenu when a handler is supplied', () => {
@@ -482,4 +514,51 @@ it('detects when every row of a range is hidden', () => {
   expect(officeSheetRowsHidden('A2:C4', [2, 3])).toBe(false);
   expect(officeSheetRowsHidden('A2:C4', [])).toBe(false);
   expect(officeSheetRowsHidden('A2:A2', [2])).toBe(true);
+});
+
+it('groups and ungroups the selected rows and columns when an outline runner is wired', () => {
+  const run = vi.fn();
+  const items = officeSheetQuickDataItems('B2:C5', undefined, {
+    run,
+    disabled: false
+  }) as Array<Item & { key?: string; label?: unknown }>;
+  const byKey = (key: string) => items.find((item) => item.key === key)!;
+  expect(String(byKey('quick-data:group-columns').label)).toBe('将 [B - C] 列分为一组');
+  expect(String(byKey('quick-data:group-rows').label)).toBe('将 [2 - 5] 行分为一组');
+  byKey('quick-data:group-columns').onClick!();
+  expect(run).toHaveBeenLastCalledWith('column', 1);
+  byKey('quick-data:ungroup-columns').onClick!();
+  expect(run).toHaveBeenLastCalledWith('column', 0);
+  byKey('quick-data:group-rows').onClick!();
+  expect(run).toHaveBeenLastCalledWith('row', 1);
+  byKey('quick-data:ungroup-rows').onClick!();
+  expect(run).toHaveBeenLastCalledWith('row', 0);
+});
+
+it('keeps the grouping entries as pending placeholders without a runner', () => {
+  const items = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
+  const group = items.find((item) => item.key === 'quick-data:group-rows')!;
+  expect(group.disabled).toBe(true);
+  expect(group.onClick).toBeUndefined();
+});
+
+it('wires the validation and conditional-format entries when their runners are bound', () => {
+  const validation = vi.fn();
+  const conditionalFormat = vi.fn();
+  const wired = officeSheetQuickDataItems('B2:C5', undefined, undefined, {
+    validation,
+    conditionalFormat
+  }) as Array<Item & { key?: string; label?: unknown }>;
+  const byKey = (key: string) => wired.find((item) => item.key === key)!;
+  expect(String(byKey('quick-data:validation').label)).toBe('数据验证');
+  expect(byKey('quick-data:validation').disabled).toBe(false);
+  byKey('quick-data:validation').onClick!();
+  expect(validation).toHaveBeenCalledTimes(1);
+  expect(String(byKey('quick-data:conditional-format').label)).toBe('条件格式');
+  byKey('quick-data:conditional-format').onClick!();
+  expect(conditionalFormat).toHaveBeenCalledTimes(1);
+
+  const pending = officeSheetQuickDataItems('B2:C5') as Array<Item & { key?: string }>;
+  expect(pending.find((item) => item.key === 'quick-data:validation')!.disabled).toBe(true);
+  expect(pending.find((item) => item.key === 'quick-data:conditional-format')!.disabled).toBe(true);
 });

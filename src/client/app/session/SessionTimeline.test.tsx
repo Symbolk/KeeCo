@@ -1546,7 +1546,7 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
   });
 
-  it('ignores momentum from the same trackpad gesture after the earlier page returns', async () => {
+  it('groups trackpad history requests until an upward gesture pauses or reverses', async () => {
     const onLoadOlder = vi.fn().mockResolvedValue(undefined);
     const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
@@ -1581,6 +1581,18 @@ describe('SessionTimeline', () => {
     clock.mockReturnValue(1400);
     await act(async () => fireEvent.wheel(scroll, { deltaY: -12 }));
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(1420);
+    fireEvent.wheel(scroll, { deltaY: 18 });
+    scroll.scrollTop = 18;
+    fireEvent.scroll(scroll);
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(1460);
+    fireEvent.wheel(scroll, { deltaY: -20 });
+    scroll.scrollTop = 0;
+    await act(async () => fireEvent.scroll(scroll));
+    expect(onLoadOlder).toHaveBeenCalledTimes(3);
     clock.mockRestore();
   });
 
@@ -3903,6 +3915,54 @@ describe('SessionTimeline rounds and branching', () => {
       expect(screen.queryByText('正在思考')).toBeNull();
       expect(clock()).toBeNull();
       expect(screen.getAllByLabelText('输入 1,250 tokens')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts the clock when a queued input is claimed and keeps it as work appears', () => {
+    vi.useFakeTimers();
+    try {
+      const queuedAt = '2026-10-04T00:00:00Z';
+      const claimedAt = '2026-10-04T00:05:00Z';
+      vi.setSystemTime(new Date('2026-10-04T00:05:12Z'));
+      const message = item('input:queued', 'user_message', {
+        text: '再核对一次数据。',
+        inputId: 'queued',
+        inputSeq: 1,
+        kind: 'queue',
+        timelineAt: queuedAt
+      });
+      const model = item('model', 'call', {
+        runId: 'r1',
+        inputSeq: 1,
+        tool: 'model.generate',
+        status: 'running'
+      });
+      const live: Partial<SessionDetail> = {
+        liveRun: { runId: 'r1' },
+        inputs: [
+          {
+            id: 'queued',
+            inputSeq: 1,
+            kind: 'queue',
+            status: 'runtime_received',
+            targetRunId: null,
+            claim: { claimedByRun: 'r1', requestRef: 'session-input:queued', claimedAt },
+            blockedReason: null,
+            createdAt: queuedAt
+          }
+        ]
+      };
+      const props = { draft: false, onSurfaceApplied: vi.fn(), tail: renderStatusRow };
+      const view = render(<SessionTimeline {...props} state={stateWith([message], live)} />);
+      const clock = () => view.container.querySelector('.sess-status-run .sess-live-elapsed');
+      expect(clock()?.textContent).toBe('12 秒');
+
+      view.rerender(<SessionTimeline {...props} state={stateWith([message, model], live)} />);
+      expect(clock()?.textContent).toBe('12 秒');
+      act(() => vi.advanceTimersByTime(2000));
+      expect(clock()?.textContent).toBe('14 秒');
     } finally {
       vi.useRealTimers();
     }

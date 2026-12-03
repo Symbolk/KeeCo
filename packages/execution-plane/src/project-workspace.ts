@@ -8,6 +8,7 @@ export { WORKSPACE_IGNORED_ENTRIES } from './project-workspace-paths.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
+import { truncateText } from '@keeco/contracts/utf8';
 import {
   lstat,
   mkdir,
@@ -139,6 +140,24 @@ export interface RunCommandOptions {
 
 const emptySegment = (): OutputSegment => ({ text: '', totalBytes: 0, truncated: false });
 
+/** Decode a captured edge, retreating at most one UTF-8 character if the cut split it. */
+const decodeOutputEdge = (
+  bytes: Buffer,
+  edge: 'head' | 'tail'
+): { text: string; bytes: number } => {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (let trimmed = 0; trimmed <= 3; trimmed += 1) {
+    const start = edge === 'tail' ? Math.min(trimmed, bytes.length) : 0;
+    const end = edge === 'head' ? Math.max(0, bytes.length - trimmed) : bytes.length;
+    try {
+      return { text: decoder.decode(bytes.subarray(start, end)), bytes: end - start };
+    } catch {
+      // The capture boundary landed inside a multi-byte character.
+    }
+  }
+  return { text: bytes.toString('utf8'), bytes: bytes.length };
+};
+
 /** Honest head+tail output capture: never pretend truncated output is complete. */
 export class OutputCollector {
   private head: Buffer[] = [];
@@ -173,12 +192,22 @@ export class OutputCollector {
   }
 
   finish(): OutputSegment {
-    const kept = this.headBytes + this.tailBytes;
-    const truncated = this.totalBytes > kept;
-    const text = truncated
-      ? `${Buffer.concat(this.head).toString('utf8')}\n…[输出超出上限，已截断中间 ${this.totalBytes - kept} 字节]…\n${Buffer.concat(this.tail).toString('utf8')}`
-      : Buffer.concat([...this.head, ...this.tail]).toString('utf8');
-    return { text, totalBytes: this.totalBytes, truncated };
+    const head = Buffer.concat(this.head);
+    const tail = Buffer.concat(this.tail);
+    if (this.totalBytes <= this.headBytes + this.tailBytes)
+      return {
+        text: Buffer.concat([head, tail]).toString('utf8'),
+        totalBytes: this.totalBytes,
+        truncated: false
+      };
+    const headPart = decodeOutputEdge(head, 'head');
+    const tailPart = decodeOutputEdge(tail, 'tail');
+    const kept = headPart.bytes + tailPart.bytes;
+    return {
+      text: `${headPart.text}\n…[输出超出上限，已截断中间 ${this.totalBytes - kept} 字节]…\n${tailPart.text}`,
+      totalBytes: this.totalBytes,
+      truncated: true
+    };
   }
 }
 
@@ -781,7 +810,7 @@ export class ProjectWorkspaceManager {
         entry,
         current,
         execution: {
-          text: text === null ? null : text.slice(0, 20_000),
+          text: text === null ? null : truncateText(text, 20_000),
           truncated: text !== null && text.length > 20_000
         }
       };

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordTools } from './OfficeWordTools';
@@ -197,6 +198,44 @@ it('puts outline under Page and limits compact Reference to the observed five co
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
 });
 
+it('enables the caption entry only when a handler is wired and dispatches on click', async () => {
+  const insert = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} onInsertCaption={insert} />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const enabled = await screen.findByRole('menuitem', { name: '题注' });
+  expect(enabled.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(enabled);
+  expect(insert).toHaveBeenCalledTimes(1);
+  unmount();
+
+  // Without a handler the entry stays a disabled placeholder.
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '题注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('enables the ribbon Reference divider entry only when a handler is wired and dispatches on click', async () => {
+  const insert = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} expanded onInsertDivider={insert} />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const enabled = screen.getByRole('button', { name: '分隔线' }) as HTMLButtonElement;
+  expect(enabled.disabled).toBe(false);
+  fireEvent.click(enabled);
+  expect(insert).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  expect((screen.getByRole('button', { name: '分隔线' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
 it('toggles the ruler from the compact Page menu when a handler is wired', async () => {
   const toggle = vi.fn();
   render(
@@ -206,6 +245,64 @@ it('toggles the ruler from the compact Page menu when a handler is wired', async
   fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '✓ 显示标尺' }));
   expect(toggle).toHaveBeenCalledTimes(1);
+});
+
+it('enables compact Reference note entries only when their handlers are wired', async () => {
+  const footnote = vi.fn();
+  const endnote = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      onInsertFootnote={footnote}
+      onInsertEndnote={endnote}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const enabledFootnote = await screen.findByRole('menuitem', { name: '插入脚注' });
+  expect(enabledFootnote.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(enabledFootnote);
+  expect(footnote).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '插入尾注' }));
+  expect(endnote).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '插入脚注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('enables the ribbon View presentation entry only when a handler is wired and dispatches on click', async () => {
+  const present = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools session={session} onFocusBlock={() => {}} expanded onPresent={present} />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  const enabled = screen.getByRole('button', { name: '开始演示' }) as HTMLButtonElement;
+  expect(enabled.disabled).toBe(false);
+  fireEvent.click(enabled);
+  expect(present).toHaveBeenCalledTimes(1);
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  expect((screen.getByRole('button', { name: '开始演示' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
+it('toggles the outline panel from the ribbon Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} expanded />);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(screen.getByRole('button', { name: '大纲' }));
+  expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '✓ 大纲' }));
+  expect(screen.queryByRole('navigation', { name: '文档大纲' })).toBeNull();
 });
 
 it('toggles comment marks from the compact Page menu when a handler is wired', async () => {
@@ -351,6 +448,109 @@ it('opens header and footer text from the compact Page menu', async () => {
   ).toEqual(['插入页眉', '插入页脚']);
   fireEvent.click(within(submenu).getByRole('button', { name: '插入页眉' }));
   expect(header).toHaveBeenCalledTimes(1);
+});
+
+it('enables footnote and endnote entries only when their tools are supplied', async () => {
+  const insert = vi.fn();
+  const { rerender } = render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel items={wordInsertItems({})} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '插入' }));
+  let panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '尾注脚注' }));
+  let notes = await screen.findByRole('group', { name: '尾注脚注选项' });
+  expect(
+    within(notes)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([true, true, true]);
+
+  rerender(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>插入</button>}>
+      <OfficeWordInsertPanel
+        items={wordInsertItems({
+          footnoteTool: <button onClick={insert}>插入脚注</button>,
+          endnoteTool: <button onClick={insert}>插入尾注</button>,
+          locateNoteTool: <button onClick={insert}>定位到脚注尾注</button>
+        })}
+      />
+    </OfficeToolbarPopover>
+  );
+  panel = await screen.findByRole('group', { name: '插入文档内容' });
+  fireEvent.click(within(panel).getByRole('button', { name: '尾注脚注' }));
+  notes = await screen.findByRole('group', { name: '尾注脚注选项' });
+  expect(
+    within(notes)
+      .getAllByRole('button')
+      .map((item) => (item as HTMLButtonElement).disabled)
+  ).toEqual([false, false, false]);
+  fireEvent.click(within(notes).getByRole('button', { name: '插入脚注' }));
+  fireEvent.click(within(notes).getByRole('button', { name: '插入尾注' }));
+  fireEvent.click(within(notes).getByRole('button', { name: '定位到脚注尾注' }));
+  expect(insert).toHaveBeenCalledTimes(3);
+});
+
+it('navigates between note references from the ribbon Reference menu', async () => {
+  const navigate = vi.fn();
+  const { rerender } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: true, endnote: false }}
+    />
+  );
+  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  const previous = screen.getByRole('button', { name: '上一条脚注' });
+  expect((previous as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(previous);
+  expect(navigate).toHaveBeenCalledWith('footnote', 'previous');
+  fireEvent.click(screen.getByRole('button', { name: '下一条脚注' }));
+  expect(navigate).toHaveBeenCalledWith('footnote', 'next');
+  expect((screen.getByRole('button', { name: '上一条尾注' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+
+  rerender(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: false, endnote: false }}
+    />
+  );
+  expect((screen.getByRole('button', { name: '上一条脚注' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
+it('enables the compact locate-note entry only when navigation is wired', async () => {
+  const navigate = vi.fn();
+  const { unmount } = render(
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      onNavigateNote={navigate}
+      noteNavigation={{ footnote: true, endnote: false }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const locate = await screen.findByRole('menuitem', { name: '定位到脚注尾注' });
+  expect(locate.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(locate);
+  expect(navigate).toHaveBeenCalledWith('footnote', 'first');
+  unmount();
+
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  const disabled = await screen.findByRole('menuitem', { name: '定位到脚注尾注' });
+  expect(disabled.getAttribute('aria-disabled')).toBe('true');
 });
 
 it('enables the divider entry only when a divider tool is supplied', async () => {
@@ -583,4 +783,60 @@ it('exposes the bound page-number, bookmark and toc tools on the ribbon tabs', a
   expect((tocEntry as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(tocEntry);
   expect(toc).toHaveBeenCalledTimes(1);
+});
+
+it('enables the table-of-contents settings only when a tool is supplied', async () => {
+  const onClick = vi.fn();
+  const renderMenu = (tocSettingsTool?: ReactNode) => (
+    <OfficeWordTools
+      session={session}
+      onFocusBlock={() => {}}
+      expanded
+      tocSettingsTool={tocSettingsTool}
+    />
+  );
+  const openReference = async () => {
+    fireEvent.click(await screen.findByRole('tab', { name: '引用' }));
+    return screen.findByRole('button', { name: /^设置目录/ });
+  };
+  const view = render(renderMenu());
+  const disabled = await openReference();
+  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  view.unmount();
+
+  render(renderMenu(<button onClick={onClick}>设置目录</button>));
+  await openReference();
+  fireEvent.click(screen.getByRole('button', { name: '设置目录' }));
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
+it('enables the page-number 当前位置 entry only when its tool is bound', async () => {
+  const current = vi.fn();
+  const renderTools = (withCurrent: boolean) =>
+    render(
+      <OfficeViewActive.Provider value={true}>
+        <OfficeWordTools
+          session={session}
+          onFocusBlock={() => {}}
+          expanded
+          pageNumberCurrentTool={
+            withCurrent ? <button onClick={current}>当前位置</button> : undefined
+          }
+        />
+      </OfficeViewActive.Provider>
+    );
+  // Without the tool the entry stays a disabled placeholder.
+  const first = renderTools(false);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  const placeholder = await screen.findByRole('menuitem', { name: '当前位置' });
+  expect((placeholder as HTMLButtonElement).getAttribute('aria-disabled')).toBe('true');
+  first.unmount();
+  // With the tool bound the entry renders the tool node and fires it.
+  renderTools(true);
+  fireEvent.click(screen.getByRole('tab', { name: '页面' }));
+  fireEvent.click(await screen.findByRole('button', { name: /页码/ }));
+  const entry = await screen.findByRole('menuitem', { name: '当前位置' });
+  fireEvent.click(within(entry).getByRole('button', { name: '当前位置' }));
+  expect(current).toHaveBeenCalledTimes(1);
 });

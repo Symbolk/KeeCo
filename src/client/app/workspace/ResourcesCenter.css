@@ -171,8 +171,13 @@
   }
 }
 
+/* A plugin surface wraps its page in the loading frame; the page still owns the catalog gutter. */
 .resources-center-content
-  > :is(.memory-catalog, .materials-library, .connected-data-page, .meeting-records-page) {
+  > :is(.memory-catalog, .materials-library, .connected-data-page, .meeting-records-page),
+.resources-center-content
+  > .content-loading-boundary--fill
+  > .content-loading-body
+  > .memory-catalog {
   width: 100%;
   max-width: none;
   margin-inline: 0;

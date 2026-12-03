@@ -390,6 +390,9 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
+  // Whether applying a numbered list continues the previous same-format list
+  // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
+  const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
@@ -1781,10 +1784,16 @@ export function OfficeTextEditor({
         : selectedBlock
           ? [selectedBlock]
           : [];
+    const restart = format !== 'none' && !autoNumber;
     for (const block of targets)
       if (block)
         session.stage(`list:${block.blockId}`, [
-          { type: 'setParagraphList', blockId: block.blockId, format }
+          {
+            type: 'setParagraphList',
+            blockId: block.blockId,
+            format,
+            ...(restart ? { restart } : {})
+          }
         ]);
   };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
@@ -2459,6 +2468,8 @@ export function OfficeTextEditor({
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
         onList={setList}
+        autoNumber={autoNumber}
+        onAutoNumber={setAutoNumber}
       />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton

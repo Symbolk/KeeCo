@@ -79,6 +79,44 @@ it('removes a list when format is none', () => {
   expect(partText(cleared.document, 'word/document.xml')).not.toContain('<w:numPr>');
 });
 
+it('restarts numbering at 1 for a new same-format list', () => {
+  const doc = engine.apply(engine.create('列表', 'blank').document, [
+    { type: 'insertParagraph', text: '甲' },
+    { type: 'insertParagraph', text: '乙' },
+    { type: 'insertParagraph', text: '丙' }
+  ]);
+  const blocks = engine.inspect(doc.document).metadata.blocks as Block[];
+  const id = (text: string) => blocks.find((block) => block.text === text)!.blockId;
+  // First list: 甲 1., 乙 2. Then 丙 starts a fresh list.
+  const listed = engine.apply(doc.document, [
+    { type: 'setParagraphList', blockId: id('甲'), format: 'decimal' },
+    { type: 'setParagraphList', blockId: id('乙'), format: 'decimal' },
+    { type: 'setParagraphList', blockId: id('丙'), format: 'decimal', restart: true }
+  ]);
+  const result = engine.inspect(listed.document).metadata.blocks as Block[];
+  expect(result.find((block) => block.text === '甲')!.list?.label).toBe('1.');
+  expect(result.find((block) => block.text === '乙')!.list?.label).toBe('2.');
+  expect(result.find((block) => block.text === '丙')!.list?.label).toBe('1.');
+  // Restart adds a second w:num but reuses the one abstractNum.
+  const numbering = partText(listed.document, 'word/numbering.xml');
+  expect(numbering.match(/<w:num /g)?.length).toBe(2);
+  expect(numbering.match(/<w:abstractNum /g)?.length).toBe(1);
+});
+
+it('rejects a non-boolean restart and ignores restart for none', () => {
+  const doc = engine.create('列表', 'blank').document;
+  const blockId = (engine.inspect(doc).metadata.blocks as Block[])[0]!.blockId;
+  expect(() =>
+    engine.apply(doc, [
+      { type: 'setParagraphList', blockId, format: 'decimal', restart: 'yes' as never }
+    ])
+  ).toThrow();
+  const cleared = engine.apply(doc, [
+    { type: 'setParagraphList', blockId, format: 'none', restart: true }
+  ]);
+  expect(partText(cleared.document, 'word/document.xml')).not.toContain('<w:numPr>');
+});
+
 it('rejects an unknown format and an out-of-range level', () => {
   const doc = engine.create('列表', 'blank').document;
   const blockId = (engine.inspect(doc).metadata.blocks as Block[])[0]!.blockId;

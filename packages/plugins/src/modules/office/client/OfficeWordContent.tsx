@@ -39,6 +39,11 @@ export function OfficeWordContent({
   const points = [...cuts].sort((a, b) => a - b);
   return (
     <>
+      {block.checkbox ? (
+        <span className="office-word-todo-box" aria-hidden>
+          {block.checkbox.checked ? '☒' : '☐'}
+        </span>
+      ) : null}
       {points.map((point, index) => {
         const end = points[index + 1] ?? point;
         const style = styles.find((run) => run.start <= point && run.end > point);

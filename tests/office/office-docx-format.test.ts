@@ -1610,3 +1610,93 @@ test('treats w:isLgl="off" as legal numbering disabled, keeping the parent level
   }>;
   expect(blocks.map((block) => block.list?.label)).toEqual(['A.', 'A.A']);
 });
+
+describe('Word todo checkbox content control', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  type TodoBlock = {
+    blockId: string;
+    text: string;
+    editable?: boolean;
+    checkbox?: { checked: boolean };
+    runs?: unknown[];
+  };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('待办', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+
+  test('adds an unchecked checkbox without touching text or runs', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '买牛奶');
+    const added = engine.apply(doc, [{ type: 'setTodo', blockId, present: true }]);
+    const block = (engine.inspect(added.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.blockId === blockId
+    )!;
+    expect(block.text).toBe('买牛奶');
+    expect(block.editable).toBe(true);
+    expect(block.checkbox?.checked).toBe(false);
+    expect(block.runs?.length).toBeGreaterThan(0);
+    const xml = partText(added.document, 'word/document.xml');
+    expect(xml).toContain('w14:checkbox');
+    expect(xml).toContain('<w:sdtContent/>');
+  });
+
+  test('toggles checked state and removes the control', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '任务');
+    const added = engine.apply(doc, [{ type: 'setTodo', blockId, present: true }]);
+    const checked = engine.apply(added.document, [
+      { type: 'setTodo', blockId, present: true, checked: true }
+    ]);
+    const on = (engine.inspect(checked.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.blockId === blockId
+    )!;
+    expect(on.checkbox?.checked).toBe(true);
+    const off = engine.apply(checked.document, [
+      { type: 'setTodo', blockId, present: true, checked: false }
+    ]);
+    const back = (engine.inspect(off.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.blockId === blockId
+    )!;
+    expect(back.checkbox?.checked).toBe(false);
+    const removed = engine.apply(off.document, [{ type: 'setTodo', blockId, present: false }]);
+    const gone = (engine.inspect(removed.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.blockId === blockId
+    )!;
+    expect(gone.checkbox).toBeUndefined();
+    expect(partText(removed.document, 'word/document.xml')).not.toContain('w14:checkbox');
+  });
+
+  test('keeps the checkbox through a text edit and a paragraph split', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '任务一');
+    const added = engine.apply(doc, [{ type: 'setTodo', blockId, present: true }]);
+    const edited = engine.apply(added.document, [
+      { type: 'setTextBody', blockId, text: '任务一改' }
+    ]);
+    const afterEdit = (engine.inspect(edited.document).metadata.blocks as TodoBlock[]).find(
+      (item) => item.blockId === blockId
+    )!;
+    expect(afterEdit.text).toBe('任务一改');
+    expect(afterEdit.checkbox).toBeDefined();
+    const split = engine.apply(edited.document, [
+      { type: 'splitParagraph', blockId, start: 3, count: 0, expectedText: '任务一改' }
+    ]);
+    const blocks = engine.inspect(split.document).metadata.blocks as TodoBlock[];
+    expect(blocks.some((item) => item.checkbox?.checked === false)).toBe(true);
+  });
+
+  test('rejects a non-boolean present', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setTodo', blockId, present: 'yes' as never }])
+    ).toThrow();
+  });
+});

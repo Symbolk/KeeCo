@@ -5725,3 +5725,62 @@ it('keeps the symbol window open for repeated inserts and follows a new document
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
   expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
 });
+
+it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '买牛奶', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 0, count: 0 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '待办事项' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTodo', blockId: 'p1', present: true, checked: false }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('renders a clickable checkbox on a paragraph that already has one', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '买牛奶',
+          editable: true,
+          checkbox: { checked: false }
+        }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  const box = await screen.findByRole('checkbox', { name: '待办事项' });
+  expect(box.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(box);
+  fireEvent.click(await screen.findByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTodo', blockId: 'p1', present: true, checked: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

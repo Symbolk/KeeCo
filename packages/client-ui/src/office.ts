@@ -111,6 +111,9 @@ export interface DocxBlock {
   hasHyperlinks?: boolean;
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
+  /** An inline checkbox content control (待办事项) on this paragraph; its state
+   *  lives in the native control, not in the paragraph text or runs. */
+  checkbox?: { checked: boolean };
   pageBreakBefore?: boolean;
   /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
   columnBreak?: boolean;

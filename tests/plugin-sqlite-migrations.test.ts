@@ -76,7 +76,7 @@ describe.each([
   {
     domain: 'sessions',
     previous: 6,
-    latest: 7,
+    latest: 10,
     open(db: SqliteDatabase) {
       const store = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
       return () => store.initialize();

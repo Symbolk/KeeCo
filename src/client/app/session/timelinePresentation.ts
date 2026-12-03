@@ -9,7 +9,7 @@ import {
   visibleConversationPreviews,
   type SessionViewState
 } from './sessionReducer';
-import type { SessionItemView } from './types';
+import type { SessionInputView, SessionItemView } from './types';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import {
   ConversationAssembler,
@@ -165,12 +165,24 @@ function recordRunStart(starts: Map<string, number>, runId: string, at: number) 
   if (Number.isFinite(at)) starts.set(runId, Math.min(starts.get(runId) ?? at, at));
 }
 
-export function runInputStartTimes(inputs: SessionViewState['inputs']): Map<string, number> {
-  const starts = new Map<string, number>();
+function queuedInputClaimStart(input: SessionInputView): number | undefined {
+  const claimedAt = input.kind === 'queue' ? record(input.claim)?.claimedAt : undefined;
+  const start = typeof claimedAt === 'string' ? Date.parse(claimedAt) : NaN;
+  return Number.isFinite(start) ? start : undefined;
+}
+
+export function runInputStartTimes(
+  inputs: SessionViewState['inputs'],
+  observedStarts?: ReadonlyMap<string, number>
+): Map<string, number> {
+  const starts = new Map(observedStarts);
   for (const input of inputs) {
     const runId = record(input.claim)?.claimedByRun;
-    if ((input.kind === 'advance' || input.kind === 'queue') && typeof runId === 'string' && runId)
-      recordRunStart(starts, runId, Date.parse(input.createdAt));
+    if ((input.kind !== 'advance' && input.kind !== 'queue') || typeof runId !== 'string' || !runId)
+      continue;
+    const claimStart = queuedInputClaimStart(input);
+    if (claimStart !== undefined) starts.set(runId, claimStart);
+    else recordRunStart(starts, runId, Date.parse(input.createdAt));
   }
   return starts;
 }
@@ -443,7 +455,7 @@ export function presentationEntries(
     }
   }
   const latestTurnOfRun = new Map<string, TurnEntry>();
-  const startOfRun = runInputStartTimes(state.inputs);
+  const observedStarts = new Map<string, number>();
   for (const { turn, nodes } of groups.values()) {
     turn.runIds = [
       ...new Set(nodes.flatMap((node) => (node.process.runId ? [node.process.runId] : [])))
@@ -453,11 +465,12 @@ export function presentationEntries(
     // first run can inherit the time of the exchange's original message.
     const firstRunId = turn.runIds[0];
     if (firstRunId && turn.startedAt !== undefined)
-      recordRunStart(startOfRun, firstRunId, turn.startedAt);
+      recordRunStart(observedStarts, firstRunId, turn.startedAt);
     for (const { process } of nodes)
       if (process.runId && process.kind !== 'run' && process.startedAt)
-        recordRunStart(startOfRun, process.runId, Date.parse(process.startedAt));
+        recordRunStart(observedStarts, process.runId, Date.parse(process.startedAt));
   }
+  const startOfRun = runInputStartTimes(state.inputs, observedStarts);
   for (const { turn, nodes, human, humanInputSeq } of groups.values()) {
     const runIds = turn.runIds ?? [];
     // A steer can cut a visible exchange while the same run is still executing.
@@ -731,8 +744,12 @@ export function presentationEntries(
         .filter((node) => node.process.runId === activeRunId)
         .flatMap((node) => (node.process.startedAt ? [Date.parse(node.process.startedAt)] : []));
       const input = state.inputs.find((input) => input.inputSeq === inputOfRun.get(activeRunId));
-      if (input) active.push(Date.parse(input.createdAt));
-      if (active.length) turn.startedAt = Math.min(...active.filter(Number.isFinite));
+      const claimStart = input && queuedInputClaimStart(input);
+      if (claimStart !== undefined) turn.startedAt = claimStart;
+      else {
+        if (input) active.push(Date.parse(input.createdAt));
+        if (active.length) turn.startedAt = Math.min(...active.filter(Number.isFinite));
+      }
     }
     if (resuming && Number.isFinite(Date.parse(resuming.createdAt)))
       turn.startedAt = Date.parse(resuming.createdAt);

@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { RuntimePluginManagement } from './RuntimePluginManagement';
 const api = vi.hoisted(() => ({ list: vi.fn(), change: vi.fn() }));
-vi.mock('@keeco/shared/api/runtimePlugins', () => ({ runtimePluginsApi: api }));
+vi.mock('@keeco/shared/api/runtimePlugins', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api/runtimePlugins')>()),
+  runtimePluginsApi: api
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'trusted-account' } })
 }));

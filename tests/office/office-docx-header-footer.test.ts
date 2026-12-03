@@ -111,6 +111,62 @@ describe('insertHeaderFooter', () => {
     ]);
   });
 
+  it.each([
+    {
+      target: 'header',
+      command: { type: 'insertHeaderFooter', target: 'header', text: 'Confidential' },
+      added: { text: 'Confidential' }
+    },
+    {
+      target: 'footer',
+      command: { type: 'insertPageNumber', target: 'footer' },
+      added: { field: 'page' }
+    }
+  ])('preserves the inherited $target when adding content', ({ target, command, added }) => {
+    const firstSection = engine.apply(blank(), [
+      { type: 'insertHeaderFooter', target, text: 'Annual report' },
+      { type: 'insertParagraph', text: 'Second section' }
+    ]).document;
+    const blocks = engine.inspect(firstSection).metadata['blocks'] as Array<{
+      blockId: string;
+      text: string;
+    }>;
+    const twoSections = engine.apply(firstSection, [
+      {
+        type: 'insertSectionBreak',
+        blockId: blocks[0]!.blockId,
+        expectedText: blocks[0]!.text,
+        breakType: 'nextPage'
+      }
+    ]).document;
+    const documentPart = 'word/document.xml';
+    const archive = new OoxmlPackage(twoSections);
+    const xml = decode(archive.part(documentPart));
+    const lastSection = xml.lastIndexOf('<w:sectPr');
+    const linked = archive.replace(
+      documentPart,
+      new TextEncoder().encode(
+        xml.slice(0, lastSection) +
+          xml.slice(lastSection).replace(new RegExp(`<w:${target}Reference[^>]*/>`), '')
+      )
+    );
+    const originalStory = { align: 'center', runs: [{ text: 'Annual report' }] };
+    expect(engine.inspect(linked).metadata['pageStories']).toEqual([
+      { [target]: [originalStory] },
+      { [target]: [originalStory] }
+    ]);
+
+    const saved = engine.apply(linked, [command]).document;
+    const expected = { [target]: [originalStory, { align: 'center', runs: [added] }] };
+    expect(engine.inspect(saved).metadata['pageStories']).toEqual([expected, expected]);
+    const before = new OoxmlPackage(linked);
+    const after = new OoxmlPackage(saved);
+    expect(after.names()).toEqual(before.names());
+    for (const part of before.names()) {
+      if (part !== `word/${target}1.xml`) expect(after.part(part)).toEqual(before.part(part));
+    }
+  });
+
   it('rejects an invalid command shape', () => {
     const document = blank();
     for (const command of [

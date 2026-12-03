@@ -84,11 +84,15 @@ export function OfficeSheetTools({
   onToggleGridlines,
   dark,
   onToggleDark,
+  themeMode,
+  onSetThemeMode,
   invert,
   onToggleInvert,
   cellStyleAction,
   formatPainterAction,
-  findAction
+  findAction,
+  onDataValidation,
+  onConditionalFormat
 }: {
   format?: XlsxCellFormat;
   onFormat?: (patch: Partial<XlsxCellFormat>) => void;
@@ -109,12 +113,19 @@ export function OfficeSheetTools({
   /** Whether the sheet chrome uses a dark palette; explicit cell fills stay. */
   dark?: boolean;
   onToggleDark?: () => void;
+  /** The chosen theme; 'system' follows the OS preference and supersedes `dark`. */
+  themeMode?: 'light' | 'dark' | 'system';
+  onSetThemeMode?: (mode: 'light' | 'dark' | 'system') => void;
   /** Whether cell fills/ink are inverted in dark mode; the file keeps its colours. */
   invert?: boolean;
   onToggleInvert?: () => void;
   cellStyleAction?: ReactNode;
   formatPainterAction?: ReactNode;
   findAction?: ReactNode;
+  /** Open the dropdown-validation dialog for the current selection. */
+  onDataValidation?: () => void;
+  /** Open the conditional-format dialog for the current selection. */
+  onConditionalFormat?: () => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -524,6 +535,30 @@ export function OfficeSheetTools({
     setSplitError('');
     void session.run('transact', { commands: [split.command] });
   };
+  // Grouping writes outlineLevel on the selected rows/columns; level 0 removes it.
+  const outlineRows = commands.includes('setRowOutline');
+  const outlineColumns = commands.includes('setColumnOutline');
+  const outlineDisabled = locked || !selected || (!outlineRows && !outlineColumns);
+  const outlineSelection = (kind: 'row' | 'column', level: number) => {
+    if (outlineDisabled || !selected) return;
+    if (kind === 'row' && !outlineRows) return;
+    if (kind === 'column' && !outlineColumns) return;
+    const command: OfficeCommand =
+      kind === 'row'
+        ? {
+            type: 'setRowOutline',
+            sheetId: sheet.sheetId,
+            row: `${selected.top}:${selected.bottom}`,
+            level
+          }
+        : {
+            type: 'setColumnOutline',
+            sheetId: sheet.sheetId,
+            column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+            level
+          };
+    void session.run('transact', { commands: [command] });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -788,16 +823,24 @@ export function OfficeSheetTools({
                       onClick: () => splitColumn(kind)
                     }))
                   },
-                  ...[
-                    interfaceCopy('条件格式'),
-                    interfaceCopy('分组'),
-                    interfaceCopy('数据验证'),
-                    interfaceCopy('下拉选项')
-                  ].map((label) => ({
-                    key: label,
-                    label,
-                    disabled: true
-                  }))
+                  {
+                    key: 'conditional-format',
+                    label: interfaceCopy('条件格式'),
+                    disabled: !onConditionalFormat || !selected,
+                    onClick: () => onConditionalFormat?.()
+                  },
+                  {
+                    key: 'data-validation',
+                    label: interfaceCopy('数据验证'),
+                    disabled: !onDataValidation || !selected,
+                    onClick: () => onDataValidation?.()
+                  },
+                  {
+                    key: 'dropdown',
+                    label: interfaceCopy('下拉选项'),
+                    disabled: !onDataValidation || !selected,
+                    onClick: () => onDataValidation?.()
+                  }
                 ]
               },
               {
@@ -817,7 +860,16 @@ export function OfficeSheetTools({
                   selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom },
-                  { gridlines, onToggleGridlines, dark, onToggleDark, invert, onToggleInvert },
+                  {
+                    gridlines,
+                    onToggleGridlines,
+                    dark,
+                    onToggleDark,
+                    themeMode,
+                    onSetThemeMode,
+                    invert,
+                    onToggleInvert
+                  },
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),
@@ -983,10 +1035,12 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('数据')}
                   icon={ListFilter}
-                  items={officeSheetQuickDataItems(range, {
-                    run: splitColumn,
-                    disabled: splitDisabled
-                  })}
+                  items={officeSheetQuickDataItems(
+                    range,
+                    { run: splitColumn, disabled: splitDisabled },
+                    { run: outlineSelection, disabled: outlineDisabled },
+                    { validation: onDataValidation, conditionalFormat: onConditionalFormat }
+                  )}
                 />
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
               </div>

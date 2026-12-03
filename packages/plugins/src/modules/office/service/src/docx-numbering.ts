@@ -156,7 +156,7 @@ export function ensureParagraphNumbering(
   // allocates a fresh num so its counters begin at 1.
   const existingNum = restart
     ? undefined
-    : directChildren(parseXml(numbering), WORD, 'num').find(
+    : directChildren(parseXml(numbering), WORD, 'num').findLast(
         (node) => Number(value(child(node, 'abstractNumId'))) === abstractId
       );
   let numId = existingNum ? Number(value(existingNum, 'numId')) : undefined;

@@ -1785,14 +1785,14 @@ export function OfficeTextEditor({
           ? [selectedBlock]
           : [];
     const restart = format !== 'none' && !autoNumber;
-    for (const block of targets)
+    for (const [index, block] of targets.entries())
       if (block)
         session.stage(`list:${block.blockId}`, [
           {
             type: 'setParagraphList',
             blockId: block.blockId,
             format,
-            ...(restart ? { restart } : {})
+            ...(restart && index === 0 ? { restart } : {})
           }
         ]);
   };

@@ -127,3 +127,26 @@ it('rejects an unknown format and an out-of-range level', () => {
     engine.apply(doc, [{ type: 'setParagraphList', blockId, format: 'decimal', level: 9 }])
   ).toThrow();
 });
+
+it('continues the most recently restarted numbered sequence', () => {
+  const source = engine.apply(
+    engine.create('Restart', 'blank').document,
+    ['A', 'B', 'C', 'D'].map((text) => ({ type: 'insertParagraph', text }))
+  ).document;
+  const blocks = (engine.inspect(source).metadata.blocks as Block[]).filter((block) =>
+    ['A', 'B', 'C', 'D'].includes(block.text)
+  );
+  const saved = engine.apply(
+    source,
+    blocks.map((block, index) => ({
+      type: 'setParagraphList',
+      blockId: block.blockId,
+      format: 'decimal',
+      ...(index === 2 ? { restart: true } : {})
+    }))
+  ).document;
+  const listed = (engine.inspect(saved).metadata.blocks as Block[]).filter((block) =>
+    ['A', 'B', 'C', 'D'].includes(block.text)
+  );
+  expect(listed.map((block) => block.list?.label)).toEqual(['1.', '2.', '1.', '2.']);
+});

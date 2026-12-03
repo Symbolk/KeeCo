@@ -38,7 +38,6 @@ import { PEER_RELAY_PROTOCOL, PgEgressAuditStore } from '@keeco/connections';
 import { RepositorySubmissions } from '@keeco/repository-hosting';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
-import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
 import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
 import { createDocumentContentStore } from '@keeco/document';
 import {
@@ -262,10 +261,6 @@ import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-pee
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
-import {
-  registerMonitorStream,
-  registerSystemStatusSurface
-} from './composition/web/system-surface.js';
 import { registerCordisAdmission } from './cordis-admission.js';
 import { publishNativeRunObservation } from './cordis-native-events.js';
 import {
@@ -290,7 +285,6 @@ import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { registerGenuiRoutes } from './genui.js';
 import { unavailableHostFeatures } from './host-feature-availability.js';
-import { registerHtmlRenderer } from './html-renderer.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { registerIntentRouterRoutes } from './intent-router.js';
 import type { KeeCoComputerGrant } from './interaction-availability.js';
@@ -419,7 +413,6 @@ import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 import { workspaceSkillProvider } from './workspace-skill-provider.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
-import helmet from '@fastify/helmet';
 import staticFiles from '@fastify/static';
 import websocket from '@fastify/websocket';
 import {
@@ -471,7 +464,7 @@ import {
 } from '@keeco/channels';
 import type { AppConfig } from '@keeco/config';
 import type { OwnerScopeRef } from '@keeco/contracts';
-import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
+import type { SystemStatus } from '@keeco/contracts';
 import type { Fiber } from '@keeco/cordis';
 import {
   DocumentError,
@@ -909,6 +902,17 @@ import { registerManagedAuthMode } from './runtime-identity.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
 import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
+import {
+  buildSystemStatus,
+  recordSystemSurfaceWarnings,
+  registerSystemSurfaceRoutes
+} from './composition/web/system-surface.js';
+import { registerSecuritySurface } from './composition/web/security-surface.js';
+import {
+  CONNECTION_PUBLIC_PATHS,
+  isLoopbackAddress,
+  PROTECTED_API_PREFIXES
+} from './composition/web/request-policy.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
@@ -1334,11 +1338,6 @@ async function buildAppCore(
     });
   }
   // Identity applies to every Web route, including hosts without artifact storage.
-  const isLoopbackAddress = (address: string | undefined): boolean =>
-    address === '127.0.0.1' ||
-    address === '::1' ||
-    address === '::ffff:127.0.0.1' ||
-    address === undefined;
   const principalService = runtime.context.principal ?? null;
   if (principalService) {
     app.addHook('onRequest', async (request: FastifyRequest) => {
@@ -1354,239 +1353,6 @@ async function buildAppCore(
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal = resolved;
     });
   }
-  /**
-   * Business prefixes that require a session once identity is active. Auth,
-   * login-config, health and system status stay public; the /me family does
-   * its own check inside the auth routes. Boundary-matched, so `/api/v1/model`
-   * covers models/providers/routes/grants without catching unrelated paths.
-   */
-  const PROTECTED_API_PREFIXES = [
-    '/api/v1/plugin-resources',
-    '/api/v1/ui-plugins',
-    '/api/v1/projects',
-    '/api/v1/personal-todos',
-    '/api/v1/running-agents',
-    '/api/v1/meeting-research',
-    '/api/v1/meetings',
-    '/api/v1/meeting-agenda',
-    '/api/v1/intent-suggestions',
-    '/api/v1/team-spaces',
-    '/api/v1/sessions',
-    '/api/v1/session-aliases',
-    '/api/v1/session-attention',
-    // EC-06 delegation read surface (W5): both faces resolve their tenant
-    // from `request.sessionPrincipal`, so they must run AFTER the auth hook
-    // has attached it. Note `/api/v1/delegation-orders` (the target-side
-    // transport) is deliberately NOT in this list — it authenticates by
-    // device credential per request, exactly like the connection-transport
-    // family, and is exempted explicitly in `app-core.ts`.
-    '/api/v1/delegations',
-    '/api/v1/delegation-budget',
-    '/api/v1/sync',
-    '/api/v1/handoffs',
-    '/api/v1/account-claims',
-    // G5 cloud merge face (A01 wiring 2026-10-18): `connection-transport`
-    // states its contract — the port judges the two body proofs, the host
-    // gate only ensures the caller sits behind SOME live session. Mounting
-    // the port therefore requires this prefix here; without it the routes
-    // would answer proof-only, outside the session gate.
-    '/api/v1/account-merges',
-    '/api/v1/surfaces',
-    '/api/v1/genui',
-    '/api/v1/delivery-manifests',
-    '/api/v1/session-drafts',
-    '/api/v1/session-commands',
-    '/api/v1/session-submissions',
-    '/api/v1/session-inputs',
-    '/api/v1/documents',
-    '/api/v1/highlights',
-    '/api/v1/interactions',
-    '/api/v1/collaborations',
-    '/api/v1/collaboration-plugins',
-    '/api/v1/session-plugins',
-    '/api/v1/connections',
-    '/api/v1/connectors',
-    '/api/v1/repositories',
-    '/api/v1/repository-clones',
-    '/api/v1/session-scenarios',
-    '/api/v1/session-recommendations',
-    '/api/v1/collaboration-runs',
-    '/api/v1/entry',
-    '/api/v1/account',
-    '/api/v1/automation-tasks',
-    '/api/v1/automation-runs',
-    '/api/v1/agent-executions',
-    '/api/v1/runs',
-    '/api/v1/runtime-modes',
-    '/api/v1/imports',
-    '/api/v1/tags',
-    '/api/v1/websearch',
-    '/api/self/v1/websearch',
-    '/api/self/v1/conversion-jobs',
-    '/api/v1/service-accounts',
-    '/api/v1/identity',
-    '/api/v1/enterprise-codes',
-    '/api/v1/users',
-    '/api/v1/standard-plugins',
-    '/api/v1/a2a-peers',
-    '/api/self/v1/plugin',
-    '/api/v1/settings/enterprise-auth',
-    '/api/v1/settings/enterprise-access',
-    '/api/v1/skill',
-    '/api/self/v1/skill',
-    '/api/center/v1/settings/enterprise-auth',
-    '/api/center/v1/branding',
-    '/api/center/v1/settings/login-hosts',
-    '/api/center/v1/auth/logout',
-    '/api/center/v1/tenants',
-    '/api/self/v1/gateway',
-    '/api/center/v1/ops',
-    '/api/v1/ops',
-    '/api/center/v1/sandboxes',
-    '/api/v1/sandboxes',
-    '/api/self/v1/agent',
-    '/api/center/v1/model-specs',
-    '/api/v1/model-specs',
-    '/api/v1/model-hub',
-    '/api/v1/agent-center/grants',
-    '/api/v1/models/protocol-route-graph',
-    '/api/v1/org/import',
-    '/api/v1/org/profile',
-    '/api/v1/users',
-    '/api/v1/teams',
-    '/api/v1/quota',
-    '/api/v1/billing',
-    '/api/v1/audit',
-    '/api/center/v1/audit',
-    '/api/v1/login-events',
-    '/api/v1/protocol-specs',
-    '/api/v1/settings',
-    '/api/v1/skill-imports',
-    '/api/v1/skills',
-    '/api/v1/usage',
-    '/api/v1/workflow-materials',
-    '/api/v1/gateway',
-    '/api/v1/capability-permission-policies',
-    '/api/v1/identity/members-governance',
-    '/api/v1/identity/sso-governance',
-    '/api/v1/org/sync',
-    '/api/v1/agent-center',
-    '/api/v1/agents/candidates',
-    '/api/v1/agents/session-debug-snapshots',
-    '/api/self/v1/entry',
-    '/api/self/v1/entry-capabilities',
-    '/api/self/v1/entry-context',
-    '/api/self/v1/feedback',
-    '/api/self/v1/aaas', // Legacy feedback URL, retained for older clients.
-    '/api/self/v1/channel-bindings',
-    '/api/self/v1/external-identities',
-    '/api/self/v1/collaboration-activities',
-    '/api/self/v1/collaboration-resource-history',
-    '/api/self/v1/collaboration-resources',
-    '/api/self/v1/collaboration-runs',
-    '/api/self/v1/collaboration-usage',
-    '/api/v1/collaboration-usage',
-    '/api/v1/collaboration-activities',
-    '/api/v1/collaboration-resources',
-    '/api/v1/collaboration-resource-history',
-    '/api/self/v1/matter-impact',
-    '/api/self/v1/matter-goal-bindings',
-    '/api/self/v1/matter-reentry',
-    '/api/self/v1/matter-message-assignments',
-    '/api/self/v1/matter/update',
-    '/api/self/v1/matter-relations',
-    '/api/self/v1/quota',
-    '/api/self/v1/account-quotas',
-    '/api/self/v1/workflows',
-    '/api/self/v1/workflow-installations',
-    '/api/self/v1/workspace',
-    '/api/v1/observability',
-    '/api/center/v1/observability',
-    '/api/center/v1/auth/change-password',
-    '/api/v1/auth/change-password',
-    '/api/v1/models',
-    '/api/v1/model-providers',
-    '/api/v1/model-routes',
-    '/api/v1/model-grants',
-    '/api/self/v1/models',
-    '/api/self/v1/maas',
-    '/api/self/v1/runtime',
-    '/api/self/v1/agent-center',
-    '/api/self/v1/creator-reviews',
-    '/api/runtime',
-    '/api/self/v1/plugins',
-    '/api/self/v1/agent-attachments',
-    '/api/v1/agent-attachments',
-    '/api/self/v1/notifications',
-    '/api/v1/notifications',
-    '/api/center/v1/settings/asr',
-    '/api/v1/memory',
-    '/api/v1/search',
-    '/api/v1/knowledge',
-    '/api/self/v1/knowledge',
-    '/api/self/v1/matters',
-    '/api/self/v1/matter',
-    '/api/self/v1/matter-stats',
-    '/api/self/v1/matter-workspace',
-    '/api/self/v1/matter-documents',
-    '/api/self/v1/matter-memory',
-    '/api/self/v1/matter-events',
-    '/api/self/v1/matter-members',
-    '/api/self/v1/matter-facts',
-    '/api/self/v1/collaboration-matter-context',
-    '/api/self/v1/collaboration-matter-bindings',
-    '/api/self/v1/collaborations',
-    '/api/self/v1/asr-preference',
-    '/api/self/v1/asr-models',
-    '/api/center/v1/integrations',
-    '/api/v1/gateway-keys',
-    '/api/v1/usage',
-    '/api/self/v1/usage',
-    '/api/center/v1/usage',
-    '/api/v1/plugin-packages',
-    '/api/v1/plugin-installations',
-    '/api/v1/plugin-harness/lifecycle-status',
-    '/api/v1/runtime-plugins/governance',
-    '/api/v1/plugins',
-    '/api/v1/linkee-community',
-    '/api/v1/artifacts',
-    '/api/v1/reports',
-    '/api/v1/files',
-    '/api/v1/agents',
-    '/api/v1/workflows',
-    '/api/v1/agent-installations',
-    '/api/v1/build-environment',
-    '/api/v1/monitor',
-    '/api/v1/mcp',
-    // Prometheus query proxy (admin ops hooks poll it with the session
-    // cookie; the residual 503 envelope is only reachable behind the guard).
-    '/prometheus'
-  ];
-  /**
-   * Connection-transport paths that carry their OWN proof (interfaces §9.3):
-   * pairing issue/revoke (an `acs_` account session read by the route),
-   * pairing consume (invitation code + device key — a brand-new device has
-   * no session), credential rotate/status (the device key), and lease/release
-   * (the thin transport token). The identity port is the sole authority for
-   * these proofs, so the cookie gate must not preempt them. The exemption is
-   * EXACT: every other `/api/v1/connectors` path keeps the session gate, and
-   * the outbound-enrollment writes below stay session-gated by design.
-   */
-  const CONNECTION_PUBLIC_PATHS = new Set([
-    '/api/v1/device-access/authorization/start',
-    '/api/v1/device-access/authorization/status',
-    '/api/v1/device-access/authorization/cancel',
-    '/api/v1/device-access/preview',
-    '/api/v1/device-access/identity',
-    '/api/v1/device-access/revoke',
-    '/api/v1/connectors/devices/pairing/invitations',
-    '/api/v1/connectors/devices/pairing/invitations/revoke',
-    '/api/v1/connectors/devices/pairing/consume',
-    '/api/v1/connectors/devices/credentials/rotate',
-    '/api/v1/connectors/devices/credentials/status',
-    '/api/v1/connectors/devices/lease',
-    '/api/v1/connectors/devices/release'
-  ]);
   /**
    * Tenant-scoped permission judgment at the resource boundary (P01 round-23
    * 收编): the directory is the sole authority (D4) — one targeted authorize()
@@ -7084,229 +6850,67 @@ async function buildAppCore(
   });
   startupCleanup.handoff();
 
-  async function status(): Promise<SystemStatus> {
-    const database = pool ? await databaseStatus(pool, dbSchema) : 'disabled';
-    let admissionReady = true;
-    if (pool && database === 'ready') {
-      const publicationScope = executionCompositionScope(
-        config.runtime.tenantId,
-        config.runtime.workspaceId
-      );
-      const head = await new PgCompositionPublicationStore(pool).head(publicationScope);
-      admissionReady = options.publishedCompositionId
-        ? head.publicationId === options.publishedCompositionId &&
-          Boolean(
-            await publishedAdmission?.ownerFor(publicationScope, options.publishedCompositionId)
-          )
-        : head.publicationId === null;
-    }
-    const memory = process.memoryUsage();
-    return systemStatusSchema.parse({
-      name: 'KeeCo',
-      version: await releaseIdentity(),
-      profile: 'foundation',
-      ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
-      ready: (database === 'ready' || database === 'disabled') && admissionReady,
-      startedAt,
-      uptimeSeconds: (performance.now() - started) / 1000,
-      nodeVersion: process.versions.node,
+  const status = (): Promise<SystemStatus> =>
+    buildSystemStatus({
+      monitor,
+      database: () => (pool ? databaseStatus(pool, dbSchema) : Promise.resolve('disabled')),
+      publication: {
+        scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
+        ...(options.publishedCompositionId
+          ? { publishedCompositionId: options.publishedCompositionId }
+          : {}),
+        head: (scope) => new PgCompositionPublicationStore(pool!).head(scope),
+        admission: () => publishedAdmission
+      },
+      releaseIdentity,
       cordisVersion: CORDIS_VERSION,
       compositionRevisionId: runtime.compositionRevisionId,
-      instanceId: monitor.instanceId,
-      memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed },
-      database,
-      components: [
-        {
-          id: 'api',
-          name: 'Platform API',
-          state: 'active',
-          description: 'HTTP / JSON · request identity · health'
-        },
-        {
-          id: '@keeco/cordis',
-          name: 'Cordis Runtime',
-          state: 'active',
-          description: 'Vendored Cordis kernel (local identity) · activation scope · cleanup'
-        },
-        {
-          id: 'monitor',
-          name: 'Runtime Monitor',
-          state: 'active',
-          description: 'Bounded diagnostics · SSE · L4 / L5'
-        },
-        {
-          id: 'storage',
-          name: 'PostgreSQL',
-          state:
-            database === 'ready' ? 'active' : database === 'disabled' ? 'disabled' : 'unavailable',
-          description: 'Connection pool · forward-only migrations'
-        },
-        {
-          id: 'harness',
-          name: 'Native Harness',
-          state: 'active',
-          description: 'Run ledger · driver loop · local execution · recovery'
-        },
-        {
-          id: 'model',
-          name: 'Model Provider',
-          state: databaseModelClient ? 'active' : provider ? 'active' : 'disabled',
-          description: databaseModelClient
-            ? 'Database catalog · authorized per-call resolution · sealed credentials'
-            : provider
-              ? `${provider.protocol} · ${provider.model} · YAML dev override`
-              : 'Echo fallback · no provider configured'
-        },
-        {
-          id: 'model-catalog',
-          name: 'Model Catalog',
-          state: modelCatalog ? 'active' : 'disabled',
-          description: modelCatalog
-            ? 'Database providers/models/routes/grants · masked write-only credentials'
-            : pool
-              ? 'Disabled: secrets.masterKey not configured'
-              : 'No database configured'
-        },
-        {
-          id: 'gateway-admin',
-          name: 'Gateway Admin',
-          state: gatewayKeys && usageLedger ? 'active' : 'disabled',
-          description:
-            gatewayKeys && usageLedger
-              ? 'API key lifecycle · usage ledger queries · tenant-scoped'
-              : 'No database configured'
-        },
-        {
-          id: 'metering',
-          name: 'Usage Metering',
-          state: usageMeter ? 'active' : 'disabled',
-          description: usageMeter
-            ? 'Metered model calls · durable outbox · backoff replay'
-            : 'No database configured'
-        },
-        {
-          id: 'quota',
-          name: 'Gateway Quota',
-          state: 'active',
-          description: redisConnection
-            ? 'Redis fixed windows · multi-instance safe'
-            : 'In-memory windows · single-process only (redis not configured)'
-        },
-        {
-          id: 'artifacts',
-          name: 'Artifact Storage',
-          state: artifacts ? 'active' : 'disabled',
-          description: artifacts
-            ? `Content-addressed blobs · idempotent upload · ${artifactBackendDescription(config.artifacts)}`
-            : 'No database or artifacts backend configured'
-        },
-        {
-          id: 'agent-platform',
-          name: 'Agent Authoring',
-          state: agentPlatform ? 'active' : 'disabled',
-          description: agentPlatform
-            ? 'Drafts CAS · editor view · revisions · admission/release lifecycle'
-            : 'No database configured'
-        },
-        {
-          id: 'workflow-authoring',
-          name: 'Workflow Authoring',
-          state: workflowAuthoring ? 'active' : 'disabled',
-          description: workflowAuthoring
-            ? 'Workflow drafts CAS · editor view · revision pins · agent binding'
-            : 'No database configured'
-        },
-        {
-          id: 'session',
-          name: 'Session',
-          state: pool ? 'active' : 'disabled',
-          description: 'Conversation identity · membership · inputs · events'
-        },
-        {
-          id: 'sandbox',
-          name: 'Isolated Tool Host',
-          state: sandbox?.osIsolationActive ? 'active' : 'disabled',
-          description: remoteSandbox
-            ? `OpenSandbox · ${remoteSandbox.capabilityIds.length} tools · denied egress`
-            : config.sandbox
-              ? `${config.sandbox.tools.length} tool(s) · isolation: ${config.sandbox.isolation} · scrubbed env`
-              : 'No out-of-process tools configured'
-        },
-        {
-          id: 'imports',
-          name: 'Ecosystem Imports',
-          state: 'active',
-          description: 'DSH / Skills / MCP · static inspection · ledger records'
-        },
-        {
-          id: 'identity',
-          name: 'Identity',
-          state: identity ? 'active' : 'disabled',
-          description: identity
-            ? 'Session-cookie auth · PG users/sessions · login throttling'
-            : 'No database configured · auth endpoints report unavailable'
-        },
-        {
-          id: 'document',
-          name: 'Document',
-          state: documentHost ? 'active' : 'planned',
-          description: documentHost
-            ? 'Host callbacks /host/v1 · revisions · proposals · receipts · attachments'
-            : 'Content / revisions · proposals · receipts'
-        },
-        {
-          id: 'office-cordis',
-          name: 'Office Cordis Service',
-          state: officeHost && !officeHost.released ? 'active' : 'disabled',
-          description: officeHost
-            ? 'Trusted Cordis scope · Document-backed service · owned bounded compute'
-            : 'Document or artifact authority unavailable'
-        }
-      ]
+      ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
+      startedAt,
+      startedAtMs: started,
+      hasPool: pool !== null,
+      model: {
+        databaseClient: databaseModelClient !== null,
+        provider: provider ? { protocol: provider.protocol, model: provider.model } : null
+      },
+      modelCatalog: modelCatalog !== null,
+      gateway: {
+        keys: gatewayKeys !== null,
+        usageLedger: Boolean(usageLedger),
+        usageMeter: Boolean(usageMeter)
+      },
+      redis: redisConnection !== null,
+      artifacts: {
+        configured: artifacts !== null,
+        description: artifactBackendDescription(config.artifacts)
+      },
+      agentPlatform: agentPlatform !== null,
+      workflowAuthoring: workflowAuthoring !== null,
+      session: pool !== null,
+      sandbox: {
+        osIsolationActive: sandbox?.osIsolationActive ?? false,
+        ...(remoteSandbox ? { remoteToolCount: remoteSandbox.capabilityIds.length } : {}),
+        ...(config.sandbox
+          ? {
+              configured: {
+                toolCount: config.sandbox.tools.length,
+                isolation: config.sandbox.isolation
+              }
+            }
+          : {})
+      },
+      identity: identity !== null,
+      documentHost: documentHost !== null,
+      officeHost: { present: officeHost !== null, released: officeHost?.released ?? false }
     });
-  }
-
-  const publisher = config.downloadPublisher;
-  const downloadHost =
-    publisher && new URL(config.server.downloadWebOrigin ?? publisher.origin).host;
-  // The TLS edge preserves Host. Select an operator-configured publisher without building URLs from headers.
-  function publisherForHost(host: string | undefined) {
-    return publisher && host?.toLowerCase().replace(/:443$/, '') === downloadHost
-      ? publisher
-      : null;
-  }
 
   try {
-    await app.register(helmet, {
-      // The Node origin is HTTP. Helmet's HTTPS-only defaults (HSTS and
-      // upgrade-insecure-requests) make browsers rewrite LAN http://host:8080
-      // module URLs to https and blank the SPA. A TLS edge may add them.
-      strictTransportSecurity: false,
-      contentSecurityPolicy: {
-        directives: {
-          styleSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
-          fontSrc: ["'self'", 'data:', 'https://cdn.jsdelivr.net'],
-          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-          connectSrc: [
-            (request) => {
-              const active = publisherForHost(request.headers.host);
-              return active ? `'self' ${desktopDownloadRoot(active)}` : "'self'";
-            },
-            ...(devUi ? [`ws://${devUi.host}`, `wss://${devUi.host}`] : [])
-          ],
-          workerSrc: ["'self'", 'blob:'],
-          // Shiki compiles its bundled WebAssembly in a worker. This permits
-          // WASM only; JavaScript eval remains forbidden in both profiles.
-          scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(devUi ? ["'unsafe-inline'"] : [])],
-          upgradeInsecureRequests: null
-        }
-      }
+    await registerSecuritySurface(app, {
+      publisher: config.downloadPublisher ?? null,
+      downloadWebOrigin: config.server.downloadWebOrigin,
+      devUi
     });
-    registerHtmlRenderer(app);
-    app.get(downloadPublisherPath, async (request) => ({
-      publisher: publisherForHost(request.headers.host)
-    }));
-    registerSystemStatusSurface(app, { status, monitor });
+    registerSystemSurfaceRoutes(app, { status, monitor, streams });
     /**
      * Transport token: the Authorization bearer when present, else the session
      * cookie. The routes hand it to the identity port, which owns every proof
@@ -12784,42 +12388,12 @@ async function buildAppCore(
       );
     });
 
-    if (!pool)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'agent-runtime',
-        name: 'store.memory_local',
-        message: 'Run ledger is in-memory (no database configured): single local node only'
-      });
-    if (pool && !secretsBox)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'model-gateway',
-        name: 'catalog.disabled_no_secrets',
-        message:
-          'Database configured but secrets.masterKey is not: the model catalog surface and database model resolution are disabled'
-      });
-    if (config.models?.default && databaseModelClient)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'model-gateway',
-        name: 'model.yaml_override_ignored',
-        message:
-          'models.default is set but the database catalog is the model authority; the YAML block is ignored (dev override for catalog-less environments only)'
-      });
-    if (!databaseModelClient && !provider)
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'agent-runtime',
-        name: 'model.not_configured',
-        message:
-          'No model provider configured: model execution is unavailable until a model is connected'
-      });
-    registerMonitorStream(app, { monitor, streams });
+    recordSystemSurfaceWarnings(monitor, {
+      hasPool: pool !== null,
+      hasSecrets: Boolean(secretsBox),
+      yamlModelOverride: Boolean(config.models?.default && databaseModelClient),
+      modelConfigured: Boolean(databaseModelClient || provider)
+    });
     await registerDocumentation(
       app,
       resolve(options.documentationDirectory ?? 'dist/documentation'),

@@ -251,9 +251,15 @@ export function ProviderDirectory({
   );
 }
 
-export function changedConnectionOrigin(saved?: string, current?: string) {
+/** A saved credential belongs to one endpoint, not just one origin: /v1 and /v2 are different services. */
+export function changedConnectionEndpoint(saved?: string, current?: string) {
   try {
-    return Boolean(saved && current && new URL(saved).origin !== new URL(current).origin);
+    if (!saved || !current) return false;
+    const endpoint = (value: string) => {
+      const url = new URL(value);
+      return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+    };
+    return endpoint(saved) !== endpoint(current);
   } catch {
     return false;
   }
@@ -272,7 +278,7 @@ export function ProviderKeyField({
 }) {
   const form = Form.useFormInstance();
   const baseUrl = Form.useWatch('baseUrl', { form, preserve: true });
-  const changed = changedConnectionOrigin(saved?.baseUrl, baseUrl);
+  const changed = changedConnectionEndpoint(saved?.baseUrl, baseUrl);
   const [replacementFor, setReplacementFor] = useState<typeof saved>();
   const replacing = saved !== undefined && replacementFor === saved;
   const canKeep = saved?.credentialStatus === 'ok' && !changed;
@@ -299,7 +305,7 @@ export function ProviderKeyField({
       preserve={false}
       extra={
         changed ? (
-          interfaceCopy('服务地址已跨站，更换连接需要输入新密钥。')
+          interfaceCopy('服务地址已变更，更换连接需要输入新密钥。')
         ) : canKeep ? (
           <Button
             type="link"

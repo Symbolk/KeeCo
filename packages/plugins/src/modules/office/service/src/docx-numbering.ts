@@ -93,13 +93,17 @@ function levelDefinition(format: string, level: number): { numFmt: string; lvlTe
  * Give a paragraph a direct `w:numPr` pointing at a numbering definition for
  * `format` at `level`. Each call reuses a matching abstractNum when one already
  * exists (same format/level) so repeated grouping does not pile up definitions;
- * otherwise it appends a fresh abstractNum + num. Returns the new document bytes
- * and the numId so the caller can write the paragraph's `w:numPr`.
+ * otherwise it appends a fresh abstractNum + num. When `restart` is true a new
+ * `w:num` is always appended (still pointing at the matching abstractNum) so the
+ * sequence counts from 1 instead of continuing the previous list of that format.
+ * Returns the new document bytes and the numId so the caller can write the
+ * paragraph's `w:numPr`.
  */
 export function ensureParagraphNumbering(
   content: Uint8Array,
   format: string,
-  level: number
+  level: number,
+  restart = false
 ): { content: Uint8Array; numId: number } {
   if (!LIST_FORMATS.has(format)) throw new Error(`Unsupported list format ${format}.`);
   const archive = new OoxmlPackage(content);
@@ -148,10 +152,13 @@ export function ensureParagraphNumbering(
         ])
       : append(numbering, abstract);
   }
-  // Find or create a `w:num` pointing at that abstractNum.
-  const existingNum = directChildren(parseXml(numbering), WORD, 'num').find(
-    (node) => Number(value(child(node, 'abstractNumId'))) === abstractId
-  );
+  // Find or create a `w:num` pointing at that abstractNum. A restart always
+  // allocates a fresh num so its counters begin at 1.
+  const existingNum = restart
+    ? undefined
+    : directChildren(parseXml(numbering), WORD, 'num').findLast(
+        (node) => Number(value(child(node, 'abstractNumId'))) === abstractId
+      );
   let numId = existingNum ? Number(value(existingNum, 'numId')) : undefined;
   if (numId === undefined) {
     numId =

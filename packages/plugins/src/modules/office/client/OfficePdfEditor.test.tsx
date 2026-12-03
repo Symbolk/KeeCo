@@ -121,6 +121,7 @@ beforeEach(() => {
       numPages: 2,
       getPage: async (page: number) => ({
         streamTextContent: () => `原件第 ${page} 页文字`,
+        getTextContent: async () => ({ items: [{ str: `原件第 ${page} 页文字` }] }),
         getViewport: ({ scale }: { scale: number }) => ({
           scale,
           width: 600 * scale,
@@ -260,6 +261,21 @@ it('keeps PDF page controls below the page and validates page navigation without
   expect(within(footer).getByRole('button', { name: 'PDF 放大' }).hasAttribute('disabled')).toBe(
     false
   );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('finds text on the current page and steps to the next page without editing the file', async () => {
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '查找' }));
+  const field = (await screen.findByRole('textbox', { name: '查找内容' })) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '第' } });
+  // Page 1 text is "原件第 1 页文字"; "第" also appears on page 2, so the total spans pages.
+  expect(await screen.findByText('第 1/2 处')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '下一处' }));
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  expect(screen.getByText('第 2/2 处')).toBeTruthy();
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );

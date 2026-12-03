@@ -114,6 +114,11 @@ export interface DocxBlock {
   pageBreakBefore?: boolean;
   /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
   columnBreak?: boolean;
+  /** Preset shapes this paragraph carries as inline objects; rendered read-only. */
+  shapes?: { preset: string; widthPt: number; heightPt: number }[];
+  /** Text boxes this paragraph carries as inline objects. Their text is a nested
+   *  story and never part of `text`; rendered read-only. */
+  textBoxes?: { text: string; widthPt: number; heightPt: number }[];
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {
@@ -182,6 +187,29 @@ export interface XlsxSheet {
     /** The chart title referenced a source range that no longer exists. */
     titleSourceDeleted?: boolean;
   }>;
+  /** Pivot tables placed on this sheet. Their presence makes the sheet
+   *  read-only until the engine models pivot lifecycle. */
+  pivots?: Array<{
+    name: string;
+    /** The pivot's output range on this sheet. */
+    ref: string;
+    /** The cache definition part the pivot reads its records from. */
+    cacheId: string;
+    /** Row/column/value fields and the source range, when the cache is readable. */
+    summary?: {
+      /** The source worksheet and range the cache pivots from, e.g. `Data!A1:C20`. */
+      source?: string;
+      rows: { name: string; field?: number }[];
+      columns: { name: string; field?: number }[];
+      values: { name: string; field?: number }[];
+    };
+  }>;
+  /** Pivot output ranges (`A3:B6`, …) that stay read-only while the rest of a
+   *  pivot-only sheet is editable. */
+  pivotRanges?: string[];
+  /** True when the sheet carries a pivot-only structure: editable outside the
+   *  pivot outputs, read-only inside them. */
+  pivotReadOnly?: boolean;
 
   sheetId: string;
   name: string;

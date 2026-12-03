@@ -83,7 +83,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  X
+  X,
+  TextCursorInput
 } from 'lucide-react';
 import {
   useContext,
@@ -162,9 +163,11 @@ import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
+import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
 import {
   wordDraftBlock,
   wordDraftText,
@@ -390,7 +393,11 @@ export function OfficeTextEditor({
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
+  // Whether applying a numbered list continues the previous same-format list
+  // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
+  const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
@@ -399,6 +406,7 @@ export function OfficeTextEditor({
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setTextBoxDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
@@ -1178,6 +1186,29 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A shape is inserted as its own object paragraph after the current one; it
+  // carries no text, so the surrounding paragraphs keep their offsets.
+  const insertShape = (preset: string) => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertShape',
+            afterBlockId: selectedBlock.blockId,
+            preset,
+            widthPt: 144,
+            heightPt: 108
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A column break starts the next text column; it only shows in a multi-column
   // section. The engine inserts it as its own paragraph, so text stays editable.
   const insertColumnBreak = () => {
@@ -1279,6 +1310,10 @@ export function OfficeTextEditor({
   const openCaption = () => {
     if (captionUnavailable || !selectedBlock) return;
     setCaptionDialog({ afterBlockId: selectedBlock.blockId });
+  };
+  const openTextBox = () => {
+    if (pageBreakUnavailable || !selectedBlock) return;
+    setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -1781,10 +1816,16 @@ export function OfficeTextEditor({
         : selectedBlock
           ? [selectedBlock]
           : [];
-    for (const block of targets)
+    const restart = format !== 'none' && !autoNumber;
+    for (const [index, block] of targets.entries())
       if (block)
         session.stage(`list:${block.blockId}`, [
-          { type: 'setParagraphList', blockId: block.blockId, format }
+          {
+            type: 'setParagraphList',
+            blockId: block.blockId,
+            format,
+            ...(restart && index === 0 ? { restart } : {})
+          }
         ]);
   };
   const setRun = (change: Record<string, unknown>, range = textRange, block = selectedBlock) => {
@@ -2459,6 +2500,8 @@ export function OfficeTextEditor({
         disabled={formatLocked || !selectedBlock}
         onToggle={(style) => setFormat({ style })}
         onList={setList}
+        autoNumber={autoNumber}
+        onAutoNumber={setAutoNumber}
       />
       <OfficePendingCommand label={interfaceCopy('待办事项')} icon={ListTodo} compact />
       <TextButton
@@ -2852,6 +2895,25 @@ export function OfficeTextEditor({
       {interfaceCopy('分隔线')}
     </TextButton>
   );
+  const shapeTool = (
+    <OfficeShapeGallery
+      inline
+      disabled={pageBreakUnavailable}
+      onInsert={(preset) => insertShape(preset)}
+    />
+  );
+  const textBoxTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      title={interfaceCopy('在当前段落后插入文本框')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={openTextBox}
+    >
+      <TextCursorInput size={15} aria-hidden />
+      {interfaceCopy('文本框')}
+    </TextButton>
+  );
   const tocTool = (
     <TextButton
       type="text"
@@ -3047,6 +3109,8 @@ export function OfficeTextEditor({
     <OfficeWordInsertPanel
       items={wordInsertItems({
         pictureTool,
+        shapeTool,
+        textBoxTool,
         tableTool,
         footnoteTool,
         endnoteTool,
@@ -3287,6 +3351,7 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         updateTocTool={updateTocTool}
+        hasTableOfContents={hasTableOfContents}
         tocSettingsTool={tocSettingsTool}
         onInsertCaption={openCaption}
         captionUnavailable={captionUnavailable}
@@ -3475,6 +3540,8 @@ export function OfficeTextEditor({
           ) : undefined
         }
         pictureTool={pictureTool}
+        shapeTool={shapeTool}
+        textBoxTool={textBoxTool}
         tableTool={tableTool}
         expanded={toolbarView.expanded}
         hidden={toolbarView.hidden}
@@ -3783,6 +3850,14 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {textBoxDialog && active ? (
+        <OfficeWordTextBoxDialog
+          session={session}
+          afterBlockId={textBoxDialog.afterBlockId}
+          locked={Boolean(pageBreakUnavailable)}
+          onClose={() => setTextBoxDialog(undefined)}
         />
       ) : null}
       {noteDialog && active ? (
@@ -4389,6 +4464,14 @@ export function OfficeSheetEditor({
       position.column <= area.right
     );
   };
+  // A pivot-only sheet stays editable outside its pivot outputs; a cell inside
+  // one of those output ranges is read-only (its cached value belongs to Excel
+  // until a refresh).
+  const pivotRanges = ((sheetWindow.sheet ?? sheet)?.pivotRanges ?? [])
+    .map(sheetRange)
+    .filter((area) => area !== undefined);
+  const pivotCellLocked = (cell: string) =>
+    pivotRanges.length > 0 && pivotRanges.some((area) => inRange(cell, area));
   const proposalRanges = proposalKeys
     .filter((key) => key.startsWith(`range:${sheet.sheetId}:`))
     .map((key) => sheetReferenceRange(key.slice(`range:${sheet.sheetId}:`.length)))
@@ -4551,6 +4634,7 @@ export function OfficeSheetEditor({
     const merge = merged.find((area) => inRange(cell, area));
     if (
       cellLocked ||
+      pivotCellLocked(cell) ||
       value?.truncated ||
       (merge &&
         (merge.left <= columnStart ||
@@ -5381,6 +5465,57 @@ export function OfficeSheetEditor({
           )}
         </StatusNotice>
       ) : null}
+      {(() => {
+        const active = sheetWindow.sheet ?? sheet;
+        const readOnlyReason = active?.readOnlyReason;
+        const pivots = active?.pivots ?? [];
+        const pivotReadOnly = active?.pivotReadOnly === true;
+        if (!readOnlyReason && !pivots.length) return null;
+        return (
+          <div className="office-grid-status office-grid-pivots" role="status">
+            {readOnlyReason ? <p>{interfaceCopy(readOnlyReason)}</p> : null}
+            {pivotReadOnly ? (
+              <p>{interfaceCopy('透视表的输出区域为只读，其余单元格可正常编辑。')}</p>
+            ) : null}
+            {pivots.map((pivot, index) => (
+              <dl key={`${pivot.name}-${index}`} aria-label={interfaceCopy('数据透视表')}>
+                <dt>{interfaceCopy('数据透视表')}</dt>
+                <dd>{pivot.name || interfaceCopy('未命名')}</dd>
+                {pivot.ref ? (
+                  <>
+                    <dt>{interfaceCopy('输出区域')}</dt>
+                    <dd>{pivot.ref}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.source ? (
+                  <>
+                    <dt>{interfaceCopy('数据源')}</dt>
+                    <dd>{pivot.summary.source}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.rows.length ? (
+                  <>
+                    <dt>{interfaceCopy('行')}</dt>
+                    <dd>{pivot.summary.rows.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.columns.length ? (
+                  <>
+                    <dt>{interfaceCopy('列')}</dt>
+                    <dd>{pivot.summary.columns.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.values.length ? (
+                  <>
+                    <dt>{interfaceCopy('值')}</dt>
+                    <dd>{pivot.summary.values.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+              </dl>
+            ))}
+          </div>
+        );
+      })()}
       {addressError ? (
         <StatusNotice as="p" tone="error" className="office-grid-status" role="alert">
           {addressError}
@@ -5741,7 +5876,10 @@ export function OfficeSheetEditor({
                             {...(multiline ? { rows: 1 } : {})}
                             aria-label={`${sheet.name} ${cell}`}
                             disabled={
-                              cellLocked || value?.truncated || Boolean(merge && !fullMerge)
+                              cellLocked ||
+                              pivotCellLocked(cell) ||
+                              value?.truncated ||
+                              Boolean(merge && !fullMerge)
                             }
                             value={
                               (editingCell?.sheetId === sheet.sheetId &&

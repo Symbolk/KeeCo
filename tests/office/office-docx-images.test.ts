@@ -278,7 +278,9 @@ describe('native Word picture editing', () => {
       text: string;
       images?: Array<{ imageId: string; imageIndex: number; alt: string }>;
     }>;
-    expect(blocks[0]!.text).toBe('前文本框内容后');
+    // Text box content is a nested story, not body text: only the inline runs
+    // around the drawing contribute to the paragraph's text.
+    expect(blocks[0]!.text).toBe('前后');
     expect(blocks[0]!.images).toHaveLength(1);
     expect(blocks[0]!.images![0]).toMatchObject({
       imageId: existingId,

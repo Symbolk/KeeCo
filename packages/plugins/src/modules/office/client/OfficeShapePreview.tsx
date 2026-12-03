@@ -175,7 +175,7 @@ function polygon(points: number, inner = 1) {
   );
 }
 
-export function OfficeShapePreview({ preset }: { preset: string }) {
+function ShapePath({ preset }: { preset: string }) {
   let drawing: ReactNode;
   if (preset in polygonSides || /^star\d+$/.test(preset) || preset.startsWith('irregularSeal')) {
     const sides =
@@ -243,6 +243,10 @@ export function OfficeShapePreview({ preset }: { preset: string }) {
       />
     );
   }
+  return <>{drawing}</>;
+}
+
+export function OfficeShapePreview({ preset }: { preset: string }) {
   return (
     <svg
       width="20"
@@ -255,7 +259,37 @@ export function OfficeShapePreview({ preset }: { preset: string }) {
       strokeLinejoin="round"
       aria-hidden
     >
-      {drawing}
+      <ShapePath preset={preset} />
+    </svg>
+  );
+}
+
+/** A shape drawn at a document size, for the body canvas. Same path geometry as
+ *  the toolbar preview; the box scales to the requested points. */
+export function OfficeShapeFigure({
+  preset,
+  widthPt,
+  heightPt
+}: {
+  preset: string;
+  widthPt: number;
+  heightPt: number;
+}) {
+  return (
+    <svg
+      width={widthPt ? `${widthPt}pt` : '72pt'}
+      height={heightPt ? `${heightPt}pt` : '72pt'}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      role="img"
+      aria-label={preset}
+      preserveAspectRatio="none"
+    >
+      <ShapePath preset={preset} />
     </svg>
   );
 }

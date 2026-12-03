@@ -195,6 +195,103 @@ it('applies a Word palette color to the preserved text range and retains it acro
   );
 });
 
+it('renders a footnote superscript and the page footnote list from inspect notes', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '正文',
+          editable: true,
+          runs: [
+            { text: '正文', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 1 } }
+          ]
+        }
+      ],
+      notes: [{ id: 1, kind: 'footnote', text: '见附录' }]
+    }
+  };
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  const marker = container.querySelector('.office-word-note-ref') as HTMLElement;
+  expect(marker).not.toBeNull();
+  expect(marker.textContent).toBe('1');
+  expect(marker.dataset.noteId).toBe('1');
+  const notes = await screen.findByRole('list', { name: '脚注' });
+  expect(notes.textContent).toContain('见附录');
+});
+
+it('inserts a footnote through the compact Insert menu after collecting its text', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^插入/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /尾注脚注/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /插入脚注/ }));
+  const input = (await screen.findByRole('textbox', { name: '注释内容' })) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: '见附录' } });
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '插入' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          expect.objectContaining({ type: 'insertFootnote', blockId: 'p1', text: '见附录' })
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
+
+it('jumps to the first footnote reference from the compact Reference menu', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '第一段',
+          editable: true,
+          runs: [
+            { text: '第一段', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 1 } }
+          ]
+        },
+        { blockId: 'p2', type: 'paragraph', text: '中间', editable: true },
+        {
+          blockId: 'p3',
+          type: 'paragraph',
+          text: '第三段',
+          editable: true,
+          runs: [
+            { text: '第三段', format: {} },
+            { text: '', format: {}, note: { kind: 'footnote', id: 2 } }
+          ]
+        }
+      ],
+      notes: [
+        { id: 1, kind: 'footnote', text: '注一' },
+        { id: 2, kind: 'footnote', text: '注二' }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="脚注.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '定位到脚注尾注' }));
+  expect(scrollIntoView).toHaveBeenCalled();
+});
+
 it('resets a selected run to the inherited color through 默认文字颜色 without adding none to recent colors', async () => {
   view.result!.inspect!.blocks = [
     {
@@ -1025,6 +1122,82 @@ it('renders the updated column width after applying the column-width command', a
   });
   fireEvent.click(screen.getByRole('button', { name: '确定' }));
   await waitFor(() => expect(column().style.width).toBe('355px'));
+});
+
+it('toggles the dark sheet palette from the view menu without writing the workbook', async () => {
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-dark',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        partial: true,
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '明细',
+            rowCount: 20,
+            columnCount: 10,
+            cells: [],
+            window: { rowStart: 1, columnStart: 1, rowCount: 20, columnCount: 10 }
+          }
+        ]
+      }
+    }
+  };
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="暗色.xlsx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  const editor = container.querySelector('.office-grid-editor')!;
+  expect(editor.classList.contains('is-dark')).toBe(false);
+
+  // The view submenu opens on click; the theme submenu nests inside it, so the
+  // child is resolved from the innermost open menu rather than the page.
+  const pickTheme = async (label: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
+    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
+    const innermost = screen.getAllByRole('menu').at(-1)!;
+    fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
+  };
+  await pickTheme('深色模式');
+  await waitFor(() => expect(editor.classList.contains('is-dark')).toBe(true));
+
+  await pickTheme('浅色模式');
+  await waitFor(() => expect(editor.classList.contains('is-dark')).toBe(false));
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
+it('inverts a coloured cell only when dark smart invert is on', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.cells = [
+    { cell: 'A1', value: '1', format: { fillColor: '#ffffff', textColor: '#000000' } }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="反色.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const fill = () => (cell as HTMLElement).style.backgroundColor;
+  expect(fill()).toMatch(/#ffffff|255,\s*255,\s*255/i);
+
+  const pickTheme = async (label: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+    fireEvent.click((await screen.findAllByRole('menuitem', { name: '深色模式' }))[0]!);
+    await waitFor(() => expect(screen.getAllByRole('menu').length).toBeGreaterThan(1));
+    const innermost = screen.getAllByRole('menu').at(-1)!;
+    fireEvent.click(within(innermost).getByRole('menuitem', { name: label }));
+  };
+  await pickTheme('深色模式');
+  // Dark chrome alone leaves the cell's own fill alone.
+  expect(fill()).toMatch(/#ffffff|255,\s*255,\s*255/i);
+
+  await pickTheme('表格智能反色');
+  await waitFor(() => expect(fill()).toMatch(/#000000|0,\s*0,\s*0/i));
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
 });
 
 it('opens a proposed Excel value from the changed cell', async () => {
@@ -2691,6 +2864,27 @@ it('keeps Insert → 批注 inactive without a text selection', async () => {
   expect(screen.queryByRole('region', { name: '文档批注' })).toBeNull();
 });
 
+it('shows the Word ruler from the compact Page menu as a view-only aid', async () => {
+  const { container } = render(
+    <OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />
+  );
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  expect(container.querySelector('.office-word-ruler')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /显示标尺/ }));
+  await waitFor(() => expect(container.querySelector('.office-word-ruler')).not.toBeNull());
+
+  const rulers = await screen.findAllByRole('menuitem', { name: /显示标尺/ });
+  fireEvent.click(rulers.at(-1)!);
+  await waitFor(() => expect(container.querySelector('.office-word-ruler')).toBeNull());
+  // The ruler only mirrors page geometry; it never issues a document write.
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
 it('lets a Word paragraph keep collaboration notes and only send them when asked', async () => {
   const onRequest = vi.fn();
   // Display position must not depend on an engine ID's spelling or number.
@@ -2720,6 +2914,46 @@ it('lets a Word paragraph keep collaboration notes and only send them when asked
   expect(
     onRequest.mock.calls[0][1]?.map((item: OfficeModificationAnnotation) => item.text)
   ).toEqual(['这段再压缩一些']);
+});
+
+it('toggles Word comment marks from the compact Page menu without touching the document', async () => {
+  render(<AnnotationHarness name="原件.docx" onRequest={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
+  const panel = await screen.findByRole('region', { name: '文档批注' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
+    target: { value: '这段要保留批注' }
+  });
+  fireEvent.click(within(panel).getByRole('button', { name: '保存批注' }));
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const toggle = (await screen.findByRole('menuitem', { name: /显示批注/ })) as HTMLElement;
+  fireEvent.click(toggle);
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: '批注 第 1 段 · 正文 1 条' })).toBeNull()
+  );
+
+  // The menu stays open after a view toggle, so the second click re-shows marks.
+  const pageMenus = await screen.findAllByRole('menuitem', { name: /^页面/ });
+  fireEvent.mouseEnter(pageMenus.at(-1)!);
+  const commentToggles = await screen.findAllByRole('menuitem', { name: /显示批注/ });
+  fireEvent.click(commentToggles.at(-1)!);
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole('button', { name: '批注 第 1 段 · 正文 1 条' }).length
+    ).toBeGreaterThan(0)
+  );
+  // Hiding marks is a reading preference: the toggle never writes the document.
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
 });
 
 it('shows Word collaboration only for a text selection and keeps an annotation draft tied to it', async () => {
@@ -3878,6 +4112,43 @@ function pointCell(address: string) {
   fireEvent.pointerDown(gridCell(address), { pointerId: 1, button: 0, buttons: 1 });
   fireEvent.pointerUp(gridCell(address), { pointerId: 1, button: 0, buttons: 0 });
 }
+
+it('applies a conditional format from the Data menu dialog', async () => {
+  gridFixture();
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setConditionalFormat'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  render(<OfficeDocumentEditor documentId="word" name="条件格式.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '数据' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '条件格式' }));
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '值' }), {
+    target: { value: '100' }
+  });
+  fireEvent.change(within(dialog).getByRole('textbox', { name: '填充色' }), {
+    target: { value: '#FF0000' }
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: '确定' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setConditionalFormat',
+            sheetId: 's1',
+            range: 'A1:A1',
+            rule: { operator: 'greaterThan', value1: '100', fill: '#FF0000' }
+          }
+        ]
+      }),
+      expect.anything()
+    )
+  );
+});
 it('selects and drags Excel cells without entering text editors, and annotates the canonical region', async () => {
   gridFixture();
   const request = vi.fn();
@@ -3932,6 +4203,27 @@ it('extends and shrinks an Excel range on consecutive Shift arrows while retaini
     'A1'
   );
 }, 15000);
+it('skips hidden Excel rows when extending a selection or leaving a cell editor', async () => {
+  gridFixture();
+  view.result!.inspect!.sheets![0]!.hiddenRows = [2, 3];
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  pointCell('A1');
+
+  fireEvent.keyDown(gridCell('A1'), { key: 'ArrowDown', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A4'));
+  expect(screen.getByRole('textbox', { name: '跳转到单元格' })).toHaveProperty('value', 'A1:A4');
+  fireEvent.keyDown(gridCell('A4'), { key: 'ArrowUp', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A1'));
+
+  fireEvent.keyDown(gridCell('A1'), { key: 'F2' });
+  const editor = screen.getByRole('textbox', { name: '数据 A1' });
+  expect(document.activeElement).toBe(editor);
+  fireEvent.keyDown(editor, { key: 'Enter' });
+  expect(document.activeElement).toBe(gridCell('A4'));
+  fireEvent.keyDown(gridCell('A4'), { key: 'Enter', shiftKey: true });
+  expect(document.activeElement).toBe(gridCell('A1'));
+}, 30_000);
 it('uses F2 for editing, leaves caret arrows native, and cancels edits back to the selected cell', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
@@ -4911,6 +5203,29 @@ it('inserts a table of contents after a leading title paragraph', async () => {
   );
 });
 
+it('opens the read-only slideshow from the ribbon View menu and pages through it', async () => {
+  view.result!.inspect = {
+    ...view.result!.inspect,
+    blocks: [
+      { blockId: 'p1', type: 'paragraph', text: '第一页', editable: true },
+      { blockId: 'p2', type: 'paragraph', text: '第二页', pageBreakBefore: true, editable: true }
+    ]
+  };
+  render(<OfficeDocumentEditor documentId="word" name="演示.docx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(screen.getByRole('tab', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '开始演示' }));
+  const dialog = await screen.findByRole('dialog', { name: '文档演示' });
+  expect(within(dialog).getByText('第一页')).toBeTruthy();
+  expect(within(dialog).getByText('1 / 2')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'ArrowRight' });
+  await waitFor(() => expect(within(dialog).getByText('第二页')).toBeTruthy());
+  expect(within(dialog).getByText('2 / 2')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '文档演示' })).toBeNull());
+});
+
 it('keeps the Insert menu 目录 entry inactive when the document has no headings', async () => {
   // The default view has only a plain body paragraph.
   render(<OfficeDocumentEditor documentId="word" name="无标题.docx" onClose={() => {}} />);
@@ -5037,6 +5352,74 @@ it.each(['header', 'footer'] as const)(
     expect(await screen.findByRole('button', { name: label })).toBeDefined();
   }
 );
+
+it('applies the reading layout picked from the View menu to the page canvas', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="视图.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  const pages = document.querySelector('.office-word-pages')!;
+  expect(pages.classList.contains('is-pages')).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '连页视图' }));
+  await waitFor(() => expect(pages.classList.contains('is-continuous')).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Web版式' }));
+  await waitFor(() => expect(pages.classList.contains('is-web')).toBe(true));
+  // Switching layout is a reading preference: no document write happens.
+  expect(vi.mocked(invokeOffice).mock.calls.every(([operation]) => operation === 'inspect')).toBe(
+    true
+  );
+});
+
+it('puts the page canvas in fullscreen from the View menu and leaves it on toggle', async () => {
+  let fullscreenElement: Element | null = null;
+  const request = vi.fn(async function (this: HTMLElement) {
+    fullscreenElement = this as Element;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const exit = vi.fn(async () => {
+    fullscreenElement = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  const requestDescriptor = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    'requestFullscreen'
+  );
+  const exitDescriptor = Object.getOwnPropertyDescriptor(document, 'exitFullscreen');
+  const elementDescriptor = Object.getOwnPropertyDescriptor(document, 'fullscreenElement');
+  Object.defineProperty(HTMLElement.prototype, 'requestFullscreen', {
+    configurable: true,
+    value: request
+  });
+  Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
+  Object.defineProperty(document, 'fullscreenElement', {
+    configurable: true,
+    get: () => fullscreenElement
+  });
+  const restore = (target: object, key: string, descriptor?: PropertyDescriptor) => {
+    if (descriptor) Object.defineProperty(target, key, descriptor);
+    else delete (target as Record<string, unknown>)[key];
+  };
+  try {
+    render(<OfficeDocumentEditor documentId="word" name="全屏.docx" onClose={() => {}} />);
+    fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '全屏模式' }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    // The page canvas itself is the fullscreen target, not the whole app shell.
+    expect(request.mock.contexts[0]).toBe(document.querySelector('.office-word-pages'));
+    fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+    fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^视图/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: '退出全屏' }));
+    await waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+  } finally {
+    restore(HTMLElement.prototype, 'requestFullscreen', requestDescriptor);
+    restore(document, 'exitFullscreen', exitDescriptor);
+    restore(document, 'fullscreenElement', elementDescriptor);
+  }
+});
 
 it.each(['header', 'footer'] as const)(
   'appends free text to the %s story through the compact Insert menu',

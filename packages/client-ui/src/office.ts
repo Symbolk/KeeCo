@@ -114,6 +114,11 @@ export interface DocxBlock {
   pageBreakBefore?: boolean;
   /** This paragraph is a dedicated column break (`w:br w:type="column"`). */
   columnBreak?: boolean;
+  /** Preset shapes this paragraph carries as inline objects; rendered read-only. */
+  shapes?: { preset: string; widthPt: number; heightPt: number }[];
+  /** Text boxes this paragraph carries as inline objects. Their text is a nested
+   *  story and never part of `text`; rendered read-only. */
+  textBoxes?: { text: string; widthPt: number; heightPt: number }[];
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {

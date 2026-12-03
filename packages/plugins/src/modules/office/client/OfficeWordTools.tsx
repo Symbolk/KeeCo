@@ -93,6 +93,8 @@ export function OfficeWordTools({
   hidden = false,
   expandedPanelId,
   pictureTool,
+  shapeTool,
+  textBoxTool,
   tableTool,
   toolbarToggle,
   linkTools,
@@ -148,6 +150,8 @@ export function OfficeWordTools({
   hidden?: boolean;
   expandedPanelId?: string;
   pictureTool?: ReactNode;
+  shapeTool?: ReactNode;
+  textBoxTool?: ReactNode;
   tableTool?: ReactNode;
   toolbarToggle?: ReactNode;
   linkTools?: ReactNode;
@@ -298,6 +302,8 @@ export function OfficeWordTools({
         label: interfaceCopy('插入'),
         children: wordInsertItems({
           pictureTool,
+          shapeTool,
+          textBoxTool,
           tableTool,
           linkTool: linkTools,
           symbolTool,

@@ -83,7 +83,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  X
+  X,
+  TextCursorInput
 } from 'lucide-react';
 import {
   useContext,
@@ -162,9 +163,11 @@ import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
+import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeWordImage } from './OfficeWordImage';
 import { OfficeWordInsertPicture, OfficeWordPictureTools } from './OfficeWordPictureTools';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
 import {
   wordDraftBlock,
   wordDraftText,
@@ -391,6 +394,7 @@ export function OfficeTextEditor({
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
@@ -399,6 +403,7 @@ export function OfficeTextEditor({
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setTextBoxDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
@@ -1178,6 +1183,29 @@ export function OfficeTextEditor({
         setSplittingParagraph(false);
       });
   };
+  // A shape is inserted as its own object paragraph after the current one; it
+  // carries no text, so the surrounding paragraphs keep their offsets.
+  const insertShape = (preset: string) => {
+    if (pageBreakUnavailable || !selectedBlock || !session.document) return;
+    cancelPainter();
+    setSplittingParagraph(true);
+    void session
+      .run('transact', {
+        commands: [
+          {
+            type: 'insertShape',
+            afterBlockId: selectedBlock.blockId,
+            preset,
+            widthPt: 144,
+            heightPt: 108
+          }
+        ]
+      })
+      .then((saved) => {
+        if (!saved) pendingParagraphFocus.current = undefined;
+        setSplittingParagraph(false);
+      });
+  };
   // A column break starts the next text column; it only shows in a multi-column
   // section. The engine inserts it as its own paragraph, so text stays editable.
   const insertColumnBreak = () => {
@@ -1279,6 +1307,10 @@ export function OfficeTextEditor({
   const openCaption = () => {
     if (captionUnavailable || !selectedBlock) return;
     setCaptionDialog({ afterBlockId: selectedBlock.blockId });
+  };
+  const openTextBox = () => {
+    if (pageBreakUnavailable || !selectedBlock) return;
+    setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -2852,6 +2884,25 @@ export function OfficeTextEditor({
       {interfaceCopy('分隔线')}
     </TextButton>
   );
+  const shapeTool = (
+    <OfficeShapeGallery
+      inline
+      disabled={pageBreakUnavailable}
+      onInsert={(preset) => insertShape(preset)}
+    />
+  );
+  const textBoxTool = (
+    <TextButton
+      type="text"
+      disabled={pageBreakUnavailable}
+      title={interfaceCopy('在当前段落后插入文本框')}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={openTextBox}
+    >
+      <TextCursorInput size={15} aria-hidden />
+      {interfaceCopy('文本框')}
+    </TextButton>
+  );
   const tocTool = (
     <TextButton
       type="text"
@@ -3047,6 +3098,8 @@ export function OfficeTextEditor({
     <OfficeWordInsertPanel
       items={wordInsertItems({
         pictureTool,
+        shapeTool,
+        textBoxTool,
         tableTool,
         footnoteTool,
         endnoteTool,
@@ -3476,6 +3529,8 @@ export function OfficeTextEditor({
           ) : undefined
         }
         pictureTool={pictureTool}
+        shapeTool={shapeTool}
+        textBoxTool={textBoxTool}
         tableTool={tableTool}
         expanded={toolbarView.expanded}
         hidden={toolbarView.hidden}
@@ -3784,6 +3839,14 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {textBoxDialog && active ? (
+        <OfficeWordTextBoxDialog
+          session={session}
+          afterBlockId={textBoxDialog.afterBlockId}
+          locked={Boolean(pageBreakUnavailable)}
+          onClose={() => setTextBoxDialog(undefined)}
         />
       ) : null}
       {noteDialog && active ? (

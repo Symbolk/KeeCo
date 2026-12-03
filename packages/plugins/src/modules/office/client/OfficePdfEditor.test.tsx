@@ -252,9 +252,10 @@ it('keeps PDF page controls below the page and validates page navigation without
   ).toBe(true);
   fireEvent.click(within(footer).getByRole('button', { name: 'PDF 第一页' }));
   await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
-  expect(
-    within(footer).getByRole('button', { name: '缩略图／目录' }).hasAttribute('disabled')
-  ).toBe(true);
+  // Thumbnails are a live view control now, not a disabled placeholder.
+  expect(within(footer).getByRole('button', { name: '缩略图' }).hasAttribute('disabled')).toBe(
+    false
+  );
   // Zoom is a live view control, not a placeholder: it renders enabled and
   // changes only the reading scale, never the file.
   expect(within(footer).getByRole('button', { name: 'PDF 放大' }).hasAttribute('disabled')).toBe(
@@ -1330,7 +1331,7 @@ it('jumps to an outline destination from the reading bar and marks the current e
       onPageChange={onPageChange}
     />
   );
-  const trigger = screen.getByRole('button', { name: '缩略图／目录' });
+  const trigger = screen.getByRole('button', { name: '目录' });
   expect(trigger.hasAttribute('disabled')).toBe(false);
   fireEvent.click(trigger);
   const nav = await screen.findByRole('navigation', { name: 'PDF 目录' });

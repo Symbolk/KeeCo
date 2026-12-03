@@ -2,6 +2,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { OfficePdfThumbnails } from './OfficePdfThumbnails';
 import type { PdfOutlineNode } from '@keeco/shared/api/types/office';
 import {
   ChevronLeft,
@@ -12,7 +14,6 @@ import {
   Minus,
   Plus
 } from 'lucide-react';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
 const ZOOM_MIN = 0.5;
@@ -26,6 +27,7 @@ export function OfficePdfReadingBar({
   count,
   scale,
   zoom,
+  pdf,
   outline,
   onZoom,
   onPageChange
@@ -35,6 +37,8 @@ export function OfficePdfReadingBar({
   scale?: number;
   /** Multiplier over the page-fit scale; 1 is fit-to-window. */
   zoom?: number;
+  /** The loaded PDF, used to render page thumbnails; omitted while loading. */
+  pdf?: PDFDocumentProxy;
   /** Flat, depth-first table of contents; empty when the file has none. */
   outline?: PdfOutlineNode[];
   onZoom?: (zoom: number) => void;
@@ -51,6 +55,7 @@ export function OfficePdfReadingBar({
       role="toolbar"
       aria-label={interfaceCopy('PDF 阅读导航')}
     >
+      <OfficePdfThumbnails pdf={pdf} count={count} page={page} onPageChange={onPageChange} />
       {outline?.length ? (
         <OfficeToolbarPopover
           open={outlineOpen}
@@ -60,7 +65,7 @@ export function OfficePdfReadingBar({
             <Button
               type="text"
               size="small"
-              aria-label={interfaceCopy('缩略图／目录')}
+              aria-label={interfaceCopy('目录')}
               aria-haspopup="true"
               aria-expanded={open}
               title={interfaceCopy('目录')}
@@ -96,9 +101,7 @@ export function OfficePdfReadingBar({
             </ul>
           </nav>
         </OfficeToolbarPopover>
-      ) : (
-        <OfficePendingCommand label={interfaceCopy('缩略图／目录')} icon={PanelLeft} compact />
-      )}
+      ) : null}
       <div
         className="office-pdf-page-navigation"
         role="group"

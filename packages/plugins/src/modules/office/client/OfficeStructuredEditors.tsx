@@ -4390,6 +4390,14 @@ export function OfficeSheetEditor({
       position.column <= area.right
     );
   };
+  // A pivot-only sheet stays editable outside its pivot outputs; a cell inside
+  // one of those output ranges is read-only (its cached value belongs to Excel
+  // until a refresh).
+  const pivotRanges = ((sheetWindow.sheet ?? sheet)?.pivotRanges ?? [])
+    .map(sheetRange)
+    .filter((area) => area !== undefined);
+  const pivotCellLocked = (cell: string) =>
+    pivotRanges.length > 0 && pivotRanges.some((area) => inRange(cell, area));
   const proposalRanges = proposalKeys
     .filter((key) => key.startsWith(`range:${sheet.sheetId}:`))
     .map((key) => sheetReferenceRange(key.slice(`range:${sheet.sheetId}:`.length)))
@@ -4552,6 +4560,7 @@ export function OfficeSheetEditor({
     const merge = merged.find((area) => inRange(cell, area));
     if (
       cellLocked ||
+      pivotCellLocked(cell) ||
       value?.truncated ||
       (merge &&
         (merge.left <= columnStart ||
@@ -5382,6 +5391,57 @@ export function OfficeSheetEditor({
           )}
         </StatusNotice>
       ) : null}
+      {(() => {
+        const active = sheetWindow.sheet ?? sheet;
+        const readOnlyReason = active?.readOnlyReason;
+        const pivots = active?.pivots ?? [];
+        const pivotReadOnly = active?.pivotReadOnly === true;
+        if (!readOnlyReason && !pivots.length) return null;
+        return (
+          <div className="office-grid-status office-grid-pivots" role="status">
+            {readOnlyReason ? <p>{interfaceCopy(readOnlyReason)}</p> : null}
+            {pivotReadOnly ? (
+              <p>{interfaceCopy('透视表的输出区域为只读，其余单元格可正常编辑。')}</p>
+            ) : null}
+            {pivots.map((pivot, index) => (
+              <dl key={`${pivot.name}-${index}`} aria-label={interfaceCopy('数据透视表')}>
+                <dt>{interfaceCopy('数据透视表')}</dt>
+                <dd>{pivot.name || interfaceCopy('未命名')}</dd>
+                {pivot.ref ? (
+                  <>
+                    <dt>{interfaceCopy('输出区域')}</dt>
+                    <dd>{pivot.ref}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.source ? (
+                  <>
+                    <dt>{interfaceCopy('数据源')}</dt>
+                    <dd>{pivot.summary.source}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.rows.length ? (
+                  <>
+                    <dt>{interfaceCopy('行')}</dt>
+                    <dd>{pivot.summary.rows.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.columns.length ? (
+                  <>
+                    <dt>{interfaceCopy('列')}</dt>
+                    <dd>{pivot.summary.columns.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+                {pivot.summary?.values.length ? (
+                  <>
+                    <dt>{interfaceCopy('值')}</dt>
+                    <dd>{pivot.summary.values.map((field) => field.name).join('、')}</dd>
+                  </>
+                ) : null}
+              </dl>
+            ))}
+          </div>
+        );
+      })()}
       {addressError ? (
         <StatusNotice as="p" tone="error" className="office-grid-status" role="alert">
           {addressError}
@@ -5742,7 +5802,10 @@ export function OfficeSheetEditor({
                             {...(multiline ? { rows: 1 } : {})}
                             aria-label={`${sheet.name} ${cell}`}
                             disabled={
-                              cellLocked || value?.truncated || Boolean(merge && !fullMerge)
+                              cellLocked ||
+                              pivotCellLocked(cell) ||
+                              value?.truncated ||
+                              Boolean(merge && !fullMerge)
                             }
                             value={
                               (editingCell?.sheetId === sheet.sheetId &&

@@ -8,7 +8,7 @@ import {
   ModelSetupHeading,
   ProviderDirectory,
   ProviderKeyField,
-  changedConnectionOrigin
+  changedConnectionEndpoint
 } from '@keeco/components/advanced/ProviderConnectionFields';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -450,7 +450,7 @@ export function ModelSetupWizard({
         if ('baseUrl' in changed || 'apiKey' in changed) {
           if (
             'baseUrl' in changed &&
-            changedConnectionOrigin(savedConnection?.baseUrl, changed.baseUrl)
+            changedConnectionEndpoint(savedConnection?.baseUrl, changed.baseUrl)
           )
             form.setFieldValue('apiKey', '');
           clearDiscovery();

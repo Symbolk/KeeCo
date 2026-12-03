@@ -1546,7 +1546,7 @@ describe('SessionTimeline', () => {
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
   });
 
-  it('ignores momentum from the same trackpad gesture after the earlier page returns', async () => {
+  it('groups trackpad history requests until an upward gesture pauses or reverses', async () => {
     const onLoadOlder = vi.fn().mockResolvedValue(undefined);
     const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
@@ -1581,6 +1581,18 @@ describe('SessionTimeline', () => {
     clock.mockReturnValue(1400);
     await act(async () => fireEvent.wheel(scroll, { deltaY: -12 }));
     expect(onLoadOlder).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(1420);
+    fireEvent.wheel(scroll, { deltaY: 18 });
+    scroll.scrollTop = 18;
+    fireEvent.scroll(scroll);
+    expect(onLoadOlder).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(1460);
+    fireEvent.wheel(scroll, { deltaY: -20 });
+    scroll.scrollTop = 0;
+    await act(async () => fireEvent.scroll(scroll));
+    expect(onLoadOlder).toHaveBeenCalledTimes(3);
     clock.mockRestore();
   });
 

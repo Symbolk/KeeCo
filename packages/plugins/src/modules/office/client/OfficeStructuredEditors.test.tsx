@@ -5566,10 +5566,15 @@ it('updates an existing table of contents through the compact Reference menu', a
   ];
   render(<OfficeDocumentEditor documentId="word" name="目录.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
-  await chooseWordToolbar('专业工具栏');
-  fireEvent.click(screen.getByRole('tab', { name: '引用' }));
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^引用/ }));
   const entry = (await screen.findByRole('button', { name: '更新目录' })) as HTMLButtonElement;
   expect(entry.disabled).toBe(false);
+  expect(
+    within(entry.closest('[role="menu"]') as HTMLElement)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  ).toEqual(['更新目录', '插入脚注', '插入尾注', '题注', '定位到脚注尾注']);
   fireEvent.click(entry);
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(

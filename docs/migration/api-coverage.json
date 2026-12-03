@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-03T14:26:13.015Z",
+  "updatedAt": "2026-12-03T14:50:24.999Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -46568,19 +46568,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/composition/web/system-surface.ts:270"
+      "locator": "apps/api/src/composition/web/system-surface.ts:360"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/composition/web/system-surface.ts:281"
+      "locator": "apps/api/src/composition/web/system-surface.ts:371"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/composition/web/system-surface.ts:282"
+      "locator": "apps/api/src/composition/web/system-surface.ts:382"
     },
     {
       "method": "POST",

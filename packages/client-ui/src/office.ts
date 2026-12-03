@@ -278,12 +278,22 @@ export interface WordPageStoryParagraph {
   runs: Array<{ text: string } | { field: 'page' }>;
 }
 
+export interface PdfOutlineNode {
+  title: string;
+  /** One-based page the entry points to; 0 when its destination is unknown. */
+  page: number;
+  /** Nesting depth, 0 for a top-level entry. */
+  level: number;
+}
+
 export interface OfficeInspectResult {
   /** Default header/footer content for each Word section, in document order. */
   pageStories?: Array<{
     header?: WordPageStoryParagraph[];
     footer?: WordPageStoryParagraph[];
   }>;
+  /** Flat, depth-first PDF table of contents; empty when the file has none. */
+  outline?: PdfOutlineNode[];
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];

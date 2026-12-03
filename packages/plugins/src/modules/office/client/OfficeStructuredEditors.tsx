@@ -3287,6 +3287,7 @@ export function OfficeTextEditor({
         dividerTool={dividerTool}
         tocTool={tocTool}
         updateTocTool={updateTocTool}
+        hasTableOfContents={hasTableOfContents}
         tocSettingsTool={tocSettingsTool}
         onInsertCaption={openCaption}
         captionUnavailable={captionUnavailable}

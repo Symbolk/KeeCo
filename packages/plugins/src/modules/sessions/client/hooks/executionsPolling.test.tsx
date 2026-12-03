@@ -12,7 +12,6 @@ import { setClientApp } from '@keeco/shared/api/clientApp';
 import { markSessionAbsent, markSessionPresent } from '@keeco/shared/api/session';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import {
-  useAgentExecution,
   useAgentExecutionObservation,
   useRuntimeExecution,
   useRuntimeExecutionObservation,

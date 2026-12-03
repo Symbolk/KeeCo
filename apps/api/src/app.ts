@@ -262,6 +262,10 @@ import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-pee
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { registerConnectionsV1Routes } from './connections-v1.js';
 import { registerConnectorRoutes } from './connectors.js';
+import {
+  registerMonitorStream,
+  registerSystemStatusSurface
+} from './composition/web/system-surface.js';
 import { registerCordisAdmission } from './cordis-admission.js';
 import { publishNativeRunObservation } from './cordis-native-events.js';
 import {
@@ -7302,25 +7306,7 @@ async function buildAppCore(
     app.get(downloadPublisherPath, async (request) => ({
       publisher: publisherForHost(request.headers.host)
     }));
-    app.get('/health/live', async () => ({ status: 'alive' }));
-    app.get('/health/ready', async (_request, reply) => {
-      const current = await status();
-      return reply
-        .code(current.ready ? 200 : 503)
-        .send({ ready: current.ready, database: current.database, release: current.version });
-    });
-    app.get('/api/v1/system', async (request) => {
-      monitor.record({
-        layer: 'L5',
-        level: 'info',
-        component: 'api',
-        name: 'system.inspected',
-        message: 'Platform status requested',
-        requestId: request.id
-      });
-      return status();
-    });
-    app.get('/api/v1/monitor/events', async () => monitor.snapshot());
+    registerSystemStatusSurface(app, { status, monitor });
     /**
      * Transport token: the Authorization bearer when present, else the session
      * cookie. The routes hand it to the identity port, which owns every proof
@@ -12833,55 +12819,7 @@ async function buildAppCore(
         message:
           'No model provider configured: model execution is unavailable until a model is connected'
       });
-    app.get('/api/v1/monitor/stream', (request, reply) => {
-      if (streams.size >= 32 || monitor.subscriberCount >= 32)
-        return reply.code(503).send({
-          error: {
-            code: 'STREAM_LIMIT',
-            message: 'Monitor stream limit reached',
-            requestId: request.id
-          }
-        });
-      reply.hijack();
-      reply.raw.writeHead(200, {
-        'content-type': 'text/event-stream',
-        'cache-control': 'no-store',
-        'x-accel-buffering': 'no',
-        'x-request-id': request.id
-      });
-      let heartbeat: ReturnType<typeof setInterval> | undefined;
-      let closed = false;
-      let unsubscribe: () => void = () => {};
-      const close = () => {
-        if (closed) return;
-        closed = true;
-        if (heartbeat) clearInterval(heartbeat);
-        unsubscribe();
-        streams.delete(close);
-        reply.raw.end();
-      };
-      const send = () => {
-        if (closed) return;
-        const snapshot = monitor.snapshot();
-        // Each message replaces the diagnostic window. No claim of durable event replay.
-        if (
-          !reply.raw.write(
-            `event: snapshot\nid: ${snapshot.cursor}\ndata: ${JSON.stringify(snapshot)}\n\n`
-          )
-        )
-          close();
-      };
-      streams.add(close);
-      unsubscribe = monitor.subscribe(send);
-      reply.raw.on('close', close);
-      send();
-      if (!closed) {
-        heartbeat = setInterval(() => {
-          if (!reply.raw.write(': heartbeat\n\n')) close();
-        }, 15000);
-        heartbeat.unref();
-      }
-    });
+    registerMonitorStream(app, { monitor, streams });
     await registerDocumentation(
       app,
       resolve(options.documentationDirectory ?? 'dist/documentation'),

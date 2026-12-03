@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-12-01T10:01:21.212Z",
+  "updatedAt": "2026-12-03T14:25:27.452Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10638,7 +10638,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12447",
+        "locator": "apps/api/src/app.ts:12433",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -37708,7 +37708,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 334,
+          "line": 336,
           "group": "literal:call-argument"
         }
       ],
@@ -37817,7 +37817,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 215,
+          "line": 217,
           "group": "next",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37868,7 +37868,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 286,
+          "line": 288,
           "group": "next",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37919,7 +37919,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 409,
+          "line": 411,
           "group": "result",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37954,7 +37954,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 387,
+          "line": 389,
           "group": "published",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -38048,7 +38048,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 340,
+          "line": 342,
           "group": "literal:call-argument"
         }
       ],
@@ -46342,24 +46342,6 @@
       "locator": "apps/api/src/agent-plugin-resolutions.ts:178"
     },
     {
-      "method": "GET",
-      "path": "/api/v1/system",
-      "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7312"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/monitor/events",
-      "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7323"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/monitor/stream",
-      "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12836"
-    },
-    {
       "method": "POST",
       "path": "/api/v1/artifacts",
       "matchPath": "/api/v1/artifacts",
@@ -46532,6 +46514,24 @@
       "path": "/api/v1/linkee-community/contributions",
       "matchPath": "/api/v1/linkee-community/contributions",
       "locator": "apps/api/src/community-plugin-catalog.ts:68"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system",
+      "matchPath": "/api/v1/system",
+      "locator": "apps/api/src/composition/web/system-surface.ts:56"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/monitor/events",
+      "matchPath": "/api/v1/monitor/events",
+      "locator": "apps/api/src/composition/web/system-surface.ts:67"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/monitor/stream",
+      "matchPath": "/api/v1/monitor/stream",
+      "locator": "apps/api/src/composition/web/system-surface.ts:78"
     },
     {
       "method": "POST",

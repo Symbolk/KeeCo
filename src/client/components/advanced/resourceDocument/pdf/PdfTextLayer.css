@@ -41,3 +41,13 @@
   background: #3b82f644;
   color: transparent;
 }
+
+::highlight(office-pdf-find) {
+  background: #fbbf2488;
+  color: transparent;
+}
+
+::highlight(office-pdf-find-current) {
+  background: #f97316cc;
+  color: transparent;
+}

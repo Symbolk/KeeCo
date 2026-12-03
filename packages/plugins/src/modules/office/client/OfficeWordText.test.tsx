@@ -210,6 +210,34 @@ it('renders a newly staged format on unsaved text without resetting its text or 
   expect(window.getSelection()?.toString()).toBe('文字');
 });
 
+it('renders the paragraph text alongside an inline shape instead of dropping it', () => {
+  const mixed: DocxBlock = {
+    blockId: 'p2',
+    type: 'paragraph',
+    text: '前文',
+    editable: false,
+    shapes: [{ preset: 'rect', widthPt: 50, heightPt: 50 }]
+  };
+  render(<OfficeWordText {...props()} block={mixed} value="" />);
+  const group = screen.getByRole('group', { name: '第 1 段' });
+  expect(group.textContent).toContain('前文');
+  expect(group.querySelector('.office-word-shape-content')).not.toBeNull();
+});
+
+it('renders the paragraph text alongside a text box instead of dropping it', () => {
+  const mixed: DocxBlock = {
+    blockId: 'p2',
+    type: 'paragraph',
+    text: '说明',
+    editable: false,
+    textBoxes: [{ text: '框内文字', widthPt: 144, heightPt: 108 }]
+  };
+  render(<OfficeWordText {...props()} block={mixed} value="" />);
+  const group = screen.getByRole('group', { name: '第 1 段' });
+  expect(group.textContent).toContain('说明');
+  expect(group.textContent).toContain('框内文字');
+});
+
 it('renders and clears native strike, highlight and script without changing selected Unicode text', () => {
   const decorated: DocxBlock = {
     blockId: 'p1',

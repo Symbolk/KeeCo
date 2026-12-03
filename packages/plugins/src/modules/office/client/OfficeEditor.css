@@ -1310,6 +1310,24 @@
   max-width: 100%;
   vertical-align: baseline;
 }
+.office-word-shape-content {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6pt;
+  max-width: 100%;
+}
+.office-word-text-box {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 4pt 6pt;
+  overflow: hidden;
+  white-space: pre-wrap;
+  border: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text);
+  text-align: left;
+  vertical-align: top;
+}
 .office-word-image-content {
   display: inline-flex;
   flex-direction: column;
@@ -1416,6 +1434,28 @@
   padding: 8px 12px;
   color: #677587;
   font-size: 12px;
+}
+.office-grid-pivots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.office-grid-pivots p {
+  margin: 0;
+}
+.office-grid-pivots dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.office-grid-pivots dt {
+  color: #7b8492; /* token-exempt: the sheet read-only summary uses the same fixed neutral palette as the grid status. */
+  font-weight: 400;
+}
+.office-grid-pivots dd {
+  margin: 0;
+  word-break: break-all;
 }
 .office-grid-scroll {
   flex: 1;

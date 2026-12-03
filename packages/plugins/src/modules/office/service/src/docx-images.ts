@@ -106,6 +106,9 @@ export class WordImageReader {
         const selected = activeBranch(root);
         return selected ? countText(selected) : 0;
       }
+      // A text box's content is a nested story, not body text; it must not
+      // advance the paragraph's image text offsets. Mirrors `wordText`.
+      if (root.ns === WORD && root.localName === 'txbxContent') return 0;
       if (root.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(root.localName)) {
         if (root.localName !== 't') return 1;
         let text = '';
@@ -124,6 +127,7 @@ export class WordImageReader {
         if (selected) visit(selected);
         return;
       }
+      if (node.ns === WORD && node.localName === 'txbxContent') return;
       if (node.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(node.localName)) {
         if (node.localName === 't') {
           let text = '';

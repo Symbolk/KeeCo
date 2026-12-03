@@ -165,3 +165,20 @@ it('applies a mapped marker format from the gallery and leaves unmapped samples 
   const multi = within(gallery).getByRole('button', { name: '多级数字（缩进）' });
   expect(multi.hasAttribute('disabled')).toBe(true);
 });
+
+it('toggles the auto-number continue/restart checkbox when wired', async () => {
+  const onAutoNumber = vi.fn();
+  render(
+    <OfficeToolbarPopover trigger={(open) => <button aria-expanded={open}>更多工具</button>}>
+      <OfficeWordListMenu kind="number" onList={() => {}} onAutoNumber={onAutoNumber} />
+    </OfficeToolbarPopover>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '数字编号 更多选项' }));
+  const gallery = await screen.findByRole('group', { name: '数字编号样式' });
+  const checkbox = within(gallery).getByRole('checkbox', { name: '自动编号列表' });
+  expect((checkbox as HTMLInputElement).checked).toBe(true);
+  expect(checkbox.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(checkbox);
+  expect(onAutoNumber).toHaveBeenLastCalledWith(false);
+});

@@ -393,6 +393,9 @@ export function OfficeTextEditor({
   );
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  // The style pane lists every declared paragraph style; picking one applies it
+  // to the selection, a block's style button jumps to that block.
+  const [stylePaneOpen, setStylePaneOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
@@ -2815,7 +2818,17 @@ export function OfficeTextEditor({
             );
           })}
         </div>
-        <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
+        <TextButton
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('样式窗格')}
+          aria-pressed={stylePaneOpen}
+          title={interfaceCopy('显示或隐藏文档中所有段落样式的列表')}
+          disabled={!styleChoices.length}
+          onClick={() => setStylePaneOpen((open) => !open)}
+        >
+          <PanelRight size={14} />
+        </TextButton>
         <TextButton
           type="text"
           size="small"
@@ -3470,6 +3483,11 @@ export function OfficeTextEditor({
         onInsertFootnote={() => openNote('footnote')}
         onInsertEndnote={() => openNote('endnote')}
         onNavigateNote={navigateNote}
+        stylePane={{
+          open: stylePaneOpen,
+          styles: styleChoices,
+          onPick: (id) => setFormat({ style: id })
+        }}
         noteNavigation={{
           footnote: noteIndex.anchors.footnote.length > 0,
           endnote: noteIndex.anchors.endnote.length > 0

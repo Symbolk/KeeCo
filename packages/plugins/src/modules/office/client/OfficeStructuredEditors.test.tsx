@@ -2380,6 +2380,29 @@ it('toggles a paragraph bottom border through the 段落边框 button', async ()
   );
 });
 
+it('opens the style pane and applies a paragraph style from it', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await screen.findByRole('button', { name: '样式窗格' }));
+  const pane = await screen.findByRole('navigation', { name: '样式窗格' });
+  expect(within(pane).getByText('样式')).toBeTruthy();
+  fireEvent.click(within(pane).getByRole('button', { name: '标题 1' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', style: 'Heading1' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));

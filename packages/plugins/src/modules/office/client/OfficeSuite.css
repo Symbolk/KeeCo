@@ -342,6 +342,10 @@
   max-height: none;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
 }
+.office-ppt-table-edit .office-ppt-table-rows {
+  max-height: none;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
 .office-generation-steps p {
   white-space: pre-wrap;
 }

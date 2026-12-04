@@ -44,6 +44,48 @@ it('resizes a table column from the table editor in centimetres', () => {
   ]);
 });
 
+it('resizes a table row from the table editor in centimetres', () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 2_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+    tableGeometry: {
+      headerRows: 0,
+      rowHeights: [720_000, 1_280_000],
+      columnWidths: [3_600_000]
+    }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  const firstRow = screen.getByLabelText('演示表格第 1 行高度（厘米）') as HTMLInputElement;
+  expect(firstRow.value).toBe('2');
+  fireEvent.change(firstRow, { target: { value: '3' } });
+  fireEvent.blur(firstRow);
+  expect(apply).toHaveBeenLastCalledWith('table-row:table-1:0', [
+    { type: 'setTableRowHeight', elementId: 'table-1', row: 0, heightEmu: 1_080_000 }
+  ]);
+});
+
 it('explains the page actions on hover and changes the current slide layout', async () => {
   const apply = vi.fn();
   render(

@@ -533,6 +533,48 @@ export function OfficePptAdvancedTools({
               })}
             </div>
           ) : null}
+          {element.tableGeometry?.rowHeights.length ? (
+            <div
+              className="office-ppt-table-rows"
+              role="group"
+              aria-label={interfaceCopy('表格行高')}
+            >
+              {element.tableGeometry.rowHeights.map((height, row) => {
+                // EMU → cm (1 cm = 360000 EMU), one decimal.
+                const cm = Math.round((height / 360000) * 10) / 10;
+                return (
+                  <label key={`row:${row}`}>
+                    <span>
+                      {row + 1} {interfaceCopy(' 行高（厘米）')}
+                    </span>
+                    <TextInput
+                      type="number"
+                      step={0.1}
+                      aria-label={interfaceCopy('演示表格第 {{v0}} 行高度（厘米）', {
+                        v0: row + 1
+                      })}
+                      disabled={locked || height <= 0}
+                      defaultValue={String(cm)}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (!Number.isFinite(value) || value <= 0) return;
+                        const heightEmu = Math.round(value * 360000);
+                        if (heightEmu === height) return;
+                        session.apply(`table-row:${element.elementId}:${row}`, [
+                          {
+                            type: 'setTableRowHeight',
+                            elementId: element.elementId,
+                            row,
+                            heightEmu
+                          }
+                        ]);
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
           <div>
             {element.cells.map((cell) => (
               <label key={`${cell.row}:${cell.column}`}>

@@ -60,6 +60,7 @@ import {
   applySetChartData,
   applySetTableCell,
   applySetTableColumnWidth,
+  applySetTableRowHeight,
   applySetTransform,
   tableCell,
   nativeText,
@@ -1432,6 +1433,8 @@ export function applyCommands(
       applySetTableCell(parts, model, command);
     } else if (command.type === 'setTableColumnWidth') {
       applySetTableColumnWidth(parts, model, command);
+    } else if (command.type === 'setTableRowHeight') {
+      applySetTableRowHeight(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
@@ -1864,6 +1867,15 @@ function assertF2(
       const grid = table && directChildren(table, NS.drawing, 'tblGrid')[0];
       const column = grid && directChildren(grid, NS.drawing, 'gridCol')[command.column];
       if (!column || Number(attr(column, 'w')) !== command.widthEmu) return 'fail';
+    }
+    if (command.type === 'setTableRowHeight') {
+      const table = elementsByNs(
+        nativeElement(parts, findElement(model, command.elementId).element),
+        NS.drawing,
+        'tbl'
+      )[0];
+      const row = table && directChildren(table, NS.drawing, 'tr')[command.row];
+      if (!row || Number(attr(row, 'h')) !== command.heightEmu) return 'fail';
     }
     if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
       const { element } = findElement(model, command.elementId);

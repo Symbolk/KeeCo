@@ -196,6 +196,8 @@ export interface DocxBlock {
     widowControl?: boolean;
     /** Suppress spacing between paragraphs of the same style. */
     contextualSpacing?: boolean;
+    /** Align the paragraph to the document grid. */
+    snapToGrid?: boolean;
   };
 }
 

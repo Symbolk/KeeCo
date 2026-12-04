@@ -6222,3 +6222,20 @@ it('enables character kerning from the character menu', async () => {
     )
   );
 });
+
+it('toggles snap to grid on the selected paragraph from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="网格.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '对齐文档网格'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', snapToGrid: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

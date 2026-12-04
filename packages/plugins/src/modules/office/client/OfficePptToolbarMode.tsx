@@ -126,6 +126,8 @@ export function OfficePptCompactTools({
   locked = false,
   onOrder,
   orderDisabled,
+  onAlign,
+  alignDisabled,
   presentDisabled,
   onPresent
 }: {
@@ -144,6 +146,8 @@ export function OfficePptCompactTools({
   locked?: boolean;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  onAlign?: (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
+  alignDisabled?: boolean;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -257,6 +261,8 @@ export function OfficePptCompactTools({
             fillAction={fillAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            onAlign={onAlign}
+            alignDisabled={alignDisabled}
             inline
           />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />

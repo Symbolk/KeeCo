@@ -1537,6 +1537,51 @@ it('does not label the last object as a comment for the entire multi-selection',
   expect(screen.getByText('已选 2 个对象')).toBeTruthy();
 });
 
+it('aligns multiple selected objects against their shared bounding box', async () => {
+  const left = { ...elements[0]!, elementId: 'shape-0', xEmu: 100_000 };
+  const right = { ...elements[1]!, elementId: 'shape-1', xEmu: 500_000 };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [left, right] }
+    })
+  );
+  fireEvent.click(object('标题'));
+  fireEvent.click(object('说明'), { ctrlKey: true });
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '对齐' }));
+  const group = await screen.findByRole('group', { name: '对象对齐选项' });
+  fireEvent.click(within(group).getByRole('button', { name: '左对齐' }));
+  // Both boxes share the leftmost edge; only the offset one is rewritten.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.stringMatching(/^align:left:/),
+    [
+      {
+        type: 'setTransform',
+        elementId: 'shape-1',
+        xEmu: 100_000,
+        yEmu: right.yEmu,
+        cxEmu: right.cxEmu,
+        cyEmu: right.cyEmu
+      }
+    ],
+    undefined
+  );
+});
+
+it('keeps the 对齐 entries inert until two objects are selected', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '对齐' }));
+  const group = await screen.findByRole('group', { name: '对象对齐选项' });
+  expect(
+    (within(group).getByRole('button', { name: '左对齐' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 function canvas() {
   vi.stubGlobal(
     'ResizeObserver',

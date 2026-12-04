@@ -1958,6 +1958,52 @@ export function OfficePptEditor({
     ]);
   };
   const orderAction = orderTarget && !locked ? reorder : undefined;
+  // Aligning needs at least two movable top-level objects; the shared bounding
+  // box is the reference edge so the outermost object stays put.
+  const alignTargets =
+    !locked && selectedIds.length > 1
+      ? projected.filter(
+          (item) =>
+            selectedIds.includes(item.elementId) &&
+            item.transformEditable &&
+            !item.parentId &&
+            ['shape', 'picture', 'table', 'chart'].includes(item.kind)
+        )
+      : [];
+  const alignAction =
+    alignTargets.length > 1
+      ? (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
+          if (locked) return;
+          const boxes = alignTargets.map((item) => ({ id: item.elementId, box: geometry(item) }));
+          const minX = Math.min(...boxes.map(({ box }) => box.xEmu));
+          const maxX = Math.max(...boxes.map(({ box }) => box.xEmu + box.cxEmu));
+          const minY = Math.min(...boxes.map(({ box }) => box.yEmu));
+          const maxY = Math.max(...boxes.map(({ box }) => box.yEmu + box.cyEmu));
+          const commands = boxes.flatMap(({ id, box }) => {
+            let xEmu = box.xEmu;
+            let yEmu = box.yEmu;
+            if (edge === 'left') xEmu = minX;
+            else if (edge === 'right') xEmu = maxX - box.cxEmu;
+            else if (edge === 'center') xEmu = Math.round((minX + maxX - box.cxEmu) / 2);
+            else if (edge === 'top') yEmu = minY;
+            else if (edge === 'bottom') yEmu = maxY - box.cyEmu;
+            else yEmu = Math.round((minY + maxY - box.cyEmu) / 2);
+            return xEmu === box.xEmu && yEmu === box.yEmu
+              ? []
+              : [
+                  {
+                    type: 'setTransform' as const,
+                    elementId: id,
+                    xEmu,
+                    yEmu,
+                    cxEmu: box.cxEmu,
+                    cyEmu: box.cyEmu
+                  }
+                ];
+          });
+          if (commands.length) apply(`align:${edge}:${createClientCorrelationToken()}`, commands);
+        }
+      : undefined;
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -2066,6 +2112,8 @@ export function OfficePptEditor({
         lineSpacingAction={lineSpacingAction}
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
+        onAlign={alignAction}
+        alignDisabled={locked || alignTargets.length < 2}
         backgroundAction={backgroundAction}
         slideSize={slideSize}
         onSlideSize={slideSizeAction}

@@ -2,10 +2,15 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState, type ReactNode } from 'react';
 import { Button, Popover } from '@keeco/components/basic';
 import {
-  AlignLeft,
   AlignCenter,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignLeft,
   AlignRight,
+  AlignStartVertical,
   AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
   AlignVerticalSpaceAround,
   ArrowDownToLine,
   ArrowUpToLine,
@@ -173,10 +178,14 @@ export function OfficePptParagraphTools({
   );
 }
 
+export type PptAlignEdge = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+
 export function OfficePptDrawingTools({
   fillAction,
   onOrder,
   orderDisabled = false,
+  onAlign,
+  alignDisabled = false,
   inline = false
 }: {
   fillAction?: ReactNode;
@@ -184,6 +193,10 @@ export function OfficePptDrawingTools({
    * capability roadmap. */
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  /** Align two or more selected objects against their shared bounding box;
+   * absent keeps the entry as a capability roadmap. */
+  onAlign?: (edge: PptAlignEdge) => void;
+  alignDisabled?: boolean;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -209,6 +222,24 @@ export function OfficePptDrawingTools({
         reason={interfaceCopy('请先选中可编辑形状')}
       />
     );
+  const align = (label: string, edge: PptAlignEdge, Icon: LucideIcon) =>
+    onAlign ? (
+      <Button
+        type="text"
+        disabled={alignDisabled}
+        aria-label={interfaceCopy(label)}
+        onClick={() => onAlign(edge)}
+      >
+        <Icon size={15} aria-hidden />
+        <span>{interfaceCopy(label)}</span>
+      </Button>
+    ) : (
+      <OfficePendingCommand
+        label={interfaceCopy(label)}
+        icon={Icon}
+        reason={interfaceCopy('请先选中两个及以上对象')}
+      />
+    );
   const content = (
     <div
       className="office-ppt-drawing-menu"
@@ -226,7 +257,20 @@ export function OfficePptDrawingTools({
           {arrange('下移一层', 'backward', ArrowDown)}
           {arrange('置底', 'back', ArrowDownToLine)}
           <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />
-          <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
+          <Flyout label={interfaceCopy('对齐')} icon={AlignLeft} nested>
+            <div
+              className="office-ppt-settings-menu"
+              role="group"
+              aria-label={interfaceCopy('对象对齐选项')}
+            >
+              {align('左对齐', 'left', AlignVerticalJustifyStart)}
+              {align('水平居中', 'center', AlignCenter)}
+              {align('右对齐', 'right', AlignVerticalJustifyEnd)}
+              {align('顶端对齐', 'top', AlignStartVertical)}
+              {align('垂直居中', 'middle', AlignCenterVertical)}
+              {align('底端对齐', 'bottom', AlignEndVertical)}
+            </div>
+          </Flyout>
         </div>
       </Flyout>
       <div className="office-ppt-drawing-grid">

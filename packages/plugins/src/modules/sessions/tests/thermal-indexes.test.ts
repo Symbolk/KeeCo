@@ -118,7 +118,7 @@ describe('Sessions, sync-replicas, and GenUI SQLite forward-only indexes', () =>
     }
   );
 
-  it('installs v7 sessions, v3 sync-replicas, and v2 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
+  it('installs v10 sessions, v3 sync-replicas, and v2 genui indexes and EXPLAIN QUERY PLAN uses them', async () => {
     const db = await openDatabase();
     const sessions = new SqliteSessionStore(db, new SqliteRunBindingPort(db));
     await sessions.initialize();

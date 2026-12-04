@@ -136,6 +136,7 @@ import {
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
+import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -4186,6 +4187,7 @@ export function OfficeSheetEditor({
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
+  const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -5150,6 +5152,7 @@ export function OfficeSheetEditor({
           </TextButton>
         }
         findAction={findAction}
+        onPrint={() => setSheetPrinting(true)}
         onDataValidation={
           !cellLocked && xlsxCommands?.includes('setDataValidation')
             ? () => setDataValidationOpen(true)
@@ -6326,6 +6329,14 @@ export function OfficeSheetEditor({
           session={session}
           disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
           onClose={() => setConditionalFormatOpen(false)}
+        />
+      ) : null}
+      {sheetPrinting ? (
+        <OfficeSheetPrintPreview
+          sheet={sheetWindow.sheet ?? sheet}
+          cells={cells}
+          cellFormat={cellFormat}
+          onClose={() => setSheetPrinting(false)}
         />
       ) : null}
     </div>

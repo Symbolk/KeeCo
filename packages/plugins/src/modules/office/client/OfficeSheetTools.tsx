@@ -92,7 +92,8 @@ export function OfficeSheetTools({
   formatPainterAction,
   findAction,
   onDataValidation,
-  onConditionalFormat
+  onConditionalFormat,
+  onPrint
 }: {
   format?: XlsxCellFormat;
   onFormat?: (patch: Partial<XlsxCellFormat>) => void;
@@ -126,6 +127,8 @@ export function OfficeSheetTools({
   onDataValidation?: () => void;
   /** Open the conditional-format dialog for the current selection. */
   onConditionalFormat?: () => void;
+  /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
+  onPrint?: () => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -1042,7 +1045,18 @@ export function OfficeSheetTools({
                     { validation: onDataValidation, conditionalFormat: onConditionalFormat }
                   )}
                 />
-                <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+                {onPrint ? (
+                  <TextButton
+                    type="text"
+                    size="small"
+                    aria-label={interfaceCopy('打印')}
+                    onClick={onPrint}
+                  >
+                    <Printer size={15} aria-hidden />
+                  </TextButton>
+                ) : (
+                  <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+                )}
               </div>
             </div>
           </OfficeToolbarPopover>

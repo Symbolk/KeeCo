@@ -30,6 +30,7 @@ import {
   MessageSquareText,
   PaintRoller,
   Sparkles,
+  Square,
   Subscript,
   Superscript,
   Strikethrough,
@@ -142,6 +143,8 @@ interface Props {
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
 type PptTextStylePatch = {
   fillColor?: string;
+  lineColor?: string;
+  lineWidthPt?: number;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -898,12 +901,15 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    // textAnchor is a shape-level property, so it bypasses the text-range path.
+    // textAnchor, fillColor and the outline are shape-level properties; they
+    // bypass the text-range path and go through setElementStyle.
     if (
       textSelection &&
       selectedTextTarget() &&
       patch.fillColor === undefined &&
-      patch.textAnchor === undefined
+      patch.textAnchor === undefined &&
+      patch.lineColor === undefined &&
+      patch.lineWidthPt === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2139,6 +2145,30 @@ export function OfficePptEditor({
       onChange={(textAnchor) => style({ textAnchor })}
     />
   ) : null;
+  // Outline is a shape-level property, so it targets the selected shape itself
+  // regardless of any run selection. 'none' removes the line.
+  const outlineAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficeColorPicker
+        label={interfaceCopy('边框颜色')}
+        value={element.lineColor}
+        theme={themePalette}
+        disabled={styleDisabled}
+        allowTransparent
+        transparentLabel={interfaceCopy('无边框')}
+        onChange={(color) => style({ lineColor: color ?? 'none' })}
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('边框设置')}
+          disabled={styleDisabled}
+          type="text"
+        >
+          <Square size={14} style={{ color: element.lineColor }} />
+        </TextButton>
+      </OfficeColorPicker>
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2150,6 +2180,7 @@ export function OfficePptEditor({
       }}
     >
       <OfficePptAdvancedTools
+        outlineAction={outlineAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

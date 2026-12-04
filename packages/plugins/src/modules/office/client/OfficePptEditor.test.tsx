@@ -1634,6 +1634,25 @@ it('aligns the whole selection to its top edge with one atomic transform batch',
   );
 });
 
+it('sets the shape outline colour from the 边框设置 picker', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '边框设置' }));
+  fireEvent.click(await screen.findByRole('option', { name: '#FF4D4F' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        lineColor: expect.stringMatching(/^#[0-9A-Fa-f]{6}$/)
+      })
+    ],
+    undefined
+  );
+});
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));

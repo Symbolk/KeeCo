@@ -39,6 +39,10 @@ export interface OfficeElement {
   parentId?: string;
   transformEditable?: boolean;
   fillColor?: string;
+  /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
+  lineColor?: string;
+  /** Outline width in points; undefined for the default hairline. */
+  lineWidthPt?: number;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

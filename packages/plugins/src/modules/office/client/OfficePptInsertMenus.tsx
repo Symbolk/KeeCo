@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
-import { ChartColumn, ChevronDown, Table2, Type, ArrowDownAZ } from 'lucide-react';
+import { ChartColumn, ChevronDown, LayoutTemplate, Table2, Type, ArrowDownAZ } from 'lucide-react';
 import { OfficeChartComposer, type OfficeChartDraft } from './OfficeChartComposer';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 
@@ -288,6 +288,95 @@ export function OfficePptTableMenu({
       >
         <Table2 size={inline ? 15 : 18} aria-hidden />
         <span>{interfaceCopy('表格')}</span>
+        <ChevronDown
+          className={inline ? undefined : 'office-ppt-command-arrow'}
+          size={10}
+          aria-hidden
+        />
+      </Button>
+    </Popover>
+  );
+}
+
+/** Gallery of the deck's slide layouts; picking one inserts a new slide that
+ * reuses that layout's real placeholders instead of a blank page. */
+export function OfficePptTemplateMenu({
+  inline = false,
+  disabled = false,
+  items,
+  onInsert
+}: {
+  inline?: boolean;
+  disabled?: boolean;
+  items: { id: string; label: string }[];
+  onInsert?: (layout: string) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const insert = (layout: string) => {
+    if (!onInsert) return;
+    onInsert(layout);
+    setOpen(false);
+    trigger.current?.focus();
+  };
+  return (
+    <Popover
+      destroyOnHidden
+      trigger="click"
+      placement="bottomLeft"
+      open={open}
+      onOpenChange={setOpen}
+      content={
+        <div
+          className="office-ppt-template-menu"
+          role="group"
+          aria-label={interfaceCopy('模板页面选项')}
+          onKeyDownCapture={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+        >
+          <div className="office-ppt-template-label" aria-live="polite">
+            {interfaceCopy('从模板新建')}
+          </div>
+          {items.length ? (
+            <div
+              className="office-ppt-template-grid"
+              role="group"
+              aria-label={interfaceCopy('版式')}
+            >
+              {items.map((item) => (
+                <Button
+                  key={item.id}
+                  htmlType="button"
+                  disabled={disabled || !onInsert}
+                  aria-label={interfaceCopy('从模板新建 {{v0}}', { v0: item.label })}
+                  onClick={() => insert(item.id)}
+                >
+                  {item.label}
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <p className="office-ppt-template-empty">{interfaceCopy('这份演示文稿没有可用版式')}</p>
+          )}
+        </div>
+      }
+    >
+      <Button
+        ref={trigger}
+        type="text"
+        className={inline ? 'office-ppt-insert-inline' : 'office-ppt-command'}
+        aria-label={interfaceCopy('模板页面')}
+        aria-expanded={open}
+        disabled={disabled || !onInsert}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <LayoutTemplate size={inline ? 15 : 18} aria-hidden />
+        <span>{interfaceCopy('模板页面')}</span>
         <ChevronDown
           className={inline ? undefined : 'office-ppt-command-arrow'}
           size={10}

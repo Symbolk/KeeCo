@@ -38,7 +38,11 @@ import {
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
-import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
+import {
+  OfficePptTableMenu,
+  OfficePptChartMenu,
+  OfficePptTemplateMenu
+} from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import {
@@ -246,6 +250,30 @@ export function OfficePptAdvancedTools({
       <span>{interfaceCopy('空白页面')}</span>
     </TextButton>
   );
+  // Reuse the deck's real layout placeholders instead of synthesizing a blank
+  // page: insertSlide with a layout builds the titled/body slide from that
+  // layout's geometry, matching the page-actions layout select.
+  const templateSlideAction = (
+    <OfficePptTemplateMenu
+      disabled={locked}
+      items={insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
+        id: key,
+        label: officeSlideLayoutLabels[key] ?? key
+      }))}
+      onInsert={(layout) =>
+        session.apply(`slide:${createClientCorrelationToken()}`, [
+          {
+            type: 'insertSlide',
+            afterSlideId: slide.slideId,
+            clientRef: createClientCorrelationToken(),
+            title: officeSlideLayoutLabels[layout] ?? interfaceCopy('新幻灯片'),
+            layout,
+            bullets: []
+          }
+        ])
+      }
+    />
+  );
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {insertBlankSlide(true)}
@@ -366,6 +394,7 @@ export function OfficePptAdvancedTools({
                 onSlideSize={onSlideSize}
                 slideSizeDisabled={locked}
                 insertSlideAction={insertBlankSlide()}
+                templateSlideAction={templateSlideAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

@@ -93,6 +93,8 @@ export function OfficeWordTools({
   hidden = false,
   expandedPanelId,
   pictureTool,
+  shapeTool,
+  textBoxTool,
   tableTool,
   toolbarToggle,
   linkTools,
@@ -105,6 +107,7 @@ export function OfficeWordTools({
   dividerTool,
   tocTool,
   updateTocTool,
+  hasTableOfContents = false,
   tocSettingsTool,
   onInsertCaption,
   captionUnavailable,
@@ -147,6 +150,8 @@ export function OfficeWordTools({
   hidden?: boolean;
   expandedPanelId?: string;
   pictureTool?: ReactNode;
+  shapeTool?: ReactNode;
+  textBoxTool?: ReactNode;
   tableTool?: ReactNode;
   toolbarToggle?: ReactNode;
   linkTools?: ReactNode;
@@ -159,6 +164,7 @@ export function OfficeWordTools({
   dividerTool?: ReactNode;
   tocTool?: ReactNode;
   updateTocTool?: ReactNode;
+  hasTableOfContents?: boolean;
   /** Opens the directory-level settings; present only when a TOC exists. */
   tocSettingsTool?: ReactNode;
   /** Opens the caption dialog for the active paragraph; omitted to stay disabled. */
@@ -268,6 +274,18 @@ export function OfficeWordTools({
         : interfaceCopy('替换未保存，请核对文档状态后重试。')
     );
   };
+  const tocItem: WordMenuItem = {
+    key: 'toc',
+    label: tocTool ?? interfaceCopy('目录'),
+    icon: List,
+    disabled: !tocTool
+  };
+  const updateTocItem: WordMenuItem = {
+    key: 'update-toc',
+    label: updateTocTool ?? interfaceCopy('更新目录'),
+    icon: ListTree,
+    disabled: !updateTocTool
+  };
   const captionTool = onInsertCaption ? (
     <TextButton
       type="text"
@@ -284,6 +302,8 @@ export function OfficeWordTools({
         label: interfaceCopy('插入'),
         children: wordInsertItems({
           pictureTool,
+          shapeTool,
+          textBoxTool,
           tableTool,
           linkTool: linkTools,
           symbolTool,
@@ -411,18 +431,8 @@ export function OfficeWordTools({
         key: 'reference',
         label: interfaceCopy('引用'),
         children: [
-          {
-            key: 'toc',
-            label: tocTool ?? interfaceCopy('目录'),
-            icon: List,
-            disabled: !tocTool
-          },
-          {
-            key: 'update-toc',
-            label: updateTocTool ?? interfaceCopy('更新目录'),
-            icon: ListTree,
-            disabled: !updateTocTool
-          },
+          tocItem,
+          updateTocItem,
           {
             key: 'toc-settings',
             label: tocSettingsTool ?? interfaceCopy('设置目录'),
@@ -726,12 +736,7 @@ export function OfficeWordTools({
       key: 'reference',
       label: interfaceCopy('引用'),
       children: [
-        {
-          key: 'toc',
-          label: tocTool ?? interfaceCopy('目录'),
-          icon: List,
-          disabled: !tocTool
-        },
+        hasTableOfContents ? updateTocItem : tocItem,
         {
           key: 'footnote',
           label: interfaceCopy('插入脚注'),

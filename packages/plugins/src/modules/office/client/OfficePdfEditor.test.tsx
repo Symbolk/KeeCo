@@ -121,6 +121,7 @@ beforeEach(() => {
       numPages: 2,
       getPage: async (page: number) => ({
         streamTextContent: () => `原件第 ${page} 页文字`,
+        getTextContent: async () => ({ items: [{ str: `原件第 ${page} 页文字` }] }),
         getViewport: ({ scale }: { scale: number }) => ({
           scale,
           width: 600 * scale,
@@ -251,14 +252,30 @@ it('keeps PDF page controls below the page and validates page navigation without
   ).toBe(true);
   fireEvent.click(within(footer).getByRole('button', { name: 'PDF 第一页' }));
   await screen.findByRole('region', { name: 'PDF 第 1 页文字，可选择复制' });
-  expect(
-    within(footer).getByRole('button', { name: '缩略图／目录' }).hasAttribute('disabled')
-  ).toBe(true);
+  // Thumbnails are a live view control now, not a disabled placeholder.
+  expect(within(footer).getByRole('button', { name: '缩略图' }).hasAttribute('disabled')).toBe(
+    false
+  );
   // Zoom is a live view control, not a placeholder: it renders enabled and
   // changes only the reading scale, never the file.
   expect(within(footer).getByRole('button', { name: 'PDF 放大' }).hasAttribute('disabled')).toBe(
     false
   );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('finds text on the current page and steps to the next page without editing the file', async () => {
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '查找' }));
+  const field = (await screen.findByRole('textbox', { name: '查找内容' })) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '第' } });
+  // Page 1 text is "原件第 1 页文字"; "第" also appears on page 2, so the total spans pages.
+  expect(await screen.findByText('第 1/2 处')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '下一处' }));
+  await screen.findByRole('region', { name: 'PDF 第 2 页文字，可选择复制' });
+  expect(screen.getByText('第 2/2 处')).toBeTruthy();
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );
@@ -1298,4 +1315,30 @@ it('skips redundant onPageChange calls on same-page submit and resets invalid dr
     expect(address.value).toBe('2');
     expect(onPageChange).not.toHaveBeenCalled();
   }
+});
+
+it('jumps to an outline destination from the reading bar and marks the current entry', async () => {
+  const onPageChange = vi.fn();
+  render(
+    <OfficePdfReadingBar
+      page={1}
+      count={3}
+      outline={[
+        { title: 'Chapter 1', page: 1, level: 0 },
+        { title: 'Section 1.1', page: 2, level: 1 },
+        { title: 'Chapter 2', page: 3, level: 0 }
+      ]}
+      onPageChange={onPageChange}
+    />
+  );
+  const trigger = screen.getByRole('button', { name: '目录' });
+  expect(trigger.hasAttribute('disabled')).toBe(false);
+  fireEvent.click(trigger);
+  const nav = await screen.findByRole('navigation', { name: 'PDF 目录' });
+  const entries = within(nav).getAllByRole('button');
+  expect(entries).toHaveLength(3);
+  expect(entries[0]!.getAttribute('aria-current')).toBe('page');
+  expect(entries[1]!.getAttribute('aria-current')).toBeNull();
+  fireEvent.click(entries.find((entry) => entry.textContent?.startsWith('Chapter 2'))!);
+  expect(onPageChange).toHaveBeenCalledWith(3);
 });

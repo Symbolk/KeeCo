@@ -189,6 +189,23 @@ describe('shared desktop / Session admission', () => {
     await sendSessionInput('refused-user:new', { kind: 'advance', text: '修改后内容' });
     expect(api.submit.mock.calls.at(-1)![0].submissionToken).toBe('server-token-corrected');
   });
+
+  it('forgets a confirmed receipt after a page reload', async () => {
+    const key = 'reload-confirmed-receipt';
+    const storageKey = 'keeco.session.submission.' + key;
+    sessionStorage.setItem(
+      storageKey,
+      JSON.stringify({
+        token: 'server-token-confirmed-reload',
+        body: JSON.stringify({ kind: 'advance', text: '继续原任务' }),
+        recoveredSessionId: 'confirmed-after-reload'
+      })
+    );
+    vi.resetModules();
+    const fresh = await import('./submission');
+    fresh.acknowledgeRecoveredSubmission(key, 'confirmed-after-reload');
+    expect(sessionStorage.getItem(storageKey)).toBeNull();
+  });
 });
 
 it.each([true, false])(

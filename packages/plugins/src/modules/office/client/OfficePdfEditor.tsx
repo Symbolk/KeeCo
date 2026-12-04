@@ -1,13 +1,16 @@
 import './OfficeReferenceSettings.css';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { MultilineInput } from '@keeco/components/basic/TextFields';
+import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { Button as TextButton } from '@keeco/components/basic';
+import { Button as TextButton, Popover } from '@keeco/components/basic';
 import {
+  ChevronDown,
+  ChevronUp,
   MessageSquarePlus,
   Quote,
   RotateCw,
+  Search,
   Undo2,
   Redo2,
   ScanSearch,
@@ -15,13 +18,14 @@ import {
   Trash2
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { loadPdf, usePdfPage } from '@keeco/components/advanced/resourceDocument/pdf/pdfRendering';
 import {
   readPdfTextRange,
   restorePdfTextRange,
   type PdfTextRange
 } from '@keeco/components/advanced/resourceDocument/pdf/pdfTextSelection';
+import { pdfFindMatches } from '@keeco/components/advanced/resourceDocument/pdf/pdfFind';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeSelection, type PdfRegion } from '@keeco/shared/api/types/office';
@@ -109,6 +113,13 @@ export default function OfficePdfEditor({
   const [selectedRegion, setSelectedRegion] = useState<PdfRegion>();
   const [selectedText, setSelectedText] = useState<PdfTextRange>();
   const [textRect, setTextRect] = useState<{ left: number; top: number }>();
+  const [findOpen, setFindOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [findIndex, setFindIndex] = useState(0);
+  const [findPageTexts, setFindPageTexts] = useState<Map<number, string>>(new Map());
+  const [findLoading, setFindLoading] = useState(false);
+  const [findError, setFindError] = useState(false);
+  const [findRetry, setFindRetry] = useState(0);
   const selectionPanelOpen = useRef(false);
   const [regionDrag, setRegionDrag] = useState<RegionDrag>();
   const [note, setNote] = useState<NoteDraft>();
@@ -528,6 +539,136 @@ export default function OfficePdfEditor({
         CSS.highlights.delete('office-pdf-text-selection');
     };
   }, [active, textIndex, selectedText]);
+
+  const findTerm = findText.trim();
+  useEffect(() => {
+    setFindPageTexts(new Map());
+    setFindError(false);
+    if (!findOpen || !pdf) {
+      setFindLoading(false);
+      return;
+    }
+    let current = true;
+    setFindLoading(true);
+    void (async () => {
+      const texts = new Map<number, string>();
+      for (let page = 1; page <= pdf.numPages; page++) {
+        const source = await pdf.getPage(page);
+        if (!current) return;
+        const content = await source.getTextContent();
+        if (!current) return;
+        texts.set(
+          page,
+          content.items.flatMap((item) => ('str' in item && item.str ? [item.str] : [])).join(' ')
+        );
+      }
+      if (current) {
+        setFindPageTexts(texts);
+        setFindLoading(false);
+      }
+    })().catch(() => {
+      if (current) {
+        setFindError(true);
+        setFindLoading(false);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [pdf, findOpen, findRetry]);
+  const inspectPageText = findPageTexts;
+  const currentText = textIndex?.text ?? inspectPageText.get(currentPage) ?? '';
+  const pageMatches = useMemo(
+    () => (findTerm ? pdfFindMatches(currentText, findTerm) : []),
+    [currentText, findTerm]
+  );
+  const documentId = document?.documentId;
+  useEffect(() => {
+    setFindIndex(0);
+  }, [findTerm, documentId]);
+  useEffect(() => {
+    if (pageMatches.length && findIndex >= pageMatches.length) setFindIndex(0);
+  }, [findIndex, pageMatches.length]);
+  const currentMatch = pageMatches[findIndex];
+  // Highlight every hit on the page, and the focused hit distinctly. The
+  // highlight registry is cleared on unmount or when the query/page changes.
+  useEffect(() => {
+    if (
+      typeof Highlight === 'undefined' ||
+      typeof CSS === 'undefined' ||
+      !CSS.highlights ||
+      !findOpen ||
+      !textIndex ||
+      !pageMatches.length
+    )
+      return;
+    const ranges = pageMatches.flatMap((match) => {
+      const range = restorePdfTextRange(textIndex, match);
+      return range ? [range] : [];
+    });
+    const all = new Highlight(...ranges);
+    CSS.highlights.set('office-pdf-find', all);
+    const focused = currentMatch ? restorePdfTextRange(textIndex, currentMatch) : undefined;
+    const active = focused ? new Highlight(focused) : undefined;
+    if (active) CSS.highlights.set('office-pdf-find-current', active);
+    return () => {
+      if (CSS.highlights.get('office-pdf-find') === all) CSS.highlights.delete('office-pdf-find');
+      if (active && CSS.highlights.get('office-pdf-find-current') === active)
+        CSS.highlights.delete('office-pdf-find-current');
+    };
+  }, [findOpen, textIndex, pageMatches, currentMatch]);
+  // Bring the focused hit into view as the user steps through results.
+  useEffect(() => {
+    if (!findOpen || !textIndex || !currentMatch) return;
+    const range = restorePdfTextRange(textIndex, currentMatch);
+    const host = range?.startContainer.parentElement;
+    host?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+  }, [findOpen, textIndex, currentMatch]);
+  const findTotal = useMemo(() => {
+    if (!findTerm) return 0;
+    let total = 0;
+    for (let page = 1; page <= count; page += 1) {
+      const text = page === currentPage ? currentText : (inspectPageText.get(page) ?? '');
+      total += pdfFindMatches(text, findTerm).length;
+    }
+    return total;
+  }, [findTerm, count, currentPage, currentText, inspectPageText]);
+  const findBefore = useMemo(() => {
+    if (!findTerm) return 0;
+    let before = 0;
+    for (let page = 1; page < currentPage; page += 1)
+      before += pdfFindMatches(inspectPageText.get(page) ?? '', findTerm).length;
+    return before + findIndex;
+  }, [findTerm, currentPage, findIndex, inspectPageText]);
+  const findLabel = findLoading
+    ? interfaceCopy('正在查找…')
+    : findError
+      ? ''
+      : findTerm
+        ? findTotal
+          ? interfaceCopy('第 {{v0}}/{{v1}} 处', { v0: findBefore + 1, v1: findTotal })
+          : interfaceCopy('无匹配')
+        : '';
+  const stepFind = (direction: 1 | -1) => {
+    if (!findTerm || findLoading || findError) return;
+    const next = findIndex + direction;
+    if (next >= 0 && next < pageMatches.length) {
+      setFindIndex(next);
+      return;
+    }
+    // Move to the nearest page that holds a match, wrapping the document.
+    for (let offset = 1; offset <= count; offset += 1) {
+      const page = ((currentPage - 1 + direction * offset + count * 2) % count) + 1;
+      const matches = pdfFindMatches(
+        page === currentPage ? currentText : (inspectPageText.get(page) ?? ''),
+        findTerm
+      );
+      if (!matches.length) continue;
+      setFindIndex(direction > 0 ? 0 : matches.length - 1);
+      if (page !== currentPage) setPage(page);
+      return;
+    }
+  };
   const hasLocalSelection = Boolean(selectedRegion || selectedText);
 
   const localPoint = (element: HTMLElement, clientX: number, clientY: number) => {
@@ -567,7 +708,13 @@ export default function OfficePdfEditor({
       className="office-pdf-editor office-content-surface"
       tabIndex={-1}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing || !active) return;
+        if (event.nativeEvent.isComposing || !active) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+          event.preventDefault();
+          setFindOpen(true);
+          return;
+        }
+        if (event.key !== 'Escape') return;
         if (!selectedText && !selectedRegion && !regionDrag && !selectingRegion && !placing) return;
         event.preventDefault();
         event.stopPropagation();
@@ -609,6 +756,89 @@ export default function OfficePdfEditor({
             </TextButton>
           </>
         ) : null}
+        <Popover
+          trigger="click"
+          placement="bottomLeft"
+          destroyOnHidden
+          open={findOpen}
+          onOpenChange={(open) => {
+            setFindOpen(open);
+            if (!open) setFindText('');
+          }}
+          content={
+            <form
+              className="office-pdf-find"
+              role="search"
+              aria-label={interfaceCopy('在 PDF 中查找')}
+              onSubmit={(event) => {
+                event.preventDefault();
+                stepFind(1);
+              }}
+            >
+              <TextInput
+                autoFocus
+                aria-label={interfaceCopy('查找内容')}
+                placeholder={interfaceCopy('查找文字')}
+                value={findText}
+                onChange={(event) => setFindText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    stepFind(event.shiftKey ? -1 : 1);
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setFindOpen(false);
+                    setFindText('');
+                  }
+                }}
+              />
+              <span role="status" className="office-pdf-find-count">
+                {findLabel}
+              </span>
+              {findError ? (
+                <StatusNotice tone="error" role="alert">
+                  {interfaceCopy('PDF 文字读取失败。')}
+                  <TextButton type="text" onClick={() => setFindRetry((value) => value + 1)}>
+                    {interfaceCopy('重试')}
+                  </TextButton>
+                </StatusNotice>
+              ) : null}
+              <TextButton
+                type="text"
+                size="small"
+                htmlType="button"
+                aria-label={interfaceCopy('上一处')}
+                title={interfaceCopy('上一处')}
+                disabled={!findTotal || findLoading || findError}
+                onClick={() => stepFind(-1)}
+              >
+                <ChevronUp size={14} />
+              </TextButton>
+              <TextButton
+                type="text"
+                size="small"
+                htmlType="button"
+                aria-label={interfaceCopy('下一处')}
+                title={interfaceCopy('下一处')}
+                disabled={!findTotal || findLoading || findError}
+                onClick={() => stepFind(1)}
+              >
+                <ChevronDown size={14} />
+              </TextButton>
+            </form>
+          }
+        >
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('查找')}
+            aria-pressed={findOpen}
+            title={interfaceCopy('在 PDF 中查找 · Ctrl/⌘ F')}
+          >
+            <Search size={14} />
+          </TextButton>
+        </Popover>
         {onReferenceSelection && !hasLocalSelection ? (
           <TextButton
             className="office-reference-page-action"
@@ -1082,6 +1312,8 @@ export default function OfficePdfEditor({
         count={count}
         scale={viewport?.scale}
         zoom={zoom}
+        pdf={pdf}
+        outline={inspect?.outline}
         onZoom={setZoom}
         onPageChange={setPage}
       />

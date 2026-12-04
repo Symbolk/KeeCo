@@ -2,6 +2,9 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { OfficePdfThumbnails } from './OfficePdfThumbnails';
+import type { PdfOutlineNode } from '@keeco/shared/api/types/office';
 import {
   ChevronLeft,
   ChevronRight,
@@ -11,7 +14,7 @@ import {
   Minus,
   Plus
 } from 'lucide-react';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
+import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 4;
@@ -24,6 +27,8 @@ export function OfficePdfReadingBar({
   count,
   scale,
   zoom,
+  pdf,
+  outline,
   onZoom,
   onPageChange
 }: {
@@ -32,12 +37,17 @@ export function OfficePdfReadingBar({
   scale?: number;
   /** Multiplier over the page-fit scale; 1 is fit-to-window. */
   zoom?: number;
+  /** The loaded PDF, used to render page thumbnails; omitted while loading. */
+  pdf?: PDFDocumentProxy;
+  /** Flat, depth-first table of contents; empty when the file has none. */
+  outline?: PdfOutlineNode[];
   onZoom?: (zoom: number) => void;
   onPageChange: (page: number) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [address, setAddress] = useState(String(page));
+  const [outlineOpen, setOutlineOpen] = useState(false);
   useEffect(() => setAddress(String(page)), [page]);
   return (
     <footer
@@ -45,7 +55,53 @@ export function OfficePdfReadingBar({
       role="toolbar"
       aria-label={interfaceCopy('PDF 阅读导航')}
     >
-      <OfficePendingCommand label={interfaceCopy('缩略图／目录')} icon={PanelLeft} compact />
+      <OfficePdfThumbnails pdf={pdf} count={count} page={page} onPageChange={onPageChange} />
+      {outline?.length ? (
+        <OfficeToolbarPopover
+          open={outlineOpen}
+          onOpenChange={setOutlineOpen}
+          placement="topLeft"
+          trigger={(open) => (
+            <Button
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('目录')}
+              aria-haspopup="true"
+              aria-expanded={open}
+              title={interfaceCopy('目录')}
+            >
+              <PanelLeft size={14} />
+            </Button>
+          )}
+        >
+          <nav className="office-pdf-outline" aria-label={interfaceCopy('PDF 目录')}>
+            <ul>
+              {outline.map((entry, index) => (
+                <li key={index} style={{ paddingInlineStart: `${entry.level * 14}px` }}>
+                  <Button
+                    type="text"
+                    size="small"
+                    block
+                    className={entry.page === page ? 'is-current' : undefined}
+                    aria-current={entry.page === page ? 'page' : undefined}
+                    disabled={entry.page < 1 || entry.page > count}
+                    title={entry.title}
+                    onClick={() => {
+                      if (entry.page >= 1 && entry.page <= count) onPageChange(entry.page);
+                      setOutlineOpen(false);
+                    }}
+                  >
+                    <span className="office-pdf-outline-title">{entry.title}</span>
+                    {entry.page >= 1 ? (
+                      <span className="office-pdf-outline-page">{entry.page}</span>
+                    ) : null}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        </OfficeToolbarPopover>
+      ) : null}
       <div
         className="office-pdf-page-navigation"
         role="group"

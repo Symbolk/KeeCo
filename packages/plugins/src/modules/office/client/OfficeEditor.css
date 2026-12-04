@@ -1250,6 +1250,25 @@
 .office-word-paragraph:hover {
   border-color: #e7ebf0;
 }
+/* Inline 待办事项 box sits before the paragraph text; a float keeps it on the
+   first line without shifting the paragraph's own box or selection offsets. */
+.office-word-todo-box {
+  float: left;
+  margin: 6px 6px 0 2px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--keeco-color-primary);
+}
+.office-word-todo-box:focus-visible {
+  outline: 1px solid var(--keeco-color-primary);
+  outline-offset: 1px;
+}
+.office-word-block.is-todo-done .office-word-paragraph {
+  text-decoration: line-through;
+  color: var(--keeco-color-text-secondary);
+}
 .office-word-ruby rt {
   color: var(--keeco-color-text-secondary);
   font-size: 0.55em;
@@ -1295,6 +1314,24 @@
   display: inline-block;
   max-width: 100%;
   vertical-align: baseline;
+}
+.office-word-shape-content {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6pt;
+  max-width: 100%;
+}
+.office-word-text-box {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 4pt 6pt;
+  overflow: hidden;
+  white-space: pre-wrap;
+  border: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text);
+  text-align: left;
+  vertical-align: top;
 }
 .office-word-image-content {
   display: inline-flex;
@@ -1402,6 +1439,28 @@
   padding: 8px 12px;
   color: #677587;
   font-size: 12px;
+}
+.office-grid-pivots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.office-grid-pivots p {
+  margin: 0;
+}
+.office-grid-pivots dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+}
+.office-grid-pivots dt {
+  color: #7b8492; /* token-exempt: the sheet read-only summary uses the same fixed neutral palette as the grid status. */
+  font-weight: 400;
+}
+.office-grid-pivots dd {
+  margin: 0;
+  word-break: break-all;
 }
 .office-grid-scroll {
   flex: 1;

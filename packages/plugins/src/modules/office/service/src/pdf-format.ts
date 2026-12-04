@@ -106,6 +106,56 @@ function positionedRegionText(
   return 'partial';
 }
 
+/** A PDF outline entry with its resolved one-based target page (0 if unknown). */
+interface PdfOutlineEntry {
+  title: string;
+  page: number;
+  level: number;
+}
+
+const OUTLINE_LIMIT = 500;
+
+/** Resolve a named or explicit destination to a one-based page number. */
+async function outlinePage(pdf: PDFDocumentProxy, dest: unknown): Promise<number> {
+  let target = dest;
+  if (typeof target === 'string') target = await pdf.getDestination(target);
+  if (!Array.isArray(target) || !target.length) return 0;
+  const ref = target[0];
+  try {
+    // A page reference resolves through getPageIndex; a raw page number is 1-based.
+    if (ref && typeof ref === 'object' && 'num' in ref && 'gen' in ref) {
+      const index = await pdf.getPageIndex(ref as never);
+      return Number.isInteger(index) && index >= 0 ? index + 1 : 0;
+    }
+    if (typeof ref === 'number' && Number.isInteger(ref) && ref >= 0) return ref + 1;
+  } catch {
+    return 0;
+  }
+  return 0;
+}
+
+/** Flatten the outline tree depth-first, bounded by entry count. Each entry's
+ *  page is resolved from its destination; unresolved destinations read as 0. */
+async function pdfOutline(pdf: PDFDocumentProxy): Promise<PdfOutlineEntry[]> {
+  const raw = await pdf.getOutline();
+  const entries: PdfOutlineEntry[] = [];
+  const visit = async (nodes: unknown, level: number): Promise<void> => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (entries.length >= OUTLINE_LIMIT) return;
+      const item = node as Record<string, unknown>;
+      const title = typeof item['title'] === 'string' ? item['title'].trim() : '';
+      if (!title) continue;
+      const page = await outlinePage(pdf, item['dest']);
+      entries.push({ title: title.slice(0, 200), page, level });
+      if (entries.length >= OUTLINE_LIMIT) return;
+      await visit(item['items'], level + 1);
+    }
+  };
+  await visit(raw, 0);
+  return entries;
+}
+
 async function withPdf<T>(
   content: Uint8Array,
   read: (pdf: PDFDocumentProxy) => Promise<T>
@@ -447,6 +497,7 @@ export class PdfFormatEngine {
           selected['annotations'] = [annotation];
         }
       }
+      const outline = target === null ? await pdfOutline(pdf) : [];
       return {
         document: content,
         metadata: {
@@ -454,6 +505,7 @@ export class PdfFormatEngine {
           title: typeof info['Title'] === 'string' ? info['Title'] : '',
           pageCount: pdf.numPages,
           pages,
+          ...(outline.length ? { outline } : {}),
           ...writable,
           annotationEditable: writable.editable,
           pageRotationEditable: writable.editable,

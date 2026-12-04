@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
 import { projectProcessNativeTools } from '../packages/plugins/src/modules/project-files/tools.js';
 import {
   OutputCollector,
@@ -45,6 +46,28 @@ describe('project process helpers', () => {
     const splitUnicode = new OutputCollector(2, 4);
     splitUnicode.push(Buffer.from('中文'));
     expect(splitUnicode.finish().text).toBe('中文');
+    const truncatedUnicode = new OutputCollector(4, 4);
+    truncatedUnicode.push(Buffer.from('中中中中中'));
+    const cutUnicode = truncatedUnicode.finish();
+    expect(cutUnicode.truncated).toBe(true);
+    expect(cutUnicode.text).toBe('中\n…[输出超出上限，已截断中间 9 字节]…\n中');
+    expect(cutUnicode.text).not.toContain('\uFFFD');
+  });
+  it('keeps real multibyte child output intact at the truncation boundary', async () => {
+    const collector = new OutputCollector(4801, 1201);
+    const segment = await new Promise<{ text: string; truncated: boolean }>((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', "process.stdout.write('中'.repeat(3000))"], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      child.stdout.on('data', (chunk: Buffer) => collector.push(chunk));
+      child.stderr.resume();
+      child.on('error', reject);
+      child.on('close', () => resolve(collector.finish()));
+    });
+    expect(segment.truncated).toBe(true);
+    expect(segment.text).not.toContain('\uFFFD');
+    expect(segment.text.startsWith('中')).toBe(true);
+    expect(segment.text.endsWith('中')).toBe(true);
   });
   it('accepts only argv arrays of bounded non-empty strings', () => {
     expect(validateCommandArgv(['node', 'index.js'])).toEqual({

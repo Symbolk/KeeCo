@@ -333,7 +333,9 @@ export function OfficeWordListMenu({
   style,
   disabled = false,
   onToggle,
-  onList
+  onList,
+  autoNumber = true,
+  onAutoNumber
 }: {
   kind: 'bullet' | 'number';
   /** The selected paragraph's style id, so the button can show it is active. */
@@ -342,6 +344,11 @@ export function OfficeWordListMenu({
   onToggle?: (style: string) => void;
   /** Apply a specific marker format (or 'none'); enables the mapped samples. */
   onList?: (format: WordListFormat | 'none') => void;
+  /** Whether applying a numbered list continues the previous list of the same
+   *  format (true, default) or restarts it at 1 (false). */
+  autoNumber?: boolean;
+  /** Toggles the continue/restart choice; when absent the checkbox is inert. */
+  onAutoNumber?: (value: boolean) => void;
 }) {
   useInterfaceLanguage();
   const numbered = kind === 'number';
@@ -420,9 +427,21 @@ export function OfficeWordListMenu({
           })}
         </div>
         {numbered ? (
-          <Tooltip title={interfaceCopy('自动编号列表 · 此功能暂未接入')}>
-            <div className="office-word-auto-number" tabIndex={0}>
-              <Checkbox disabled>{interfaceCopy('自动编号列表')}</Checkbox>
+          <Tooltip
+            title={interfaceCopy(
+              autoNumber
+                ? '自动编号列表 · 接着上一个同格式列表继续编号'
+                : '自动编号列表 · 从 1 重新开始编号'
+            )}
+          >
+            <div className="office-word-auto-number">
+              <Checkbox
+                checked={autoNumber}
+                disabled={!onAutoNumber}
+                onChange={(event) => onAutoNumber?.(event.target.checked)}
+              >
+                {interfaceCopy('自动编号列表')}
+              </Checkbox>
             </div>
           </Tooltip>
         ) : null}

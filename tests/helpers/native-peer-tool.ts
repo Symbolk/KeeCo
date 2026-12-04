@@ -61,7 +61,8 @@ export async function invokeNativePeerTool(
           args = { pairingId: scope.pairingId, grantId: scope.grantId };
         } else {
           try {
-            result = JSON.parse(last.content);
+            // The host appends a receipt locator after the tool value; parse the value only.
+            result = JSON.parse(String(last.content).replace(/Receipt callId: "[^"]*"$/, ''));
           } catch {
             // Complete the model turn before reporting a tool refusal to the caller.
             toolFailure = new Error(lastTool + ': ' + String(last.content));

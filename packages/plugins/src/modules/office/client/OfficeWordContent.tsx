@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { layoutWordScale } from './OfficeWordScale';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { wordTextStyle } from './OfficeWordStyle';
+import { OfficeShapeFigure } from './OfficeShapePreview';
 
 export type WordImage = NonNullable<DocxBlock['images']>[number];
 
@@ -16,8 +17,56 @@ export function OfficeWordContent({
   block: DocxBlock;
   renderImage?: (image: WordImage, index: number) => ReactNode;
 }) {
+  const hasText = (block.text ?? '').length > 0;
+  const hasImages = Boolean(block.images?.length);
+  const hasObjects = Boolean(block.shapes?.length || block.textBoxes?.length);
+  if (!hasText && !hasImages && !hasObjects) return <>{String.fromCodePoint(160)}</>;
+  // A shape or text box occupies its own run and carries no body text. A foreign
+  // document may inline one in a paragraph that also has text; render both, the
+  // object first, so the surrounding text is never dropped.
+  return (
+    <>
+      {block.shapes?.length ? (
+        <span className="office-word-shape-content">
+          {block.shapes.map((shape, index) => (
+            <OfficeShapeFigure
+              key={index}
+              preset={shape.preset}
+              widthPt={shape.widthPt}
+              heightPt={shape.heightPt}
+            />
+          ))}
+        </span>
+      ) : null}
+      {block.textBoxes?.length ? (
+        <span className="office-word-shape-content">
+          {block.textBoxes.map((box, index) => (
+            <span
+              key={index}
+              className="office-word-text-box"
+              role="group"
+              aria-label={box.text}
+              style={{ width: `${box.widthPt || 144}pt`, height: `${box.heightPt || 108}pt` }}
+            >
+              {box.text}
+            </span>
+          ))}
+        </span>
+      ) : null}
+      {hasText || hasImages ? <WordTextFlow block={block} renderImage={renderImage} /> : null}
+    </>
+  );
+}
+
+/** The paragraph's own text and images, split at run and image offsets. */
+function WordTextFlow({
+  block,
+  renderImage
+}: {
+  block: DocxBlock;
+  renderImage?: (image: WordImage, index: number) => ReactNode;
+}) {
   const text = [...(block.text ?? '')];
-  if (!text.length && !block.images?.length) return <>{String.fromCodePoint(160)}</>;
   const cuts = new Set([0, text.length]);
   let offset = 0;
   const runs = (block.runs?.map((run) => run.text).join('') === block.text
@@ -52,6 +101,11 @@ export function OfficeWordContent({
   const points = [...cuts].sort((a, b) => a - b);
   return (
     <>
+      {block.checkbox ? (
+        <span className="office-word-todo-box" aria-hidden>
+          {block.checkbox.checked ? '☒' : '☐'}
+        </span>
+      ) : null}
       {points.map((point, index) => {
         const end = points[index + 1] ?? point;
         const style = styles.find((run) => run.start <= point && run.end > point);

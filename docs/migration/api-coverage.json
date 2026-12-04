@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-30T16:14:33.824Z",
+  "updatedAt": "2026-12-03T14:56:02.885Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -1451,6 +1451,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/personal-local-operation-surface.test.ts"
         }
       ],
@@ -2071,6 +2075,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/personal-local-operation-surface.test.ts"
         },
         {
@@ -2121,6 +2129,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenants-ops.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
         },
         {
           "kind": "test-locator",
@@ -10638,7 +10650,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12447",
+        "locator": "apps/api/src/app.ts:12037",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -13553,7 +13565,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/auth/useManagementScopes.ts",
-          "line": 26,
+          "line": 32,
           "group": "load",
           "anchor": "/api/v1/auth/management-session"
         },
@@ -14462,7 +14474,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:269",
+        "locator": "apps/api/src/connections-v1.ts:274",
         "route": "GET /api/v1/connections"
       },
       "evidence": [
@@ -14574,7 +14586,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:490",
+        "locator": "apps/api/src/connections-v1.ts:501",
         "route": "DELETE /api/v1/connections/:id"
       },
       "evidence": [
@@ -14725,7 +14737,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:284",
+        "locator": "apps/api/src/connections-v1.ts:289",
         "route": "POST /api/v1/connections/:id/migrate"
       },
       "evidence": [
@@ -14772,7 +14784,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:463",
+        "locator": "apps/api/src/connections-v1.ts:474",
         "route": "PATCH /api/v1/connections/:id/operations"
       },
       "evidence": [
@@ -14936,7 +14948,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:563",
+        "locator": "apps/api/src/connections-v1.ts:574",
         "route": "GET /api/v1/connections/apps"
       },
       "evidence": [
@@ -14979,7 +14991,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:614",
+        "locator": "apps/api/src/connections-v1.ts:626",
         "route": "POST /api/v1/connections/apps"
       },
       "evidence": [
@@ -15022,7 +15034,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:591",
+        "locator": "apps/api/src/connections-v1.ts:602",
         "route": "GET /api/v1/connections/apps/:id/auth-methods"
       },
       "evidence": [
@@ -15061,7 +15073,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:307",
+        "locator": "apps/api/src/connections-v1.ts:312",
         "route": "POST /api/v1/connections/attempts"
       },
       "evidence": [
@@ -15087,7 +15099,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/feishu-plugin-permissions.local.test.ts"
+          "ref": "tests/connections-remote-routes.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -15116,7 +15128,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:415",
+        "locator": "apps/api/src/connections-v1.ts:423",
         "route": "DELETE /api/v1/connections/attempts/:id"
       },
       "evidence": [
@@ -15171,7 +15183,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:358",
+        "locator": "apps/api/src/connections-v1.ts:364",
         "route": "GET /api/v1/connections/attempts/:id"
       },
       "evidence": [
@@ -15226,7 +15238,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:383",
+        "locator": "apps/api/src/connections-v1.ts:390",
         "route": "POST /api/v1/connections/attempts/:id/continue"
       },
       "evidence": [
@@ -15308,7 +15320,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/connections-v1.ts:263",
+        "locator": "apps/api/src/connections-v1.ts:268",
         "route": "GET /api/v1/connections/providers"
       },
       "evidence": [],
@@ -15572,6 +15584,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-outbound-credential-admission.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/web-request-policy.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -16083,6 +16099,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-outbound-credential-admission.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/web-request-policy.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -17385,7 +17405,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 738,
+          "line": 741,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -19670,6 +19690,118 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/knowledge-subscription/host-settings",
+      "method": "GET",
+      "path": "/api/v1/knowledge-subscription/host-settings",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 345,
+          "group": "settings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        },
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 459,
+          "group": "settings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        },
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 587,
+          "group": "hostSettings",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:67",
+        "route": "GET /api/v1/knowledge-subscription/host-settings"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/host-settings",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/host-settings",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 366,
+          "group": "result",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:71",
+        "route": "POST /api/v1/knowledge-subscription/host-settings"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/knowledge-subscription-plugin.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/host-settings/cdn",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/host-settings/cdn",
+      "matchPath": "/api/v1/knowledge-subscription/host-settings/cdn",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 474,
+          "group": "result",
+          "anchor": "/api/v1/knowledge-subscription/host-settings"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:75",
+        "route": "POST /api/v1/knowledge-subscription/host-settings/cdn"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "GET /api/v1/knowledge-subscription/plans",
       "method": "GET",
       "path": "/api/v1/knowledge-subscription/plans",
@@ -19681,13 +19813,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 50,
+          "line": 57,
           "group": "useKnowledgePlans",
           "anchor": "/api/v1/knowledge-subscription/plans"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:34",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:48",
         "route": "GET /api/v1/knowledge-subscription/plans"
       },
       "evidence": [
@@ -19709,6 +19841,36 @@
       "unsupportedDecision": null
     },
     {
+      "key": "POST /api/v1/knowledge-subscription/plans/remove",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/plans/remove",
+      "matchPath": "/api/v1/knowledge-subscription/plans/remove",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 653,
+          "group": "removePlan",
+          "anchor": "/api/v1/knowledge-subscription/plans/remove"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:42",
+        "route": "POST /api/v1/knowledge-subscription/plans/remove"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "POST /api/v1/knowledge-subscription/sources",
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/sources",
@@ -19720,13 +19882,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSourceDialog.tsx",
-          "line": 26,
+          "line": 28,
           "group": "source",
           "anchor": "/api/v1/knowledge-subscription/sources"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:31",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:33",
         "route": "POST /api/v1/knowledge-subscription/sources"
       },
       "evidence": [],
@@ -19750,14 +19912,74 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSourceDialog.tsx",
-          "line": 32,
+          "line": 38,
           "group": "result",
           "anchor": "/api/v1/knowledge-subscription/sources/preview"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:28",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:30",
         "route": "POST /api/v1/knowledge-subscription/sources/preview"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/sources/remove",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/sources/remove",
+      "matchPath": "/api/v1/knowledge-subscription/sources/remove",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 637,
+          "group": "removeSource",
+          "anchor": "/api/v1/knowledge-subscription/sources/remove"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:39",
+        "route": "POST /api/v1/knowledge-subscription/sources/remove"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/knowledge-subscription/sources/update",
+      "method": "POST",
+      "path": "/api/v1/knowledge-subscription/sources/update",
+      "matchPath": "/api/v1/knowledge-subscription/sources/update",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "knowledge-subscription",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
+          "line": 620,
+          "group": "renameSource",
+          "anchor": "/api/v1/knowledge-subscription/sources/update"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:36",
+        "route": "POST /api/v1/knowledge-subscription/sources/update"
       },
       "evidence": [],
       "status": "implemented-unverified",
@@ -19780,13 +20002,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 121,
+          "line": 129,
           "group": "defaults",
           "anchor": "/api/v1/knowledge-subscription/speech-defaults"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:51",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:65",
         "route": "GET /api/v1/knowledge-subscription/speech-defaults"
       },
       "evidence": [],
@@ -19810,13 +20032,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 114,
+          "line": 122,
           "group": "prefs",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:45",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:59",
         "route": "GET /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -19840,13 +20062,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 162,
+          "line": 172,
           "group": "save",
           "anchor": "/api/v1/knowledge-subscription/speech-prefs"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:48",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:62",
         "route": "POST /api/v1/knowledge-subscription/speech-prefs"
       },
       "evidence": [],
@@ -19870,13 +20092,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-          "line": 130,
+          "line": 139,
           "group": "models",
           "anchor": "/api/v1/knowledge-subscription/tts-models"
         }
       ],
       "node": {
-        "locator": "apps/api/src/knowledge-subscription-routes.ts:61",
+        "locator": "apps/api/src/knowledge-subscription-routes.ts:88",
         "route": "GET /api/v1/knowledge-subscription/tts-models"
       },
       "evidence": [],
@@ -20631,7 +20853,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 663,
+          "line": 666,
           "group": "save",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -20737,7 +20959,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 652,
+          "line": 655,
           "group": "network",
           "anchor": "/api/v1/mcp/endpoint-addresses"
         }
@@ -23808,7 +24030,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/office/client/OfficeUse.tsx",
-          "line": 79,
+          "line": 108,
           "group": "poll",
           "anchor": "/api/v1/office/writes/"
         }
@@ -23925,6 +24147,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tenant-mirrors.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
         },
         {
           "kind": "test-locator",
@@ -24137,7 +24363,12 @@
         "locator": "apps/api/src/longtail.ts:34",
         "route": "GET /api/v1/org/import/template"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        }
+      ],
       "status": "partial",
       "statusReason": "Historical wire/error acceptance does not establish a completed business operation.",
       "gaps": ["no-test-locator-found", "business-effect-acceptance-required"],
@@ -24170,6 +24401,10 @@
         "route": "GET /api/v1/org/profile"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/management-credentials-isolated.pg.test.ts"
@@ -24209,6 +24444,10 @@
         "route": "POST /api/v1/org/profile"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/management-credentials-isolated.pg.test.ts"
@@ -28899,6 +29138,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
         },
         {
           "kind": "test-locator",
@@ -34369,7 +34612,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:636",
+        "locator": "apps/api/src/standard-plugin-import.ts:638",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
@@ -34424,7 +34667,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:626",
+        "locator": "apps/api/src/standard-plugin-import.ts:628",
         "route": "GET /api/v1/standard-plugins/builtins/{key}/server"
       },
       "evidence": [
@@ -34467,7 +34710,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:636",
+        "locator": "apps/api/src/standard-plugin-import.ts:638",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
@@ -34514,7 +34757,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:561",
+        "locator": "apps/api/src/standard-plugin-import.ts:563",
         "route": "GET /api/v1/standard-plugins/builtins/memory/peers"
       },
       "evidence": [
@@ -34549,7 +34792,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:600",
+        "locator": "apps/api/src/standard-plugin-import.ts:602",
         "route": "GET /api/v1/standard-plugins/builtins/memory/server"
       },
       "evidence": [
@@ -34592,7 +34835,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:574",
+        "locator": "apps/api/src/standard-plugin-import.ts:576",
         "route": "POST /api/v1/standard-plugins/builtins/memory/server/stop"
       },
       "evidence": [],
@@ -34622,7 +34865,7 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginImportModal.tsx",
-          "line": 75,
+          "line": 90,
           "group": "StandardPluginImportModal",
           "anchor": "/api/v1/standard-plugins/capabilities"
         },
@@ -34634,7 +34877,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:356",
+        "locator": "apps/api/src/standard-plugin-import.ts:358",
         "route": "GET /api/v1/standard-plugins/capabilities"
       },
       "evidence": [
@@ -34681,7 +34924,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:368",
+        "locator": "apps/api/src/standard-plugin-import.ts:370",
         "route": "GET /api/v1/standard-plugins/cordis"
       },
       "evidence": [],
@@ -34936,7 +35179,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginImportModal.tsx",
-          "line": 109,
+          "line": 125,
           "group": "result",
           "anchor": "/api/v1/standard-plugins/imports"
         },
@@ -34948,7 +35191,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1035",
+        "locator": "apps/api/src/standard-plugin-import.ts:1040",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -35027,7 +35270,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:775",
+        "locator": "apps/api/src/standard-plugin-import.ts:777",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -35082,7 +35325,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1143",
+        "locator": "apps/api/src/standard-plugin-import.ts:1172",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -35131,13 +35374,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 175,
+          "line": 176,
           "group": "updated",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1306",
+        "locator": "apps/api/src/standard-plugin-import.ts:1335",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -35192,7 +35435,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1306",
+        "locator": "apps/api/src/standard-plugin-import.ts:1335",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -35241,7 +35484,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 184,
+          "line": 185,
           "group": "action",
           "anchor": "/api/v1/standard-plugins/installations/"
         },
@@ -35253,7 +35496,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1306",
+        "locator": "apps/api/src/standard-plugin-import.ts:1335",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -35418,7 +35661,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1306",
+        "locator": "apps/api/src/standard-plugin-import.ts:1335",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -35506,7 +35749,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:907",
+        "locator": "apps/api/src/standard-plugin-import.ts:912",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -35559,7 +35802,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1005",
+        "locator": "apps/api/src/standard-plugin-import.ts:1010",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -35678,7 +35921,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:833",
+        "locator": "apps/api/src/standard-plugin-import.ts:838",
         "route": "GET /api/v1/standard-plugins/mcp-registry"
       },
       "evidence": [
@@ -35725,7 +35968,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:867",
+        "locator": "apps/api/src/standard-plugin-import.ts:872",
         "route": "GET /api/v1/standard-plugins/mcp-registry/client-installations"
       },
       "evidence": [],
@@ -35755,7 +35998,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:882",
+        "locator": "apps/api/src/standard-plugin-import.ts:887",
         "route": "POST /api/v1/standard-plugins/mcp-registry/framework"
       },
       "evidence": [
@@ -35800,7 +36043,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:376",
+        "locator": "apps/api/src/standard-plugin-import.ts:378",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -35855,7 +36098,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:546",
+        "locator": "apps/api/src/standard-plugin-import.ts:548",
         "route": "GET /api/v1/standard-plugins/packages/:id/skill-document"
       },
       "evidence": [
@@ -35890,7 +36133,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:766",
+        "locator": "apps/api/src/standard-plugin-import.ts:768",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [
@@ -35964,7 +36207,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3231",
+        "locator": "apps/api/src/local-entry.ts:3242",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -36151,6 +36394,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/api-tags.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
         },
         {
           "kind": "test-locator",
@@ -36869,6 +37116,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/platform-usage-statistics.pg.test.ts"
         },
         {
@@ -36903,7 +37154,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/user-terminal/client/TerminalLauncher.tsx",
-          "line": 95,
+          "line": 97,
           "group": "result",
           "anchor": "/api/v1/user-terminals"
         }
@@ -36942,7 +37193,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/user-terminal/client/TerminalLauncher.tsx",
-          "line": 115,
+          "line": 117,
           "group": "info",
           "anchor": "/api/v1/user-terminals"
         }
@@ -37016,13 +37267,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/user-terminal/client/TerminalLauncher.tsx",
-          "line": 46,
+          "line": 48,
           "group": "check",
           "anchor": "/api/v1/user-terminals/environment"
         },
         {
           "file": "packages/plugins/src/modules/user-terminal/client/TerminalLauncher.tsx",
-          "line": 81,
+          "line": 83,
           "group": "value",
           "anchor": "/api/v1/user-terminals/environment"
         }
@@ -37072,6 +37323,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/identity-personal-space.test.ts"
         },
         {
@@ -37081,10 +37336,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-operation-surface.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/team-spaces.pg.test.ts"
         }
       ],
       "status": "partial",
@@ -37129,6 +37380,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/host-route-parity.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/identity-personal-space.test.ts"
         },
         {
@@ -37138,10 +37393,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/personal-local-operation-surface.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/team-spaces.pg.test.ts"
         }
       ],
       "status": "partial",
@@ -37708,7 +37959,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 334,
+          "line": 336,
           "group": "literal:call-argument"
         }
       ],
@@ -37817,7 +38068,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 215,
+          "line": 217,
           "group": "next",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37868,7 +38119,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 286,
+          "line": 288,
           "group": "next",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37919,7 +38170,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 409,
+          "line": 411,
           "group": "result",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -37954,7 +38205,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 387,
+          "line": 389,
           "group": "published",
           "anchor": "/api/v1/whiteboards/"
         }
@@ -38048,7 +38299,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/whiteboard/client/Editor.tsx",
-          "line": 340,
+          "line": 342,
           "group": "literal:call-argument"
         }
       ],
@@ -46342,24 +46593,6 @@
       "locator": "apps/api/src/agent-plugin-resolutions.ts:178"
     },
     {
-      "method": "GET",
-      "path": "/api/v1/system",
-      "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7312"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/monitor/events",
-      "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7323"
-    },
-    {
-      "method": "GET",
-      "path": "/api/v1/monitor/stream",
-      "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12836"
-    },
-    {
       "method": "POST",
       "path": "/api/v1/artifacts",
       "matchPath": "/api/v1/artifacts",
@@ -46534,6 +46767,24 @@
       "locator": "apps/api/src/community-plugin-catalog.ts:68"
     },
     {
+      "method": "GET",
+      "path": "/api/v1/system",
+      "matchPath": "/api/v1/system",
+      "locator": "apps/api/src/composition/web/system-surface.ts:360"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/monitor/events",
+      "matchPath": "/api/v1/monitor/events",
+      "locator": "apps/api/src/composition/web/system-surface.ts:371"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/monitor/stream",
+      "matchPath": "/api/v1/monitor/stream",
+      "locator": "apps/api/src/composition/web/system-surface.ts:382"
+    },
+    {
       "method": "POST",
       "path": "/api/v1/connectors/devices/pairing/consume",
       "matchPath": "/api/v1/connectors/devices/pairing/consume",
@@ -46591,19 +46842,19 @@
       "method": "GET",
       "path": "/api/v1/connections/oauth/callback",
       "matchPath": "/api/v1/connections/oauth/callback",
-      "locator": "apps/api/src/connections-v1.ts:441"
+      "locator": "apps/api/src/connections-v1.ts:450"
     },
     {
       "method": "GET",
       "path": "/api/v1/connections/remote",
       "matchPath": "/api/v1/connections/remote",
-      "locator": "apps/api/src/connections-v1.ts:521"
+      "locator": "apps/api/src/connections-v1.ts:532"
     },
     {
       "method": "POST",
       "path": "/api/v1/connections/remote/invoke",
       "matchPath": "/api/v1/connections/remote/invoke",
-      "locator": "apps/api/src/connections-v1.ts:537"
+      "locator": "apps/api/src/connections-v1.ts:548"
     },
     {
       "method": "GET",
@@ -47107,13 +47358,13 @@
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans",
       "matchPath": "/api/v1/knowledge-subscription/plans",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:37"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:51"
     },
     {
       "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans/:id/update",
       "matchPath": "/api/v1/knowledge-subscription/plans/{}/update",
-      "locator": "apps/api/src/knowledge-subscription-routes.ts:40"
+      "locator": "apps/api/src/knowledge-subscription-routes.ts:54"
     },
     {
       "method": "GET",
@@ -48001,31 +48252,31 @@
       "method": "GET",
       "path": "/api/v1/standard-plugins/packages/:id/icons/:artifactId",
       "matchPath": "/api/v1/standard-plugins/packages/{}/icons/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:529"
+      "locator": "apps/api/src/standard-plugin-import.ts:531"
     },
     {
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "apps/api/src/standard-plugin-import.ts:1132"
+      "locator": "apps/api/src/standard-plugin-import.ts:1161"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/providers",
       "matchPath": "/api/v1/standard-plugins/installations/{}/providers",
-      "locator": "apps/api/src/standard-plugin-import.ts:1180"
+      "locator": "apps/api/src/standard-plugin-import.ts:1209"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/access",
       "matchPath": "/api/v1/standard-plugins/installations/{}/access",
-      "locator": "apps/api/src/standard-plugin-import.ts:1209"
+      "locator": "apps/api/src/standard-plugin-import.ts:1238"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:1299"
+      "locator": "apps/api/src/standard-plugin-import.ts:1328"
     },
     {
       "method": "POST",
@@ -48392,7 +48643,7 @@
       },
       {
         "file": "src/client/components/advanced/resourceDocument/pdf/PdfContent.tsx",
-        "line": 47,
+        "line": 45,
         "group": "response",
         "kind": "fetch"
       },
@@ -48473,6 +48724,12 @@
         "line": 183,
         "group": "response",
         "kind": "apiResponse"
+      },
+      {
+        "file": "src/client/app/pages/StandardPluginImportModal.tsx",
+        "line": 142,
+        "group": "updated",
+        "kind": "apiCommand"
       },
       {
         "file": "src/client/app/pages/capabilities/ProtocolAgents.tsx",
@@ -48560,7 +48817,7 @@
       },
       {
         "file": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSubscriptionPlans.tsx",
-        "line": 346,
+        "line": 676,
         "group": "plan",
         "kind": "apiCommand"
       },

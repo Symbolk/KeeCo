@@ -19,6 +19,63 @@ export function pluginHostErrorCode(error: unknown): string {
     : error.name;
 }
 
+/**
+ * Diagnostic keys a trusted host port may attach to its own error (see
+ * `SpeechDiagnostic`). The same whitelist is applied by the knowledge
+ * adapter, so both log lines show the same bounded facts.
+ */
+const hostErrorDiagnosticKeys = [
+  'url',
+  'model',
+  'voice',
+  'inputChars',
+  'status',
+  'reason',
+  'upstreamMessage',
+  'segmentIndex',
+  'segmentCount'
+] as const;
+
+/**
+ * Bounded diagnostic detail a trusted host port attached to an error. Only
+ * whitelisted keys and only bounded primitives are kept, so neither the
+ * narration text nor the credential can ride into the operator log, even
+ * through an unexpected property or a nested object.
+ */
+export function pluginHostErrorDetail(error: unknown): Record<string, unknown> | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const detail = (error as { speechDiagnostic?: unknown }).speechDiagnostic;
+  if (!detail || typeof detail !== 'object') return undefined;
+  const kept: Record<string, unknown> = {};
+  for (const key of hostErrorDiagnosticKeys) {
+    const value = (detail as Record<string, unknown>)[key];
+    if (typeof value === 'number' && Number.isFinite(value)) kept[key] = value;
+    else if (typeof value === 'string' && value.length <= 300) kept[key] = value;
+  }
+  return Object.keys(kept).length ? kept : undefined;
+}
+
+/**
+ * The log fields that explain a failed port call: the host-authored `detail`
+ * when the port classified the failure, and otherwise the underlying error
+ * code from the cause chain (Node surfaces `fetch failed` with the real
+ * `ECONNREFUSED` / `UND_ERR_*` code on `cause`). Only codes are read, never
+ * messages, which can embed hosts, URLs or request data.
+ */
+export function pluginHostErrorLogFields(error: unknown): Record<string, unknown> {
+  const detail = pluginHostErrorDetail(error);
+  if (detail) return { detail };
+  const codes: string[] = [];
+  let current = error instanceof Error ? error.cause : undefined;
+  for (let depth = 0; current && depth < 4; depth++) {
+    const record = current as { code?: unknown; cause?: unknown };
+    if (typeof record.code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(record.code))
+      codes.push(record.code);
+    current = record.cause;
+  }
+  return codes.length ? { cause: codes.join('|') } : {};
+}
+
 const artifactMime = z.enum([
   'text/markdown',
   'text/plain',
@@ -113,10 +170,15 @@ export { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
 export type KnowledgeSettingsOperation =
   | 'knowledge.plans.list'
   | 'knowledge.plans.save'
+  | 'knowledge.plans.remove'
   | 'knowledge.sources.preview'
   | 'knowledge.sources.add'
+  | 'knowledge.sources.update'
+  | 'knowledge.sources.remove'
   | 'knowledge.speech.get'
-  | 'knowledge.speech.save';
+  | 'knowledge.speech.save'
+  | 'knowledge.config.get'
+  | 'knowledge.config.save';
 
 export function createPluginHostCapabilities(options: {
   input: PluginEngineCall;
@@ -147,6 +209,8 @@ export function createPluginHostCapabilities(options: {
   artifactContext?(): Promise<unknown>;
   readArtifact?(id: string): Promise<unknown>;
   speech?(value: unknown): Promise<unknown>;
+  /** Whether video can be rendered right now; the adapter asks before it starts. */
+  videoAvailability?(): Promise<unknown>;
   videoRender?(value: unknown): Promise<unknown>;
   publish(input: {
     name: string;
@@ -206,10 +270,15 @@ export function createPluginHostCapabilities(options: {
             if (
               operation === 'knowledge.plans.list' ||
               operation === 'knowledge.plans.save' ||
+              operation === 'knowledge.plans.remove' ||
               operation === 'knowledge.sources.preview' ||
               operation === 'knowledge.sources.add' ||
+              operation === 'knowledge.sources.update' ||
+              operation === 'knowledge.sources.remove' ||
               operation === 'knowledge.speech.get' ||
-              operation === 'knowledge.speech.save'
+              operation === 'knowledge.speech.save' ||
+              operation === 'knowledge.config.get' ||
+              operation === 'knowledge.config.save'
             ) {
               if (
                 input.executableId !== 'bundle.knowledge-subscription' ||
@@ -230,6 +299,10 @@ export function createPluginHostCapabilities(options: {
             if (operation === 'speech.synthesize' && options.speech) {
               if (++speechCalls > 1) throw new Error('app_host_speech_budget_exhausted');
               return options.speech(value);
+            }
+            if (operation === 'video.availability' && options.videoAvailability) {
+              z.strictObject({}).parse(value);
+              return options.videoAvailability();
             }
             if (operation === 'video.render' && options.videoRender) {
               // One render per invocation; the renderer owns its own deadlines.

@@ -84,6 +84,7 @@ export function wordDraftBlock(
 ): DocxBlock {
   let text = block.text ?? '';
   let runs: Run[] = block.runs?.length ? block.runs : [{ text, format: {} }];
+  let checkbox = block.checkbox;
   const segments = block.textSegments ? [...block.textSegments] : undefined;
   const format = { ...(block.textBaseFormat ?? block.format) };
   // Paragraph layout is independent of inherited character defaults. Never
@@ -158,6 +159,11 @@ export function wordDraftBlock(
   };
   for (const command of Object.values(staged).flat()) {
     if (command.blockId !== block.blockId) continue;
+    if (command.type === 'setTodo') {
+      if (command.present === true) checkbox = { checked: command.checked === true };
+      else if (command.present === false) checkbox = undefined;
+      continue;
+    }
     if (command.type === 'setTextBody' && typeof command.text === 'string')
       replace(text, command.text, 0);
     else if (
@@ -204,7 +210,14 @@ export function wordDraftBlock(
         delete format.textColor;
     }
   }
-  return { ...block, text, runs, format, ...(segments ? { textSegments: segments } : {}) };
+  return {
+    ...block,
+    text,
+    runs,
+    format,
+    ...(segments ? { textSegments: segments } : {}),
+    ...(checkbox ? { checkbox } : {})
+  };
 }
 
 /** Fold staged paragraph merges into the render baseline. Later text/style edits

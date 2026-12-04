@@ -1097,7 +1097,10 @@ it('imports every shipped public capability with the same owning insert as the s
     const files = [];
     for await (const item of glob('**/*', { cwd: directory, withFileTypes: true })) {
       if (!item.isFile()) continue;
-      const path = relative(resolve(directory), join(item.parentPath, item.name));
+      const path = relative(resolve(directory), join(item.parentPath, item.name)).replaceAll(
+        '\\',
+        '/'
+      );
       files.push({ path, content: await readFile(join(directory, path)) });
     }
     const imported = toBundlePackageSupply(files);
@@ -1142,17 +1145,10 @@ it('imports every shipped public capability with the same owning insert as the s
       expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort(), key).toEqual(
         actions.map((action) => action.id).sort()
       );
-      const internal =
-        key === 'knowledge-subscription' ? ['knowledge.speech.get', 'knowledge.speech.save'] : [];
       expect(
         actions.flatMap((action) => [action.id, ...(action.implementations ?? [])]).sort(),
         key
-      ).toEqual(
-        declaration.capabilities
-          .map((cap) => cap.id)
-          .filter((id) => !internal.includes(id))
-          .sort()
-      );
+      ).toEqual(declaration.capabilities.map((cap) => cap.id).sort());
     }
     if (key === 'feishu') {
       const catalog = standardPluginCatalogEntry(imported, []);

@@ -2,10 +2,10 @@ import { PluginDetailSectionHeading } from '@keeco/components/advanced/market/Pl
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
-import { Check, Clock3, MessageSquare, Pencil, Plus } from 'lucide-react';
+import { Check, Clock3, MessageSquare, Pencil, Plus, Rss, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAutomationResourceChoices } from '@keeco/plugins/automation/client/hooks';
-import { knowledgePlanSelection } from '@keeco/contracts';
+import { knowledgePlanSelection, hostNetworkHostLimit, isPublicHost } from '@keeco/contracts';
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SubscriptionPlan, SubscriptionPlanDirectory } from '@keeco/contracts';
@@ -19,8 +19,7 @@ import {
   Modal,
   SaveButton,
   Select,
-  TextArea,
-  Disclosure
+  TextArea
 } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -29,6 +28,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 
 const path = '/api/v1/knowledge-subscription/plans';
 const speechPath = '/api/v1/knowledge-subscription/speech-prefs';
+const hostSettingsPath = '/api/v1/knowledge-subscription/host-settings';
 
 export interface SpeechPrefs {
   provider: 'gateway-tts' | 'macos-speech';
@@ -41,6 +41,13 @@ interface TtsModelView {
   name: string;
   source: string;
   upstreamModelId: string;
+}
+/** Operator-editable host facts. `modelTimeoutMs` is fixed in code and not returned. */
+export interface KnowledgeHostSettings {
+  ffmpeg: string;
+  ffprobe: string;
+  networkHosts: string[];
+  cdnHosts?: { host: string; sourceName: string | null }[];
 }
 
 export function useKnowledgePlans(enabled = true) {
@@ -109,10 +116,11 @@ type Draft = Pick<SubscriptionPlan, 'name' | 'sources' | 'focus'>;
 function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
   const { user } = useAuth();
   const client = useQueryClient();
+  const fieldId = useId();
   const prefs = useQuery({
     queryKey: [speechPath, authSubjectId(user)],
     queryFn: ({ signal }) => apiGet<SpeechPrefs | null>(speechPath, { signal }),
-    enabled: user?.kind === 'local-owner',
+    enabled: videoAvailable && user?.kind === 'local-owner',
     retry: false
   });
   const defaults = useQuery({
@@ -122,12 +130,14 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         '/api/v1/knowledge-subscription/speech-defaults',
         { signal }
       ),
+    enabled: videoAvailable,
     retry: false
   });
   const models = useQuery({
     queryKey: ['knowledge-tts-models'],
     queryFn: ({ signal }) =>
       apiGet<{ models: TtsModelView[] }>('/api/v1/knowledge-subscription/tts-models', { signal }),
+    enabled: videoAvailable,
     retry: false
   });
   const macSupported = Boolean(defaults.data?.macSupported);
@@ -182,18 +192,20 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
       void save({ provider: nextProvider, modelId: nextModel, voice });
       return;
     }
+    setError('');
     setPending({ provider: nextProvider, modelId: nextModel, voice: '' });
   };
   if (!videoAvailable) return null;
   return (
-    <section className="knowledge-speech-settings" aria-label={copy('视频配音')}>
-      <h2 className="knowledge-speech-title">{copy('视频配音')}</h2>
-      <div className="knowledge-speech-form">
-        <div className="knowledge-speech-field">
-          <span>{copy('配音方式')}</span>
+    <section className="knowledge-settings" aria-label={copy('视频配音')}>
+      <h2>{copy('视频配音')}</h2>
+      <div className="knowledge-settings-fields">
+        <div className="knowledge-settings-field">
+          <label id={fieldId + '-provider'}>{copy('配音方式')}</label>
           <Select
+            aria-labelledby={fieldId + '-provider'}
             value={provider || undefined}
-            disabled={saving}
+            disabled={saving || prefs.isPending || defaults.isPending}
             onChange={(value) => {
               const nextProvider = value as SpeechPrefs['provider'];
               if (nextProvider === provider && !providerPreview) return;
@@ -213,11 +225,13 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           />
         </div>
         {provider === 'gateway-tts' && (
-          <div className="knowledge-speech-field">
-            <span>{copy('语音模型')}</span>
+          <div className="knowledge-settings-field">
+            <label id={fieldId + '-model'}>{copy('语音模型')}</label>
             <Select
+              aria-labelledby={fieldId + '-model'}
               value={providerPreview ? undefined : modelId || undefined}
               disabled={saving || !models.data}
+              loading={models.isLoading}
               onChange={(value) => choose('gateway-tts', value)}
               options={[
                 ...(modelId && !models.data?.models.some((m) => m.modelId === modelId)
@@ -231,12 +245,13 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             />
           </div>
         )}
-        <div className="knowledge-speech-field">
-          <span>{copy('音色')}</span>
+        <div className="knowledge-settings-field">
+          <label htmlFor={fieldId + '-voice'}>{copy('音色')}</label>
           <Input
+            id={fieldId + '-voice'}
             value={voiceDraft}
             maxLength={64}
-            disabled={saving}
+            disabled={saving || !provider || !!providerPreview}
             placeholder={copy('请为当前模型填写音色')}
             onChange={(e) => setVoiceDraft(e.target.value)}
             onBlur={() => {
@@ -251,7 +266,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
           />
         </div>
         <small>{copy('每个模型分别记住音色。切回已经设置过的模型会恢复原来的音色。')}</small>
-        {error && <Alert type="error" title={error} />}
+        {error && !pending && <Alert type="error" title={error} />}
       </div>
       {pending && (
         <Modal
@@ -262,6 +277,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
             if (!saving) {
               setPending(null);
               setProviderPreview(null);
+              setError('');
             }
           }}
           footer={
@@ -272,6 +288,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
                 onClick={() => {
                   setPending(null);
                   setProviderPreview(null);
+                  setError('');
                 }}
               >
                 {copy('取消')}
@@ -295,6 +312,7 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
         >
           <p>{copy('这个模型还没有音色。填写并确认后才会切换，取消则保持原来的选择。')}</p>
           <Input
+            aria-label={copy('音色')}
             autoFocus
             maxLength={64}
             value={pending.voice}
@@ -311,7 +329,248 @@ function SpeechSettings({ videoAvailable }: { videoAvailable: boolean }) {
               );
             }}
           />
+          {error && <Alert type="error" title={error} />}
         </Modal>
+      )}
+    </section>
+  );
+}
+
+/** Operator-editable FFmpeg paths. The CDN allowlist is its own card below. */
+function HostSettings() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
+  const fieldId = useId();
+  const [ffmpegDraft, setFfmpeg] = useState<string>();
+  const [ffprobeDraft, setFfprobe] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const data = settings.data;
+  const ffmpeg = ffmpegDraft ?? data?.ffmpeg ?? '';
+  const ffprobe = ffprobeDraft ?? data?.ffprobe ?? '';
+  const dirty = !!data && (ffmpeg.trim() !== data.ffmpeg || ffprobe.trim() !== data.ffprobe);
+  const controlsDisabled = saving || !data;
+  const save = async () => {
+    if (controlsDisabled || !dirty) return;
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    try {
+      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath, {
+        ffmpeg: ffmpeg.trim(),
+        ffprobe: ffprobe.trim()
+      });
+      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
+      setFfmpeg(undefined);
+      setFfprobe(undefined);
+      await client.invalidateQueries({
+        queryKey: [path, authSubjectId(user), user?.tenantId]
+      });
+      setSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <section className="knowledge-settings" aria-label={copy('本机运行配置')}>
+      <h2>{copy('本机运行配置')}</h2>
+      {settings.isLoading && (
+        <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />
+      )}
+      {settings.isError && (
+        <Alert
+          type="error"
+          title={copy('本机运行配置读取失败')}
+          action={
+            <Button type="text" onClick={() => void settings.refetch()}>
+              {copy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {data && (
+        <>
+          <div className="knowledge-settings-fields">
+            <div className="knowledge-settings-field">
+              <label htmlFor={fieldId + '-ffmpeg'}>{copy('ffmpeg 路径')}</label>
+              <Input
+                id={fieldId + '-ffmpeg'}
+                value={ffmpeg}
+                maxLength={4096}
+                disabled={controlsDisabled}
+                placeholder={copy('FFmpeg 可执行文件的绝对路径，留空不启用视频')}
+                onChange={(e) => setFfmpeg(e.target.value)}
+              />
+            </div>
+            <div className="knowledge-settings-field">
+              <label htmlFor={fieldId + '-ffprobe'}>{copy('ffprobe 路径')}</label>
+              <Input
+                id={fieldId + '-ffprobe'}
+                value={ffprobe}
+                maxLength={4096}
+                disabled={controlsDisabled}
+                placeholder={copy('FFprobe 可执行文件的绝对路径，与 ffmpeg 成对')}
+                onChange={(e) => setFfprobe(e.target.value)}
+              />
+            </div>
+          </div>
+          {error && <Alert type="error" title={error} />}
+          <div className="knowledge-settings-actions">
+            <SaveButton
+              variant="solid"
+              loading={saving}
+              disabled={!dirty || controlsDisabled}
+              onClick={() => void save()}
+            >
+              {copy('保存配置')}
+            </SaveButton>
+            {saved && !dirty && !error && (
+              <StatusNotice as="small" tone="success">
+                {copy('配置已保存。')}
+              </StatusNotice>
+            )}
+            {dirty && !saving && (
+              <StatusNotice as="small" tone="neutral">
+                {copy('有未保存的配置。')}
+              </StatusNotice>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The CDN allowlist: its own card beside the FFmpeg paths, not inside them. */
+function KnowledgeNetworkSettings() {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const settings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
+  const [hostInput, setHostInput] = useState('');
+  const [hostError, setHostError] = useState('');
+  const [hostBusy, setHostBusy] = useState(false);
+  const data = settings.data;
+  const hosts = data?.cdnHosts ?? [];
+  const disabled = hostBusy || !data;
+  const changeHost = async (action: 'add' | 'remove', host: string) => {
+    if (disabled) return;
+    setHostBusy(true);
+    setHostError('');
+    try {
+      const result = await apiCommand<KnowledgeHostSettings>(hostSettingsPath + '/cdn', {
+        action,
+        host
+      });
+      client.setQueryData([hostSettingsPath, authSubjectId(user)], result);
+      if (action === 'add') setHostInput('');
+    } catch (cause) {
+      setHostError(cause instanceof Error ? cause.message : copy('操作失败，请重试。'));
+    } finally {
+      setHostBusy(false);
+    }
+  };
+  const addHost = () => {
+    const value = hostInput.trim().toLowerCase();
+    if (disabled || !value) return;
+    if (!isPublicHost(value)) {
+      setHostError(copy('请输入公网主机名，不带 https:// 和路径。'));
+      return;
+    }
+    if (hosts.some(({ host }) => host === value)) {
+      setHostError(copy('该域名已在列表中。'));
+      return;
+    }
+    void changeHost('add', value);
+  };
+  const fieldId = useId();
+  return (
+    <section className="knowledge-settings" aria-label={copy('放行的配图CDN')}>
+      <h2>{copy('放行的配图CDN')}</h2>
+      <small className="knowledge-network-intro" id={fieldId + '-hosts-help'}>
+        {copy('放行的域名供所有订阅方案使用。手动添加时只填主机名。')}
+      </small>
+      {settings.isLoading && (
+        <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />
+      )}
+      {settings.isError && (
+        <Alert
+          type="error"
+          title={copy('放行的配图CDN读取失败')}
+          action={
+            <Button type="text" onClick={() => void settings.refetch()}>
+              {copy('重试')}
+            </Button>
+          }
+        />
+      )}
+      {data && (
+        <>
+          {hosts.length ? (
+            <ul className="knowledge-network-hosts">
+              {hosts.map(({ host, sourceName }) => (
+                <li key={host}>
+                  <div className="knowledge-network-host-entry">
+                    <span>{host}</span>
+                    <small>
+                      {sourceName ? copy('来自来源：{{v0}}', { v0: sourceName }) : copy('手动添加')}
+                    </small>
+                  </div>
+                  <Button
+                    type="text"
+                    danger
+                    icon={<Trash2 size={15} />}
+                    aria-label={copy('移除域名 {{v0}}', { v0: host })}
+                    disabled={disabled}
+                    onClick={() => void changeHost('remove', host)}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <small>{copy('尚未添加额外域名。')}</small>
+          )}
+          <div className="knowledge-network-add">
+            <Input
+              aria-label={copy('新增域名')}
+              aria-describedby={fieldId + '-hosts-help'}
+              value={hostInput}
+              maxLength={253}
+              disabled={disabled || hosts.length >= hostNetworkHostLimit}
+              placeholder="images.example.com"
+              onChange={(e) => {
+                setHostInput(e.target.value);
+                setHostError('');
+              }}
+              onPressEnter={addHost}
+            />
+            <Button
+              variant="outlined"
+              icon={<Plus size={16} />}
+              disabled={disabled || !hostInput.trim() || hosts.length >= hostNetworkHostLimit}
+              onClick={addHost}
+            >
+              {copy('添加域名')}
+            </Button>
+          </div>
+          {hostError && <Alert type="error" title={hostError} />}
+          {hosts.length >= hostNetworkHostLimit && (
+            <small>{copy('额外放行的域名最多可添加 64 个。')}</small>
+          )}
+        </>
       )}
     </section>
   );
@@ -323,12 +582,83 @@ export function KnowledgePlanManager() {
   const client = useQueryClient();
   const go = useNavigate();
   const choices = useAutomationResourceChoices(Boolean(plans.data?.plans.length));
+  const hostSettings = useQuery({
+    queryKey: [hostSettingsPath, authSubjectId(user)],
+    queryFn: ({ signal }) => apiGet<KnowledgeHostSettings>(hostSettingsPath, { signal }),
+    enabled: user?.kind === 'local-owner',
+    retry: false
+  });
   const [addingSource, setAddingSource] = useState(false);
+  const [managingSources, setManagingSources] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
+  const [removingSource, setRemovingSource] = useState<{ id: string; name: string }>();
+  const [removingPlan, setRemovingPlan] = useState<SubscriptionPlan>();
+  // Hosts the "本机运行配置" panel attributes to the source being removed.
+  const sourceCdnCount =
+    hostSettings.data?.cdnHosts?.filter((host) => host.sourceName === removingSource?.name)
+      .length ?? 0;
+  const [sourceError, setSourceError] = useState('');
+  const [sourceBusy, setSourceBusy] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlan>();
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const formId = useId();
+  const planKey = [path, authSubjectId(user), user?.tenantId];
+  const refreshDirectory = () => {
+    void client.invalidateQueries({ queryKey: planKey });
+    void client.invalidateQueries({ queryKey: ['automation-resource-choices'] });
+    // Renaming or removing a source also renames or removes the CDN hosts
+    // attributed to it, which the "本机运行配置" panel lists.
+    void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
+  };
+  const renameSource = async () => {
+    if (!renaming || !renaming.name.trim() || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/sources/update', {
+        sourceId: renaming.id,
+        name: renaming.name.trim()
+      });
+      refreshDirectory();
+      setRenaming(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
+  const removeSource = async () => {
+    if (!removingSource || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/sources/remove', {
+        sourceId: removingSource.id
+      });
+      refreshDirectory();
+      setRemovingSource(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
+  const removePlan = async () => {
+    if (!removingPlan || sourceBusy) return;
+    setSourceBusy(true);
+    setSourceError('');
+    try {
+      await apiCommand('/api/v1/knowledge-subscription/plans/remove', { planId: removingPlan.id });
+      refreshDirectory();
+      setRemovingPlan(undefined);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : copy('保存失败，请重试。'));
+    } finally {
+      setSourceBusy(false);
+    }
+  };
   const start = (plan?: SubscriptionPlan) => {
     setEditing(plan);
     setDraft(
@@ -369,266 +699,468 @@ export function KnowledgePlanManager() {
   };
   const available = plans.data?.sources ?? [];
   return (
-    <section className="knowledge-plans" aria-label={copy('订阅方案')}>
-      <PluginDetailSectionHeading
-        title={copy('订阅方案')}
-        actions={
+    <>
+      <section className="knowledge-plans" aria-label={copy('订阅方案')}>
+        <PluginDetailSectionHeading
+          title={copy('订阅方案')}
+          actions={
+            <>
+              <Button
+                variant="outlined"
+                icon={<MessageSquare size={16} />}
+                disabled={!plans.data}
+                onClick={() =>
+                  go('/session', {
+                    state: {
+                      launchPrompt: copy('帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。'),
+                      sessionPlugins: [
+                        {
+                          cordis: {
+                            sourceNamespace: 'bundled',
+                            packageKey: 'knowledge-subscription'
+                          },
+                          operations: [
+                            'knowledge.plans.list',
+                            'knowledge.plans.save',
+                            'knowledge.plans.remove',
+                            'knowledge.sources.preview',
+                            'knowledge.sources.add',
+                            'knowledge.sources.update',
+                            'knowledge.sources.remove',
+                            'knowledge.config.get',
+                            'knowledge.config.save',
+                            ...(plans.data?.videoAvailable
+                              ? ['knowledge.speech.get', 'knowledge.speech.save']
+                              : [])
+                          ]
+                        }
+                      ]
+                    }
+                  })
+                }
+              >
+                {copy('在会话中配置')}
+              </Button>
+              <Button
+                variant="outlined"
+                icon={<Rss size={16} />}
+                disabled={!plans.data}
+                onClick={() => setManagingSources(true)}
+              >
+                {copy('配置来源')}
+              </Button>
+              <Button
+                type="primary"
+                icon={<Plus size={16} />}
+                disabled={!plans.data}
+                onClick={() => start()}
+              >
+                {copy('新建方案')}
+              </Button>
+            </>
+          }
+        />
+        {plans.isLoading && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
+        {plans.isError && <PlanLoadError retry={() => void plans.refetch()} />}
+        {plans.data && !plans.isError && (
           <>
-            <Button
-              variant="outlined"
-              icon={<MessageSquare size={16} />}
-              disabled={!plans.data}
-              onClick={() =>
-                go('/session', {
-                  state: {
-                    launchPrompt: copy('帮我配置知识订阅方案，先看看有哪些新闻来源和已有方案。'),
-                    sessionPlugins: [
-                      {
-                        cordis: {
-                          sourceNamespace: 'bundled',
-                          packageKey: 'knowledge-subscription'
-                        },
-                        operations: [
-                          'knowledge.plans.list',
-                          'knowledge.plans.save',
-                          'knowledge.sources.preview',
-                          'knowledge.sources.add',
-                          ...(plans.data?.videoAvailable
-                            ? ['knowledge.speech.get', 'knowledge.speech.save']
-                            : [])
-                        ]
-                      }
-                    ]
-                  }
-                })
-              }
-            >
-              {copy('在会话中配置')}
-            </Button>
-            <Button variant="outlined" disabled={!plans.data} onClick={() => setAddingSource(true)}>
-              {copy('添加来源')}
-            </Button>
-            <Button
-              type="primary"
-              icon={<Plus size={16} />}
-              disabled={!plans.data}
-              onClick={() => start()}
-            >
-              {copy('新建方案')}
-            </Button>
-          </>
-        }
-      />
-      {plans.isLoading && <BrandLoading variant="inline" showLogo={false} tip={copy('加载中')} />}
-      {plans.isError && <PlanLoadError retry={() => void plans.refetch()} />}
-      {plans.data && !plans.isError && (
-        <>
-          {!!plans.data.customSources?.length && (
-            <Disclosure className="knowledge-saved-sources">
-              <Disclosure.Summary>
-                {copy('已添加的来源（{{v0}}）', { v0: plans.data.customSources.length })}
-              </Disclosure.Summary>
-              <ul className="knowledge-source-preview">
-                {plans.data.customSources.map((source) => (
-                  <li key={source.id}>
-                    <a href={source.listing} target="_blank" rel="noreferrer">
-                      {source.name}
-                    </a>{' '}
-                    · {new URL(source.listing).host}
-                  </li>
-                ))}
-              </ul>
-            </Disclosure>
-          )}
-          {!available.length && <Alert type="warning" title={copy('暂无已授权的数据源')} />}
-          {!plans.data.plans.length && (
-            <StatusNotice as="p" tone="neutral" className="knowledge-plans-empty">
-              {copy('尚未保存订阅方案')}
-            </StatusNotice>
-          )}
-          {plans.data.plans.map((plan) => (
-            <article className="knowledge-plan-card" key={plan.id} aria-label={plan.name}>
-              <div className="knowledge-plan-content">
-                <div className="knowledge-plan-heading">
-                  <strong>{plan.name}</strong>
-                  <IconButton
-                    label={copy('编辑 {{v0}}', { v0: plan.name })}
-                    icon={<Pencil size={16} />}
-                    onClick={() => start(plan)}
-                  />
+            {!available.length && <Alert type="warning" title={copy('暂无已授权的数据源')} />}
+            {!plans.data.plans.length && (
+              <StatusNotice as="p" tone="neutral" className="knowledge-plans-empty">
+                {copy('尚未保存订阅方案')}
+              </StatusNotice>
+            )}
+            {plans.data.plans.map((plan) => (
+              <article className="knowledge-plan-card" key={plan.id} aria-label={plan.name}>
+                <div className="knowledge-plan-content">
+                  <div className="knowledge-plan-heading">
+                    <strong>{plan.name}</strong>
+                    <div className="knowledge-plan-heading-actions">
+                      <IconButton
+                        label={copy('编辑 {{v0}}', { v0: plan.name })}
+                        icon={<Pencil size={16} />}
+                        onClick={() => start(plan)}
+                      />
+                      <IconButton
+                        label={copy('删除 {{v0}}', { v0: plan.name })}
+                        icon={<Trash2 size={16} />}
+                        onClick={() => {
+                          setSourceError('');
+                          setRemovingPlan(plan);
+                        }}
+                      />
+                    </div>
+                  </div>
+                  <dl className="knowledge-plan-fields">
+                    <dt>{copy('数据源')}</dt>
+                    <dd className="knowledge-plan-tags">
+                      {plan.sources.map((source) => (
+                        <span key={source}>{source}</span>
+                      ))}
+                    </dd>
+                    {plan.focus && (
+                      <>
+                        <dt>{copy('关注点')}</dt>
+                        <dd>{plan.focus}</dd>
+                      </>
+                    )}
+                  </dl>
                 </div>
-                <dl className="knowledge-plan-fields">
-                  <dt>{copy('数据源')}</dt>
-                  <dd className="knowledge-plan-tags">
-                    {plan.sources.map((source) => (
-                      <span key={source}>{source}</span>
-                    ))}
-                  </dd>
-                  {plan.focus && (
-                    <>
-                      <dt>{copy('关注点')}</dt>
-                      <dd>{plan.focus}</dd>
-                    </>
-                  )}
-                </dl>
-              </div>
-              <div className="knowledge-plan-actions">
-                <Button
-                  variant="outlined"
-                  icon={<MessageSquare size={16} />}
-                  onClick={() =>
-                    go('/session', {
-                      state: {
-                        launchPrompt: copy('用「{{v0}}」生成本期简报。', { v0: plan.name }),
-                        sessionPlugins: [
-                          knowledgePlanSelection(plan.id, plans.data?.videoAvailable)
-                        ]
-                      }
-                    })
-                  }
-                >
-                  {copy('在会话中使用')}
-                </Button>
-                {choices.data?.some(
-                  (choice) =>
-                    choice.ref.provider === 'knowledge-subscription' && choice.ref.id === plan.id
-                ) && (
+                <div className="knowledge-plan-actions">
                   <Button
                     variant="outlined"
-                    icon={<Clock3 size={16} />}
+                    icon={<MessageSquare size={16} />}
                     onClick={() =>
-                      go('/?purpose=automation', {
+                      go('/session', {
                         state: {
-                          purpose: 'automation',
-                          launchPrompt: copy('我想定时运行订阅方案「{{v0}}」。', { v0: plan.name })
+                          launchPrompt: copy('用「{{v0}}」生成本期简报。', { v0: plan.name }),
+                          sessionPlugins: [
+                            knowledgePlanSelection(plan.id, plans.data?.videoAvailable)
+                          ]
                         }
                       })
                     }
                   >
-                    {copy('设置定时任务')}
+                    {copy('在会话中使用')}
                   </Button>
-                )}
-              </div>
-            </article>
-          ))}
-          <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />
-        </>
-      )}
-      {addingSource && (
-        <KnowledgeSourceDialog
-          onCancel={() => setAddingSource(false)}
-          onAdded={(name) => {
-            const key = [path, authSubjectId(user), user?.tenantId];
-            client.setQueryData<SubscriptionPlanDirectory>(
-              key,
-              (old) =>
-                old && {
-                  ...old,
-                  sources: [...new Set([...old.sources, name])]
-                }
-            );
-            void client.invalidateQueries({ queryKey: key });
-            setDraft(
-              (current) =>
-                current && {
-                  ...current,
-                  sources:
-                    current.sources.length < 12
-                      ? [...new Set([...current.sources, name])]
-                      : current.sources
-                }
-            );
-            setAddingSource(false);
-          }}
-        />
-      )}
-      {draft && !addingSource && (
-        <Modal
-          open
-          onCancel={() => {
-            if (!saving) setDraft(undefined);
-          }}
-          title={copy(editing ? '编辑订阅方案' : '新建订阅方案')}
-          overlaySize="compact"
-          footer={
-            <>
-              <Button type="text" disabled={saving} onClick={() => setDraft(undefined)}>
-                {copy('取消')}
-              </Button>
-              <SaveButton
-                variant="solid"
-                icon={null}
-                htmlType="submit"
-                form={formId}
-                loading={saving}
-                disabled={
-                  !draft.name.trim() ||
-                  !draft.sources.length ||
-                  draft.sources.some((s) => !available.includes(s))
-                }
-              >
-                {copy('保存')}
-              </SaveButton>
-            </>
-          }
-        >
-          <Form id={formId} layout="vertical" onFinish={() => void save()} disabled={saving}>
-            <Form.Item label={copy('方案名称')} htmlFor={formId + '-name'} required>
-              <Input
-                id={formId + '-name'}
-                autoFocus
-                maxLength={80}
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </Form.Item>
-            <fieldset className="knowledge-plan-sources">
-              <legend>{copy('数据源')}</legend>
-              <div className="knowledge-source-options">
-                {[...new Set([...available, ...draft.sources])].map((source) => {
-                  const selected = draft.sources.includes(source);
-                  return (
+                  {choices.data?.some(
+                    (choice) =>
+                      choice.ref.provider === 'knowledge-subscription' && choice.ref.id === plan.id
+                  ) && (
                     <Button
-                      key={source}
-                      htmlType="button"
-                      color={selected ? 'primary' : 'default'}
-                      variant={selected ? 'filled' : 'outlined'}
-                      disabled={!selected && draft.sources.length >= 12}
-                      aria-pressed={selected}
-                      icon={selected ? <Check size={14} /> : undefined}
+                      variant="outlined"
+                      icon={<Clock3 size={16} />}
                       onClick={() =>
-                        setDraft({
-                          ...draft,
-                          sources: selected
-                            ? draft.sources.filter((s) => s !== source)
-                            : [...draft.sources, source]
+                        go('/?purpose=automation', {
+                          state: {
+                            purpose: 'automation',
+                            launchPrompt: copy('我想定时运行订阅方案「{{v0}}」。', {
+                              v0: plan.name
+                            })
+                          }
                         })
                       }
                     >
-                      {source}
-                      {!available.includes(source) && ' · ' + copy('不可用')}
+                      {copy('设置定时任务')}
                     </Button>
-                  );
-                })}
-                <Button type="text" icon={<Plus size={14} />} onClick={() => setAddingSource(true)}>
+                  )}
+                </div>
+              </article>
+            ))}
+          </>
+        )}
+        {addingSource && (
+          <KnowledgeSourceDialog
+            onCancel={() => setAddingSource(false)}
+            onAdded={(name) => {
+              const key = [path, authSubjectId(user), user?.tenantId];
+              client.setQueryData<SubscriptionPlanDirectory>(
+                key,
+                (old) =>
+                  old && {
+                    ...old,
+                    sources: [...new Set([...old.sources, name])]
+                  }
+              );
+              void client.invalidateQueries({ queryKey: key });
+              void client.invalidateQueries({ queryKey: [hostSettingsPath, authSubjectId(user)] });
+              setDraft(
+                (current) =>
+                  current && {
+                    ...current,
+                    sources:
+                      current.sources.length < 12
+                        ? [...new Set([...current.sources, name])]
+                        : current.sources
+                  }
+              );
+              setAddingSource(false);
+            }}
+          />
+        )}
+        {managingSources && !addingSource && !renaming && !removingSource && (
+          <Modal
+            open
+            onCancel={() => {
+              if (!sourceBusy) {
+                setManagingSources(false);
+                setSourceError('');
+              }
+            }}
+            title={copy('配置来源')}
+            overlaySize="compact"
+            footer={
+              <>
+                <Button type="text" disabled={sourceBusy} onClick={() => setAddingSource(true)}>
                   {copy('添加来源')}
                 </Button>
-              </div>
-              {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
-            </fieldset>
-            <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
-              <TextArea
-                id={formId + '-focus'}
-                maxLength={1200}
-                rows={3}
-                value={draft.focus}
-                onChange={(e) => setDraft({ ...draft, focus: e.target.value })}
-              />
-            </Form.Item>
-            {error && <Alert type="error" title={error} />}
-          </Form>
-        </Modal>
-      )}
-    </section>
+                <Button
+                  variant="solid"
+                  disabled={sourceBusy}
+                  onClick={() => {
+                    setManagingSources(false);
+                    setSourceError('');
+                  }}
+                >
+                  {copy('完成')}
+                </Button>
+              </>
+            }
+          >
+            {plans.data?.customSources?.length ? (
+              <ul className="knowledge-source-list">
+                {plans.data.customSources.map((source) => (
+                  <li key={source.id}>
+                    <a href={source.listing} target="_blank" rel="noreferrer">
+                      {source.name}
+                    </a>
+                    <span>{new URL(source.listing).host}</span>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<Pencil size={14} />}
+                      aria-label={copy('重命名 {{v0}}', { v0: source.name })}
+                      disabled={sourceBusy}
+                      onClick={() => {
+                        setSourceError('');
+                        setRenaming({ id: source.id, name: source.name });
+                      }}
+                    >
+                      {copy('重命名')}
+                    </Button>
+                    <Button
+                      type="text"
+                      size="small"
+                      icon={<Trash2 size={14} />}
+                      aria-label={copy('删除 {{v0}}', { v0: source.name })}
+                      disabled={sourceBusy}
+                      onClick={() => {
+                        setSourceError('');
+                        setRemovingSource({ id: source.id, name: source.name });
+                      }}
+                    >
+                      {copy('删除')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <StatusNotice as="p" tone="neutral">
+                {copy('还没有自定义来源。点击「添加来源」输入栏目、RSS 或 Atom 网址。')}
+              </StatusNotice>
+            )}
+            <small>{copy('改名会同步所有引用它的方案；删除来源也会从方案中移除。')}</small>
+            {sourceError && <Alert type="error" title={sourceError} />}
+          </Modal>
+        )}
+        {renaming && !addingSource && (
+          <Modal
+            open
+            onCancel={() => {
+              if (!sourceBusy) setRenaming(undefined);
+            }}
+            title={copy('重命名来源')}
+            overlaySize="compact"
+            footer={
+              <>
+                <Button type="text" disabled={sourceBusy} onClick={() => setRenaming(undefined)}>
+                  {copy('取消')}
+                </Button>
+                <SaveButton
+                  variant="solid"
+                  icon={null}
+                  loading={sourceBusy}
+                  disabled={!renaming.name.trim()}
+                  onClick={() => void renameSource()}
+                >
+                  {copy('保存')}
+                </SaveButton>
+              </>
+            }
+          >
+            <p>{copy('改名后，所有引用它的订阅方案会同步使用新名称。')}</p>
+            <Input
+              autoFocus
+              maxLength={100}
+              value={renaming.name}
+              disabled={sourceBusy}
+              onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || !renaming.name.trim() || sourceBusy) return;
+                e.preventDefault();
+                void renameSource();
+              }}
+            />
+            {sourceError && <Alert type="error" title={sourceError} />}
+          </Modal>
+        )}
+        {removingSource && !addingSource && (
+          <Modal
+            open
+            onCancel={() => {
+              if (!sourceBusy) setRemovingSource(undefined);
+            }}
+            title={copy('删除来源')}
+            overlaySize="compact"
+            footer={
+              <>
+                <Button
+                  type="text"
+                  disabled={sourceBusy}
+                  onClick={() => setRemovingSource(undefined)}
+                >
+                  {copy('取消')}
+                </Button>
+                <Button variant="solid" loading={sourceBusy} onClick={() => void removeSource()}>
+                  {copy('删除')}
+                </Button>
+              </>
+            }
+          >
+            <p>
+              {copy(
+                '删除「{{v0}}」后，引用它的订阅方案会同步移除该来源；方案失去全部来源时会连同方案一起删除。',
+                { v0: removingSource.name }
+              )}
+            </p>
+            {sourceCdnCount > 0 && (
+              <p>
+                {copy(
+                  '来自该来源的 {{v0}} 个配图域名也会一并删除，之后这个来源的文章不再有配图。',
+                  { v0: sourceCdnCount }
+                )}
+              </p>
+            )}
+            {sourceError && <Alert type="error" title={sourceError} />}
+          </Modal>
+        )}
+        {removingPlan && !addingSource && (
+          <Modal
+            open
+            onCancel={() => {
+              if (!sourceBusy) setRemovingPlan(undefined);
+            }}
+            title={copy('删除订阅方案')}
+            overlaySize="compact"
+            footer={
+              <>
+                <Button
+                  type="text"
+                  disabled={sourceBusy}
+                  onClick={() => setRemovingPlan(undefined)}
+                >
+                  {copy('取消')}
+                </Button>
+                <Button variant="solid" loading={sourceBusy} onClick={() => void removePlan()}>
+                  {copy('删除')}
+                </Button>
+              </>
+            }
+          >
+            <p>
+              {copy('删除「{{v0}}」后不可恢复。已保存的来源仍保留在目录中。', {
+                v0: removingPlan.name
+              })}
+            </p>
+            {sourceError && <Alert type="error" title={sourceError} />}
+          </Modal>
+        )}
+        {draft && !addingSource && (
+          <Modal
+            open
+            onCancel={() => {
+              if (!saving) setDraft(undefined);
+            }}
+            title={copy(editing ? '编辑订阅方案' : '新建订阅方案')}
+            overlaySize="compact"
+            footer={
+              <>
+                <Button type="text" disabled={saving} onClick={() => setDraft(undefined)}>
+                  {copy('取消')}
+                </Button>
+                <SaveButton
+                  variant="solid"
+                  icon={null}
+                  htmlType="submit"
+                  form={formId}
+                  loading={saving}
+                  disabled={
+                    !draft.name.trim() ||
+                    !draft.sources.length ||
+                    draft.sources.some((s) => !available.includes(s))
+                  }
+                >
+                  {copy('保存')}
+                </SaveButton>
+              </>
+            }
+          >
+            <Form id={formId} layout="vertical" onFinish={() => void save()} disabled={saving}>
+              <Form.Item label={copy('方案名称')} htmlFor={formId + '-name'} required>
+                <Input
+                  id={formId + '-name'}
+                  autoFocus
+                  maxLength={80}
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                />
+              </Form.Item>
+              <fieldset className="knowledge-plan-sources">
+                <legend>{copy('数据源')}</legend>
+                <div className="knowledge-source-options">
+                  {[...new Set([...available, ...draft.sources])].map((source) => {
+                    const selected = draft.sources.includes(source);
+                    return (
+                      <Button
+                        key={source}
+                        htmlType="button"
+                        color={selected ? 'primary' : 'default'}
+                        variant={selected ? 'filled' : 'outlined'}
+                        disabled={!selected && draft.sources.length >= 12}
+                        aria-pressed={selected}
+                        icon={selected ? <Check size={14} /> : undefined}
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            sources: selected
+                              ? draft.sources.filter((s) => s !== source)
+                              : [...draft.sources, source]
+                          })
+                        }
+                      >
+                        {source}
+                        {!available.includes(source) && ' · ' + copy('不可用')}
+                      </Button>
+                    );
+                  })}
+                  <Button
+                    type="text"
+                    icon={<Plus size={14} />}
+                    onClick={() => setAddingSource(true)}
+                  >
+                    {copy('添加来源')}
+                  </Button>
+                </div>
+                {draft.sources.length >= 12 && <small>{copy('每个方案最多选择 12 个来源')}</small>}
+              </fieldset>
+              <Form.Item label={copy('关注点')} htmlFor={formId + '-focus'}>
+                <TextArea
+                  id={formId + '-focus'}
+                  maxLength={1200}
+                  rows={3}
+                  value={draft.focus}
+                  onChange={(e) => setDraft({ ...draft, focus: e.target.value })}
+                />
+              </Form.Item>
+              {error && <Alert type="error" title={error} />}
+            </Form>
+          </Modal>
+        )}
+      </section>
+      {/* The settings cards are siblings of the plans card, not inside it. */}
+      <HostSettings />
+      <KnowledgeNetworkSettings />
+      {plans.data && <SpeechSettings videoAvailable={Boolean(plans.data.videoAvailable)} />}
+    </>
   );
 }

@@ -192,3 +192,12 @@ it('does not fall back to the first run color on partial reset when textBaseForm
   });
   expect(retained.format).toEqual({ textColor: '#1450B8' });
 });
+
+it('folds setTodo commands into the draft checkbox state', () => {
+  const add: OfficeCommand = { type: 'setTodo', blockId: 'p1', present: true, checked: false };
+  const check: OfficeCommand = { type: 'setTodo', blockId: 'p1', present: true, checked: true };
+  const remove: OfficeCommand = { type: 'setTodo', blockId: 'p1', present: false };
+  expect(wordDraftBlock(block, { a: [add] }).checkbox).toEqual({ checked: false });
+  expect(wordDraftBlock(block, { a: [add, check] }).checkbox).toEqual({ checked: true });
+  expect(wordDraftBlock(block, { a: [add, remove] }).checkbox).toBeUndefined();
+});

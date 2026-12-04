@@ -1,4 +1,8 @@
-import { meetingModelReply, sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
+import {
+  meetingModelReply,
+  meetingToolResultJson,
+  sendMeetingModelReply
+} from '../scripts/acceptance/meeting-model.mjs';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -120,7 +124,7 @@ it('runs all four published skills, verifies full original evidence receipts and
         .slice(skillStart)
         .filter((message) => message.role === 'tool')
         .at(-1);
-      const page = last ? JSON.parse(last.content) : undefined;
+      const page = last ? JSON.parse(meetingToolResultJson(last.content)) : undefined;
       if (!skipEvidence) {
         if (!last)
           call = {

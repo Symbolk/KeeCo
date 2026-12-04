@@ -1184,6 +1184,8 @@ function parseFilterColumns(autoFilter: XmlElement): FilterColumn[] {
     const values = directChildren(filters, SHEET, 'filter').map(
       (filter) => attr(filter, 'val') ?? ''
     );
+    if (['1', 'true'].includes(attr(filters, 'blank') ?? '') && !values.includes(''))
+      values.push('');
     if (values.length > 0) columns.push({ colId, values });
   }
   return columns;
@@ -2537,16 +2539,15 @@ function workbookStructureSafety(
 }
 
 /** The exact reason one worksheet cannot be deleted yet. The objects the
- * sheet owns now die with it (#378), so a refusal names what actually blocks:
- * a pivot table whose cache lifecycle is not modelled, a query table with its
- * workbook-level connection, an object the engine does not know how to
- * remove, a chart or pivot cache on another tab, or an unmaintained part - a
- * data connection, a VML control - that still addresses the sheet. */
+ * sheet owns now die with it (#378) - query tables included, their
+ * workbook-level connections recycled once nothing else uses them - so a
+ * refusal names what actually blocks: an object the engine does not know how
+ * to remove, a chart or pivot cache on another tab, or an unmaintained part -
+ * a VML control - that still addresses the sheet. */
 type SheetDeleteBlocker =
   | 'protected'
   | 'last_visible_sheet'
   | 'shared_part'
-  | 'owns_query_table'
   | 'unsupported_owned_part'
   | 'referenced_by_unsupported_part'
   | 'referenced_by_structured_reference';
@@ -2566,10 +2567,6 @@ const SHEET_DELETE_BLOCKERS: Record<
   shared_part: {
     reason: () => '该工作表与另一张工作表共享同一个部件，不能安全删除',
     message: () => 'Worksheet package part is shared.'
-  },
-  owns_query_table: {
-    reason: () => '该工作表拥有查询表，暂不支持随删清理',
-    message: () => 'A query table on this worksheet is not removable yet.'
   },
   unsupported_owned_part: {
     reason: (part) => `该工作表拥有的对象（${part ?? ''}）暂不支持随删清理`,
@@ -2597,9 +2594,9 @@ function relationshipOwnerPart(rels: string): string {
  * relationships disappear with the sheet, once shared users are sorted out.
  * A pivot table belongs to exactly one worksheet, so it goes with the sheet;
  * the cache definition behind it is shared across tabs and is recycled only
- * once nothing else uses it (#378). A query table brings a workbook-level
- * connection whose command text cannot be maintained, so it still states its
- * own blocker instead of dying silently. */
+ * once nothing else uses it (#378). A query table also belongs to exactly one
+ * worksheet; the workbook-level connection behind it is shared, and the delete
+ * recycles it once no surviving query table uses it. */
 const SHEET_OWNED_TYPES = new Set([
   'drawing',
   'table',
@@ -2607,7 +2604,8 @@ const SHEET_OWNED_TYPES = new Set([
   'vmlDrawing',
   'threadedComment',
   'printerSettings',
-  'pivotTable'
+  'pivotTable',
+  'queryTable'
 ]);
 
 /** Relationship types a pivot table can reach below itself: the cache
@@ -2640,7 +2638,7 @@ function sheetOwnedParts(
   const pivotCaches = new Set<string>();
   const follow = (
     rels: string,
-    belowWorksheet: boolean
+    ownerType: string
   ): { code: SheetDeleteBlocker; detail?: string } | undefined => {
     const owner = relationshipOwnerPart(rels);
     const ownerDirectory = owner.slice(0, owner.lastIndexOf('/'));
@@ -2659,9 +2657,10 @@ function sheetOwnedParts(
       // not this sheet's to remove.
       if (!archive.has(part)) continue;
       const suffix = type.slice(type.lastIndexOf('/') + 1);
-      if (!belowWorksheet) {
-        if (suffix === 'queryTable') return { code: 'owns_query_table' };
+      if (ownerType === 'worksheet') {
         if (!SHEET_OWNED_TYPES.has(suffix)) return { code: 'unsupported_owned_part', detail: part };
+      } else if (ownerType === 'table') {
+        if (suffix !== 'queryTable') return { code: 'unsupported_owned_part', detail: part };
       } else if (!DRAWING_OWNED_TYPES.has(suffix) && !PIVOT_TABLE_OWNED_TYPES.has(suffix))
         return { code: 'unsupported_owned_part', detail: part };
       if (suffix === 'pivotCacheDefinition') pivotCaches.add(part);
@@ -2681,13 +2680,13 @@ function sheetOwnedParts(
         // Charts bring their own relationships (colors, style, fills); a
         // legacy drawing may bring control properties, which state their
         // blocker through the same recursion.
-        const blocker = follow(nested, true);
+        const blocker = follow(nested, suffix);
         if (blocker) return blocker;
       }
     }
     return undefined;
   };
-  const blocker = archive.has(sheetRels) ? follow(sheetRels, false) : undefined;
+  const blocker = archive.has(sheetRels) ? follow(sheetRels, 'worksheet') : undefined;
   return blocker
     ? { blocker, parts: [], pivotCaches: [] }
     : { parts: [...parts], pivotCaches: [...pivotCaches] };
@@ -2885,6 +2884,61 @@ function removeWorkbookPivotCaches(
   return patches.length === 0 ? source : applyBytePatches(source, patches);
 }
 
+/** The workbook connections a delete recycles with the sheet's query tables.
+ * A connection leaves once every query table using it dies with the sheet;
+ * when the last connection goes, the part itself leaves too. A connection any
+ * surviving part still names stays byte-for-byte, and its SQL command text
+ * keeps the deleted sheet's name as a historical snapshot - the same
+ * semantics a surviving pivot cache has over its deleted source (#378). */
+function recycledWorkbookConnections(
+  archive: OoxmlPackage,
+  removed: ReadonlySet<string>
+): { ids: Set<string>; dropPart: boolean } {
+  const empty = { ids: new Set<string>(), dropPart: false };
+  if (!archive.has('xl/connections.xml')) return empty;
+  const candidates = new Set<string>();
+  for (const part of removed) {
+    if (!part.startsWith('xl/queryTables/') || !part.endsWith('.xml')) continue;
+    const id = attr(parseXml(archive.part(part)), 'connectionId');
+    if (id) candidates.add(id);
+  }
+  if (candidates.size === 0) return empty;
+  // Anything that survives and still names a connection id keeps it alive: a
+  // query table on another tab, or a part the engine does not model.
+  for (const name of archive.names()) {
+    if (candidates.size === 0) break;
+    if (removed.has(name) || name === 'xl/connections.xml' || !name.endsWith('.xml')) continue;
+    walkElements(parseXml(archive.part(name)), (element) => {
+      const id = attr(element, 'connectionId');
+      if (id) candidates.delete(id);
+    });
+  }
+  if (candidates.size === 0) return empty;
+  const root = parseXml(archive.part('xl/connections.xml'));
+  if (root.ns !== SHEET || root.localName !== 'connections') return empty;
+  const kept = directChildren(root, SHEET, 'connection').filter(
+    (connection) => !candidates.has(attr(connection, 'id') ?? '')
+  );
+  return { ids: candidates, dropPart: kept.length === 0 };
+}
+
+/** Drop the `<connection>` elements a delete recycles, so the workbook never
+ * names a connection whose query tables are all gone. */
+function removeWorkbookConnections(source: Uint8Array, ids: ReadonlySet<string>): Uint8Array {
+  if (ids.size === 0) return source;
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'connections')
+    throw new OfficeError('packageInvalid', 'Connections root is invalid.');
+  const patches = directChildren(root, SHEET, 'connection')
+    .filter((connection) => ids.has(attr(connection, 'id') ?? ''))
+    .map((connection) => ({
+      start: connection.start,
+      end: connection.end,
+      bytes: new Uint8Array()
+    }));
+  return patches.length === 0 ? source : applyBytePatches(source, patches);
+}
+
 /** A table the deleted sheet owns dies with it, but another worksheet's
  * formula may still use `Table1[Col]`. Excel invalidates such references;
  * until that rewrite is modelled, the table states its own blocker instead of
@@ -2980,6 +3034,11 @@ type SheetDeletionPlan = {
    * registrations and relationships for these have to leave too, or the
    * workbook names a cache that no longer exists. */
   recycledPivotCaches: string[];
+  /** Connection ids this delete recycles with the sheet's query tables. When
+   * the last connection goes, `xl/connections.xml` joins the removals and its
+   * workbook relationship leaves too; otherwise the elements are dropped from
+   * a surviving part (#378). */
+  recycledConnectionIds: string[];
 };
 
 /** The removal list walks the ownership closure first, then the shared
@@ -2998,7 +3057,8 @@ function sheetDeletionPlan(
   const refuse = (code: SheetDeleteBlocker, detail?: string): SheetDeletionPlan => ({
     blocker: detail === undefined ? { code } : { code, detail },
     removals: [],
-    recycledPivotCaches: []
+    recycledPivotCaches: [],
+    recycledConnectionIds: []
   });
   if (protectedWorkbook) return refuse('protected');
   if (
@@ -3013,6 +3073,15 @@ function sheetDeletionPlan(
   const kept = sharedOwnedParts(archive, entry.part, owned.parts);
   const removals = [...new Set([entry.part, ...owned.parts])].filter((part) => !kept.has(part));
   const removed = new Set(removals);
+  // The query tables this sheet owns die with it, and the workbook
+  // connections only they used follow: the `<connection>` elements leave
+  // connections.xml, and once the last connection goes the part itself joins
+  // the removals (#378).
+  const connections = recycledWorkbookConnections(archive, removed);
+  if (connections.dropPart) {
+    removals.push('xl/connections.xml');
+    removed.add('xl/connections.xml');
+  }
   // Charts that survive the delete follow it like cell formulas: their series,
   // category and title references to the deleted sheet become #REF! (3D spans
   // shrink), and the rendered chart reports the deleted source instead of
@@ -3039,12 +3108,18 @@ function sheetDeletionPlan(
     for (const part of pivotCacheExtensionDependents(archive, definition))
       return refuse('unsupported_owned_part', part);
   }
-  for (const part of context.unsupportedParts.get(entry.name) ?? [])
-    if (!removed.has(part))
-      return refuse('referenced_by_unsupported_part', unsupportedPartLabel(part));
+  for (const part of context.unsupportedParts.get(entry.name) ?? []) {
+    if (removed.has(part)) continue;
+    // A surviving query table or connection keeps its SQL command text as a
+    // historical snapshot of the deleted sheet, the way a surviving pivot
+    // cache keeps its rows: neither follows the delete, and once the query
+    // tables' own lifecycle is maintained neither blocks it (#378).
+    if (part.startsWith('xl/queryTables/') || part === 'xl/connections.xml') continue;
+    return refuse('referenced_by_unsupported_part', unsupportedPartLabel(part));
+  }
   const table = structuredReferenceToRemovedTable(archive, catalog, context.dependent, removed);
   if (table) return refuse('referenced_by_structured_reference', table);
-  return { removals, recycledPivotCaches };
+  return { removals, recycledPivotCaches, recycledConnectionIds: [...connections.ids] };
 }
 
 /** Parts keyed to a pivot cache definition that the delete cannot rewire: a
@@ -5951,6 +6026,96 @@ function refreshExcelChartCaches(
   return replacements;
 }
 
+/** The row/column/value fields a pivot table is built from, by name. Names come
+ *  from the cache definition's shared items and fields; a field the pivot only
+ *  positions in `<pivotField>` falls back to its index. */
+interface PivotFieldSummary {
+  name: string;
+  /** Cache field index the pivot refers to, when known. */
+  field?: number;
+}
+
+interface PivotSummary {
+  /** The source worksheet and range the cache pivots from, e.g. `Data!A1:C20`. */
+  source?: string;
+  /** Fields placed on the row axis. */
+  rows: PivotFieldSummary[];
+  /** Fields placed on the column axis. */
+  columns: PivotFieldSummary[];
+  /** Value (data) fields with their aggregation function. */
+  values: PivotFieldSummary[];
+}
+
+/** Cache field names, indexed as the pivot's `x`/`fld` attributes address them.
+ *  A cache either lists a `<cacheField name=…>` per column or omits the names;
+ *  a missing name is left blank so the caller can fall back to the index. */
+function pivotCacheFieldNames(cacheRoot: XmlElement): string[] {
+  const names: string[] = [];
+  // The fields live in a `<cacheFields>` container, not directly on the root.
+  for (const container of directChildren(cacheRoot, SHEET, 'cacheFields'))
+    for (const field of directChildren(container, SHEET, 'cacheField'))
+      names.push(attr(field, 'name') ?? '');
+  return names;
+}
+
+/** The worksheet + range a cache pivots from. A source defined by name
+ *  (`worksheetSource@name`) has no fixed range, so it is reported by name. */
+function pivotCacheSource(cacheRoot: XmlElement): string | undefined {
+  let source: string | undefined;
+  walkElements(cacheRoot, (element) => {
+    if (source !== undefined || element.ns !== SHEET || element.localName !== 'worksheetSource')
+      return;
+    const name = attr(element, 'name');
+    if (name) {
+      source = name;
+      return;
+    }
+    const sheet = attr(element, 'sheet');
+    const ref = attr(element, 'ref');
+    if (sheet && ref) source = `${sheet}!${ref}`;
+    else if (sheet) source = sheet;
+  });
+  return source;
+}
+
+/** Read the row/column/value placement from a pivot table definition. The axes
+ *  are `<rowFields count><field x="…"/>`, `<colFields>` and `<dataFields><dataField
+ *  fld="…" subtotal="…">`. Field names resolve through the cache's `cacheField`s. */
+function pivotDefinitionSummary(definition: XmlElement, cacheRoot?: XmlElement): PivotSummary {
+  const names = cacheRoot ? pivotCacheFieldNames(cacheRoot) : [];
+  const named = (field: number): PivotFieldSummary =>
+    names[field] !== undefined && names[field] !== ''
+      ? { name: names[field]!, field }
+      : { name: `字段 ${field + 1}`, field };
+  const axis = (local: 'rowFields' | 'colFields'): PivotFieldSummary[] => {
+    const container = child(definition, local);
+    if (!container) return [];
+    const result: PivotFieldSummary[] = [];
+    for (const field of directChildren(container, SHEET, 'field')) {
+      const index = Number(attr(field, 'x'));
+      if (Number.isSafeInteger(index) && index >= 0) result.push(named(index));
+    }
+    return result;
+  };
+  const values: PivotFieldSummary[] = [];
+  const dataFields = child(definition, 'dataFields');
+  if (dataFields)
+    for (const dataField of directChildren(dataFields, SHEET, 'dataField')) {
+      const index = Number(attr(dataField, 'fld'));
+      if (!Number.isSafeInteger(index) || index < 0) continue;
+      const entry = named(index);
+      const label = attr(dataField, 'name');
+      values.push(label ? { ...entry, name: label } : entry);
+    }
+  const source = cacheRoot ? pivotCacheSource(cacheRoot) : undefined;
+  return {
+    rows: axis('rowFields'),
+    columns: axis('colFields'),
+    values,
+    ...(source !== undefined ? { source } : {})
+  };
+}
+
 function linkedSheetParts(
   archive: OoxmlPackage,
   entry: SheetEntry
@@ -5980,14 +6145,58 @@ function linkedSheetParts(
     column: number;
     svg: string;
   }>;
+  pivots: Array<{
+    name: string;
+    /** The pivot's output range on this sheet. */
+    ref: string;
+    /** The cache definition part the pivot reads its records from. */
+    cacheId: string;
+    part: string;
+    /** Row/column/value fields and the source range, when the cache is readable. */
+    summary?: PivotSummary;
+  }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
-  if (!archive.has(relPart)) return { tables: [], charts: [] };
+  if (!archive.has(relPart)) return { tables: [], charts: [], pivots: [] };
   const rels = new TextDecoder().decode(archive.part(relPart));
   const resolve = (base: string, target: string) =>
     target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(base, target));
   const tables = [];
   const resolveTableStyle = tableStyleResolver(archive);
+  // A pivot table belongs to exactly one worksheet; the cache definition behind
+  // it is shared. The worksheet's `.rels` names the pivot table part, whose own
+  // `.rels` names the cache — one hop each, no directory listing.
+  const pivots: Array<{
+    name: string;
+    ref: string;
+    cacheId: string;
+    part: string;
+    summary?: PivotSummary;
+  }> = [];
+  for (const match of rels.matchAll(/Type="[^"]*\/pivotTable" Target="([^"]+)"/g)) {
+    const part = resolve('xl/worksheets', match[1] ?? '');
+    if (!archive.has(part)) continue;
+    const root = parseXml(archive.part(part));
+    const definition = root.localName === 'pivotTableDefinition' ? root : undefined;
+    const location = definition ? child(definition, 'location') : undefined;
+    const pivotRels = posix.join('xl/pivotTables/_rels', `${posix.basename(part)}.rels`);
+    let cacheId = '';
+    if (archive.has(pivotRels)) {
+      const inner = new TextDecoder().decode(archive.part(pivotRels));
+      const cache = /Type="[^"]*\/pivotCacheDefinition" Target="([^"]+)"/.exec(inner);
+      if (cache) cacheId = resolve('xl/pivotTables', cache[1] ?? '');
+    }
+    const cacheRoot = cacheId && archive.has(cacheId) ? parseXml(archive.part(cacheId)) : undefined;
+    const summary =
+      definition && cacheRoot ? pivotDefinitionSummary(definition, cacheRoot) : undefined;
+    pivots.push({
+      name: attr(root, 'name') ?? '',
+      ref: location ? (attr(location, 'ref') ?? '') : '',
+      cacheId,
+      part,
+      ...(summary ? { summary } : {})
+    });
+  }
   for (const match of rels.matchAll(/Type="[^"]*\/table" Target="([^"]+)"/g)) {
     const part = resolve('xl/worksheets', match[1] ?? '');
     if (!archive.has(part)) continue;
@@ -6057,7 +6266,76 @@ function linkedSheetParts(
       }
     }
   }
-  return { tables, charts };
+  return { tables, charts, pivots };
+}
+
+/** Partial editing requires every output to be placed and this sheet to be
+ * outside every known cache source; otherwise cached pivot values can diverge. */
+function editablePivotOutputs(
+  archive: OoxmlPackage,
+  entry: SheetEntry,
+  pivots: Array<{ ref: string }>
+): boolean {
+  if (!pivots.length || pivots.some((pivot) => !pivot.ref || !rangeBounds(pivot.ref))) return false;
+  const caches = archive
+    .names()
+    .filter((part) => /^xl\/pivotCache\/pivotCacheDefinition[^/]*\.xml$/.test(part));
+  if (!caches.length) return false;
+  return caches.every((part) => {
+    const cacheSource = child(parseXml(archive.part(part)), 'cacheSource');
+    const source = cacheSource && child(cacheSource, 'worksheetSource');
+    const sheet = source && attr(source, 'sheet');
+    return Boolean(sheet && sheet !== entry.name && !attr(source!, 'name'));
+  });
+}
+
+/** The cell/range a write command targets, as bounds. A sheet-wide command
+ *  (column width, row height, filter) has no cell target and returns null. */
+function commandCellBounds(command: CellEdit): RangeBounds | null {
+  switch (command.type) {
+    case 'setTableCell':
+    case 'setCellFormula':
+    case 'setCellStyle': {
+      const cell = cellPosition(command.cell);
+      return cell
+        ? { left: cell.column, top: cell.row, right: cell.column, bottom: cell.row }
+        : null;
+    }
+    case 'setRangeStyle':
+    case 'setRangeValues':
+    case 'mergeCells':
+    case 'unmergeCells':
+    case 'setAutoFilter':
+    case 'setDataValidation':
+    case 'setConditionalFormat':
+    case 'setTable':
+    case 'insertChart':
+      return rangeBounds(command.range);
+    case 'reorderRangeRows':
+      return rangeBounds(command.range);
+    default:
+      return null;
+  }
+}
+
+function boundsIntersect(a: RangeBounds, b: RangeBounds): boolean {
+  return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+}
+
+/** Refuse a write that would overwrite a pivot table's output region. The
+ *  pivot's cached cells are owned by Excel until a refresh; writing them would
+ *  desync the pivot from its layout. A pivot-only sheet is editable elsewhere. */
+function refusePivotWrite(pivots: Array<{ ref: string }>, command: CellEdit): void {
+  const target = commandCellBounds(command);
+  if (!target) return;
+  for (const pivot of pivots) {
+    const bounds = pivot.ref ? rangeBounds(pivot.ref) : null;
+    if (bounds && boundsIntersect(target, bounds))
+      throw new OfficeError(
+        'operationUnsupported',
+        '数据透视表的输出区域为只读，请刷新或在透视表外编辑。'
+      );
+  }
 }
 
 function chartCacheDisagrees(
@@ -6806,13 +7084,26 @@ export class XlsxFormatEngine {
         truncated: true,
         ...(entry.visibility === 'visible' ? {} : { visibility: entry.visibility, hidden: true })
       };
+      const linked = linkedSheetParts(archive, entry);
+      // A pivot-only sheet (it owns placeable pivots, no external links or
+      // calculation chain) no longer locks the whole sheet: its pivot output
+      // region stays read-only, but the surrounding cells are editable. Every
+      // other sheet of a pivot workbook stays locked, matching the write guard,
+      // which is judged workbook-wide: editing a source sheet would desync the
+      // pivot cache. External links and the calculation chain lock every sheet.
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
+      // A pivot we can place (its output `ref` parses) is what makes the
+      // partial-editability split meaningful; an unplaceable pivot keeps the lock.
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, linked.pivots) && !hasExternalLinks && !hasCalcChain;
       const blocksCells =
         safety.protected ||
         parsed.protected ||
-        archive.has('xl/calcChain.xml') ||
-        archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+        hasCalcChain ||
+        hasExternalLinks ||
+        (hasPivotParts && !pivotOnly);
       view['editable'] = !blocksCells;
       if (blocksCells)
         view['readOnlyCode'] = parsed.protected
@@ -6820,7 +7111,25 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      const linked = linkedSheetParts(archive, entry);
+      if (linked.pivots.length > 0) {
+        view['pivots'] = linked.pivots.map(({ part: _part, ...rest }) => rest);
+        if (pivotOnly) {
+          const ranges = linked.pivots.map((pivot) => pivot.ref).filter(Boolean);
+          if (ranges.length) view['pivotRanges'] = ranges;
+          view['pivotReadOnly'] = true;
+        }
+      }
+      if (blocksCells)
+        // A pivot table, calculation chain or external link makes the engine
+        // read-only; name the actual cause so the client explains why instead
+        // of the bare "structured workbook".
+        view['readOnlyReason'] = parsed.protected
+          ? '此工作表受保护，暂为只读。'
+          : safety.protected
+            ? '此工作簿受保护，暂为只读。'
+            : linked.pivots.length > 0
+              ? '此工作表含数据透视表，暂为只读。'
+              : '此工作簿含数据透视表、外部链接或计算链，暂为只读。';
       if (linked.tables.length > 0) view['tables'] = linked.tables;
       if (linked.charts.length > 0) {
         const calculated = calculatedSheetValues(
@@ -7309,6 +7618,13 @@ export class XlsxFormatEngine {
               workbookRelationships,
               definition
             );
+          // The connections part leaves its workbook relationship behind when
+          // the last connection died with this sheet's query tables (#378).
+          if (removals.has('xl/connections.xml'))
+            workbookRelationships = removeOptionalWorkbookRelationship(
+              workbookRelationships,
+              'xl/connections.xml'
+            );
           const replacements: Record<string, Uint8Array> = {
             'xl/workbook.xml': removeWorkbookPivotCaches(
               requestWorkbookRecalculation(workbook.document),
@@ -7316,6 +7632,14 @@ export class XlsxFormatEngine {
             ),
             'xl/_rels/workbook.xml.rels': workbookRelationships,
             '[Content_Types].xml': types,
+            ...(plan.recycledConnectionIds.length > 0 && !removals.has('xl/connections.xml')
+              ? {
+                  'xl/connections.xml': removeWorkbookConnections(
+                    archive.part('xl/connections.xml'),
+                    new Set(plan.recycledConnectionIds)
+                  )
+                }
+              : {}),
             ...deleteReferenceReplacements(
               archive,
               catalog,
@@ -7454,11 +7778,18 @@ export class XlsxFormatEngine {
       const entry = catalog.find((sheet) => sheet.id === command.sheetId);
       if (!entry) throw new OfficeError('targetMissing', 'Worksheet not found.');
       const safety = workbookSafety(archive);
-      const tableOrChartOnly =
-        safety.packageConstraint &&
-        !archive
-          .names()
-          .some((name) => name.startsWith('xl/pivot') || name.startsWith('xl/externalLinks/'));
+      const hasExternalLinks = archive.names().some((name) => name.startsWith('xl/externalLinks/'));
+      const hasCalcChain = archive.has('xl/calcChain.xml');
+      const hasPivotParts = archive.names().some((name) => name.startsWith('xl/pivot'));
+      // A pivot-only sheet (its own placeable pivots, no external links or
+      // calculation chain) is editable outside its pivot output; the pivot cells
+      // themselves stay read-only (checked per command below). A pivot part the
+      // engine cannot place - or an external link or calc chain - keeps the lock.
+      const sheetPivots = linkedSheetParts(archive, entry).pivots;
+      const placeablePivots = sheetPivots.filter((pivot) => pivot.ref && rangeBounds(pivot.ref));
+      const pivotOnly =
+        editablePivotOutputs(archive, entry, sheetPivots) && !hasExternalLinks && !hasCalcChain;
+      const tableOrChartOnly = safety.packageConstraint && !hasExternalLinks && !hasPivotParts;
       const tableEdit =
         command.type === 'setTableCell' ||
         command.type === 'setCellFormula' ||
@@ -7494,9 +7825,10 @@ export class XlsxFormatEngine {
         !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
-        archive.has('xl/calcChain.xml') ||
+        hasCalcChain ||
         (safety.packageConstraint &&
           !(tableOrChartOnly && tableEdit) &&
+          !pivotOnly &&
           !chartMerge &&
           !chartFilter)
       )
@@ -7507,6 +7839,7 @@ export class XlsxFormatEngine {
       const parsed = sheetData(archive, entry, sharedStrings(archive));
       if (parsed.protected)
         throw new OfficeError('operationUnsupported', 'Protected worksheet is read-only.');
+      if (pivotOnly) refusePivotWrite(placeablePivots, command);
       let replacement: Uint8Array;
       if (command.type === 'setCellStyle' || command.type === 'setRangeStyle') {
         const bounds = rangeBounds(command.type === 'setCellStyle' ? command.cell : command.range)!;

@@ -50,14 +50,42 @@ it('recovers settings only from the registered knowledge adapter and withdraws e
     };
     const migrated = await load([unknown, knowledge, standard]);
     expect(migrated.mcp).toEqual({ servedPackages: ['ordinary-mcp'], executables: [standard] });
+    // The CDN allowlist is page-owned: migrating a retired adapter must not carry it over.
     expect(migrated.knowledgeSubscription).toEqual({
-      configuration: knowledge.hostAdapter.configuration,
-      networkHosts: ['operator.example']
+      configuration: knowledge.hostAdapter.configuration
     });
     expect((await load([unknown, unrecognized, restricted])).knowledgeSubscription).toBeUndefined();
     expect((await load([unknown, unrecognized, restricted])).mcp?.executables).toEqual([]);
-    const explicit = { configuration: { crawlerRoot: '/new/path' }, networkHosts: [] };
-    expect((await load([knowledge], explicit)).knowledgeSubscription).toEqual(explicit);
+    // An older file that still lists networkHosts keeps loading; the retired key is dropped.
+    const legacyExplicit = {
+      configuration: { crawlerRoot: '/new/path' },
+      networkHosts: ['stale.example']
+    };
+    expect((await load([knowledge], legacyExplicit)).knowledgeSubscription).toEqual({
+      configuration: { crawlerRoot: '/new/path' }
+    });
+    // config.yaml no longer names ffmpeg/ffprobe: a stale value is dropped so it cannot
+    // resurrect a path the user cleared on the plugin page. modelTimeoutMs is fixed in
+    // code, so a file value is dropped as well instead of overriding the built-in one.
+    const staleTools = await load([], {
+      configuration: {
+        crawlerRoot: '/new/path',
+        ffmpeg: '/stale/ffmpeg',
+        ffprobe: '/stale/ffprobe',
+        modelTimeoutMs: '120000'
+      }
+    });
+    expect(staleTools.knowledgeSubscription).toEqual({
+      configuration: { crawlerRoot: '/new/path' }
+    });
+    // A file that carries only retired keys loads with an empty configuration.
+    const onlyRetired = await load([], {
+      networkHosts: ['stale.example'],
+      configuration: { modelTimeoutMs: '60000', ffmpeg: '/stale/ffmpeg', ffprobe: '' }
+    });
+    expect(onlyRetired.knowledgeSubscription).toEqual({ configuration: {} });
+    // The block is optional: omitting it altogether is the supported shape.
+    expect((await load([])).knowledgeSubscription).toBeUndefined();
     expect(configSchema.safeParse({ mcp: { executables: [knowledge] } }).success).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });

@@ -823,6 +823,115 @@
 .office-pdf-zoom-value {
   min-width: 38px;
 }
+.office-pdf-thumbnails {
+  width: 200px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.office-pdf-thumbnails ol {
+  margin: 0;
+  padding: var(--keeco-space-1);
+  list-style: none;
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+.office-pdf-thumbnail {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-1);
+  width: 100%;
+  padding: var(--keeco-space-1);
+  border: 1px solid transparent;
+  border-radius: var(--keeco-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.office-pdf-thumbnail:hover {
+  border-color: var(--keeco-color-primary-border);
+}
+.office-pdf-thumbnail[aria-current='page'] {
+  border-color: var(--keeco-color-primary);
+  background: var(--keeco-color-primary-soft);
+}
+.office-pdf-thumbnail-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  min-height: 48px;
+  background: var(--keeco-color-bg-container, #fff);
+}
+.office-pdf-thumbnail-frame canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  box-shadow: var(--keeco-shadow-card);
+}
+.office-pdf-thumbnail-fallback {
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+}
+.office-pdf-thumbnail-number {
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.office-pdf-thumbnail[aria-current='page'] .office-pdf-thumbnail-number {
+  color: var(--keeco-color-primary);
+  font-weight: 500;
+}
+.office-pdf-find {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  width: min(320px, calc(100vw - 64px));
+}
+.office-pdf-find .keeco-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.office-pdf-find-count {
+  flex: 0 0 auto;
+  min-width: 64px;
+  color: var(--keeco-color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.office-pdf-outline {
+  max-width: 320px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.office-pdf-outline ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.office-pdf-outline .keeco-button {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  width: 100%;
+  height: auto;
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  font-size: 12px;
+  text-align: start;
+}
+.office-pdf-outline .keeco-button.is-current {
+  color: var(--keeco-color-primary);
+  font-weight: 500;
+}
+.office-pdf-outline-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-pdf-outline-page {
+  flex: 0 0 auto;
+  color: var(--keeco-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
 .office-grid-pages.office-context-actions {
   font-size: 12px;
   min-height: 32px;

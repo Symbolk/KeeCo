@@ -1936,3 +1936,65 @@ describe('Word double strikethrough', () => {
     ).toThrow();
   });
 });
+
+describe('Word character effects', () => {
+  type EffectBlock = {
+    blockId: string;
+    text: string;
+    format?: Record<string, boolean>;
+  };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('效果', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as EffectBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as EffectBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('writes and reads back outline and shadow effects', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '空心');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, outline: true, shadow: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.outline).toBe(true);
+    expect(format.shadow).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:outline w:val="1"/>');
+    expect(xml).toContain('<w:shadow w:val="1"/>');
+  });
+
+  test('clears an effect with an explicit off value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '阴影');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, shadow: true }]);
+    expect(readFormat(engine, on.document, blockId).shadow).toBe(true);
+    const off = engine.apply(on.document, [{ type: 'setRunStyle', blockId, shadow: false }]);
+    expect(readFormat(engine, off.document, blockId).shadow).toBeUndefined();
+  });
+
+  test('keeps emboss and imprint independent but readable', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '阳文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, emboss: true }]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.emboss).toBe(true);
+    expect(format.imprint).toBeUndefined();
+  });
+
+  test('rejects a non-boolean effect value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '非法');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, outline: 'yes' } as never])
+    ).toThrow();
+  });
+});

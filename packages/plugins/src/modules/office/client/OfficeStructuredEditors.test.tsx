@@ -5945,6 +5945,60 @@ it('toggles a character border on the selected text from the toolbar', async () 
   );
 });
 
+it('applies a hollow outline effect to the selected text from the character menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="文字效果.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字效果' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '空心字' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, outline: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('clears the other raised/engraved effect when the opposite one is chosen', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [
+        {
+          blockId: 'p1',
+          type: 'paragraph',
+          text: '正文',
+          editable: true,
+          runs: [{ text: '正文', format: { emboss: true } }]
+        }
+      ]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="文字效果.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字效果' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '阴文' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, imprint: true, emboss: false }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('applies a double strikethrough to the selected text from the toolbar', async () => {
   view.result = {
     inspect: {
@@ -5968,7 +6022,6 @@ it('applies a double strikethrough to the selected text from the toolbar', async
     )
   );
 });
-
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

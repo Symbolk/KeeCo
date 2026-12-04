@@ -107,7 +107,11 @@ const CHARACTER_FIELDS = [
   'fontLatin',
   'textColor',
   'characterScale',
-  'charSpacingPt'
+  'charSpacingPt',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -225,6 +229,23 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // 着重号 draws a dot under each character; CSS text-emphasis is the closest
     // native equivalent and does not disturb the text baseline.
     textEmphasis: format.emphasisMark ? 'dot' : undefined,
+    // Word character effects. Hollow text keeps its stroke in the current color
+    // while the fill goes transparent; emboss/imprint approximate the raised
+    // and engraved look with a light/dark shadow pair.
+    ...(format.outline
+      ? {
+          WebkitTextFillColor: 'transparent',
+          WebkitTextStrokeWidth: '1px',
+          WebkitTextStrokeColor: 'currentColor'
+        }
+      : {}),
+    textShadow: format.imprint
+      ? '1px 1px 0 white, -1px -1px 0 gray'
+      : format.emboss
+        ? '-1px -1px 0 white, 1px 1px 0 gray'
+        : format.shadow
+          ? '1px 1px 1px gray'
+          : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

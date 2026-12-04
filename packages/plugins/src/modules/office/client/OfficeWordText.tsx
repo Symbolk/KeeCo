@@ -104,7 +104,11 @@ const RUN_FORMAT_FIELDS = [
   'fontLatin',
   'textColor',
   'charSpacingPt',
-  'characterScale'
+  'characterScale',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint'
 ] as const;
 export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 
@@ -142,9 +146,18 @@ export function wordSelectionStyle(
     key === 'underline'
       ? // Compare by line style so single vs double reads as a mixed selection.
         (underlineStyle(value as TextFormat['underline']) ?? 'none')
-      : ['bold', 'italic', 'strike', 'characterBorder', 'emphasisMark', 'doubleStrike'].includes(
-            key
-          )
+      : [
+            'bold',
+            'italic',
+            'strike',
+            'characterBorder',
+            'emphasisMark',
+            'doubleStrike',
+            'outline',
+            'shadow',
+            'emboss',
+            'imprint'
+          ].includes(key)
         ? Boolean(value)
         : key === 'highlight' || key === 'shading'
           ? (value ?? 'none')

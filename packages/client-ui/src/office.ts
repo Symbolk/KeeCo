@@ -178,6 +178,11 @@ export interface DocxBlock {
     spaceAfterPt?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */
     border?: 'horizontal';
+    /** Word character effects: hollow, shadowed, raised and engraved. */
+    outline?: boolean;
+    shadow?: boolean;
+    emboss?: boolean;
+    imprint?: boolean;
   };
 }
 

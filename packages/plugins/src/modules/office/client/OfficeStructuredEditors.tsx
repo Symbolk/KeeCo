@@ -2195,7 +2195,7 @@ export function OfficeTextEditor({
             .toLowerCase()
             .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}${
             block.columnBreak ? ' is-column-break' : ''
-          }`}
+          }${style.contextualSpacing ? ' is-contextual-spacing' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
             borderBottom:
@@ -2848,6 +2848,18 @@ export function OfficeTextEditor({
             }
           >
             <SeparatorHorizontal size={14} />
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('相同样式间不增加间距')}
+            title={interfaceCopy('相同样式间不增加间距')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.contextualSpacing)}
+            onClick={() => setFormat({ contextualSpacing: !format.contextualSpacing })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ≡
+            </span>
           </TextButton>
           {settingsButton('paragraph')}
         </div>

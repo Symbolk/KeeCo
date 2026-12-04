@@ -499,6 +499,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
       format[key] = true;
   }
+  const contextual = child(properties, 'contextualSpacing');
+  if (contextual && !['0', 'false', 'off', 'none'].includes(attribute(contextual, 'val')))
+    format['contextualSpacing'] = true;
   return format;
 }
 
@@ -1571,6 +1574,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   keepNext?: boolean;
   keepLines?: boolean;
   widowControl?: boolean;
+  /** Suppress spacing between paragraphs of the same style. */
+  contextualSpacing?: boolean;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2318,6 +2323,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'contextualSpacing',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2377,7 +2383,7 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
-          ['keepNext', 'keepLines', 'widowControl'].some(
+          ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
           (command['border'] !== undefined &&
@@ -2393,6 +2399,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'contextualSpacing',
             'border',
             'fontSizePt',
             'bold',
@@ -4405,6 +4412,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'numPr',
   'pBdr',
   'spacing',
+  'contextualSpacing',
   'ind',
   'jc',
   'outlineLvl',
@@ -4846,6 +4854,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     if (value !== undefined)
       properties.push({ localName: name, values: { val: value ? '1' : '0' } });
   }
+  if (command.contextualSpacing !== undefined)
+    properties.push({
+      localName: 'contextualSpacing',
+      values: { val: command.contextualSpacing ? '1' : '0' }
+    });
   if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
@@ -6420,6 +6433,7 @@ export class DocxFormatEngine {
             keepNext: { type: 'boolean' },
             keepLines: { type: 'boolean' },
             widowControl: { type: 'boolean' },
+            contextualSpacing: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

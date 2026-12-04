@@ -15,7 +15,8 @@ import {
   Redo2,
   ScanSearch,
   X,
-  Trash2
+  Trash2,
+  Printer
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +27,7 @@ import {
   type PdfTextRange
 } from '@keeco/components/advanced/resourceDocument/pdf/pdfTextSelection';
 import { pdfFindMatches } from '@keeco/components/advanced/resourceDocument/pdf/pdfFind';
+import { OfficePdfPrintPreview } from './OfficePdfPrintPreview';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeSelection, type PdfRegion } from '@keeco/shared/api/types/office';
@@ -113,6 +115,7 @@ export default function OfficePdfEditor({
   const [selectedRegion, setSelectedRegion] = useState<PdfRegion>();
   const [selectedText, setSelectedText] = useState<PdfTextRange>();
   const [textRect, setTextRect] = useState<{ left: number; top: number }>();
+  const [printing, setPrinting] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findText, setFindText] = useState('');
   const [findIndex, setFindIndex] = useState(0);
@@ -953,6 +956,20 @@ export default function OfficePdfEditor({
             <span className="office-pdf-command-label">{interfaceCopy('删除页面')}</span>
           </ConfirmActionButton>
         ) : null}
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('打印')}
+          size="small"
+          title={interfaceCopy('打印预览')}
+          aria-haspopup="dialog"
+          disabled={!pdf}
+          onClick={() => setPrinting(true)}
+          type="text"
+        >
+          <Printer size={14} />
+          <span className="office-pdf-command-label">{interfaceCopy('打印')}</span>
+        </TextButton>
       </div>
       {placing || selectingRegion ? (
         <StatusNotice as="p" tone="info" className="office-editor-note" role="status">
@@ -1317,6 +1334,9 @@ export default function OfficePdfEditor({
         onZoom={setZoom}
         onPageChange={setPage}
       />
+      {printing && pdf ? (
+        <OfficePdfPrintPreview pdf={pdf} count={count} onClose={() => setPrinting(false)} />
+      ) : null}
     </div>
   );
 }

@@ -266,6 +266,24 @@ it('keeps PDF page controls below the page and validates page navigation without
   );
 });
 
+it('opens the print preview from the toolbar and prints without editing the file', async () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+  await openPDF();
+  fireEvent.click(screen.getByRole('button', { name: '打印' }));
+  const dialog = await screen.findByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('共 2 页')).toBeTruthy();
+  // One canvas per page is laid out for the browser to paginate.
+  await waitFor(() => expect(dialog.querySelectorAll('canvas[data-print-page]').length).toBe(2));
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印' }));
+  expect(print).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+  print.mockRestore();
+});
+
 it('finds text on the current page and steps to the next page without editing the file', async () => {
   await openPDF();
   fireEvent.click(screen.getByRole('button', { name: '查找' }));

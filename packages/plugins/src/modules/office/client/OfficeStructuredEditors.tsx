@@ -2851,6 +2851,33 @@ export function OfficeTextEditor({
           </TextButton>
           {settingsButton('paragraph')}
         </div>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('分页控制')}
+        >
+          {(
+            [
+              ['keepNext', '与下段同页'],
+              ['keepLines', '段中不分页'],
+              ['widowControl', '孤行控制']
+            ] as const
+          ).map(([field, label]) => (
+            <TextButton
+              key={field}
+              type="text"
+              aria-label={label}
+              title={label}
+              disabled={formatLocked}
+              aria-pressed={Boolean(format[field])}
+              onClick={() => setFormat({ [field]: !format[field] })}
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                {field === 'keepNext' ? '⇲' : field === 'keepLines' ? '▤' : '¶'}
+              </span>
+            </TextButton>
+          ))}
+        </div>
       </section>
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">

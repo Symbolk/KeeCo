@@ -2093,3 +2093,55 @@ describe('Word hidden text', () => {
     ).toThrow();
   });
 });
+
+describe('Word paragraph pagination', () => {
+  type FlowBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('分页', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as FlowBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as FlowBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('writes and reads back keepNext, keepLines and widowControl', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, keepNext: true, keepLines: true, widowControl: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.keepNext).toBe(true);
+    expect(format.keepLines).toBe(true);
+    expect(format.widowControl).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:keepNext w:val="1"/>');
+    expect(xml).toContain('<w:keepLines w:val="1"/>');
+    expect(xml).toContain('<w:widowControl w:val="1"/>');
+  });
+
+  test('clears a pagination flag with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, keepNext: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, keepNext: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).keepNext).toBeUndefined();
+  });
+
+  test('rejects a non-boolean pagination value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, keepNext: 'yes' } as never])
+    ).toThrow();
+  });
+});

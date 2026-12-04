@@ -416,9 +416,11 @@ export function OfficeTextEditor({
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  const [recentWordUnderlineColors, setRecentWordUnderlineColors] = useState<string[]>([]);
   useEffect(() => {
     setRecentWordColors([]);
     setRecentWordShading([]);
+    setRecentWordUnderlineColors([]);
   }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
@@ -2454,6 +2456,23 @@ export function OfficeTextEditor({
               ].slice(0, 10)
             );
           setFormat({ textColor: color });
+        }}
+      />
+      <OfficeWordColorTool
+        kind="underline"
+        value={format.underlineColor}
+        recent={recentWordUnderlineColors}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          // `none` restores the automatic colour; it is not a recent swatch.
+          if (color !== 'none')
+            setRecentWordUnderlineColors((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setRun({ underlineColor: color });
         }}
       />
       {settingsButton('font')}

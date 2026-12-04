@@ -1827,3 +1827,64 @@ describe('Word emphasis mark', () => {
     ).toThrow();
   });
 });
+
+describe('Word underline colour', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('下划线颜色', 'blank').document, [
+      { type: 'insertParagraph', text: '彩色' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === '彩色')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes a w:u colour and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: '#FF0000' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:color="FF0000"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ underline: true, underlineColor: '#FF0000' });
+  });
+
+  test('recolours without an explicit underline style', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, underlineColor: '#00AA00' }]);
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect((block['format'] as Record<string, unknown>)['underlineColor']).toBe('#00AA00');
+  });
+
+  test('clears the colour with underlineColor: none', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const red = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: '#FF0000' }
+    ]).document;
+    const cleared = engine.apply(red, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: 'none' }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['underlineColor']).toBeUndefined();
+  });
+
+  test('rejects an invalid underline colour', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, underlineColor: 'red' as never }])
+    ).toThrow();
+  });
+});

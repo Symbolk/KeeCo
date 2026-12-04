@@ -335,6 +335,10 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     else if (value !== 'single' && (UNDERLINE_STYLES as readonly string[]).includes(value))
       format[key] = value;
     else format[key] = true;
+    // The underline colour rides on the same `w:u` element as `w:color`.
+    const underlineColor = attribute(element, 'color');
+    if (/^[0-9a-fA-F]{6}$/.test(underlineColor))
+      format['underlineColor'] = `#${underlineColor.toUpperCase()}`;
   }
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
@@ -1486,6 +1490,8 @@ interface RunStyleFields {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean | UnderlineStyle;
+  /** Underline colour as #RRGGBB; 'none' restores the automatic (text) colour. */
+  underlineColor?: string;
   textColor?: string;
   strike?: boolean;
   highlight?: string;
@@ -1657,12 +1663,13 @@ const RUN_STYLE_FIELDS = [
   'charSpacingPt',
   'characterScale',
   'shading',
+  'underlineColor',
   'characterBorder',
   'emphasisMark'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1710,6 +1717,12 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (
     command['highlight'] !== undefined &&
     !HIGHLIGHT_COLORS.includes(command['highlight'] as string)
+  )
+    return false;
+  const underlineColor = command['underlineColor'];
+  if (
+    underlineColor !== undefined &&
+    !(typeof underlineColor === 'string' && TEXT_COLOR_VALUES.test(underlineColor))
   )
     return false;
   if (
@@ -2306,6 +2319,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'verticalAlign',
             'textColor',
             'shading',
+            'underlineColor',
             'characterBorder',
             'emphasisMark'
           ].some((field) => command[field] !== undefined)
@@ -4588,19 +4602,34 @@ function runStyleProperties(
     ['strike', 'strike']
   ] as const) {
     const value = command[key];
-    if (value !== undefined)
-      properties.push({
-        localName: name,
-        values: {
-          val:
-            key === 'underline'
-              ? underlineXmlValue(value as boolean | UnderlineStyle)
-              : value
-                ? '1'
-                : '0'
-        }
-      });
+    if (value !== undefined) {
+      const values: Record<string, string> = {
+        val:
+          key === 'underline'
+            ? underlineXmlValue(value as boolean | UnderlineStyle)
+            : value
+              ? '1'
+              : '0'
+      };
+      // The underline colour shares the `w:u` element; `none` restores `auto`.
+      if (key === 'underline' && command.underlineColor !== undefined)
+        values.color =
+          command.underlineColor === 'none'
+            ? 'auto'
+            : command.underlineColor.slice(1).toUpperCase();
+      properties.push({ localName: name, values });
+    }
   }
+  // A colour set without an explicit underline style keeps the current line and
+  // only recolours it; `w:u` defaults its val to single when omitted.
+  if (command.underlineColor !== undefined && command.underline === undefined)
+    properties.push({
+      localName: 'u',
+      values: {
+        color:
+          command.underlineColor === 'none' ? 'auto' : command.underlineColor.slice(1).toUpperCase()
+      }
+    });
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
@@ -6272,6 +6301,7 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
@@ -6302,6 +6332,7 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },

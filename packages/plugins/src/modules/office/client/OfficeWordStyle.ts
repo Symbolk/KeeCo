@@ -77,6 +77,7 @@ const CHARACTER_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'underlineColor',
   'strike',
   'highlight',
   'shading',
@@ -177,6 +178,8 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         ? underlineCssStyle(underline)
         : undefined,
     textDecorationThickness: underline === 'thick' ? '0.12em' : undefined,
+    // A coloured underline paints the decoration without recolouring the text.
+    textDecorationColor: format.underlineColor,
     textUnderlineOffset: underline ? '3px' : undefined,
     verticalAlign:
       format.verticalAlign === 'superscript'

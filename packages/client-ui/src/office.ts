@@ -151,6 +151,8 @@ export interface DocxBlock {
     /** A style name underlines with that line style; `true` is single and
      *  `false` clears it. Absent when the run inherits the paragraph default. */
     underline?: boolean | UnderlineStyle;
+    /** Underline colour as #RRGGBB; absent when it uses the automatic colour. */
+    underlineColor?: string;
     strike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */

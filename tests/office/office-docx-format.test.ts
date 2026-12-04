@@ -1727,3 +1727,59 @@ test.each(['<w14:checked/>', '', 'empty-checkbox'])(
     expect(block.checkbox?.checked).toBe(true);
   }
 );
+
+describe('Word right indent', () => {
+  type IndentBlock = { blockId: string; text: string; format?: Record<string, number> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('右缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as IndentBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as IndentBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('sets a right indent and reads it back in characters', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 2 }]);
+    expect(readFormat(engine, applied.document, blockId).rightChars).toBe(2);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:rightChars="200"');
+  });
+
+  test('keeps left and right indent independent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, leftChars: 1, rightChars: 3 }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.leftChars).toBe(1);
+    expect(format.rightChars).toBe(3);
+  });
+
+  test('clears the right indent with zero', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const indented = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 2 }]);
+    const cleared = engine.apply(indented.document, [
+      { type: 'setParagraphStyle', blockId, rightChars: 0 }
+    ]);
+    expect(readFormat(engine, cleared.document, blockId).rightChars).toBe(0);
+  });
+
+  test('rejects an out-of-range right indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 50 } as never])
+    ).toThrow();
+  });
+});

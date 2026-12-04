@@ -429,6 +429,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const leftChars = Number(attribute(indent, 'leftChars'));
     if (Number.isFinite(leftChars) && attribute(indent, 'leftChars') !== '')
       format['leftChars'] = leftChars / 100;
+    const rightChars = Number(attribute(indent, 'rightChars'));
+    if (Number.isFinite(rightChars) && attribute(indent, 'rightChars') !== '')
+      format['rightChars'] = rightChars / 100;
   }
   const outline = child(properties, 'outlineLvl');
   const numbering = child(properties, 'numPr');
@@ -1495,6 +1498,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   firstLineChars?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
+  /** Right indent in characters; 0 clears it. */
+  rightChars?: number;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2208,6 +2213,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'rightChars',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2267,6 +2273,11 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          (command['rightChars'] !== undefined &&
+            (typeof command['rightChars'] !== 'number' ||
+              !Number.isFinite(command['rightChars']) ||
+              (command['rightChars'] as number) < 0 ||
+              (command['rightChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
           ![
@@ -2277,6 +2288,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'rightChars',
             'border',
             'fontSizePt',
             'bold',
@@ -4664,7 +4676,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
   if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
-  if (command.firstLineChars !== undefined || command.leftChars !== undefined)
+  if (
+    command.firstLineChars !== undefined ||
+    command.leftChars !== undefined ||
+    command.rightChars !== undefined
+  )
     properties.push({
       localName: 'ind',
       values: {
@@ -4673,6 +4689,9 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
           : {}),
         ...(command.leftChars !== undefined
           ? { leftChars: String(Math.round(command.leftChars * 100)) }
+          : {}),
+        ...(command.rightChars !== undefined
+          ? { rightChars: String(Math.round(command.rightChars * 100)) }
           : {})
       }
     });
@@ -6224,6 +6243,7 @@ export class DocxFormatEngine {
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
             leftChars: { type: 'number', minimum: 0, maximum: 20 },
+            rightChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

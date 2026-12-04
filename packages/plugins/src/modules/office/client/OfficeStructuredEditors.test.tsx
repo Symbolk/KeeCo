@@ -5841,6 +5841,23 @@ it('keeps the symbol window open for repeated inserts and follows a new document
   expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
 });
 
+it('sets a right indent on the selected paragraph from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="右缩进.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  await selectOption(await wordFormatControl('combobox', '右缩进'), '右缩进 2 字');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', rightChars: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

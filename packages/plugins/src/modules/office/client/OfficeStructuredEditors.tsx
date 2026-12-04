@@ -2729,6 +2729,24 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('右缩进')}
+            disabled={formatLocked}
+            value={selectionStyle.mixed.has('rightChars') ? '' : String(format.rightChars || 0)}
+            onChange={(selectedValue) => setFormat({ rightChars: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合右缩进')}</>, disabled: true },
+              ...[0, 1, 2, 3, 4].map((value) => ({
+                value: String(value),
+                label:
+                  value === 0
+                    ? interfaceCopy('无右缩进')
+                    : interfaceCopy('右缩进 {{v0}} 字', { v0: value })
+              }))
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
             aria-label={interfaceCopy('段落对齐')}
             disabled={formatLocked}
             value={selectionStyle.mixed.has('align') ? '' : String(format.align || 'left')}

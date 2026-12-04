@@ -131,6 +131,7 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
       format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
     textIndent: format.firstLineChars === undefined ? undefined : `${format.firstLineChars}em`,
     paddingLeft: format.leftChars === undefined ? undefined : `${format.leftChars}em`,
+    paddingRight: format.rightChars === undefined ? undefined : `${format.rightChars}em`,
     marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
     marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
   };

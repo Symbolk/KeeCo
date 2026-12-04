@@ -336,6 +336,14 @@ function runFormat(run: XmlElement): Record<string, unknown> {
       format[key] = value;
     else format[key] = true;
   }
+  // All-caps and small-caps are independent run toggles (`w:caps` / `w:smallCaps`).
+  for (const [key, name] of [
+    ['allCaps', 'caps'],
+    ['smallCaps', 'smallCaps']
+  ] as const) {
+    const element = child(props, name);
+    if (element) format[key] = !['0', 'false', 'off'].includes(attribute(element, 'val'));
+  }
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
     format['highlight'] = attribute(highlight, 'val');
@@ -1473,6 +1481,10 @@ interface RunStyleFields {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean | UnderlineStyle;
+  /** Render as ALL CAPS (`w:caps`). */
+  allCaps?: boolean;
+  /** Render lowercase as small capitals (`w:smallCaps`). */
+  smallCaps?: boolean;
   textColor?: string;
   strike?: boolean;
   highlight?: string;
@@ -1633,6 +1645,8 @@ const RUN_STYLE_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'allCaps',
+  'smallCaps',
   'strike',
   'highlight',
   'verticalAlign',
@@ -1643,7 +1657,7 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), allCaps (true renders as ALL CAPS), smallCaps (true renders lowercase as small capitals), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1669,7 +1683,7 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     )
       return false;
   }
-  for (const field of ['bold', 'italic', 'strike'])
+  for (const field of ['bold', 'italic', 'strike', 'allCaps', 'smallCaps'])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
   if (
@@ -2282,6 +2296,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'bold',
             'italic',
             'underline',
+            'allCaps',
+            'smallCaps',
             'strike',
             'highlight',
             'verticalAlign',
@@ -4579,6 +4595,10 @@ function runStyleProperties(
       });
   }
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
+  if (command.allCaps !== undefined)
+    properties.push({ localName: 'caps', values: { val: command.allCaps ? '1' : '0' } });
+  if (command.smallCaps !== undefined)
+    properties.push({ localName: 'smallCaps', values: { val: command.smallCaps ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6237,6 +6257,8 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            allCaps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
@@ -6265,6 +6287,8 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            allCaps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' },
             strike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },

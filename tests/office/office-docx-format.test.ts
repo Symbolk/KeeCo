@@ -1727,3 +1727,52 @@ test.each(['<w14:checked/>', '', 'empty-checkbox'])(
     expect(block.checkbox?.checked).toBe(true);
   }
 );
+
+describe('Word caps and small caps', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('大小写', 'blank').document, [
+      { type: 'insertParagraph', text: 'Hello' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === 'Hello')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes w:caps and w:smallCaps and reads them back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, allCaps: true, smallCaps: true }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:caps w:val="1"');
+    expect(xml).toContain('<w:smallCaps w:val="1"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ allCaps: true, smallCaps: true });
+    expect(block['text']).toBe('Hello');
+  });
+
+  test('clears caps with false', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, allCaps: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, allCaps: false }]).document;
+    const block = (engine.inspect(off).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['allCaps']).toBe(false);
+  });
+
+  test('rejects a non-boolean allCaps', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, allCaps: 'yes' as never }])
+    ).toThrow();
+  });
+});

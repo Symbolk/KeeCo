@@ -151,6 +151,10 @@ export interface DocxBlock {
     /** A style name underlines with that line style; `true` is single and
      *  `false` clears it. Absent when the run inherits the paragraph default. */
     underline?: boolean | UnderlineStyle;
+    /** Render as ALL CAPS (`w:caps`). */
+    allCaps?: boolean;
+    /** Render lowercase as small capitals (`w:smallCaps`). */
+    smallCaps?: boolean;
     strike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */

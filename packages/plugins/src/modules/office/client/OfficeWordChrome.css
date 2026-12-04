@@ -242,6 +242,12 @@
   border: 1px solid var(--app-border-soft, #e3e7ed);
   border-radius: 2px;
 }
+/* 小型大写 button glyph: a capital A beside a small-cap a. */
+.office-word-smallcaps-glyph {
+  font-size: 12px;
+  line-height: 1;
+  font-variant: small-caps;
+}
 
 .office-word-ribbon-command.has-icon > .keeco-button,
 .office-word-ribbon-command.has-icon > span > .keeco-button {

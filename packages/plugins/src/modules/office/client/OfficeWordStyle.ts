@@ -77,6 +77,8 @@ const CHARACTER_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'allCaps',
+  'smallCaps',
   'strike',
   'highlight',
   'shading',
@@ -165,6 +167,9 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : undefined,
     fontWeight: format.bold === undefined ? undefined : format.bold ? 700 : 400,
     fontStyle: format.italic === undefined ? undefined : format.italic ? 'italic' : 'normal',
+    // All-caps uppercases the run; small-caps renders lowercase as small capitals.
+    textTransform: format.allCaps ? 'uppercase' : undefined,
+    fontVariant: format.smallCaps ? 'small-caps' : undefined,
     // Native styles use the same lowered baseline; compound styles use a custom pattern.
     textDecorationLine:
       format.underline === undefined && format.strike === undefined

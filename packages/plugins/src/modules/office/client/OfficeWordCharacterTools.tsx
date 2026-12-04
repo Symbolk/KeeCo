@@ -1,6 +1,13 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown } from '@keeco/components/basic';
-import { Highlighter, Strikethrough, Subscript, Superscript, ChevronDown } from 'lucide-react';
+import {
+  Highlighter,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  ChevronDown,
+  CaseUpper
+} from 'lucide-react';
 import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { ReactNode } from 'react';
@@ -86,6 +93,28 @@ export function OfficeWordCharacterTools({
         onClick={() => onChange({ strike: !format.strike })}
       >
         <Strikethrough size={14} />
+      </Button>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('全部大写')}
+        title={interfaceCopy('全部大写')}
+        disabled={disabled}
+        aria-pressed={mixed.has('allCaps') ? 'mixed' : Boolean(format.allCaps)}
+        onClick={() => onChange({ allCaps: !format.allCaps })}
+      >
+        <CaseUpper size={14} />
+      </Button>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('小型大写')}
+        title={interfaceCopy('小型大写')}
+        disabled={disabled}
+        aria-pressed={mixed.has('smallCaps') ? 'mixed' : Boolean(format.smallCaps)}
+        onClick={() => onChange({ smallCaps: !format.smallCaps })}
+      >
+        <span aria-hidden className="office-word-smallcaps-glyph">
+          Aa
+        </span>
       </Button>
       <Button
         type="text"

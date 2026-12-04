@@ -111,7 +111,8 @@ const CHARACTER_FIELDS = [
   'outline',
   'shadow',
   'emboss',
-  'imprint'
+  'imprint',
+  'positionPt'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -246,6 +247,8 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         : format.shadow
           ? '1px 1px 1px gray'
           : undefined,
+    // A raised/lowered baseline is a vertical shift; positive raises the run.
+    ...(format.positionPt ? { position: 'relative' as const, top: `${-format.positionPt}pt` } : {}),
     fontFamily: wordFontFamily(format)
   };
 }

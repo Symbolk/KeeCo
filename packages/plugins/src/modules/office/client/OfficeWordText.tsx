@@ -108,7 +108,8 @@ const RUN_FORMAT_FIELDS = [
   'outline',
   'shadow',
   'emboss',
-  'imprint'
+  'imprint',
+  'positionPt'
 ] as const;
 export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 

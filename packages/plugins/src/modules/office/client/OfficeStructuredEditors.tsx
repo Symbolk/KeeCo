@@ -86,7 +86,8 @@ import {
   Check,
   X,
   TextCursorInput,
-  SeparatorHorizontal
+  SeparatorHorizontal,
+  MoveVertical
 } from 'lucide-react';
 import {
   useContext,
@@ -2547,6 +2548,47 @@ export function OfficeTextEditor({
               disabled={formatLocked}
             >
               <Scaling size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            disabled={formatLocked}
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.positionPt ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('标准位置') },
+                { key: '1', label: interfaceCopy('提升 1 磅') },
+                { key: '2', label: interfaceCopy('提升 2 磅') },
+                { key: '3', label: interfaceCopy('提升 3 磅') },
+                { key: '-1', label: interfaceCopy('降低 1 磅') },
+                { key: '-2', label: interfaceCopy('降低 2 磅') }
+              ],
+              onClick: ({ key }) => {
+                setRun({ positionPt: Number(key) });
+                returnToText();
+              }
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符位置')}
+              title={
+                format.positionPt
+                  ? interfaceCopy('字符位置 · {{v0}} 磅', {
+                      v0:
+                        format.positionPt > 0
+                          ? `提升 ${format.positionPt}`
+                          : `降低 ${-format.positionPt}`
+                    })
+                  : interfaceCopy('字符位置')
+              }
+              disabled={Boolean(formatLocked)}
+            >
+              <MoveVertical size={14} />
               <ChevronDown size={12} />
             </TextButton>
           </Dropdown>

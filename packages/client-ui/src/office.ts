@@ -174,6 +174,8 @@ export interface DocxBlock {
     firstLineChars?: number;
     leftChars?: number;
     charSpacingPt?: number;
+    /** Raised (positive) or lowered (negative) baseline offset in points. */
+    positionPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */

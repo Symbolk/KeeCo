@@ -1998,3 +1998,55 @@ describe('Word character effects', () => {
     ).toThrow();
   });
 });
+describe('Word character position', () => {
+  type PositionBlock = { blockId: string; text: string; format?: Record<string, number> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('位置', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as PositionBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as PositionBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('raises the baseline and reads it back in points', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '上移');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 2 }]);
+    expect(readFormat(engine, applied.document, blockId).positionPt).toBe(2);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:position w:val="4"/>');
+  });
+
+  test('lowers the baseline with a negative value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '下移');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: -1.5 }]);
+    expect(readFormat(engine, applied.document, blockId).positionPt).toBe(-1.5);
+  });
+
+  test('clears the position with zero', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '复位');
+    const raised = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 3 }]);
+    const cleared = engine.apply(raised.document, [
+      { type: 'setRunStyle', blockId, positionPt: 0 }
+    ]);
+    expect(readFormat(engine, cleared.document, blockId).positionPt).toBeUndefined();
+  });
+
+  test('rejects an out-of-range position', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '越界');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 500 } as never])
+    ).toThrow();
+  });
+});

@@ -94,7 +94,13 @@ export function wordDraftBlock(
     'lineSpacingPercent',
     'firstLineChars',
     'spaceBeforePt',
-    'spaceAfterPt'
+    'spaceAfterPt',
+    'tabs',
+    'kinsoku',
+    'wordWrap',
+    'autoSpaceDE',
+    'autoSpaceDN',
+    'textAlignment'
   ] as const)
     if (block.format?.[key] !== undefined) Object.assign(format, { [key]: block.format[key] });
   const replace = (before: string, after: string, offset: number) => {
@@ -210,7 +216,7 @@ export function wordDraftBlock(
     runs,
     format,
     ...(segments ? { textSegments: segments } : {}),
-    ...(checkbox ? { checkbox } : { checkbox: undefined })
+    ...(checkbox ? { checkbox } : {})
   };
 }
 

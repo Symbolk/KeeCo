@@ -147,6 +147,8 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
+import { OfficeWordStylesPane } from './OfficeWordStylesPane';
+import { OfficeWordTabsDialog, type WordTabStop } from './OfficeWordTabsDialog';
 import {
   OfficeWordListMenu,
   OfficeWordUnderlineMenu,
@@ -157,6 +159,7 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
+import { OfficeWordRubyDialog, type WordRubySelection } from './OfficeWordRubyDialog';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
@@ -390,7 +393,9 @@ export function OfficeTextEditor({
   );
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
+  const [stylesPaneOpen, setStylesPaneOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
+  const [tabsDialog, setTabsDialog] = useState<{ blockId: string; tabs: WordTabStop[] }>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   // Whether applying a numbered list continues the previous same-format list
@@ -398,15 +403,18 @@ export function OfficeTextEditor({
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
+  const [rubyDialog, setRubyDialog] = useState<WordRubySelection>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
     at?: number;
   }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setTabsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
   useEffect(() => setTextBoxDialog(undefined), [session.document?.documentId]);
+  useEffect(() => setRubyDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
@@ -1314,6 +1322,33 @@ export function OfficeTextEditor({
   const openTextBox = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
     setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
+  };
+  const existingRuby =
+    selectedBlock?.ruby?.find((guide) => guide.start === textRange.start) ??
+    selectedBlock?.ruby?.[0];
+  const rubyUnavailable =
+    locked ||
+    textLocked ||
+    !active ||
+    !session.document ||
+    !selectedBlock ||
+    selectedBlock.type !== 'paragraph' ||
+    Boolean(selectedBlock.table) ||
+    Boolean(selectedBlock.truncated) ||
+    multiSelection.length > 1 ||
+    (!existingRuby && (formatLocked || textRange.count === 0));
+  const openRuby = () => {
+    if (rubyUnavailable || !selectedBlock) return;
+    setRubyDialog({
+      blockId: selectedBlock.blockId,
+      start: existingRuby?.start ?? textRange.start,
+      count: existingRuby ? [...existingRuby.text].length : textRange.count,
+      paragraphText: selectedText,
+      text:
+        existingRuby?.text ??
+        [...selectedText].slice(textRange.start, textRange.start + textRange.count).join(''),
+      existing: Boolean(existingRuby)
+    });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -2525,7 +2560,20 @@ export function OfficeTextEditor({
             </TextButton>
           </Dropdown>
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
-          <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('拼音指南')}
+            title={
+              rubyUnavailable
+                ? interfaceCopy('请选择同一文本段内的文字')
+                : interfaceCopy('拼音指南')
+            }
+            disabled={rubyUnavailable}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={openRuby}
+          >
+            <Languages size={14} aria-hidden />
+          </TextButton>
         </>
       }
     />
@@ -2799,7 +2847,16 @@ export function OfficeTextEditor({
             );
           })}
         </div>
-        <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
+        <TextButton
+          type="text"
+          aria-label={interfaceCopy('样式窗格')}
+          title={interfaceCopy('样式窗格')}
+          aria-pressed={stylesPaneOpen}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setStylesPaneOpen(true)}
+        >
+          <PanelRight size={14} aria-hidden />
+        </TextButton>
         <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
       </section>
       <div className="office-word-format-footer">
@@ -3888,8 +3945,48 @@ export function OfficeTextEditor({
         <OfficeWordSettingsDialog
           kind={settingsDialog}
           format={format}
+          session={session}
+          blockId={selectedBlock?.blockId}
+          locked={Boolean(formatLocked)}
+          onOpenTabs={
+            selectedBlock?.type === 'paragraph' && selectedBlock.editable !== false
+              ? () => {
+                  setTabsDialog({
+                    blockId: selectedBlock.blockId,
+                    tabs: format.tabs ?? []
+                  });
+                  setSettingsDialog(undefined);
+                }
+              : undefined
+          }
           onClose={() => {
             setSettingsDialog(undefined);
+            returnToText();
+          }}
+        />
+      ) : null}
+      {stylesPaneOpen ? (
+        <OfficeWordStylesPane
+          open={stylesPaneOpen}
+          styles={styles}
+          activeStyle={
+            selectionStyle.mixed.has('style')
+              ? undefined
+              : (format.style ?? selectedBlock?.style ?? 'Normal')
+          }
+          locked={Boolean(formatLocked) || !selectedBlock}
+          onApply={(styleId) => setFormat({ style: styleId })}
+          onClose={() => setStylesPaneOpen(false)}
+        />
+      ) : null}
+      {tabsDialog && active ? (
+        <OfficeWordTabsDialog
+          session={session}
+          blockId={tabsDialog.blockId}
+          tabs={tabsDialog.tabs}
+          locked={Boolean(formatLocked)}
+          onClose={() => {
+            setTabsDialog(undefined);
             returnToText();
           }}
         />
@@ -3934,6 +4031,16 @@ export function OfficeTextEditor({
           at={noteDialog.at}
           locked={Boolean(formatLocked)}
           onClose={() => setNoteDialog(undefined)}
+        />
+      ) : null}
+      {rubyDialog && active ? (
+        <OfficeWordRubyDialog
+          session={session}
+          selection={rubyDialog}
+          onClose={() => {
+            setRubyDialog(undefined);
+            returnToText();
+          }}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (

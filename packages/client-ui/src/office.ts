@@ -122,6 +122,10 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
+  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
+   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
+   *  with a guide is read-only. */
+  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {
@@ -170,6 +174,15 @@ export interface DocxBlock {
     spaceAfterPt?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */
     border?: 'horizontal';
+    /** Tab stops; absent when the paragraph has none. */
+    tabs?: Array<{ positionPt: number; align: string; leader?: string }>;
+    /** East Asian typography toggles. */
+    kinsoku?: boolean;
+    wordWrap?: boolean;
+    autoSpaceDE?: boolean;
+    autoSpaceDN?: boolean;
+    /** Vertical alignment of text on the line. */
+    textAlignment?: 'top' | 'center' | 'baseline' | 'bottom' | 'auto';
   };
 }
 
@@ -327,7 +340,14 @@ export interface OfficeInspectResult {
   outline?: PdfOutlineNode[];
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
-  styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  styles?: {
+    id: string;
+    name: string;
+    default?: boolean;
+    format?: DocxBlock['format'];
+    /** A short human note describing the style, such as font size or color. */
+    note?: string;
+  }[];
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';

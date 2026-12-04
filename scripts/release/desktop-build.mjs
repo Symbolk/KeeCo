@@ -22,6 +22,7 @@ import semver from 'semver';
 import { buildPackageManifest } from './manifest.mjs';
 import { buildSystemCalendar } from './build-system-calendar.mjs';
 import { stageRelease } from './stage.mjs';
+import { configureWindowsInstaller } from './windows-installer.mjs';
 import { assertMacSigning } from './mac-signing.mjs';
 import { configureMacStore, requireMacStoreSigning } from './mac-store.mjs';
 import { downloadPublisherSchema } from '../../packages/contracts/src/download-publisher.ts';
@@ -458,6 +459,11 @@ async function main() {
       config.win.signtoolOptions = { ...config.win.signtoolOptions, publisherName };
     }
     updateChannel = publicConfig.feedUrl;
+  }
+  if (platform === 'win32') {
+    await configureWindowsInstaller(config, work, {
+      appHooks: resolve(config.directories.buildResources, config.nsis.include)
+    });
   }
   await json(join(work, 'builder.json'), config);
   await json(join(work, 'build-info.json'), {

@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { OfficeElement } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficePptAdvancedTools, OfficePptPageActions } from './OfficePptAdvancedTools';
 
@@ -38,6 +39,85 @@ it('explains the page actions on hover and changes the current slide layout', as
   expect(apply).toHaveBeenCalledWith(expect.stringMatching(/^layout:/), [
     { type: 'setSlideLayout', slideId: 'slide-1', layout: 'comparison' }
   ]);
+});
+
+it('inserts and deletes table rows from the table editor', () => {
+  const apply = vi.fn();
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={
+        {
+          elementId: 'tbl-1',
+          kind: 'table',
+          name: 'Table 1',
+          capability: 'editableVerified',
+          text: '',
+          paragraphs: [],
+          cells: [
+            { row: 0, column: 0, text: 'A1', editable: true },
+            { row: 0, column: 1, text: 'B1', editable: true },
+            { row: 1, column: 0, text: 'A2', editable: true },
+            { row: 1, column: 1, text: 'B2', editable: true }
+          ]
+        } as unknown as OfficeElement
+      }
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '在第 1 行后插入行' }));
+  expect(apply).toHaveBeenLastCalledWith('table-row:tbl-1:insert:0', [
+    { type: 'insertTableRow', elementId: 'tbl-1', row: 0, sourceRow: 0 }
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '删除第 2 行' }));
+  expect(apply).toHaveBeenLastCalledWith('table-row:tbl-1:delete:1', [
+    { type: 'deleteTableRow', elementId: 'tbl-1', row: 1 }
+  ]);
+});
+
+it('disables row operations on a table with merged cells', () => {
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply: vi.fn(),
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={
+        {
+          elementId: 'tbl-1',
+          kind: 'table',
+          name: 'Table 1',
+          capability: 'editableVerified',
+          text: '',
+          paragraphs: [],
+          cells: [
+            { row: 0, column: 0, text: 'A1', editable: false },
+            { row: 0, column: 1, text: '', editable: true }
+          ]
+        } as unknown as OfficeElement
+      }
+    />
+  );
+  expect(
+    (screen.getByRole('button', { name: '在第 1 行后插入行' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect((screen.getByRole('button', { name: '删除第 1 行' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
 });
 
 it('shows shapes that stayed on the page after a layout change', () => {

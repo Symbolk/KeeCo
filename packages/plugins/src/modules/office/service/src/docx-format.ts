@@ -340,6 +340,10 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     if (/^[0-9a-fA-F]{6}$/.test(underlineColor))
       format['underlineColor'] = `#${underlineColor.toUpperCase()}`;
   }
+  // Double strikethrough (`w:dstrike`) is a separate run toggle from `w:strike`.
+  const doubleStrike = child(props, 'dstrike');
+  if (doubleStrike)
+    format['doubleStrike'] = !['0', 'false', 'off'].includes(attribute(doubleStrike, 'val'));
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
     format['highlight'] = attribute(highlight, 'val');
@@ -1494,6 +1498,8 @@ interface RunStyleFields {
   underlineColor?: string;
   textColor?: string;
   strike?: boolean;
+  /** Double strikethrough (`w:dstrike`); mutually exclusive with strike. */
+  doubleStrike?: boolean;
   highlight?: string;
   verticalAlign?: 'baseline' | 'superscript' | 'subscript';
   /** Expanded (positive) or condensed (negative) character spacing in points. */
@@ -1657,6 +1663,7 @@ const RUN_STYLE_FIELDS = [
   'italic',
   'underline',
   'strike',
+  'doubleStrike',
   'highlight',
   'verticalAlign',
   'textColor',
@@ -1669,7 +1676,7 @@ const RUN_STYLE_FIELDS = [
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1695,7 +1702,14 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     )
       return false;
   }
-  for (const field of ['bold', 'italic', 'strike', 'characterBorder', 'emphasisMark'])
+  for (const field of [
+    'bold',
+    'italic',
+    'strike',
+    'doubleStrike',
+    'characterBorder',
+    'emphasisMark'
+  ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
   if (
@@ -2315,6 +2329,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'italic',
             'underline',
             'strike',
+            'doubleStrike',
             'highlight',
             'verticalAlign',
             'textColor',
@@ -4631,6 +4646,12 @@ function runStyleProperties(
       }
     });
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
+  if (command.doubleStrike !== undefined) {
+    // Single and double strikethrough are mutually exclusive: turning double on
+    // clears the single strike, turning it off only removes the double.
+    if (command.doubleStrike) properties.push({ localName: 'strike', values: { val: '0' } });
+    properties.push({ localName: 'dstrike', values: { val: command.doubleStrike ? '1' : '0' } });
+  }
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6303,6 +6324,7 @@ export class DocxFormatEngine {
             },
             underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
+            doubleStrike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
             textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
@@ -6334,6 +6356,7 @@ export class DocxFormatEngine {
             },
             underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
+            doubleStrike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
             textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },

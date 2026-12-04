@@ -64,9 +64,26 @@ function underlinePattern(
 function underlineDecorationLines(format: TextFormat, underline: UnderlineStyle | undefined) {
   const lines = [
     underline && underline !== 'dotDash' && underline !== 'dotDotDash' ? 'underline' : '',
-    format.strike ? 'line-through' : ''
+    // Double strikethrough is drawn with a custom two-line pattern (below), so
+    // only the single strike uses the native line-through decoration.
+    format.doubleStrike ? '' : format.strike ? 'line-through' : ''
   ].filter(Boolean);
   return lines.length ? lines.join(' ') : 'none';
+}
+
+/** Two parallel line-through rules, centred on the text, standing in for the
+ *  single CSS `line-through` when `w:dstrike` is set. */
+function doubleStrikePattern(): Pick<
+  CSSProperties,
+  'backgroundImage' | 'backgroundPosition' | 'backgroundRepeat' | 'backgroundSize'
+> {
+  return {
+    backgroundImage:
+      'linear-gradient(to bottom, transparent calc(50% - 2px), currentColor calc(50% - 2px), currentColor calc(50% - 1px), transparent calc(50% - 1px), transparent calc(50% + 1px), currentColor calc(50% + 1px), currentColor calc(50% + 2px), transparent calc(50% + 2px))',
+    backgroundRepeat: 'no-repeat',
+    backgroundSize: '100% 100%',
+    backgroundPosition: '0 0'
+  };
 }
 export type WordFormatChange = TextFormat & {
   start?: number;
@@ -79,6 +96,7 @@ const CHARACTER_FIELDS = [
   'underline',
   'underlineColor',
   'strike',
+  'doubleStrike',
   'highlight',
   'shading',
   'characterBorder',
@@ -190,6 +208,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // Character shading wins over highlight: it is an explicit fill the user
     // picked from the shading palette, while highlight is the named palette.
     ...(underline === 'dotDash' || underline === 'dotDotDash' ? underlinePattern(underline) : {}),
+    ...(format.doubleStrike ? doubleStrikePattern() : {}),
     backgroundColor:
       format.shading && format.shading !== 'none'
         ? format.shading

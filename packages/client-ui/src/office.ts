@@ -154,6 +154,8 @@ export interface DocxBlock {
     /** Underline colour as #RRGGBB; absent when it uses the automatic colour. */
     underlineColor?: string;
     strike?: boolean;
+    /** Double strikethrough (`w:dstrike`); mutually exclusive with strike. */
+    doubleStrike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */
     shading?: string;

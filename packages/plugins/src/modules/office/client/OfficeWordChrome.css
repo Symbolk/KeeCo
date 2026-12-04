@@ -252,6 +252,27 @@
   text-decoration: underline dotted;
   text-underline-offset: 2px;
 }
+/* 双删除线 button glyph: an S crossed by two parallel rules. */
+.office-word-double-strike-glyph {
+  position: relative;
+  font-size: 12px;
+  line-height: 1;
+}
+.office-word-double-strike-glyph::before,
+.office-word-double-strike-glyph::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  height: 1px;
+  background: currentColor;
+}
+.office-word-double-strike-glyph::before {
+  top: calc(50% - 2px);
+}
+.office-word-double-strike-glyph::after {
+  top: calc(50% + 1px);
+}
 
 .office-word-ribbon-command.has-icon > .keeco-button,
 .office-word-ribbon-command.has-icon > span > .keeco-button {

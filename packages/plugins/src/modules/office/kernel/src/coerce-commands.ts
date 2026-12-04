@@ -10,6 +10,7 @@ const INTEGER_FIELDS = new Set([
   'column',
   'rows',
   'columns',
+  'widthEmu',
   'indentLevel',
   'baseline'
 ]);

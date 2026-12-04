@@ -338,6 +338,10 @@
   flex: 1;
   color: var(--keeco-color-text-secondary);
 }
+.office-ppt-table-edit .office-ppt-table-columns {
+  max-height: none;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
 .office-generation-steps p {
   white-space: pre-wrap;
 }

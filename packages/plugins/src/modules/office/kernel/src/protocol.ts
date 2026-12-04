@@ -233,6 +233,15 @@ export interface SetTableCellCommand {
   text: string;
 }
 
+export interface SetTableColumnWidthCommand {
+  type: 'setTableColumnWidth';
+  elementId: string;
+  /** Zero-based index of the grid column to resize. */
+  column: number;
+  /** New column width in EMU; positive integer. */
+  widthEmu: number;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -443,6 +452,7 @@ export type DocumentCommand =
   | DuplicateElementCommand
   | TableRowCommand
   | SetTableCellCommand
+  | SetTableColumnWidthCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
@@ -535,6 +545,11 @@ export const COMMAND_REGISTRY: Record<
     description: 'Delete zero-based row from a native table that has at least two rows.'
   },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
+  setTableColumnWidth: {
+    edit: true,
+    description:
+      'Resize zero-based column of a native table to widthEmu (positive integer EMU); all rows in that column reflow.'
+  },
   setElementStyle: {
     edit: true,
     description:

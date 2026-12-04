@@ -87,6 +87,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
+  setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -319,7 +320,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'column',
           'offset',
           'rows',
-          'columns'
+          'columns',
+          'widthEmu'
         ].includes(field)
       ) {
         if (
@@ -556,6 +558,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (present && (!geometry.every(integer) || command.cxEmu! <= 0 || command.cyEmu! <= 0))
         invalid();
     }
+    if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
     if (command.type === 'insertImage') {
       const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
       if (

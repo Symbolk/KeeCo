@@ -6,6 +6,44 @@ import { OfficePptAdvancedTools, OfficePptPageActions } from './OfficePptAdvance
 
 afterEach(cleanup);
 
+it('resizes a table column from the table editor in centimetres', () => {
+  const apply = vi.fn();
+  const table: OfficeElement = {
+    elementId: 'table-1',
+    name: 'Table',
+    text: '',
+    kind: 'table',
+    capability: 'editableVerified',
+    transformEditable: true,
+    xEmu: 0,
+    yEmu: 0,
+    cxEmu: 3_600_000,
+    cyEmu: 1_000_000,
+    paragraphs: [],
+    cells: [{ row: 0, column: 0, text: 'A', editable: true }],
+    tableGeometry: { headerRows: 0, rowHeights: [1_000_000], columnWidths: [1_800_000, 1_800_000] }
+  };
+  render(
+    <OfficePptAdvancedTools
+      session={
+        { apply, values: {}, document: { result: { inspect: {} } } } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [table], layout: 'bullets' }}
+      element={table}
+      pageWidth={9144000}
+      pageHeight={5143500}
+    />
+  );
+  fireEvent.click(screen.getByText('编辑表格内容'));
+  const firstColumn = screen.getByLabelText('演示表格第 1 列宽度（厘米）') as HTMLInputElement;
+  expect(firstColumn.value).toBe('5');
+  fireEvent.change(firstColumn, { target: { value: '7' } });
+  fireEvent.blur(firstColumn);
+  expect(apply).toHaveBeenLastCalledWith('table-column:table-1:0', [
+    { type: 'setTableColumnWidth', elementId: 'table-1', column: 0, widthEmu: 2_520_000 }
+  ]);
+});
+
 it('explains the page actions on hover and changes the current slide layout', async () => {
   const apply = vi.fn();
   render(

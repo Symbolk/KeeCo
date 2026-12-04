@@ -80,6 +80,7 @@ const CHARACTER_FIELDS = [
   'strike',
   'highlight',
   'shading',
+  'characterBorder',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
@@ -194,6 +195,10 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // `none` clears the explicit color so the run inherits the paragraph color.
     color: format.textColor === 'none' ? undefined : format.textColor,
     letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
+    // Character border draws a box around each run; the document stores only
+    // the presence, so a single 1px solid line in the text colour stands in.
+    outline: format.characterBorder ? '1px solid currentColor' : undefined,
+    outlineOffset: format.characterBorder ? '1px' : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

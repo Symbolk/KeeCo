@@ -96,6 +96,18 @@ export function OfficeWordCharacterTools({
       </Button>
       <Button
         type="text"
+        aria-label={interfaceCopy('着重号')}
+        title={interfaceCopy('着重号')}
+        disabled={disabled}
+        aria-pressed={mixed.has('emphasisMark') ? 'mixed' : Boolean(format.emphasisMark)}
+        onClick={() => onChange({ emphasisMark: !format.emphasisMark })}
+      >
+        <span aria-hidden className="office-word-emphasis-glyph">
+          文
+        </span>
+      </Button>
+      <Button
+        type="text"
         aria-label={interfaceCopy('下标')}
         title={interfaceCopy('下标')}
         disabled={disabled}

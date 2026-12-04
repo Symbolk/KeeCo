@@ -5971,6 +5971,30 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   );
 });
 
+it('applies a 着重号 emphasis mark to the selected text from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="着重号.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '着重号' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, emphasisMark: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('renders a clickable checkbox on a paragraph that already has one', async () => {
   view.result = {
     inspect: {

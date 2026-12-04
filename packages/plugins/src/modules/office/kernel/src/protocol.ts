@@ -256,6 +256,8 @@ export interface SetElementStyleCommand {
   fontLatin?: string;
   /** East-Asian typeface for CJK runs, e.g. "微软雅黑"; ≤64 chars. */
   fontEa?: string;
+  /** Vertical anchor of the text body inside the shape: top, center or bottom. */
+  textAnchor?: 'top' | 'center' | 'bottom';
 }
 
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
@@ -536,7 +538,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body).'
   },
   setTextRangeStyle: {
     edit: true,

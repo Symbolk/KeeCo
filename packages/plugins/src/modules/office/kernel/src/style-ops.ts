@@ -222,6 +222,19 @@ export function applySetElementStyle(
       )
     );
   }
+  // Vertical anchor is a body-level property (`a:bodyPr@anchor`), independent of
+  // run styling; set it before the text-style early return so it applies alone.
+  if (command.textAnchor !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    mutate((bytes) =>
+      patchAttributes(bytes, bodyPr, {
+        anchor: { top: 't', center: 'ctr', bottom: 'b' }[command.textAnchor!]
+      })
+    );
+  }
   const hasTextStyle = [
     command.textColor,
     command.highlightColor,

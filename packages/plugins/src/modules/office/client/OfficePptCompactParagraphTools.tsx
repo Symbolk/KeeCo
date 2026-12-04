@@ -20,11 +20,13 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 export function OfficePptCompactParagraphTools({
   paragraphActions,
   alignmentActions,
-  lineSpacingAction
+  lineSpacingAction,
+  verticalAlignAction
 }: {
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
+  verticalAlignAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -111,12 +113,14 @@ export function OfficePptCompactParagraphTools({
           reason={interfaceCopy('请先选中可编辑文字对象')}
         />
       )}
-      <OfficePendingCommand
-        label={interfaceCopy('垂直对齐')}
-        icon={AlignVerticalJustifyCenter}
-        compact
-        dropdown
-      />
+      {verticalAlignAction ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('垂直对齐')}
+          icon={AlignVerticalJustifyCenter}
+          compact
+          dropdown
+        />
+      )}
     </div>
   );
 }

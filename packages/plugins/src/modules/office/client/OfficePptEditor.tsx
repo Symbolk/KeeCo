@@ -78,6 +78,7 @@ import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
+import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -149,6 +150,7 @@ type PptTextStylePatch = {
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;
+  textAnchor?: 'top' | 'center' | 'bottom';
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -882,7 +884,13 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    if (textSelection && selectedTextTarget() && patch.fillColor === undefined) {
+    // textAnchor is a shape-level property, so it bypasses the text-range path.
+    if (
+      textSelection &&
+      selectedTextTarget() &&
+      patch.fillColor === undefined &&
+      patch.textAnchor === undefined
+    ) {
       if (patch.align !== undefined) {
         let cursor = 0;
         const commands = element.paragraphs.flatMap((paragraph) => {
@@ -2031,6 +2039,16 @@ export function OfficePptEditor({
       onChange={(value) => styleParagraphs({ lineSpacingPercent: Math.round(value * 100) })}
     />
   ) : null;
+  // Vertical anchor is a body-level property: it applies to the whole text body
+  // regardless of a run selection, so it goes through setElementStyle.
+  const verticalAlignAction = textStyleEnabled ? (
+    <OfficePptTextAnchor
+      key={element?.elementId}
+      value={element?.textAnchor}
+      disabled={styleDisabled}
+      onChange={(textAnchor) => style({ textAnchor })}
+    />
+  ) : null;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2064,6 +2082,7 @@ export function OfficePptEditor({
         fontTools={fontTools}
         paragraphActions={paragraphActions}
         lineSpacingAction={lineSpacingAction}
+        verticalAlignAction={verticalAlignAction}
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
         backgroundAction={backgroundAction}

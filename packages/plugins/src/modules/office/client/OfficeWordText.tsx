@@ -93,6 +93,7 @@ const RUN_FORMAT_FIELDS = [
   'underline',
   'underlineColor',
   'strike',
+  'doubleStrike',
   'highlight',
   'shading',
   'characterBorder',
@@ -141,7 +142,9 @@ export function wordSelectionStyle(
     key === 'underline'
       ? // Compare by line style so single vs double reads as a mixed selection.
         (underlineStyle(value as TextFormat['underline']) ?? 'none')
-      : ['bold', 'italic', 'strike', 'characterBorder', 'emphasisMark'].includes(key)
+      : ['bold', 'italic', 'strike', 'characterBorder', 'emphasisMark', 'doubleStrike'].includes(
+            key
+          )
         ? Boolean(value)
         : key === 'highlight' || key === 'shading'
           ? (value ?? 'none')

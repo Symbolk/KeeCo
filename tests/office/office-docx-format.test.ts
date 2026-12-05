@@ -1888,3 +1888,51 @@ describe('Word underline colour', () => {
     ).toThrow();
   });
 });
+
+describe('Word double strikethrough', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('双删除线', 'blank').document, [
+      { type: 'insertParagraph', text: 'Hello' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === 'Hello')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes w:dstrike and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, doubleStrike: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:dstrike w:val="1"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ doubleStrike: true });
+  });
+
+  test('clears a single strike when double strike is enabled', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const single = engine.apply(doc, [{ type: 'setRunStyle', blockId, strike: true }]).document;
+    const doubled = engine.apply(single, [
+      { type: 'setRunStyle', blockId, doubleStrike: true }
+    ]).document;
+    const block = (engine.inspect(doubled).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect(block['format']).toMatchObject({ doubleStrike: true });
+    expect((block['format'] as Record<string, unknown>)['strike']).toBe(false);
+  });
+
+  test('rejects a non-boolean doubleStrike', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, doubleStrike: 'yes' as never }])
+    ).toThrow();
+  });
+});

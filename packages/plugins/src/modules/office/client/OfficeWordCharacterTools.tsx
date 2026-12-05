@@ -108,6 +108,18 @@ export function OfficeWordCharacterTools({
       </Button>
       <Button
         type="text"
+        aria-label={interfaceCopy('双删除线')}
+        title={interfaceCopy('双删除线')}
+        disabled={disabled}
+        aria-pressed={mixed.has('doubleStrike') ? 'mixed' : Boolean(format.doubleStrike)}
+        onClick={() => onChange({ doubleStrike: !format.doubleStrike })}
+      >
+        <span aria-hidden className="office-word-double-strike-glyph">
+          S
+        </span>
+      </Button>
+      <Button
+        type="text"
         aria-label={interfaceCopy('下标')}
         title={interfaceCopy('下标')}
         disabled={disabled}

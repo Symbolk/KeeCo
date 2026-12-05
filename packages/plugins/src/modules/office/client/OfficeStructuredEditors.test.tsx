@@ -6061,6 +6061,25 @@ it('toggles specVanish run formatting from the toolbar', async () => {
   );
 });
 
+it('toggles complex-script run formatting from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="复杂文字.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 0, count: 2 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(await wordFormatControl('button', '复杂文字'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, complexScript: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

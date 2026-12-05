@@ -3263,3 +3263,52 @@ describe('Word specVanish run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word complex-script run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('复杂文字', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { complexScript?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the complexScript run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, complexScript: true }
+    ]).document;
+    expect(readRun(engine, applied, blockId).complexScript).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:cs w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, complexScript: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, complexScript: false }]).document;
+    expect(readRun(engine, off, blockId).complexScript).toBeUndefined();
+  });
+
+  test('rejects a non-boolean complexScript', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, complexScript: 'yes' } as never])
+    ).toThrow();
+  });
+});

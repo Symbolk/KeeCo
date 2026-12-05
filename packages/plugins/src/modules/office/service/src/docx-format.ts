@@ -461,6 +461,9 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const specVanish = child(props, 'specVanish');
   if (specVanish && !['0', 'false', 'off', 'none'].includes(attribute(specVanish, 'val')))
     format['specVanish'] = true;
+  const complexScript = child(props, 'cs');
+  if (complexScript && !['0', 'false', 'off', 'none'].includes(attribute(complexScript, 'val')))
+    format['complexScript'] = true;
   return format;
 }
 
@@ -1652,6 +1655,8 @@ interface RunStyleFields {
   smallCaps?: boolean;
   /** Hide this run in specialized views without removing the text (specVanish). */
   specVanish?: boolean;
+  /** Treat this run as complex-script text so complex-script fonts/weights apply (cs). */
+  complexScript?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1869,7 +1874,8 @@ const RUN_STYLE_FIELDS = [
   'webHidden',
   'caps',
   'smallCaps',
-  'specVanish'
+  'specVanish',
+  'complexScript'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1916,7 +1922,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'webHidden',
     'caps',
     'smallCaps',
-    'specVanish'
+    'specVanish',
+    'complexScript'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2645,7 +2652,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'webHidden',
             'caps',
             'smallCaps',
-            'specVanish'
+            'specVanish',
+            'complexScript'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4675,6 +4683,7 @@ const RUN_PROPERTY_ORDER = [
   'emboss',
   'imprint',
   'vanish',
+  'cs',
   'color',
   'spacing',
   'w',
@@ -5009,6 +5018,8 @@ function runStyleProperties(
     properties.push({ localName: 'smallCaps', values: { val: command.smallCaps ? '1' : '0' } });
   if (command.specVanish !== undefined)
     properties.push({ localName: 'specVanish', values: { val: command.specVanish ? '1' : '0' } });
+  if (command.complexScript !== undefined)
+    properties.push({ localName: 'cs', values: { val: command.complexScript ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -5271,6 +5282,7 @@ const CLEAR_RUN_PROPERTIES = new Set([
   'imprint',
   'vanish',
   'webHidden',
+  'cs',
   'color',
   'spacing',
   'w',
@@ -6837,7 +6849,8 @@ export class DocxFormatEngine {
             webHidden: { type: 'boolean' },
             caps: { type: 'boolean' },
             smallCaps: { type: 'boolean' },
-            specVanish: { type: 'boolean' }
+            specVanish: { type: 'boolean' },
+            complexScript: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6887,7 +6900,8 @@ export class DocxFormatEngine {
             kerningPt: { type: 'number', minimum: 0, maximum: 400 },
             caps: { type: 'boolean' },
             smallCaps: { type: 'boolean' },
-            specVanish: { type: 'boolean' }
+            specVanish: { type: 'boolean' },
+            complexScript: { type: 'boolean' }
           }
         },
         setTextSegment: {

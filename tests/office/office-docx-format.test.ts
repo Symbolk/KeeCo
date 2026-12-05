@@ -2281,3 +2281,54 @@ describe('Word snap to grid', () => {
     ).toThrow();
   });
 });
+
+describe('Word auto spacing', () => {
+  type AutoSpaceBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as AutoSpaceBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as AutoSpaceBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('writes and reads back autoSpaceDE and autoSpaceDN', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, autoSpaceDE: true, autoSpaceDN: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.autoSpaceDE).toBe(true);
+    expect(format.autoSpaceDN).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:autoSpaceDE w:val="1"/>');
+    expect(xml).toContain('<w:autoSpaceDN w:val="1"/>');
+  });
+
+  test('clears an auto spacing flag with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, autoSpaceDE: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, autoSpaceDE: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).autoSpaceDE).toBeUndefined();
+  });
+
+  test('rejects a non-boolean auto spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, autoSpaceDE: 'yes' } as never])
+    ).toThrow();
+  });
+});

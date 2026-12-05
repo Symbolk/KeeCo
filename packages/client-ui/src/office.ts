@@ -198,6 +198,10 @@ export interface DocxBlock {
     contextualSpacing?: boolean;
     /** Align the paragraph to the document grid. */
     snapToGrid?: boolean;
+    /** Auto-adjust spacing between East Asian and Latin text (autoSpaceDE) and
+     *  between East Asian text and numbers (autoSpaceDN). */
+    autoSpaceDE?: boolean;
+    autoSpaceDN?: boolean;
   };
 }
 

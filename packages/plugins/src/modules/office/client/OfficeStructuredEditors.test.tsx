@@ -6239,3 +6239,20 @@ it('toggles snap to grid on the selected paragraph from the toolbar', async () =
     )
   );
 });
+
+it('toggles auto spacing between East Asian and Latin text from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="间距.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '自动调整中文与西文的间距'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', autoSpaceDE: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

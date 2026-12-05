@@ -515,6 +515,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const snapToGrid = child(properties, 'snapToGrid');
   if (snapToGrid && !['0', 'false', 'off', 'none'].includes(attribute(snapToGrid, 'val')))
     format['snapToGrid'] = true;
+  const bidi = child(properties, 'bidi');
+  if (bidi && !['0', 'false', 'off', 'none'].includes(attribute(bidi, 'val')))
+    format['rightToLeft'] = true;
   return format;
 }
 
@@ -1606,6 +1609,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
    *  (wordWrap). */
   overflowPunct?: boolean;
   wordWrap?: boolean;
+  /** Lay out the paragraph right-to-left (bidi), as for Arabic or Hebrew text. */
+  rightToLeft?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -2360,6 +2365,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'autoSpaceDN',
             'overflowPunct',
             'wordWrap',
+            'rightToLeft',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2430,7 +2436,7 @@ function textCommands(raw: unknown): WordCommand[] {
           ].some((field) => command[field] !== undefined && typeof command[field] !== 'boolean') ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
-          ['overflowPunct', 'wordWrap'].some(
+          ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
           ![
@@ -2450,6 +2456,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'autoSpaceDN',
             'overflowPunct',
             'wordWrap',
+            'rightToLeft',
             'border',
             'fontSizePt',
             'bold',
@@ -4465,6 +4472,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'snapToGrid',
   'wordWrap',
   'overflowPunct',
+  'bidi',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -4933,6 +4941,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     if (value !== undefined)
       properties.push({ localName: name, values: { val: value ? '1' : '0' } });
   }
+  if (command.rightToLeft !== undefined)
+    properties.push({ localName: 'bidi', values: { val: command.rightToLeft ? '1' : '0' } });
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -6512,6 +6522,7 @@ export class DocxFormatEngine {
             autoSpaceDN: { type: 'boolean' },
             overflowPunct: { type: 'boolean' },
             wordWrap: { type: 'boolean' },
+            rightToLeft: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

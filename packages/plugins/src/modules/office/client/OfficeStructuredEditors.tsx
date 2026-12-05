@@ -2895,6 +2895,18 @@ export function OfficeTextEditor({
               </span>
             </TextButton>
           ))}
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('从右到左文字方向')}
+            title={interfaceCopy('从右到左文字方向')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.rightToLeft)}
+            onClick={() => setFormat({ rightToLeft: !format.rightToLeft })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ↵
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

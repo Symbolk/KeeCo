@@ -6273,3 +6273,20 @@ it('toggles CJK punctuation overflow from the paragraph toolbar', async () => {
     )
   );
 });
+
+it('toggles right-to-left paragraph direction from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="方向.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '从右到左文字方向'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', rightToLeft: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

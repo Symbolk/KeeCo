@@ -207,6 +207,8 @@ export interface DocxBlock {
     /** Allow Latin words to break mid-word when no better line break exists
      *  (wordWrap). */
     wordWrap?: boolean;
+    /** Lay out the paragraph right-to-left, as for Arabic or Hebrew text. */
+    rightToLeft?: boolean;
   };
 }
 

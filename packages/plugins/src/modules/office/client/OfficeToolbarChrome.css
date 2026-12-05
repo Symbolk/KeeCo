@@ -1013,7 +1013,8 @@
 .office-ppt-fill-transparency,
 .office-ppt-line-transparency,
 .office-ppt-text-insets,
-.office-ppt-paragraph-spacing {
+.office-ppt-paragraph-spacing,
+.office-ppt-auto-fit {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);

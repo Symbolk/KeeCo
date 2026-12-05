@@ -93,6 +93,7 @@ import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptTextInsets } from './OfficePptTextInsets';
+import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -176,6 +177,7 @@ type PptTextStylePatch = {
   shadow?: boolean;
   softEdgePt?: number;
   textInsets?: { left?: number; right?: number; top?: number; bottom?: number };
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
@@ -920,7 +922,7 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    // textAnchor, fillColor, the outline and the shadow are shape-level
+    // textAnchor, autoFit, fillColor, the outline and the shadow are shape-level
     // properties; they bypass the text-range path and go through setElementStyle.
     if (
       textSelection &&
@@ -929,6 +931,7 @@ export function OfficePptEditor({
       patch.fillTransparency === undefined &&
       patch.textAnchor === undefined &&
       patch.textInsets === undefined &&
+      patch.autoFit === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined &&
       patch.lineDash === undefined &&
@@ -2207,6 +2210,15 @@ export function OfficePptEditor({
       onChange={(textAnchor) => style({ textAnchor })}
     />
   ) : null;
+  // Auto-fit is likewise a body-level property applied to the whole text body.
+  const autoFitAction = textStyleEnabled ? (
+    <OfficePptTextAutoFit
+      key={`auto-fit-${element?.elementId ?? ''}`}
+      value={element?.autoFit}
+      disabled={styleDisabled}
+      onChange={(autoFit) => style({ autoFit })}
+    />
+  ) : null;
   // Outline is a shape-level property, so it targets the selected shape itself
   // regardless of any run selection. 'none' removes the line.
   const outlineAction =
@@ -2374,7 +2386,14 @@ export function OfficePptEditor({
             </>
           ) : undefined
         }
-        verticalAlignAction={verticalAlignAction}
+        verticalAlignAction={
+          verticalAlignAction || autoFitAction ? (
+            <>
+              {verticalAlignAction}
+              {autoFitAction}
+            </>
+          ) : undefined
+        }
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
         layersAction={layersAction}

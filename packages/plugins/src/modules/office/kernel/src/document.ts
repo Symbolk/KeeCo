@@ -223,6 +223,7 @@ export interface InspectView {
         | {
             kind: string;
             title?: string | undefined;
+            showLegend?: boolean | undefined;
             categories: string[];
             series: Array<{ name: string; values: number[]; color: string }>;
           }
@@ -2362,7 +2363,8 @@ function assertF2(
           (series, index) =>
             series.name !== command.series[index]?.name ||
             series.values.some((value, point) => value !== command.series[index]?.values[point])
-        )
+        ) ||
+        (command.showLegend !== undefined && Boolean(chart.showLegend) !== command.showLegend)
       )
         return 'fail';
     }

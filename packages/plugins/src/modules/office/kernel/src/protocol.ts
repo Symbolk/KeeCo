@@ -181,6 +181,8 @@ export interface InsertChartCommand {
   chartType: OfficeChartKind;
   title?: string;
   highlightCategory?: string;
+  /** Show a legend; omitted keeps the default (multi-series or pie/doughnut). */
+  showLegend?: boolean;
   categories: string[];
   series: OfficeChartSeries[];
   xEmu?: number;
@@ -195,6 +197,8 @@ export interface SetChartDataCommand {
   chartType: OfficeChartKind;
   title?: string;
   highlightCategory?: string;
+  /** Show a legend; omitted keeps the default (multi-series or pie/doughnut). */
+  showLegend?: boolean;
   categories: string[];
   series: OfficeChartSeries[];
 }
@@ -629,12 +633,12 @@ export const COMMAND_REGISTRY: Record<
   insertChart: {
     edit: true,
     description:
-      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, categories (1-12), series (1-6), and EMU geometry. Omit the box to fill the slide layout chart placeholder.'
+      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, showLegend (defaults to true for multi-series or pie/doughnut), categories (1-12), series (1-6), and EMU geometry. Omit the box to fill the slide layout chart placeholder.'
   },
   setChartData: {
     edit: true,
     description:
-      'Update the selected native chart type, title, categories and series while preserving its slide geometry.'
+      'Update the selected native chart type, title, showLegend, categories and series while preserving its slide geometry.'
   },
   setTransform: {
     edit: true,

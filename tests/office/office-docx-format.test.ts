@@ -2820,3 +2820,56 @@ describe('Word kinsoku line breaking', () => {
     ).toThrow();
   });
 });
+
+describe('Word top line punctuation', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('悬挂', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { topLinePunct?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the topLinePunct flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).topLinePunct).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:topLinePunct w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).topLinePunct).toBeUndefined();
+  });
+
+  test('rejects a non-boolean topLinePunct', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, topLinePunct: 'yes' } as never])
+    ).toThrow();
+  });
+});

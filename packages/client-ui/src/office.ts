@@ -220,6 +220,8 @@ export interface DocxBlock {
     suppressLineNumbers?: boolean;
     /** Use East Asian line-breaking rules (kinsoku) for this paragraph. */
     kinsoku?: boolean;
+    /** Allow leading punctuation to hang into the top line. */
+    topLinePunct?: boolean;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */

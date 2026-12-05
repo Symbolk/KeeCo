@@ -213,6 +213,8 @@ export interface DocxBlock {
     rightToLeft?: boolean;
     /** Suppress automatic hyphenation for this paragraph. */
     suppressAutoHyphens?: boolean;
+    /** Exclude this paragraph from document line numbering. */
+    suppressLineNumbers?: boolean;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
   };

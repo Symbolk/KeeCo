@@ -1029,6 +1029,40 @@ it('reports mixed line spacing across paragraphs and keeps non-preset values unc
   );
 });
 
+it('sets the shape text body vertical anchor and reflects the stored value', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '垂直对齐' }));
+  const choices = await screen.findByRole('radiogroup', { name: '垂直对齐选项' });
+  fireEvent.click(within(choices).getByRole('radio', { name: '居中对齐' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        textAnchor: 'center'
+      })
+    ],
+    undefined
+  );
+
+  const anchored = { ...elements[1]!, textAnchor: 'center' as const };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, anchored] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '垂直对齐' }));
+  expect(
+    (await screen.findByRole('radiogroup', { name: '垂直对齐选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
 it('displays imported exact-point line spacing without checking a preset', async () => {
   const spaced = {
     ...elements[1]!,

@@ -978,7 +978,8 @@
 .office-ppt-character-spacing,
 .office-ppt-character-spacing-options,
 .office-ppt-line-spacing,
-.office-ppt-line-spacing-options {
+.office-ppt-line-spacing-options,
+.office-ppt-text-anchor {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);

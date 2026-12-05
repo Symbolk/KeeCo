@@ -86,11 +86,14 @@ export function OfficePptParagraphTools({
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
+  verticalAlignAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
+  /** Vertical text anchor (top/center/bottom); absent keeps the placeholder. */
+  verticalAlignAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -164,11 +167,13 @@ export function OfficePptParagraphTools({
             <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
           </>
         )}
-        <OfficePendingCommand
-          label={interfaceCopy('垂直对齐')}
-          icon={AlignVerticalJustifyCenter}
-          compact
-        />
+        {verticalAlignAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('垂直对齐')}
+            icon={AlignVerticalJustifyCenter}
+            compact
+          />
+        )}
       </div>
     </div>
   );

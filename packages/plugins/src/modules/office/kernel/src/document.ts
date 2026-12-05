@@ -1878,6 +1878,9 @@ function assertF2(
         element.fillColor?.toUpperCase() !== command.fillColor.toUpperCase()
       )
         return 'fail';
+      // textAnchor is a body-level property, verified independently of runs.
+      if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
+        return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
         if (
           command.textColor !== undefined &&

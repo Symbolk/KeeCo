@@ -36,6 +36,7 @@ import {
   type SetChartDataCommand,
   type SetNotesCommand,
   type SetTableCellCommand,
+  type SetTableColumnWidthCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1102,6 +1103,58 @@ export function tableCell(
   }
   return cell;
 }
+/** Resize a grid column and keep tc widths on that column in step, so the
+ * table stays a single reflowing grid (premixed PowerPoint/WPS files store
+ * explicit tcW, which would otherwise hold the old width). */
+export function applySetTableColumnWidth(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableColumnWidthCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  const grid = table && directChildren(table, NS.drawing, 'tblGrid')[0];
+  if (!table || !grid)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const columns = directChildren(grid, NS.drawing, 'gridCol');
+  const target = columns[command.column];
+  if (!target)
+    throw new OfficeError(
+      'targetMissing',
+      'Table column is outside the existing table. Column is zero-based; inspect this table before editing.',
+      { elementId: element.elementId, column: command.column, columnCount: columns.length }
+    );
+  const bytes = requirePart(parts, element.partName);
+  const width = String(command.widthEmu);
+  const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+  const rewriteWidth = (node: XmlElement) => {
+    const attrValue = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === 'w'
+    );
+    if (attrValue)
+      patches.push({
+        start: attrValue.valueStart,
+        end: attrValue.valueEnd,
+        bytes: utf8Encode(width)
+      });
+  };
+  rewriteWidth(target);
+  directChildren(table, NS.drawing, 'tr').forEach((row) => {
+    const cell = directChildren(row, NS.drawing, 'tc')[command.column];
+    const cellProps = cell && directChildren(cell, NS.drawing, 'tcPr')[0];
+    const cellWidth = cellProps && directChildren(cellProps, NS.drawing, 'tcW')[0];
+    if (cellWidth) rewriteWidth(cellWidth);
+  });
+  // Apply right-most-first so earlier offsets stay valid.
+  patches.sort((a, b) => b.start - a.start);
+  parts.set(element.partName, applyBytePatches(bytes, patches));
+  return parts;
+}
+
 export function applySetTableCell(
   parts: PartMap,
   model: DocumentModel,

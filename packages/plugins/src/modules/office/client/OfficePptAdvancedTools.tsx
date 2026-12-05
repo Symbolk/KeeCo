@@ -491,6 +491,48 @@ export function OfficePptAdvancedTools({
             <Grid2X2 size={14} />
             {interfaceCopy('编辑表格内容')}
           </Disclosure.Summary>
+          {element.tableGeometry?.columnWidths.length ? (
+            <div
+              className="office-ppt-table-columns"
+              role="group"
+              aria-label={interfaceCopy('表格列宽')}
+            >
+              {element.tableGeometry.columnWidths.map((width, column) => {
+                // EMU → cm (1 cm = 360000 EMU), one decimal.
+                const cm = Math.round((width / 360000) * 10) / 10;
+                return (
+                  <label key={`column:${column}`}>
+                    <span>
+                      {column + 1} {interfaceCopy(' 列宽（厘米）')}
+                    </span>
+                    <TextInput
+                      type="number"
+                      step={0.1}
+                      aria-label={interfaceCopy('演示表格第 {{v0}} 列宽度（厘米）', {
+                        v0: column + 1
+                      })}
+                      disabled={locked || width <= 0}
+                      defaultValue={String(cm)}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (!Number.isFinite(value) || value <= 0) return;
+                        const widthEmu = Math.round(value * 360000);
+                        if (widthEmu === width) return;
+                        session.apply(`table-column:${element.elementId}:${column}`, [
+                          {
+                            type: 'setTableColumnWidth',
+                            elementId: element.elementId,
+                            column,
+                            widthEmu
+                          }
+                        ]);
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
           <div>
             {element.cells.map((cell) => (
               <label key={`${cell.row}:${cell.column}`}>

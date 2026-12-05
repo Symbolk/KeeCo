@@ -238,6 +238,13 @@ export function OfficePptAdvancedTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  // Row operations need every cell unmerged: a merged cell (editable:false) makes
+  // the kernel refuse insert/delete, so disable the controls instead of failing.
+  const tableRows =
+    element?.kind === 'table' && element.cells?.length
+      ? [...new Set(element.cells.map((cell) => cell.row))].sort((left, right) => left - right)
+      : [];
+  const rowEditable = Boolean(element?.cells?.every((cell) => cell.editable));
   const insertBlankSlide = (inline = false) => (
     <TextButton
       type="text"
@@ -504,6 +511,45 @@ export function OfficePptAdvancedTools({
                   }}
                 />
               </label>
+            ))}
+          </div>
+          <div
+            className="office-ppt-table-rows"
+            role="group"
+            aria-label={interfaceCopy('表格行操作')}
+          >
+            {tableRows.map((row) => (
+              <span key={row} className="office-ppt-table-row">
+                <span className="office-ppt-table-row-label">
+                  {interfaceCopy('第 {{v0}} 行', { v0: row + 1 })}
+                </span>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('在第 {{v0}} 行后插入行', { v0: row + 1 })}
+                  disabled={locked || !rowEditable}
+                  onClick={() =>
+                    session.apply(`table-row:${element.elementId}:insert:${row}`, [
+                      { type: 'insertTableRow', elementId: element.elementId, row, sourceRow: row }
+                    ])
+                  }
+                >
+                  {interfaceCopy('插入行')}
+                </TextButton>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('删除第 {{v0}} 行', { v0: row + 1 })}
+                  disabled={locked || !rowEditable || tableRows.length <= 1}
+                  onClick={() =>
+                    session.apply(`table-row:${element.elementId}:delete:${row}`, [
+                      { type: 'deleteTableRow', elementId: element.elementId, row }
+                    ])
+                  }
+                >
+                  {interfaceCopy('删除行')}
+                </TextButton>
+              </span>
             ))}
           </div>
         </Disclosure>

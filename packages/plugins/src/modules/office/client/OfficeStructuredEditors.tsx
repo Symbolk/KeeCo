@@ -1800,9 +1800,16 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading', 'noProof'].includes(
-          key
-        )
+        [
+          'bold',
+          'italic',
+          'underline',
+          'textColor',
+          'fontSizePt',
+          'shading',
+          'noProof',
+          'rtl'
+        ].includes(key)
       )
     ) {
       setRun(change);
@@ -2418,6 +2425,18 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           ✓
+        </span>
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('从右到左文字')}
+        title={interfaceCopy('从右到左文字')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.rtl)}
+        onClick={() => setFormat({ rtl: !format.rtl })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ⟲
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

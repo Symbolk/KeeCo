@@ -167,6 +167,8 @@ export interface DocxBlock {
     hidden?: boolean;
     /** Skip spell/grammar proofing for this run. */
     noProof?: boolean;
+    /** Lay out this run right-to-left (Arabic/Hebrew). */
+    rtl?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

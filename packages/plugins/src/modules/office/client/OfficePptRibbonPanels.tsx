@@ -113,6 +113,7 @@ export function OfficePptRibbonPanels({
   onSlideSize,
   slideSizeDisabled = false,
   insertSlideAction,
+  templateSlideAction,
   presentDisabled,
   onPresent,
   notesOpen,
@@ -140,6 +141,8 @@ export function OfficePptRibbonPanels({
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   slideSizeDisabled?: boolean;
   insertSlideAction?: ReactNode;
+  /** Opens the layout gallery that inserts a slide from a template layout. */
+  templateSlideAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
@@ -172,7 +175,9 @@ export function OfficePptRibbonPanels({
           {insertSlideAction ?? (
             <OfficePendingCommand label={interfaceCopy('空白页面')} icon={FilePlus} />
           )}
-          <OfficePendingCommand label={interfaceCopy('模板页面')} icon={LayoutTemplate} />
+          {templateSlideAction ?? (
+            <OfficePendingCommand label={interfaceCopy('模板页面')} icon={LayoutTemplate} />
+          )}
           <i className="office-toolbar-divider" aria-hidden />
           {textBoxAction}
           {shapeAction?.() ?? <OfficeShapeGallery />}

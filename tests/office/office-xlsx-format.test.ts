@@ -318,6 +318,34 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('writes and reads a cell indent level, and clears it at zero', () => {
+    const engine = new XlsxFormatEngine();
+    const indented = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', align: 'left', indent: 3 }
+    ]);
+    expect(partText(indented.document, 'xl/styles.xml')).toContain('indent="3"');
+    const cell = (
+      indented.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['indent']).toBe(3);
+    const cleared = engine.apply(indented.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', indent: 0 }
+    ]);
+    const clearedCell = (
+      cleared.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(clearedCell.format['indent']).toBeUndefined();
+    expect(() =>
+      engine.apply(indented.document, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', indent: 251 }
+      ])
+    ).toThrow();
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

@@ -248,6 +248,22 @@ export function applySetElementStyle(
       })
     );
   }
+  // Text-body padding is a body-level property (a:bodyPr lIns/tIns/rIns/bIns).
+  // Presets write absolute EMU so the result is deterministic regardless of the
+  // placeholder default; 'none' removes the padding.
+  if (command.textInsets !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    const insets =
+      command.textInsets === 'none'
+        ? { lIns: '0', tIns: '0', rIns: '0', bIns: '0' }
+        : command.textInsets === 'wide'
+          ? { lIns: '182880', tIns: '91440', rIns: '182880', bIns: '91440' }
+          : { lIns: '91440', tIns: '45720', rIns: '91440', bIns: '45720' };
+    mutate((bytes) => patchAttributes(bytes, bodyPr, insets));
+  }
   if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');

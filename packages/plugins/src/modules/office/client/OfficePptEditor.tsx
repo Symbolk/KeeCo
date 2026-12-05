@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -159,6 +160,7 @@ type PptTextStylePatch = {
   fontLatin?: string;
   fontEa?: string;
   textAnchor?: 'top' | 'center' | 'bottom';
+  textInsets?: 'none' | 'narrow' | 'wide';
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify';
@@ -908,6 +910,7 @@ export function OfficePptEditor({
       selectedTextTarget() &&
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
+      patch.textInsets === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined
     ) {
@@ -2138,12 +2141,28 @@ export function OfficePptEditor({
   // Vertical anchor is a body-level property: it applies to the whole text body
   // regardless of a run selection, so it goes through setElementStyle.
   const verticalAlignAction = textStyleEnabled ? (
-    <OfficePptTextAnchor
-      key={element?.elementId}
-      value={element?.textAnchor}
-      disabled={styleDisabled}
-      onChange={(textAnchor) => style({ textAnchor })}
-    />
+    <>
+      <OfficePptTextAnchor
+        key={element?.elementId}
+        value={element?.textAnchor}
+        disabled={styleDisabled}
+        onChange={(textAnchor) => style({ textAnchor })}
+      />
+      <OfficePptTextInsets
+        key={`insets:${element?.elementId}`}
+        value={
+          element?.textInsetsEmu
+            ? element.textInsetsEmu.left === 0 && element.textInsetsEmu.top === 0
+              ? 'none'
+              : element.textInsetsEmu.left >= 182880
+                ? 'wide'
+                : 'narrow'
+            : undefined
+        }
+        disabled={styleDisabled}
+        onChange={(textInsets) => style({ textInsets })}
+      />
+    </>
   ) : null;
   // Outline is a shape-level property, so it targets the selected shape itself
   // regardless of any run selection. 'none' removes the line.

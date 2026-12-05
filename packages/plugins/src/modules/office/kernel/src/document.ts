@@ -1908,6 +1908,23 @@ function assertF2(
       // textAnchor is a body-level property, verified independently of runs.
       if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
         return 'fail';
+      if (command.textInsets !== undefined) {
+        const insets = element.textInsetsEmu;
+        const expected =
+          command.textInsets === 'none'
+            ? { left: 0, top: 0, right: 0, bottom: 0 }
+            : command.textInsets === 'wide'
+              ? { left: 182880, top: 91440, right: 182880, bottom: 91440 }
+              : { left: 91440, top: 45720, right: 91440, bottom: 45720 };
+        if (
+          !insets ||
+          insets.left !== expected.left ||
+          insets.right !== expected.right ||
+          insets.top !== expected.top ||
+          insets.bottom !== expected.bottom
+        )
+          return 'fail';
+      }
       if (
         command.lineColor !== undefined &&
         (command.lineColor === 'none'

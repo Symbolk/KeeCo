@@ -2938,6 +2938,18 @@ export function OfficeTextEditor({
               ↵
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('禁止自动断字')}
+            title={interfaceCopy('禁止自动断字')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.suppressAutoHyphens)}
+            onClick={() => setFormat({ suppressAutoHyphens: !format.suppressAutoHyphens })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⁃
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

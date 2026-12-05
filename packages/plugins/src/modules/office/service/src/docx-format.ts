@@ -549,6 +549,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     !['0', 'false', 'off', 'none'].includes(attribute(suppressLineNumbers, 'val'))
   )
     format['suppressLineNumbers'] = true;
+  const kinsoku = child(properties, 'kinsoku');
+  if (kinsoku && !['0', 'false', 'off', 'none'].includes(attribute(kinsoku, 'val')))
+    format['kinsoku'] = true;
   return format;
 }
 
@@ -1653,6 +1656,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   suppressAutoHyphens?: boolean;
   /** Exclude this paragraph from document line numbering (suppressLineNumbers). */
   suppressLineNumbers?: boolean;
+  /** Use East Asian line-breaking rules (kinsoku) for this paragraph. */
+  kinsoku?: boolean;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
@@ -2416,6 +2421,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'rightToLeft',
             'suppressAutoHyphens',
             'suppressLineNumbers',
+            'kinsoku',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents'
@@ -2507,6 +2513,7 @@ function textCommands(raw: unknown): WordCommand[] {
             typeof command['suppressAutoHyphens'] !== 'boolean') ||
           (command['suppressLineNumbers'] !== undefined &&
             typeof command['suppressLineNumbers'] !== 'boolean') ||
+          (command['kinsoku'] !== undefined && typeof command['kinsoku'] !== 'boolean') ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2534,6 +2541,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'rightToLeft',
             'suppressAutoHyphens',
             'suppressLineNumbers',
+            'kinsoku',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -4560,6 +4568,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'mirrorIndents',
   'suppressAutoHyphens',
   'suppressLineNumbers',
+  'kinsoku',
   'autoSpaceDE',
   'autoSpaceDN',
   'jc',
@@ -5106,6 +5115,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     properties.push({
       localName: 'suppressLineNumbers',
       values: { val: command.suppressLineNumbers ? '1' : '0' }
+    });
+  if (command.kinsoku !== undefined)
+    properties.push({
+      localName: 'kinsoku',
+      values: { val: command.kinsoku ? '1' : '0' }
     });
   if (command.align !== undefined)
     properties.push({
@@ -6667,6 +6681,7 @@ export class DocxFormatEngine {
             rightToLeft: { type: 'boolean' },
             suppressAutoHyphens: { type: 'boolean' },
             suppressLineNumbers: { type: 'boolean' },
+            kinsoku: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             mirrorIndents: { type: 'boolean' },

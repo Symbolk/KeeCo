@@ -6377,3 +6377,20 @@ it('toggles mirrored indents from the paragraph toolbar', async () => {
     )
   );
 });
+
+it('toggles East Asian line-breaking rules from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="禁则.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '东亚换行规则'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', kinsoku: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

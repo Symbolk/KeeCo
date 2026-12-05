@@ -2995,6 +2995,18 @@ export function OfficeTextEditor({
               ⇋
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('东亚换行规则')}
+            title={interfaceCopy('东亚换行规则')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.kinsoku)}
+            onClick={() => setFormat({ kinsoku: !format.kinsoku })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              禁
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

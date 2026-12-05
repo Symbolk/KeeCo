@@ -218,6 +218,8 @@ export interface DocxBlock {
     suppressAutoHyphens?: boolean;
     /** Exclude this paragraph from document line numbering. */
     suppressLineNumbers?: boolean;
+    /** Use East Asian line-breaking rules (kinsoku) for this paragraph. */
+    kinsoku?: boolean;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */

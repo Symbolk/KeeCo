@@ -61,6 +61,10 @@ export interface ElementModel {
   lineColor?: string | undefined;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number | undefined;
+  /** Arrowhead at the line start (a:headEnd type); undefined when none. */
+  lineHeadEnd?: 'triangle' | undefined;
+  /** Arrowhead at the line end (a:tailEnd type); undefined when none. */
+  lineTailEnd?: 'triangle' | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -183,16 +187,27 @@ function solidColor(
 function lineStyle(
   shapeProperties: XmlElement | undefined,
   scheme?: Record<string, string>
-): { lineColor?: string | undefined; lineWidthPt?: number | undefined } {
+): {
+  lineColor?: string | undefined;
+  lineWidthPt?: number | undefined;
+  lineHeadEnd?: 'triangle' | undefined;
+  lineTailEnd?: 'triangle' | undefined;
+} {
   const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
   const color = solidColor(ln, scheme);
   if (!color) return {};
   const width = Number(attr(ln, 'w'));
+  const arrow = (local: string): 'triangle' | undefined =>
+    directChildren(ln, NS.drawing, local).some((end) => attr(end, 'type') === 'triangle')
+      ? 'triangle'
+      : undefined;
   return {
     lineColor: color,
     lineWidthPt:
-      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
+      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined,
+    lineHeadEnd: arrow('headEnd'),
+    lineTailEnd: arrow('tailEnd')
   };
 }
 

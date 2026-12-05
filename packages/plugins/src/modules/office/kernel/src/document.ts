@@ -505,6 +505,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fillColor: element.fillColor,
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
+          lineHeadEnd: element.lineHeadEnd,
+          lineTailEnd: element.lineTailEnd,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -1921,6 +1923,15 @@ function assertF2(
         Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
       )
         return 'fail';
+      for (const [key, value] of [
+        ['lineHeadEnd', element.lineHeadEnd],
+        ['lineTailEnd', element.lineTailEnd]
+      ] as const) {
+        const wanted = command[key];
+        if (wanted === undefined) continue;
+        const actual = value === 'triangle' ? 'triangle' : 'none';
+        if (actual !== wanted) return 'fail';
+      }
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
         if (
           command.textColor !== undefined &&

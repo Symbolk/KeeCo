@@ -43,6 +43,10 @@ export interface OfficeElement {
   lineColor?: string;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number;
+  /** Arrowhead at the line start (a:headEnd); undefined when none. */
+  lineHeadEnd?: 'triangle';
+  /** Arrowhead at the line end (a:tailEnd); undefined when none. */
+  lineTailEnd?: 'triangle';
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

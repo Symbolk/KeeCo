@@ -17,6 +17,8 @@ import {
   AlignRight,
   Bold,
   ChartColumn,
+  ArrowLeft,
+  ArrowRight,
   Copy,
   Eraser,
   ImagePlus,
@@ -145,6 +147,8 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  lineHeadEnd?: 'triangle' | 'none';
+  lineTailEnd?: 'triangle' | 'none';
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -909,7 +913,9 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.lineHeadEnd === undefined &&
+      patch.lineTailEnd === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2149,25 +2155,57 @@ export function OfficePptEditor({
   // regardless of any run selection. 'none' removes the line.
   const outlineAction =
     element?.kind === 'shape' && !element.parentId ? (
-      <OfficeColorPicker
-        label={interfaceCopy('边框颜色')}
-        value={element.lineColor}
-        theme={themePalette}
-        disabled={styleDisabled}
-        allowTransparent
-        transparentLabel={interfaceCopy('无边框')}
-        onChange={(color) => style({ lineColor: color ?? 'none' })}
-      >
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label={interfaceCopy('边框设置')}
+      <>
+        <OfficeColorPicker
+          label={interfaceCopy('边框颜色')}
+          value={element.lineColor}
+          theme={themePalette}
           disabled={styleDisabled}
-          type="text"
+          allowTransparent
+          transparentLabel={interfaceCopy('无边框')}
+          onChange={(color) => style({ lineColor: color ?? 'none' })}
         >
-          <Square size={14} style={{ color: element.lineColor }} />
-        </TextButton>
-      </OfficeColorPicker>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label={interfaceCopy('边框设置')}
+            disabled={styleDisabled}
+            type="text"
+          >
+            <Square size={14} style={{ color: element.lineColor }} />
+          </TextButton>
+        </OfficeColorPicker>
+        {element.lineColor ? (
+          <>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label={interfaceCopy('起点箭头')}
+              aria-pressed={element.lineHeadEnd === 'triangle'}
+              disabled={styleDisabled}
+              type="text"
+              onClick={() =>
+                style({ lineHeadEnd: element.lineHeadEnd === 'triangle' ? 'none' : 'triangle' })
+              }
+            >
+              <ArrowLeft size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label={interfaceCopy('终点箭头')}
+              aria-pressed={element.lineTailEnd === 'triangle'}
+              disabled={styleDisabled}
+              type="text"
+              onClick={() =>
+                style({ lineTailEnd: element.lineTailEnd === 'triangle' ? 'none' : 'triangle' })
+              }
+            >
+              <ArrowRight size={14} />
+            </TextButton>
+          </>
+        ) : null}
+      </>
     ) : undefined;
   return (
     <div

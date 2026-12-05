@@ -51,11 +51,17 @@ const fill = (color: string) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
     : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
-/** An spPr/ln outline element; 'none' writes noFill (no visible line). */
-const outline = (color: string, widthPt?: number) =>
+/** An spPr/ln outline element; 'none' writes noFill (no visible line).
+ * headEnd/tailEnd add triangle arrowheads; undefined leaves them out. */
+const outline = (
+  color: string,
+  widthPt?: number,
+  headEnd?: 'triangle',
+  tailEnd?: 'triangle'
+) =>
   color === 'none'
     ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
-    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
+    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${headEnd ? '<a:headEnd type="triangle" w="med" len="med"/>' : ''}${tailEnd ? '<a:tailEnd type="triangle" w="med" len="med"/>' : ''}</a:ln>`;
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
  * scheme colours return undefined (not round-trippable without the theme). */
@@ -248,22 +254,51 @@ export function applySetElementStyle(
       })
     );
   }
-  if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
+  if (
+    command.lineColor !== undefined ||
+    command.lineWidthPt !== undefined ||
+    command.lineHeadEnd !== undefined ||
+    command.lineTailEnd !== undefined
+  ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
     const existing = directChildren(properties, NS.drawing, 'ln')[0];
-    // A width change against an existing line keeps its colour; a line that is
-    // absent or noFill has no colour to keep, so a bare width is ignored.
+    // A width/arrow change against an existing line keeps its colour; a line
+    // that is absent or noFill has no colour to keep, so a bare width is ignored.
     const existingColor =
       existing &&
       !directChildren(existing, NS.drawing, 'noFill').length &&
       directChildren(existing, NS.drawing, 'solidFill').length
         ? solidFillHex(existing)
         : undefined;
+    const existingArrow = (local: string): 'triangle' | undefined =>
+      existing && directChildren(existing, NS.drawing, local).some((n) => attr(n, 'type') === 'triangle')
+        ? 'triangle'
+        : undefined;
+    const existingWidth = existing && Number(attr(existing, 'w'));
     const color = command.lineColor ?? existingColor;
+    const widthPt =
+      command.lineWidthPt ??
+      (Number.isFinite(existingWidth) && existingWidth! > 0 ? existingWidth! / 12700 : undefined);
+    // 'none' clears the arrowhead; undefined keeps whatever the line already has.
+    const arrow = (
+      value: 'triangle' | 'none' | undefined,
+      local: string
+    ): 'triangle' | undefined =>
+      value === 'none' ? undefined : (value ?? existingArrow(local));
     if (color) {
       mutate((bytes) =>
-        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt))
+        replaceChild(
+          bytes,
+          properties,
+          ['ln'],
+          outline(
+            color,
+            widthPt,
+            arrow(command.lineHeadEnd, 'headEnd'),
+            arrow(command.lineTailEnd, 'tailEnd')
+          )
+        )
       );
     }
   }

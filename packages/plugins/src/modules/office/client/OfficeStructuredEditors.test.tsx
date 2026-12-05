@@ -5995,6 +5995,34 @@ it('applies a 着重号 emphasis mark to the selected text from the toolbar', as
   );
 });
 
+it('applies an underline colour to the selected text from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="下划线颜色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '下划线颜色 更多选项' }));
+  const palette = await screen.findByRole('listbox', { name: '下划线颜色分级色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#2972F4' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, underlineColor: '#2972F4' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('renders a clickable checkbox on a paragraph that already has one', async () => {
   view.result = {
     inspect: {

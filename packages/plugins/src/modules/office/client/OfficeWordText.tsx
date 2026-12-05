@@ -91,6 +91,7 @@ const RUN_FORMAT_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'underlineColor',
   'strike',
   'highlight',
   'shading',
@@ -146,7 +147,7 @@ export function wordSelectionStyle(
           ? (value ?? 'none')
           : key === 'verticalAlign'
             ? (value ?? 'baseline')
-            : key === 'textColor' && typeof value === 'string'
+            : (key === 'textColor' || key === 'underlineColor') && typeof value === 'string'
               ? value.toLowerCase()
               : value;
   for (const position of points.length ? points : [start]) {

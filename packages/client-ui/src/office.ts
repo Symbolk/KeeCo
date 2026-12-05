@@ -187,6 +187,11 @@ export interface DocxBlock {
     shadow?: boolean;
     emboss?: boolean;
     imprint?: boolean;
+    /** Pagination: keep with the next paragraph, keep lines together, and
+     *  orphan control. */
+    keepNext?: boolean;
+    keepLines?: boolean;
+    widowControl?: boolean;
   };
 }
 

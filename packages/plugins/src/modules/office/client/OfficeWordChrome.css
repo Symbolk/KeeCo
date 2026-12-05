@@ -308,6 +308,10 @@
   align-items: center;
   gap: 1px;
 }
+.office-word-flow-glyph {
+  font-size: 12px;
+  line-height: 1;
+}
 .office-word-style-gallery {
   display: flex;
   align-items: center;

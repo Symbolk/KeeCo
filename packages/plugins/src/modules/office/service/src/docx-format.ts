@@ -489,6 +489,16 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const bottom = border ? child(border, 'bottom') : undefined;
   if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
     format['border'] = 'horizontal';
+  // Pagination flags are on/off elements; an explicit off is the default.
+  for (const [key, name] of [
+    ['keepNext', 'keepNext'],
+    ['keepLines', 'keepLines'],
+    ['widowControl', 'widowControl']
+  ] as const) {
+    const element = child(properties, name);
+    if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
+      format[key] = true;
+  }
   return format;
 }
 
@@ -1556,6 +1566,11 @@ interface ParagraphStyleCommand extends RunStyleFields {
   firstLineChars?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
+  /** Pagination: keep with the next paragraph, keep lines together, and orphan
+   *  control (widowControl). */
+  keepNext?: boolean;
+  keepLines?: boolean;
+  widowControl?: boolean;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2300,6 +2315,9 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'keepNext',
+            'keepLines',
+            'widowControl',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2359,6 +2377,9 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          ['keepNext', 'keepLines', 'widowControl'].some(
+            (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
+          ) ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
           ![
@@ -2369,6 +2390,9 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterPt',
             'firstLineChars',
             'leftChars',
+            'keepNext',
+            'keepLines',
+            'widowControl',
             'border',
             'fontSizePt',
             'bold',
@@ -4377,6 +4401,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'keepNext',
   'keepLines',
   'pageBreakBefore',
+  'widowControl',
   'numPr',
   'pBdr',
   'spacing',
@@ -4812,6 +4837,15 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   const properties: WordProperty[] = [];
   if (command.style !== undefined)
     properties.push({ localName: 'pStyle', values: { val: command.style } });
+  for (const [key, name] of [
+    ['keepNext', 'keepNext'],
+    ['keepLines', 'keepLines'],
+    ['widowControl', 'widowControl']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
   if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
@@ -6383,6 +6417,9 @@ export class DocxFormatEngine {
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
             leftChars: { type: 'number', minimum: 0, maximum: 20 },
+            keepNext: { type: 'boolean' },
+            keepLines: { type: 'boolean' },
+            widowControl: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

@@ -242,6 +242,15 @@ export interface SetTableColumnWidthCommand {
   widthEmu: number;
 }
 
+export interface SetTableRowHeightCommand {
+  type: 'setTableRowHeight';
+  elementId: string;
+  /** Zero-based row index to resize. */
+  row: number;
+  /** New row height in EMU; positive integer. */
+  heightEmu: number;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
@@ -453,6 +462,7 @@ export type DocumentCommand =
   | TableRowCommand
   | SetTableCellCommand
   | SetTableColumnWidthCommand
+  | SetTableRowHeightCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
@@ -549,6 +559,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Resize zero-based column of a native table to widthEmu (positive integer EMU); all rows in that column reflow.'
+  },
+  setTableRowHeight: {
+    edit: true,
+    description:
+      'Resize zero-based row of a native table to heightEmu (positive integer EMU); the table frame height grows or shrinks to match.'
   },
   setElementStyle: {
     edit: true,

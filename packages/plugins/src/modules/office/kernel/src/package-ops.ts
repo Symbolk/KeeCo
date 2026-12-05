@@ -37,6 +37,7 @@ import {
   type SetNotesCommand,
   type SetTableCellCommand,
   type SetTableColumnWidthCommand,
+  type SetTableRowHeightCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -1150,6 +1151,71 @@ export function applySetTableColumnWidth(
     if (cellWidth) rewriteWidth(cellWidth);
   });
   // Apply right-most-first so earlier offsets stay valid.
+  patches.sort((a, b) => b.start - a.start);
+  parts.set(element.partName, applyBytePatches(bytes, patches));
+  return parts;
+}
+
+/** Resize one table row and grow/shrink the frame height by the delta, so the
+ * table stays the size of its rows rather than clipping or overrunning. */
+export function applySetTableRowHeight(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableRowHeightCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const frame = nativeElement(parts, element);
+  const table = elementsByNs(frame, NS.drawing, 'tbl')[0];
+  if (!table)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const rows = directChildren(table, NS.drawing, 'tr');
+  const row = rows[command.row];
+  if (!row)
+    throw new OfficeError(
+      'targetMissing',
+      'Table row is outside the existing table. Row is zero-based; inspect this table before editing.',
+      { elementId: element.elementId, row: command.row, rowCount: rows.length }
+    );
+  const previous = Number(attr(row, 'h'));
+  const delta = command.heightEmu - previous;
+  const xfrm = directChildren(frame, NS.presentation, 'xfrm')[0];
+  const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
+  const frameHeight = element.cyEmu + delta;
+  if (
+    !ext ||
+    !Number.isSafeInteger(previous) ||
+    previous <= 0 ||
+    !Number.isSafeInteger(frameHeight) ||
+    frameHeight <= 0 ||
+    frameHeight > 2147483647
+  )
+    throw new OfficeError('unsupportedFeature', 'Invalid table row or frame height.');
+  const bytes = requirePart(parts, element.partName);
+  const height = (node: XmlElement, value: string) => {
+    const attrValue = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === 'h'
+    );
+    if (attrValue !== undefined)
+      return {
+        start: attrValue.valueStart,
+        end: attrValue.valueEnd,
+        bytes: utf8Encode(value)
+      };
+    return undefined;
+  };
+  const frameCy = ext.attrs.find((item) => !item.rawName.includes(':') && item.localName === 'cy');
+  const patches = [height(row, String(command.heightEmu))].filter((patch) => patch !== undefined);
+  if (frameCy)
+    patches.push({
+      start: frameCy.valueStart,
+      end: frameCy.valueEnd,
+      bytes: utf8Encode(String(frameHeight))
+    });
+  if (!patches.length) throw new OfficeError('unsupportedFeature', 'Missing native row height.');
   patches.sort((a, b) => b.start - a.start);
   parts.set(element.partName, applyBytePatches(bytes, patches));
   return parts;

@@ -184,6 +184,9 @@ export interface DocxBlock {
     kerningPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    /** Paragraph spacing measured in lines (beforeLines/afterLines). */
+    spaceBeforeLines?: number;
+    spaceAfterLines?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */
     border?: 'horizontal';
     /** Word character effects: hollow, shadowed, raised and engraved. */

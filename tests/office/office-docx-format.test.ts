@@ -2659,3 +2659,62 @@ describe('Word suppress line numbers', () => {
     ).toThrow();
   });
 });
+
+describe('Word line-based paragraph spacing', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { spaceBeforeLines?: number; spaceAfterLines?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes beforeLines/afterLines and reads them back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, spaceBeforeLines: 1, spaceAfterLines: 0.5 }
+    ]).document;
+    const format = readFormat(engine, applied, blockId);
+    expect(format.spaceBeforeLines).toBe(1);
+    expect(format.spaceAfterLines).toBe(0.5);
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('w:beforeLines="100"');
+    expect(xml).toContain('w:afterLines="50"');
+  });
+
+  test('switching to line spacing clears the point equivalent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const points = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, spaceBeforePt: 12 }
+    ]).document;
+    const lines = engine.apply(points, [
+      { type: 'setParagraphStyle', blockId, spaceBeforeLines: 1 }
+    ]).document;
+    const xml = partText(lines, 'word/document.xml');
+    expect(xml).toContain('w:beforeLines="100"');
+    expect(xml).not.toContain('w:before="240"');
+  });
+
+  test('rejects a negative line spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, spaceBeforeLines: -1 } as never])
+    ).toThrow();
+  });
+});

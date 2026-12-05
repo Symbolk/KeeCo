@@ -469,6 +469,14 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
       format['spaceBeforePt'] = before / 20;
     if (Number.isFinite(after) && attribute(spacing, 'after') !== '')
       format['spaceAfterPt'] = after / 20;
+    // Word also stores paragraph spacing in lines (beforeLines/afterLines),
+    // each in hundredths of a line. When present these take precedence.
+    const beforeLines = Number(attribute(spacing, 'beforeLines'));
+    if (Number.isFinite(beforeLines) && attribute(spacing, 'beforeLines') !== '')
+      format['spaceBeforeLines'] = beforeLines / 100;
+    const afterLines = Number(attribute(spacing, 'afterLines'));
+    if (Number.isFinite(afterLines) && attribute(spacing, 'afterLines') !== '')
+      format['spaceAfterLines'] = afterLines / 100;
   }
   const indent = child(properties, 'ind');
   if (indent) {
@@ -1606,6 +1614,10 @@ interface ParagraphStyleCommand extends RunStyleFields {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
+  /** Space before/after the paragraph measured in lines (beforeLines/afterLines);
+   *  each in hundredths of a line is stored, exposed here in whole lines. */
+  spaceBeforeLines?: number;
+  spaceAfterLines?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
   /** Pagination: keep with the next paragraph, keep lines together, and orphan
@@ -2383,6 +2395,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
+            'spaceBeforeLines',
+            'spaceAfterLines',
             'firstLineChars',
             'leftChars',
             'keepNext',
@@ -2449,6 +2463,13 @@ function textCommands(raw: unknown): WordCommand[] {
               (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 500)
             );
           }) ||
+          ['spaceBeforeLines', 'spaceAfterLines'].some((field) => {
+            const value = command[field];
+            return (
+              value !== undefined &&
+              (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 50)
+            );
+          }) ||
           (command['firstLineChars'] !== undefined &&
             (!Number.isInteger(command['firstLineChars']) ||
               (command['firstLineChars'] as number) < 0 ||
@@ -2490,6 +2511,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
+            'spaceBeforeLines',
+            'spaceAfterLines',
             'firstLineChars',
             'leftChars',
             'keepNext',
@@ -5014,7 +5037,23 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     spacing['before'] = String(Math.trunc(command.spaceBeforePt * 20));
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
-  if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
+  // Line-based spacing takes precedence over the twip equivalents in Word, so
+  // drop the point attribute whenever the caller switches to lines.
+  const clearSpacing: string[] = [];
+  if (command.spaceBeforeLines !== undefined) {
+    spacing['beforeLines'] = String(Math.round(command.spaceBeforeLines * 100));
+    clearSpacing.push('before');
+  }
+  if (command.spaceAfterLines !== undefined) {
+    spacing['afterLines'] = String(Math.round(command.spaceAfterLines * 100));
+    clearSpacing.push('after');
+  }
+  if (Object.keys(spacing).length > 0)
+    properties.push({
+      localName: 'spacing',
+      values: spacing,
+      ...(clearSpacing.length ? { clearAttrs: clearSpacing } : {})
+    });
   if (
     command.firstLineChars !== undefined ||
     command.leftChars !== undefined ||
@@ -6616,6 +6655,8 @@ export class DocxFormatEngine {
             suppressLineNumbers: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
+            spaceBeforeLines: { type: 'number', minimum: 0, maximum: 50 },
+            spaceAfterLines: { type: 'number', minimum: 0, maximum: 50 },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

@@ -411,10 +411,14 @@ it('offers the chart types through the insert menu when a handler is supplied', 
     '柱形图',
     '条形图',
     '折线图',
-    '饼图'
+    '面积图',
+    '饼图',
+    '圆环图'
   ]);
-  chart.children![3]!.onClick!();
+  chart.children![4]!.onClick!();
   expect(insertChart).toHaveBeenLastCalledWith('pie');
+  chart.children![5]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('doughnut');
 });
 
 it('keeps the chart entry as a pending leaf without a handler', () => {
@@ -445,19 +449,30 @@ it.each(['A1:A3', 'A1:C1', 'invalid'])(
   }
 );
 
-it.each([false, true])('disables only pie for multiple value columns (quick=%s)', (quick) => {
-  const insertChart = vi.fn();
-  const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
-    Item & { key?: string; children?: Item[] }
-  >;
-  const chart = items.find((item) => item.key === 'insert-chart')!;
-  expect(chart.disabled).toBe(false);
-  expect(chart.children!.map((item) => item.disabled)).toEqual([false, false, false, true]);
-  chart.children![3]!.onClick!();
-  expect(insertChart).not.toHaveBeenCalled();
-  for (const item of chart.children!.slice(0, 3)) item.onClick!();
-  expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
-});
+it.each([false, true])(
+  'disables only pie and doughnut for multiple value columns (quick=%s)',
+  (quick) => {
+    const insertChart = vi.fn();
+    const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
+      Item & { key?: string; children?: Item[] }
+    >;
+    const chart = items.find((item) => item.key === 'insert-chart')!;
+    expect(chart.disabled).toBe(false);
+    expect(chart.children!.map((item) => item.disabled)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]);
+    chart.children![4]!.onClick!();
+    chart.children![5]!.onClick!();
+    expect(insertChart).not.toHaveBeenCalled();
+    for (const item of chart.children!.slice(0, 4)) item.onClick!();
+    expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line'], ['area']]);
+  }
+);
 
 it('toggles the selected rows through the view submenu', () => {
   const onToggle = vi.fn();

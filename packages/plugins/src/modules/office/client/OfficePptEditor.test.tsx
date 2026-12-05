@@ -1529,6 +1529,38 @@ it('keeps the 排列 entries inert until a single object is selected', async () 
   expect(session.apply).not.toHaveBeenCalled();
 });
 
+it('aligns the whole selection to its top edge with one atomic transform batch', async () => {
+  render(workspace());
+  selectBoth();
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '对齐' }));
+  fireEvent.click(await screen.findByRole('button', { name: '顶端对齐' }));
+  // Both objects share one revision; the lower one rises to the top edge.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'align:top:shape-0:shape-1',
+    [
+      {
+        type: 'setTransform',
+        elementId: 'shape-0',
+        xEmu: 100_000,
+        yEmu: 100_000,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      },
+      {
+        type: 'setTransform',
+        elementId: 'shape-1',
+        xEmu: 100_000,
+        yEmu: 100_000,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      }
+    ],
+    undefined
+  );
+});
+
 it('does not label the last object as a comment for the entire multi-selection', () => {
   render(workspace());
   fireEvent.click(object());

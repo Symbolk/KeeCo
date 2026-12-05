@@ -2,9 +2,16 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState, type ReactNode } from 'react';
 import { Button, Popover } from '@keeco/components/basic';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignStartHorizontal,
+  AlignStartVertical,
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
   ArrowDownToLine,
@@ -33,6 +40,7 @@ import {
 } from 'lucide-react';
 import { useOfficePptToolbarWidth } from './OfficePptToolbarLayout';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
+import type { PptAlignKind } from './OfficePptAlign';
 
 function Flyout({
   label,
@@ -177,6 +185,9 @@ export function OfficePptDrawingTools({
   fillAction,
   onOrder,
   orderDisabled = false,
+  onAlign,
+  alignDisabled = false,
+  alignCount = 0,
   inline = false
 }: {
   fillAction?: ReactNode;
@@ -184,6 +195,13 @@ export function OfficePptDrawingTools({
    * capability roadmap. */
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
+   * placeholder. Distribution needs three or more objects. */
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  /** Number of objects the current selection can align; distribution needs at
+   * least three so the outermost two stay fixed. */
+  alignCount?: number;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -209,6 +227,33 @@ export function OfficePptDrawingTools({
         reason={interfaceCopy('请先选中可编辑形状')}
       />
     );
+  const align = (label: string, kind: PptAlignKind, Icon: LucideIcon, needs = 2) => (
+    <Button
+      type="text"
+      disabled={alignDisabled || alignCount < needs}
+      aria-label={interfaceCopy(label)}
+      onClick={() => onAlign?.(kind)}
+    >
+      <Icon size={15} aria-hidden />
+      <span>{interfaceCopy(label)}</span>
+    </Button>
+  );
+  const alignment = onAlign ? (
+    <Flyout label={interfaceCopy('对齐')} icon={AlignLeft} nested>
+      <div className="office-ppt-settings-menu" role="group" aria-label={interfaceCopy('对齐工具')}>
+        {align('左对齐', 'left', AlignStartVertical)}
+        {align('水平居中', 'center', AlignCenterHorizontal)}
+        {align('右对齐', 'right', AlignEndVertical)}
+        {align('顶端对齐', 'top', AlignStartHorizontal)}
+        {align('垂直居中', 'middle', AlignCenterVertical)}
+        {align('底端对齐', 'bottom', AlignEndHorizontal)}
+        {align('横向分布', 'distribute-horizontal', AlignHorizontalSpaceAround, 3)}
+        {align('纵向分布', 'distribute-vertical', AlignVerticalSpaceAround, 3)}
+      </div>
+    </Flyout>
+  ) : (
+    <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
+  );
   const content = (
     <div
       className="office-ppt-drawing-menu"
@@ -226,7 +271,7 @@ export function OfficePptDrawingTools({
           {arrange('下移一层', 'backward', ArrowDown)}
           {arrange('置底', 'back', ArrowDownToLine)}
           <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />
-          <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
+          {alignment}
         </div>
       </Flyout>
       <div className="office-ppt-drawing-grid">

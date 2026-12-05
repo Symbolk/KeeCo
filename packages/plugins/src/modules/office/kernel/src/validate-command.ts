@@ -149,6 +149,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
   setSlideSize: ['size'],
+  setSlideHidden: ['slideId', 'hidden'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
   rearrangeTheme: ['theme', 'variant'],
@@ -337,6 +338,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
+      if (field === 'hidden') {
+        if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
       if (
         [
           'xEmu',

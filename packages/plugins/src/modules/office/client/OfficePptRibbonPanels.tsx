@@ -367,7 +367,7 @@ export function OfficePptRibbonPanels({
                 size="small"
                 style={{ width: '100%' }}
                 value={zoom ?? 100}
-                onChange={onZoom}
+                onChange={(value) => onZoom(value)}
                 options={[50, 66, 75, 100, 125, 150, 200].map((value) => ({
                   value,
                   label: `${value}%`

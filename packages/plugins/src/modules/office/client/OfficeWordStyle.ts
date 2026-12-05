@@ -115,7 +115,8 @@ const CHARACTER_FIELDS = [
   'positionPt',
   'hidden',
   'kerningPt',
-  'caps'
+  'caps',
+  'smallCaps'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -289,6 +290,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // Pair kerning is on when a threshold is set; the browser applies it for us.
     fontKerning: format.kerningPt && format.kerningPt > 0 ? 'normal' : undefined,
     textTransform: format.caps ? 'uppercase' : undefined,
+    fontVariant: format.smallCaps ? 'small-caps' : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

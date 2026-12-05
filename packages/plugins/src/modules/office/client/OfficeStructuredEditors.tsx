@@ -1810,7 +1810,8 @@ export function OfficeTextEditor({
           'noProof',
           'rtl',
           'webHidden',
-          'caps'
+          'caps',
+          'smallCaps'
         ].includes(key)
       )
     ) {
@@ -2465,6 +2466,20 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           A
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('小型大写字母')}
+        title={interfaceCopy('小型大写字母 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('smallCaps') ? 'mixed' : Boolean(format.smallCaps)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ smallCaps: !format.smallCaps })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          a
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

@@ -6521,3 +6521,22 @@ it('toggles all-caps run formatting from the toolbar', async () => {
     )
   );
 });
+
+it('toggles small-caps run formatting from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="小型大写.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 0, count: 2 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(await wordFormatControl('button', '小型大写字母'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, smallCaps: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

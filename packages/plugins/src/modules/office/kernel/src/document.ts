@@ -64,6 +64,7 @@ import {
   applySetTableColumnWidth,
   applySetTableRowHeight,
   applySetTableCellFill,
+  applySetTableCellAnchor,
   applySetTransform,
   tableCell,
   nativeText,
@@ -213,6 +214,7 @@ export interface InspectView {
             editable: boolean;
             fontSizePt?: number | undefined;
             fillColor?: string | undefined;
+            anchor?: 'top' | 'center' | 'bottom' | undefined;
           }>
         | undefined;
       chart?:
@@ -671,6 +673,17 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
           elementsByNs(cell, NS.drawing, 'rPr')[0]?.attrs.find((a) => a.rawName === 'sz')?.value
         ) / 100 || undefined,
       ...(cellFill(cell) ? { fillColor: cellFill(cell) } : {}),
+      ...(() => {
+        const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+        const anchor = props && attr(props, 'anchor');
+        return anchor === 'ctr'
+          ? { anchor: 'center' as const }
+          : anchor === 'b'
+            ? { anchor: 'bottom' as const }
+            : anchor === 't'
+              ? { anchor: 'top' as const }
+              : {};
+      })(),
       editable:
         !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
@@ -1476,6 +1489,8 @@ export function applyCommands(
       applySetTableRowHeight(parts, model, command);
     } else if (command.type === 'setTableCellFill') {
       applySetTableCellFill(parts, model, command);
+    } else if (command.type === 'setTableCellAnchor') {
+      applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
@@ -1917,6 +1932,18 @@ function assertF2(
       const actual = value ? `#${value.toUpperCase()}` : undefined;
       const expected = command.fillColor === 'none' ? undefined : command.fillColor.toUpperCase();
       if (actual !== expected) return 'fail';
+    }
+    if (command.type === 'setTableCellAnchor') {
+      const cell = tableCell(
+        parts,
+        findElement(model, command.elementId).element,
+        command.row,
+        command.column
+      );
+      const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+      const value = props && attr(props, 'anchor');
+      const expected = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
+      if (value !== expected) return 'fail';
     }
     if (command.type === 'setTableColumnWidth') {
       const table = elementsByNs(

@@ -77,6 +77,8 @@ export function OfficeSheetTools({
   numberFormatAction,
   percentAction,
   thousandsAction,
+  increaseDecimalAction,
+  decreaseDecimalAction,
   textRotationAction,
   zoom,
   onZoom,
@@ -106,6 +108,8 @@ export function OfficeSheetTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  increaseDecimalAction?: ReactNode;
+  decreaseDecimalAction?: ReactNode;
   textRotationAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -712,6 +716,8 @@ export function OfficeSheetTools({
       textRotationAction={textRotationAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
+      increaseDecimalAction={increaseDecimalAction}
+      decreaseDecimalAction={decreaseDecimalAction}
       cellStyleAction={cellStyleAction}
       mergeAction={
         <OfficeSheetMenuButton

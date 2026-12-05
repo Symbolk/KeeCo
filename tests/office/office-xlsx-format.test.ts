@@ -388,6 +388,23 @@ describe('XLSX native formatting', () => {
     expect(restoredCell.format['shrinkToFit']).toBe(false);
   });
 
+  test('locks and hides a cell through protection and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const protectedCell = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', locked: false, formulaHidden: true }
+    ]);
+    const xml = partText(protectedCell.document, 'xl/styles.xml');
+    expect(xml).toContain('locked="0"');
+    expect(xml).toContain('hidden="1"');
+    const cell = (
+      protectedCell.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['locked']).toBe(false);
+    expect(cell.format['formulaHidden']).toBe(true);
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

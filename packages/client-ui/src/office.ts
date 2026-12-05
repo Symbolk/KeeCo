@@ -431,6 +431,9 @@ export interface XlsxCellFormat {
   shrinkToFit?: boolean;
   /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
   readingOrder?: number;
+  /** Cell protection: locked (default true) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;

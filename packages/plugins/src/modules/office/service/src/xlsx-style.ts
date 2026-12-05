@@ -42,6 +42,9 @@ export interface XlsxStylePatch {
   shrinkToFit?: boolean;
   /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
   readingOrder?: number;
+  /** Cell protection: locked (default true in Excel) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
   numberFormat?: string;
   /** Named cell style already stored in the workbook, such as Header or Total. */
@@ -71,7 +74,7 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     });
   const tests: Record<string, (item: unknown) => boolean> = {
     ...Object.fromEntries(
-      ['bold', 'italic', 'underline', 'strike', 'wrapText', 'shrinkToFit'].map((key) => [
+      ['bold', 'italic', 'underline', 'strike', 'wrapText', 'shrinkToFit', 'locked', 'formulaHidden'].map((key) => [
         key,
         (item: unknown) => typeof item === 'boolean'
       ])
@@ -454,6 +457,23 @@ export class XlsxStyleRegistry {
         ? edited(definition(owner.source, alignment), values, {})
         : leaf(base.node.prefix, 'alignment', values);
       attributes['applyAlignment'] = '1';
+    }
+    if (patch.locked !== undefined || patch.formulaHidden !== undefined) {
+      const owner =
+        ['0', 'false'].includes(attr(base.node, 'applyProtection') ?? '') && parent ? parent : base;
+      const protection = child(owner.node, 'protection');
+      const values: Record<string, string> = {};
+      if (protection && owner !== base) {
+        for (const attribute of protection.attrs)
+          if (attribute.rawName === 'xmlns' || attribute.rawName.startsWith('xmlns:'))
+            values[attribute.rawName] = attribute.value;
+      }
+      if (patch.locked !== undefined) values['locked'] = patch.locked ? '1' : '0';
+      if (patch.formulaHidden !== undefined) values['hidden'] = patch.formulaHidden ? '1' : '0';
+      replacements['protection'] = protection
+        ? edited(definition(owner.source, protection), values, {})
+        : leaf(base.node.prefix, 'protection', values);
+      attributes['applyProtection'] = '1';
     }
     if (patch.numberFormat !== undefined) {
       const builtins: Record<string, number> = {

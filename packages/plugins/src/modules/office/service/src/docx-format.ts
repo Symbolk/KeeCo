@@ -508,6 +508,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const contextual = child(properties, 'contextualSpacing');
   if (contextual && !['0', 'false', 'off', 'none'].includes(attribute(contextual, 'val')))
     format['contextualSpacing'] = true;
+  const snapToGrid = child(properties, 'snapToGrid');
+  if (snapToGrid && !['0', 'false', 'off', 'none'].includes(attribute(snapToGrid, 'val')))
+    format['snapToGrid'] = true;
   return format;
 }
 
@@ -1585,6 +1588,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   widowControl?: boolean;
   /** Suppress spacing between paragraphs of the same style. */
   contextualSpacing?: boolean;
+  /** Align the paragraph to the document grid. */
+  snapToGrid?: boolean;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2337,6 +2342,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepLines',
             'widowControl',
             'contextualSpacing',
+            'snapToGrid',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2396,7 +2402,7 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
-          ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing'].some(
+          ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing', 'snapToGrid'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
           (command['border'] !== undefined &&
@@ -2413,6 +2419,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepLines',
             'widowControl',
             'contextualSpacing',
+            'snapToGrid',
             'border',
             'fontSizePt',
             'bold',
@@ -4425,6 +4432,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'widowControl',
   'numPr',
   'pBdr',
+  'snapToGrid',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -4878,6 +4886,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       localName: 'contextualSpacing',
       values: { val: command.contextualSpacing ? '1' : '0' }
     });
+  if (command.snapToGrid !== undefined)
+    properties.push({ localName: 'snapToGrid', values: { val: command.snapToGrid ? '1' : '0' } });
   if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
@@ -6453,6 +6463,7 @@ export class DocxFormatEngine {
             keepLines: { type: 'boolean' },
             widowControl: { type: 'boolean' },
             contextualSpacing: { type: 'boolean' },
+            snapToGrid: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

@@ -2861,6 +2861,18 @@ export function OfficeTextEditor({
               ≡
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('对齐文档网格')}
+            title={interfaceCopy('对齐文档网格')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.snapToGrid)}
+            onClick={() => setFormat({ snapToGrid: !format.snapToGrid })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⊞
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

@@ -1012,7 +1012,8 @@
 .office-ppt-text-anchor,
 .office-ppt-fill-transparency,
 .office-ppt-line-transparency,
-.office-ppt-text-insets {
+.office-ppt-text-insets,
+.office-ppt-paragraph-spacing {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
@@ -1020,7 +1021,8 @@
 .office-ppt-character-spacing-current,
 .office-ppt-line-spacing-current,
 .office-ppt-fill-transparency-current,
-.office-ppt-line-transparency-current {
+.office-ppt-line-transparency-current,
+.office-ppt-paragraph-spacing-current {
   font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
 }

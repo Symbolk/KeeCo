@@ -88,6 +88,12 @@ export interface ElementModel {
   fontEa?: string | undefined;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
   textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+  /** Clockwise rotation in degrees; undefined when unrotated. */
+  rotationDeg?: number | undefined;
+  /** Mirrored horizontally. */
+  flipH?: boolean | undefined;
+  /** Mirrored vertically. */
+  flipV?: boolean | undefined;
   transformEditable: boolean;
 }
 
@@ -614,6 +620,12 @@ export function projectSlide(
               attr(bodyProperties, 'anchor') as 't'
             ]
           : undefined,
+      rotationDeg:
+        xfrm && Number(attr(xfrm, 'rot'))
+          ? Math.round((Number(attr(xfrm, 'rot')) / 60000) * 100) / 100
+          : undefined,
+      flipH: xfrm && ['1', 'true'].includes(attr(xfrm, 'flipH') ?? '') ? true : undefined,
+      flipV: xfrm && ['1', 'true'].includes(attr(xfrm, 'flipV') ?? '') ? true : undefined,
       transformEditable: Boolean(
         xfrm &&
         off &&

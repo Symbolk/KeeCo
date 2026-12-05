@@ -36,6 +36,7 @@ import {
   PaintBucket,
   PenTool,
   RectangleHorizontal,
+  RotateCw,
   Scaling,
   Square,
   WandSparkles,
@@ -337,6 +338,7 @@ export function OfficePptDrawingTools({
   softEdgeAction,
   lineArrowAction,
   glowAction,
+  rotateAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -363,6 +365,8 @@ export function OfficePptDrawingTools({
   lineArrowAction?: ReactNode;
   /** Shape glow toggle; absent keeps 发光效果 as a roadmap item. */
   glowAction?: ReactNode;
+  /** Rotation / mirror control; absent keeps 旋转 as a roadmap item. */
+  rotateAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -480,6 +484,13 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('箭头')}
             icon={ArrowRightToLine}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {rotateAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('旋转')}
+            icon={RotateCw}
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}

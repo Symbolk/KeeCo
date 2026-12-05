@@ -1833,6 +1833,26 @@ it('toggles a shape glow from the 绘图 tools', async () => {
   );
 });
 
+it('rotates the selected shape from the 旋转 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '旋转' }));
+  fireEvent.click(await screen.findByRole('button', { name: '顺时针 90°' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setTransform',
+        elementId: 'shape-1',
+        rotationDeg: 90
+      })
+    ],
+    undefined
+  );
+});
+
+
 it('opens the print preview from the 开始 ribbon without editing the file', () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '打印' }));

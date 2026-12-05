@@ -38,6 +38,12 @@ export interface OfficeElement {
   cyEmu?: number;
   parentId?: string;
   transformEditable?: boolean;
+  /** Clockwise rotation in degrees; undefined when unrotated. */
+  rotationDeg?: number;
+  /** Mirrored horizontally. */
+  flipH?: boolean;
+  /** Mirrored vertically. */
+  flipV?: boolean;
   fillColor?: string;
   /** Solid fill transparency in percent; undefined when opaque or absent. */
   fillTransparency?: number;

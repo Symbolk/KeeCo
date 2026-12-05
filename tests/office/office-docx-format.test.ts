@@ -3020,3 +3020,50 @@ describe('Word right-to-left run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word web-hidden run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { webHidden?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the webHidden run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: true }]).document;
+    expect(readRun(engine, applied, blockId).webHidden).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:webHidden w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, webHidden: false }]).document;
+    expect(readRun(engine, off, blockId).webHidden).toBeUndefined();
+  });
+
+  test('rejects a non-boolean webHidden', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: 'yes' } as never])
+    ).toThrow();
+  });
+});

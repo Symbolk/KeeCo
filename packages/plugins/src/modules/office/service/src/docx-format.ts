@@ -447,6 +447,9 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     format['noProof'] = true;
   const rtl = child(props, 'rtl');
   if (rtl && !['0', 'false', 'off', 'none'].includes(attribute(rtl, 'val'))) format['rtl'] = true;
+  const webHidden = child(props, 'webHidden');
+  if (webHidden && !['0', 'false', 'off', 'none'].includes(attribute(webHidden, 'val')))
+    format['webHidden'] = true;
   return format;
 }
 
@@ -1624,6 +1627,8 @@ interface RunStyleFields {
   noProof?: boolean;
   /** Lay out this run right-to-left (rtl), for Arabic/Hebrew characters. */
   rtl?: boolean;
+  /** Hide this run when the document is viewed on the web (webHidden). */
+  webHidden?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1835,7 +1840,8 @@ const RUN_STYLE_FIELDS = [
   'hidden',
   'kerningPt',
   'noProof',
-  'rtl'
+  'rtl',
+  'webHidden'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1878,7 +1884,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'imprint',
     'hidden',
     'noProof',
-    'rtl'
+    'rtl',
+    'webHidden'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2597,7 +2604,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'hidden',
             'kerningPt',
             'noProof',
-            'rtl'
+            'rtl',
+            'webHidden'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4640,6 +4648,7 @@ const RUN_PROPERTY_ORDER = [
   'em',
   'noProof',
   'rtl',
+  'webHidden',
   'lang'
 ];
 
@@ -4951,6 +4960,8 @@ function runStyleProperties(
     properties.push({ localName: 'noProof', values: { val: command.noProof ? '1' : '0' } });
   if (command.rtl !== undefined)
     properties.push({ localName: 'rtl', values: { val: command.rtl ? '1' : '0' } });
+  if (command.webHidden !== undefined)
+    properties.push({ localName: 'webHidden', values: { val: command.webHidden ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6769,7 +6780,8 @@ export class DocxFormatEngine {
             hidden: { type: 'boolean' },
             kerningPt: { type: 'number', minimum: 0, maximum: 400 },
             noProof: { type: 'boolean' },
-            rtl: { type: 'boolean' }
+            rtl: { type: 'boolean' },
+            webHidden: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6805,6 +6817,7 @@ export class DocxFormatEngine {
             hidden: { type: 'boolean' },
             noProof: { type: 'boolean' },
             rtl: { type: 'boolean' },
+            webHidden: { type: 'boolean' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
             fontEa: { type: 'string', minLength: 1, maxLength: 64 },

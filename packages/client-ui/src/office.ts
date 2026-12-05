@@ -169,6 +169,8 @@ export interface DocxBlock {
     noProof?: boolean;
     /** Lay out this run right-to-left (Arabic/Hebrew). */
     rtl?: boolean;
+    /** Hide this run when the document is viewed on the web. */
+    webHidden?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

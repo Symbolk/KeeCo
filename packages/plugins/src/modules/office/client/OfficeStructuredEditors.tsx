@@ -2983,6 +2983,18 @@ export function OfficeTextEditor({
               №
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('镜像缩进')}
+            title={interfaceCopy('镜像缩进')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.mirrorIndents)}
+            onClick={() => setFormat({ mirrorIndents: !format.mirrorIndents })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇋
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

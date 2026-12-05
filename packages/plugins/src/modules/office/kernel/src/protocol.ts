@@ -298,6 +298,8 @@ export interface SetElementStyleCommand {
   /** true adds a default outer shadow (45°, 4pt blur, 35% black); false removes
    *  it. Other effect children (glow, soft edge) are left intact. */
   shadow?: boolean;
+  /** Soft-edge blur radius in points; 0 removes the effect (a:softEdge@rad). */
+  softEdgePt?: number;
 }
 
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
@@ -591,7 +593,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), shadow (true adds a default outer shadow, false removes it).'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
   },
   setTextRangeStyle: {
     edit: true,

@@ -47,6 +47,8 @@ export interface OfficeElement {
   lineDash?: string;
   /** True when the shape carries an outer shadow effect. */
   shadow?: boolean;
+  /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
+  softEdgePt?: number;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;

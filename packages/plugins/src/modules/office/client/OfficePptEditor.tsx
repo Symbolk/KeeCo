@@ -17,6 +17,7 @@ import {
   AlignRight,
   Bold,
   ChartColumn,
+  Copy,
   Eraser,
   ImagePlus,
   Highlighter,
@@ -1077,6 +1078,32 @@ export function OfficePptEditor({
     )
       return;
     apply(`delete:${element.elementId}`, [{ type: 'deleteElement', elementId: element.elementId }]);
+    setEditing('');
+    select();
+  };
+  // Clone the selected object just above its source in z-order, nudged down-right
+  // so the copy is visibly distinct. Charts have no duplicateElement support.
+  const duplicate = () => {
+    if (
+      !element ||
+      locked ||
+      element.parentId ||
+      !['shape', 'picture', 'table'].includes(element.kind)
+    )
+      return;
+    const bounds = geometry(element);
+    const nudge = Math.round(Math.min(pageWidth, pageHeight) * 0.03);
+    apply(`duplicate:${element.elementId}`, [
+      {
+        type: 'duplicateElement',
+        elementId: element.elementId,
+        clientRef: createClientCorrelationToken(),
+        xEmu: bounds.xEmu + nudge,
+        yEmu: bounds.yEmu + nudge,
+        cxEmu: bounds.cxEmu,
+        cyEmu: bounds.cyEmu
+      }
+    ]);
     setEditing('');
     select();
   };
@@ -2351,6 +2378,21 @@ export function OfficePptEditor({
                   </TextButton>
                 </OfficeChartComposer>
               ) : null}
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label={interfaceCopy('复制选中对象')}
+                title={interfaceCopy('复制所选对象')}
+                disabled={
+                  locked ||
+                  Boolean(element.parentId) ||
+                  !['shape', 'picture', 'table'].includes(element.kind)
+                }
+                onClick={duplicate}
+                type="text"
+              >
+                <Copy size={14} />
+              </TextButton>
               <i className="office-toolbar-divider" aria-hidden />
               <ConfirmActionButton
                 htmlType="button"

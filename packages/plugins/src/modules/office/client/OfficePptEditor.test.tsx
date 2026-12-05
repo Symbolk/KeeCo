@@ -712,6 +712,45 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
   );
 });
 
+it('duplicates the selected object with a nudged frame', () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '复制选中对象' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'duplicate:shape-1',
+    [
+      expect.objectContaining({
+        type: 'duplicateElement',
+        elementId: 'shape-1',
+        xEmu: 100_000 + 154_305,
+        yEmu: 700_000 + 154_305,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      })
+    ],
+    undefined
+  );
+});
+
+it('does not offer duplication for a chart', () => {
+  const chart: OfficeElement = {
+    ...elements[0]!,
+    elementId: 'chart-1',
+    name: '图表',
+    kind: 'chart',
+    chart: {
+      kind: 'column',
+      categories: ['A'],
+      series: [{ name: 'S', values: [1], color: '#000' }]
+    }
+  };
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [chart] } }));
+  fireEvent.click(screen.getByRole('button', { name: '选择 图表' }));
+  expect((screen.getByRole('button', { name: '复制选中对象' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
 it('toggles superscript and subscript on the selected text range and reflects its run style', async () => {
   const text = '输6666入文字';
   const firstRun = (baseline?: number) => ({

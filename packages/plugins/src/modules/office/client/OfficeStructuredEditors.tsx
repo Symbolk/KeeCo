@@ -3009,15 +3009,31 @@ export function OfficeTextEditor({
             value={
               selectionStyle.mixed.has('lineSpacingPercent')
                 ? ''
-                : String(format.lineSpacingPercent || 100)
+                : format.lineSpacingPt !== undefined && format.lineSpacingRule
+                  ? `fixed:${format.lineSpacingPt}:${format.lineSpacingRule}`
+                  : String(format.lineSpacingPercent || 100)
             }
-            onChange={(selectedValue) => setFormat({ lineSpacingPercent: Number(selectedValue) })}
+            onChange={(selectedValue) => {
+              const [kind, pt, rule] = String(selectedValue).split(':');
+              if (kind === 'fixed')
+                setFormat({
+                  lineSpacingPt: Number(pt),
+                  lineSpacingRule: rule,
+                  lineSpacingPercent: undefined
+                });
+              else setFormat({ lineSpacingPercent: Number(selectedValue), lineSpacingPt: undefined });
+            }}
             options={[
               { value: '', label: <>{interfaceCopy('混合行距')}</>, disabled: true },
               ...LINE_SPACING.map((value) => ({
                 value: String(value),
                 label: <>{value} %</>
-              }))
+              })),
+              { value: 'fixed:12:exact', label: <>{interfaceCopy('固定值 12 磅')}</> },
+              { value: 'fixed:18:exact', label: <>{interfaceCopy('固定值 18 磅')}</> },
+              { value: 'fixed:24:exact', label: <>{interfaceCopy('固定值 24 磅')}</> },
+              { value: 'fixed:12:atLeast', label: <>{interfaceCopy('最小值 12 磅')}</> },
+              { value: 'fixed:18:atLeast', label: <>{interfaceCopy('最小值 18 磅')}</> }
             ]}
           />
           <AntSelect

@@ -234,6 +234,9 @@ export interface DocxBlock {
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;
+    /** Fixed line spacing in points with its rule (exact/atLeast). */
+    lineSpacingPt?: number;
+    lineSpacingRule?: 'exact' | 'atLeast';
     firstLineChars?: number;
     leftChars?: number;
     /** Hanging indent in characters; the first line sits left of the body. */

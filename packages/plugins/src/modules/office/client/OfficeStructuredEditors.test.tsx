@@ -3365,6 +3365,32 @@ it('stages Word run fonts and paragraph spacing through the existing commands', 
   );
 });
 
+it('sets fixed Word line spacing in points through the paragraph line-spacing menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="行距.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  await screen.findByRole('combobox', { name: '段落行距' });
+  await selectOption(await wordFormatControl('combobox', '段落行距'), '固定值 18 磅');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setParagraphStyle',
+            blockId: 'p1',
+            lineSpacingPt: 18,
+            lineSpacingRule: 'exact',
+            lineSpacingPercent: undefined
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('restores Word content without automatically committing the recovered draft', async () => {
   const { EditorDraftScope, editorDraftKey } = await import('./editorDraftStorage');
   const key = editorDraftKey('word-recovery-test', 'office:word');

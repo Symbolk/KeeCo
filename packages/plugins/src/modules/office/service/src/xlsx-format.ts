@@ -1087,14 +1087,17 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       for (const [field, local] of [
         ['bold', 'b'],
         ['italic', 'i'],
-        ['underline', 'u'],
         ['strike', 'strike']
       ] as const) {
-        const value =
-          local === 'u' && attr(child(font, local) ?? font, 'val') === 'none'
-            ? false
-            : flag(child(font, local));
+        const value = flag(child(font, local));
         if (value !== undefined) view[field] = value;
+      }
+      const underline = child(font, 'u');
+      if (underline) {
+        const style = attr(underline, 'val');
+        if (style === 'none') view['underline'] = false;
+        else if (style === 'double' || style === 'doubleAccounting') view['doubleUnderline'] = true;
+        else view['underline'] = true;
       }
       const sizeElement = child(font, 'sz');
       const size = sizeElement ? Number(attr(sizeElement, 'val')) : NaN;
@@ -7129,6 +7132,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       readingOrder: { type: 'number', enum: [0, 1, 2] },
       locked: { type: 'boolean' },
       formulaHidden: { type: 'boolean' },
+      doubleUnderline: { type: 'boolean' },
       border: { type: 'string' },
       diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }

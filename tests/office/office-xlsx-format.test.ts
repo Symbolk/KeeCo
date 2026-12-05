@@ -473,6 +473,34 @@ describe('XLSX native formatting', () => {
     expect(readBorder(none.document)).toBeUndefined();
   });
 
+  test('applies a fill pattern and reads it back with its ink colour', () => {
+    const engine = new XlsxFormatEngine();
+    const readFormat = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!.format;
+    const saved = engine.apply(fixture(), [
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'C1',
+        fillColor: '#336699',
+        fillPattern: 'gray125'
+      }
+    ]);
+    expect(partText(saved.document, 'xl/styles.xml')).toContain('patternType="gray125"');
+    const format = readFormat(saved.document);
+    expect(format['fillPattern']).toBe('gray125');
+    expect(format['fillColor']).toBe('#336699');
+    const solid = engine.apply(saved.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', fillPattern: 'solid' }
+    ]);
+    expect(readFormat(solid.document)['fillPattern']).toBeUndefined();
+    expect(readFormat(solid.document)['fillColor']).toBe('#336699');
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

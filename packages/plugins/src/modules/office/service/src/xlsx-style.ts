@@ -36,6 +36,9 @@ export interface XlsxStylePatch {
   fontName?: string;
   textColor?: string;
   fillColor?: string;
+  /** OOXML fill patternType (gray125, lightUp, ...). 'solid'/'none' behave like
+   *  a plain fillColor; other patterns use fillColor as the pattern ink. */
+  fillPattern?: string;
   align?: string;
   vertical?: string;
   /** Excel textRotation: 0–90 counter-clockwise, 91–180 clockwise, 255 stacked. */
@@ -103,6 +106,27 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     textColor: (item) => typeof item === 'string' && /^#[\da-f]{6}$/i.test(item),
     fillColor: (item) =>
       item === 'transparent' || (typeof item === 'string' && /^#[\da-f]{6}$/i.test(item)),
+    fillPattern: (item) =>
+      typeof item === 'string' &&
+      [
+        'solid',
+        'none',
+        'gray125',
+        'gray0625',
+        'lightGray',
+        'mediumGray',
+        'darkGray',
+        'lightUp',
+        'lightDown',
+        'lightHorizontal',
+        'lightVertical',
+        'lightTrellis',
+        'darkUp',
+        'darkDown',
+        'darkHorizontal',
+        'darkVertical',
+        'darkTrellis'
+      ].includes(item),
     align: (item) =>
       typeof item === 'string' && ['left', 'center', 'right', 'justify', 'general'].includes(item),
     vertical: (item) => typeof item === 'string' && ['top', 'center', 'bottom'].includes(item),
@@ -421,12 +445,28 @@ export class XlsxStyleRegistry {
       attributes['fontId'] = String(this.add('fonts', edited(font, {}, fontChanges)));
       attributes['applyFont'] = '1';
     }
-    if (patch.fillColor !== undefined) {
+    if (patch.fillColor !== undefined || patch.fillPattern !== undefined) {
       const fill = component('fills', 'fillId', 'applyFill');
-      const pattern =
+      const patternType =
         patch.fillColor === 'transparent'
+          ? 'none'
+          : (patch.fillPattern ?? 'solid');
+      // A pattern-only change keeps the current ink colour rather than dropping it.
+      const existingFg = child(fill.node, 'patternFill');
+      const existingRgb =
+        existingFg && attr(child(existingFg, 'fgColor') ?? existingFg, 'rgb');
+      const fgColor = patch.fillColor
+        ? `FF${patch.fillColor.slice(1).toUpperCase()}`
+        : existingRgb;
+      const fg =
+        patternType !== 'none' && fgColor
+          ? leaf(fill.node.prefix, 'fgColor', { rgb: fgColor })
+          : '';
+      const bg = leaf(fill.node.prefix, 'bgColor', { indexed: '64' });
+      const pattern =
+        patternType === 'none'
           ? leaf(fill.node.prefix, 'patternFill', { patternType: 'none' })
-          : `<${name(fill.node.prefix, 'patternFill')} patternType="solid">${leaf(fill.node.prefix, 'fgColor', { rgb: `FF${patch.fillColor.slice(1).toUpperCase()}` })}${leaf(fill.node.prefix, 'bgColor', { indexed: '64' })}</${name(fill.node.prefix, 'patternFill')}>`;
+          : `<${name(fill.node.prefix, 'patternFill')} patternType="${patternType}">${fg}${bg}</${name(fill.node.prefix, 'patternFill')}>`;
       attributes['fillId'] = String(
         this.add('fills', edited(fill, {}, { patternFill: pattern, gradientFill: '' }))
       );

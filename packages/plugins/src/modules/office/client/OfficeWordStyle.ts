@@ -113,7 +113,8 @@ const CHARACTER_FIELDS = [
   'emboss',
   'imprint',
   'positionPt',
-  'hidden'
+  'hidden',
+  'kerningPt'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -259,6 +260,8 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           textDecorationStyle: 'dotted' as const
         }
       : {}),
+    // Pair kerning is on when a threshold is set; the browser applies it for us.
+    fontKerning: format.kerningPt && format.kerningPt > 0 ? 'normal' : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

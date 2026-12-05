@@ -169,6 +169,18 @@ export function OfficeWordCharacterTools({
         <Square size={14} />
       </Button>
       {beforeHighlight}
+      <Button
+        type="text"
+        aria-label={interfaceCopy('字符间距调整')}
+        title={interfaceCopy('字符间距调整')}
+        disabled={disabled}
+        aria-pressed={mixed.has('kerningPt') ? 'mixed' : Boolean(format.kerningPt)}
+        onClick={() => onChange({ kerningPt: format.kerningPt ? 0 : 12 })}
+      >
+        <span aria-hidden className="office-word-kerning-glyph">
+          AV
+        </span>
+      </Button>
       <Dropdown
         trigger={['click']}
         destroyOnHidden

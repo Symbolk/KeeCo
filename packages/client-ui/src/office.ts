@@ -178,6 +178,8 @@ export interface DocxBlock {
     charSpacingPt?: number;
     /** Raised (positive) or lowered (negative) baseline offset in points. */
     positionPt?: number;
+    /** Kerning threshold in points; 0 or absent disables pair kerning. */
+    kerningPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
     /** A paragraph bottom border, i.e. the Word "horizontal line". */

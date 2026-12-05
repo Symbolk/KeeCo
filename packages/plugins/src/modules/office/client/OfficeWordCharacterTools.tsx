@@ -6,7 +6,8 @@ import {
   Subscript,
   Superscript,
   ChevronDown,
-  Square
+  Square,
+  Sparkles
 } from 'lucide-react';
 import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
@@ -65,6 +66,16 @@ const colorLabels: Record<string, string> = {
   get white() {
     return interfaceCopy('白色');
   }
+};
+
+/** Word character effects toggled from one menu. Emboss and imprint are
+ *  mutually exclusive, so picking one clears the other. */
+const TEXT_EFFECTS = ['outline', 'shadow', 'emboss', 'imprint'] as const;
+const TEXT_EFFECT_LABELS: Record<(typeof TEXT_EFFECTS)[number], string> = {
+  outline: '空心字',
+  shadow: '阴影字',
+  emboss: '阳文',
+  imprint: '阴文'
 };
 
 /** Character controls share the same native range command as bold and underline. */
@@ -157,6 +168,40 @@ export function OfficeWordCharacterTools({
         <Square size={14} />
       </Button>
       {beforeHighlight}
+      <Dropdown
+        trigger={['click']}
+        destroyOnHidden
+        disabled={disabled}
+        menu={{
+          selectable: true,
+          selectedKeys: TEXT_EFFECTS.filter((key) => Boolean(format[key])),
+          items: TEXT_EFFECTS.map((key) => ({
+            key,
+            label: interfaceCopy(TEXT_EFFECT_LABELS[key])
+          })),
+          onClick: ({ key }) => {
+            const field = key as (typeof TEXT_EFFECTS)[number];
+            const next = !format[field];
+            const change: WordFormatChange = {};
+            change[field] = next;
+            // Emboss and imprint read as a raised vs engraved pair; one excludes
+            // the other, matching Word's own effect radio group.
+            if (next && field === 'emboss') change.imprint = false;
+            if (next && field === 'imprint') change.emboss = false;
+            onChange(change);
+          }
+        }}
+      >
+        <Button
+          type="text"
+          aria-label={interfaceCopy('文字效果')}
+          title={interfaceCopy('文字效果')}
+          disabled={disabled}
+        >
+          <Sparkles size={14} />
+          <ChevronDown size={10} />
+        </Button>
+      </Dropdown>
       <Dropdown
         trigger={['click']}
         destroyOnHidden

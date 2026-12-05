@@ -57,15 +57,23 @@ const fill = (color: string, transparency = 0) =>
         'solidFill',
         `<a:srgbClr val="${color.slice(1).toUpperCase()}">${fillAlpha(transparency)}</a:srgbClr>`
       );
-/** An spPr/ln outline element; 'none' writes noFill (no visible line). */
-const outline = (color: string, widthPt?: number, dash?: string) =>
-  color === 'none'
-    ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
-    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${
-        // prstDash follows the fill in CT_LineProperties; "solid" is the default
-        // and needs no node.
-        dash && dash !== 'solid' ? `<a:prstDash val="${dash}"/>` : ''
-      }</a:ln>`;
+/** An spPr/ln outline element; 'none' writes noFill (no visible line).
+ * prstDash follows the fill in CT_LineProperties ("solid" is the default and
+ * needs no node). Arrowheads render as medium triangular headEnd/tailEnd. */
+const outline = (
+  color: string,
+  widthPt?: number,
+  dash?: string,
+  startArrow = false,
+  endArrow = false
+) => {
+  if (color === 'none') return `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`;
+  const dashXml = dash && dash !== 'solid' ? `<a:prstDash val="${dash}"/>` : '';
+  const arrows =
+    (startArrow ? '<a:headEnd type="triangle" w="med" len="med"/>' : '') +
+    (endArrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '');
+  return `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${dashXml}${arrows}</a:ln>`;
+};
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
  * scheme colours return undefined (not round-trippable without the theme). */
@@ -278,7 +286,9 @@ export function applySetElementStyle(
   if (
     command.lineColor !== undefined ||
     command.lineWidthPt !== undefined ||
-    command.lineDash !== undefined
+    command.lineDash !== undefined ||
+    command.lineStartArrow !== undefined ||
+    command.lineEndArrow !== undefined
   ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
@@ -299,7 +309,16 @@ export function applySetElementStyle(
         (Number.isFinite(existingWidth) && existingWidth! > 0 ? existingWidth! / 12700 : undefined);
       const existingDash = existing && directChildren(existing, NS.drawing, 'prstDash')[0];
       const dash = command.lineDash ?? (existingDash ? attr(existingDash, 'val') : undefined);
-      mutate((bytes) => replaceChild(bytes, properties, ['ln'], outline(color, widthPt, dash)));
+      // Arrow changes keep whichever end this command does not address.
+      const startArrow =
+        command.lineStartArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'headEnd').length);
+      const endArrow =
+        command.lineEndArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'tailEnd').length);
+      mutate((bytes) =>
+        replaceChild(bytes, properties, ['ln'], outline(color, widthPt, dash, startArrow, endArrow))
+      );
     }
   }
   // A shadow is one child of spPr/effectLst. Toggling it only touches the

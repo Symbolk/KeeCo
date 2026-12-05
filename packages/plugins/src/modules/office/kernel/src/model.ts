@@ -65,6 +65,10 @@ export interface ElementModel {
   lineWidthPt?: number | undefined;
   /** Outline dash preset (a:prstDash); undefined for a solid line. */
   lineDash?: string | undefined;
+  /** Triangular arrowhead at the line's start. */
+  lineStartArrow?: boolean | undefined;
+  /** Triangular arrowhead at the line's end. */
+  lineEndArrow?: boolean | undefined;
   /** True when spPr/effectLst carries an outer shadow. */
   shadow?: boolean | undefined;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
@@ -207,6 +211,8 @@ function lineStyle(
   lineColor?: string | undefined;
   lineWidthPt?: number | undefined;
   lineDash?: string | undefined;
+  lineStartArrow?: boolean | undefined;
+  lineEndArrow?: boolean | undefined;
 } {
   const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
@@ -219,7 +225,13 @@ function lineStyle(
     lineColor: color,
     lineWidthPt:
       Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined,
-    lineDash: dashValue && dashValue !== 'solid' ? dashValue : undefined
+    lineDash: dashValue && dashValue !== 'solid' ? dashValue : undefined,
+    lineStartArrow: directChildren(ln, NS.drawing, 'headEnd').length
+      ? attr(directChildren(ln, NS.drawing, 'headEnd')[0]!, 'type') !== 'none'
+      : undefined,
+    lineEndArrow: directChildren(ln, NS.drawing, 'tailEnd').length
+      ? attr(directChildren(ln, NS.drawing, 'tailEnd')[0]!, 'type') !== 'none'
+      : undefined
   };
 }
 

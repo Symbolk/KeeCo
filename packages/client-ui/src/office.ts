@@ -47,6 +47,10 @@ export interface OfficeElement {
   lineWidthPt?: number;
   /** Outline dash preset; undefined for a solid line. */
   lineDash?: string;
+  /** Triangular arrowhead at the line's start. */
+  lineStartArrow?: boolean;
+  /** Triangular arrowhead at the line's end. */
+  lineEndArrow?: boolean;
   /** True when the shape carries an outer shadow effect. */
   shadow?: boolean;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */

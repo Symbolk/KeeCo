@@ -191,6 +191,7 @@ export function OfficePptDrawingTools({
   onOrder,
   orderDisabled = false,
   layersAction,
+  outlineAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -203,6 +204,8 @@ export function OfficePptDrawingTools({
   orderDisabled?: boolean;
   /** The 全部图层 selection pane; absent keeps the entry as a roadmap placeholder. */
   layersAction?: ReactNode;
+  /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
+  outlineAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -293,7 +296,7 @@ export function OfficePptDrawingTools({
           />
         )}
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
-        <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />
+        {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
       </div>
     </div>
   );

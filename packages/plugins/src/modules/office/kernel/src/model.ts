@@ -57,6 +57,10 @@ export interface ElementModel {
   capability: FeatureState;
   /** Explicit styles only; inherited theme/master styles remain draft-only. */
   fillColor?: string | undefined;
+  /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
+  lineColor?: string | undefined;
+  /** Outline width in points; undefined for the default hairline. */
+  lineWidthPt?: number | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -172,6 +176,24 @@ function solidColor(
   const slot = schemeRef && attr(schemeRef, 'val');
   const value = slot && scheme?.[SCHEME_ALIAS[slot] ?? slot];
   return value ? `#${value.toUpperCase()}` : undefined;
+}
+
+/** Read the explicit outline of a shape from spPr/ln. No line, noFill line,
+ * or an absent explicit colour yields no model line. */
+function lineStyle(
+  shapeProperties: XmlElement | undefined,
+  scheme?: Record<string, string>
+): { lineColor?: string | undefined; lineWidthPt?: number | undefined } {
+  const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
+  if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
+  const color = solidColor(ln, scheme);
+  if (!color) return {};
+  const width = Number(attr(ln, 'w'));
+  return {
+    lineColor: color,
+    lineWidthPt:
+      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined
+  };
 }
 
 function highlightColor(
@@ -486,6 +508,7 @@ export function projectSlide(
       cyEmu: readEmu(ext, 'cy'),
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
+      ...lineStyle(shapeProperties, scheme),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,

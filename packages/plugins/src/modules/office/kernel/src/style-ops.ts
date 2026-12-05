@@ -51,6 +51,19 @@ const fill = (color: string) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
     : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
+/** An spPr/ln outline element; 'none' writes noFill (no visible line). */
+const outline = (color: string, widthPt?: number) =>
+  color === 'none'
+    ? `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`
+    : `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}</a:ln>`;
+
+/** Read an explicit rgb colour from an element carrying a solidFill; theme
+ * scheme colours return undefined (not round-trippable without the theme). */
+function solidFillHex(element: XmlElement): string | undefined {
+  const srgb = elementsByNs(element, NS.drawing, 'srgbClr')[0];
+  const hex = srgb && attr(srgb, 'val');
+  return hex && /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+}
 
 /** Only the requested XML property is rewritten; unrelated style children,
  * runs, extension nodes and package parts remain intact. */
@@ -234,6 +247,25 @@ export function applySetElementStyle(
         anchor: { top: 't', center: 'ctr', bottom: 'b' }[command.textAnchor!]
       })
     );
+  }
+  if (command.lineColor !== undefined || command.lineWidthPt !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const existing = directChildren(properties, NS.drawing, 'ln')[0];
+    // A width change against an existing line keeps its colour; a line that is
+    // absent or noFill has no colour to keep, so a bare width is ignored.
+    const existingColor =
+      existing &&
+      !directChildren(existing, NS.drawing, 'noFill').length &&
+      directChildren(existing, NS.drawing, 'solidFill').length
+        ? solidFillHex(existing)
+        : undefined;
+    const color = command.lineColor ?? existingColor;
+    if (color) {
+      mutate((bytes) =>
+        replaceChild(bytes, properties, ['ln'], outline(color, command.lineWidthPt))
+      );
+    }
   }
   const hasTextStyle = [
     command.textColor,

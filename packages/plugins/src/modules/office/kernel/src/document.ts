@@ -503,6 +503,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           parentId: element.parentId,
           transformEditable: element.transformEditable,
           fillColor: element.fillColor,
+          lineColor: element.lineColor,
+          lineWidthPt: element.lineWidthPt,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -1905,6 +1907,19 @@ function assertF2(
         return 'fail';
       // textAnchor is a body-level property, verified independently of runs.
       if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
+        return 'fail';
+      if (
+        command.lineColor !== undefined &&
+        (command.lineColor === 'none'
+          ? element.lineColor !== undefined
+          : element.lineColor?.toUpperCase() !== command.lineColor.toUpperCase())
+      )
+        return 'fail';
+      if (
+        command.lineWidthPt !== undefined &&
+        element.lineColor !== undefined &&
+        Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
+      )
         return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
         if (

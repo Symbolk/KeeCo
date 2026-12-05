@@ -418,10 +418,12 @@ export function OfficeTextEditor({
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   const [recentWordUnderlineColors, setRecentWordUnderlineColors] = useState<string[]>([]);
+  const [recentWordParagraphShading, setRecentWordParagraphShading] = useState<string[]>([]);
   useEffect(() => {
     setRecentWordColors([]);
     setRecentWordShading([]);
     setRecentWordUnderlineColors([]);
+    setRecentWordParagraphShading([]);
   }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
@@ -2440,6 +2442,22 @@ export function OfficeTextEditor({
               ].slice(0, 10)
             );
           setFormat({ shading: color });
+        }}
+      />
+      <OfficeWordColorTool
+        kind="paragraph"
+        value={format.paragraphShading}
+        recent={recentWordParagraphShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordParagraphShading((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setFormat({ paragraphShading: color });
         }}
       />
       <OfficeWordColorTool

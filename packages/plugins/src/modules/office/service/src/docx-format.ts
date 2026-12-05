@@ -518,6 +518,14 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const bidi = child(properties, 'bidi');
   if (bidi && !['0', 'false', 'off', 'none'].includes(attribute(bidi, 'val')))
     format['rightToLeft'] = true;
+  // Paragraph shading is a solid `w:shd` fill in pPr, distinct from character
+  // shading in rPr.
+  const paragraphShading = child(properties, 'shd');
+  const shadingFill = paragraphShading ? attribute(paragraphShading, 'fill') : undefined;
+  if (shadingFill && /^[0-9a-fA-F]{6}$/.test(shadingFill))
+    format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
+  else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
+    format['paragraphShading'] = 'none';
   return format;
 }
 
@@ -1611,6 +1619,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   wordWrap?: boolean;
   /** Lay out the paragraph right-to-left (bidi), as for Arabic or Hebrew text. */
   rightToLeft?: boolean;
+  /** Paragraph background fill as #RRGGBB; 'none' clears it. */
+  paragraphShading?: string;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -2366,6 +2376,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'overflowPunct',
             'wordWrap',
             'rightToLeft',
+            'paragraphShading',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2439,6 +2450,9 @@ function textCommands(raw: unknown): WordCommand[] {
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
+          (command['paragraphShading'] !== undefined &&
+            (typeof command['paragraphShading'] !== 'string' ||
+              !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
           ![
             'style',
             'align',
@@ -2457,6 +2471,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'overflowPunct',
             'wordWrap',
             'rightToLeft',
+            'paragraphShading',
             'border',
             'fontSizePt',
             'bold',
@@ -4473,6 +4488,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'wordWrap',
   'overflowPunct',
   'bidi',
+  'shd',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -4943,6 +4959,16 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   }
   if (command.rightToLeft !== undefined)
     properties.push({ localName: 'bidi', values: { val: command.rightToLeft ? '1' : '0' } });
+  if (command.paragraphShading !== undefined) {
+    const fill =
+      command.paragraphShading === 'none'
+        ? 'auto'
+        : command.paragraphShading.slice(1).toUpperCase();
+    properties.push({
+      localName: 'shd',
+      values: { val: 'clear', color: 'auto', fill }
+    });
+  }
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -6523,6 +6549,7 @@ export class DocxFormatEngine {
             overflowPunct: { type: 'boolean' },
             wordWrap: { type: 'boolean' },
             rightToLeft: { type: 'boolean' },
+            paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

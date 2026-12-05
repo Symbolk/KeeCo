@@ -110,7 +110,7 @@ export function OfficeWordColorTool({
   disabled = false,
   onChange
 }: {
-  kind: 'text' | 'shading' | 'underline';
+  kind: 'text' | 'shading' | 'underline' | 'paragraph';
   value?: string;
   recent?: string[];
   disabled?: boolean;
@@ -139,13 +139,16 @@ export function OfficeWordColorTool({
     if (open) focusPanel(panelRef.current);
     else keyboardOpenRef.current = false;
   }, [open, focusPanel]);
-  const shading = kind === 'shading';
+  const shading = kind === 'shading' || kind === 'paragraph';
   const underline = kind === 'underline';
-  const label = shading
-    ? interfaceCopy('底纹颜色')
-    : underline
-      ? interfaceCopy('下划线颜色')
-      : interfaceCopy('文字颜色');
+  const label =
+    kind === 'paragraph'
+      ? interfaceCopy('段落底纹')
+      : shading
+        ? interfaceCopy('底纹颜色')
+        : underline
+          ? interfaceCopy('下划线颜色')
+          : interfaceCopy('文字颜色');
   const unavailable = disabled || !onChange;
   // `none` is a reset, not a swatch, so it never becomes the current color.
   const explicit = value && value !== 'none' ? value : undefined;
@@ -240,11 +243,13 @@ export function OfficeWordColorTool({
         >
           <Tooltip
             title={
-              shading
-                ? interfaceCopy('无底纹颜色 · 清除字符底纹')
-                : underline
-                  ? interfaceCopy('自动 · 恢复默认下划线颜色')
-                  : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
+              kind === 'paragraph'
+                ? interfaceCopy('无颜色 · 清除段落底纹')
+                : shading
+                  ? interfaceCopy('无底纹颜色 · 清除字符底纹')
+                  : underline
+                    ? interfaceCopy('自动 · 恢复默认下划线颜色')
+                    : interfaceCopy('默认文字颜色 · 恢复继承的文字颜色')
             }
           >
             <span className="office-word-color-reset" tabIndex={unavailable ? 0 : undefined}>
@@ -254,11 +259,13 @@ export function OfficeWordColorTool({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick('none')}
               >
-                {shading
-                  ? interfaceCopy('无底纹颜色')
-                  : underline
-                    ? interfaceCopy('自动')
-                    : interfaceCopy('默认文字颜色')}
+                {kind === 'paragraph'
+                  ? interfaceCopy('无颜色')
+                  : shading
+                    ? interfaceCopy('无底纹颜色')
+                    : underline
+                      ? interfaceCopy('自动')
+                      : interfaceCopy('默认文字颜色')}
               </Button>
             </span>
           </Tooltip>

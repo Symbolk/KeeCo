@@ -294,6 +294,11 @@ export interface DocxBlock {
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
     mirrorIndents?: boolean;
+    /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
+     *  no direct numbering. */
+    listLevel?: number;
+    /** The numbering definition id a direct list points at. */
+    numberingId?: string;
   };
 }
 
@@ -452,6 +457,12 @@ export interface OfficeInspectResult {
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  /** Declared list definitions, each with the marker format at every level, so
+   *  the editor can map a paragraph's numId back to a list format. */
+  numbering?: Array<{
+    numId: string;
+    levels: Array<{ level: number; format: string; text: string }>;
+  }>;
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';

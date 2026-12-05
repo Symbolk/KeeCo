@@ -1037,6 +1037,8 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         const value = Number(indent);
         if (Number.isInteger(value) && value > 0 && value <= 250) view['indent'] = value;
       }
+      const shrink = attr(alignment, 'shrinkToFit');
+      if (shrink !== undefined) view['shrinkToFit'] = !['0', 'false'].includes(shrink);
     }
     const border = borders[componentId('borderId', 'applyBorder')];
     if (
@@ -6750,6 +6752,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       vertical: { type: 'string' },
       textRotation: { type: 'number' },
       indent: { type: 'number', minimum: 0, maximum: 250 },
+      shrinkToFit: { type: 'boolean' },
       border: { type: 'string' },
       numberFormat: { type: 'string' }
     }

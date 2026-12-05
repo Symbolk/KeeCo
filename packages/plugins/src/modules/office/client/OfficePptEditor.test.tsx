@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { selectOption } from '@keeco/shared/test/selectOption';
+import { selectedOption, selectOption } from '@keeco/shared/test/selectOption';
 import { renderText } from '@keeco/office-kernel/text';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
@@ -2131,12 +2131,12 @@ it('sets the deck zoom from the View ribbon and falls back to 100% for 适应窗
   render(workspace(true, 'slide-1', { zoomPercent: 75, onZoom }));
   await chooseToolbarMode('专业工具栏');
   fireEvent.click(screen.getByRole('tab', { name: '视图' }));
-  const select = (await screen.findByRole('combobox', {
+  const select = await screen.findByRole('combobox', {
     name: '幻灯片缩放'
-  })) as HTMLSelectElement;
-  expect(select.value).toBe('75');
+  });
+  expect(selectedOption(select)).toBe('75%');
 
-  fireEvent.change(select, { target: { value: '125' } });
+  await selectOption(select, '125%');
   expect(onZoom).toHaveBeenLastCalledWith(125);
 
   fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));

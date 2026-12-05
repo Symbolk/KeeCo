@@ -1727,3 +1727,53 @@ test.each(['<w14:checked/>', '', 'empty-checkbox'])(
     expect(block.checkbox?.checked).toBe(true);
   }
 );
+
+describe('Word character border', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('Border', 'blank').document, [
+      { type: 'insertParagraph', text: 'Box' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === 'Box')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('adds a single-line box around the run and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, characterBorder: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:bdr w:val="single"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ characterBorder: true });
+    expect(block['text']).toBe('Box');
+  });
+
+  test('removes the box with characterBorder: false', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const boxed = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, characterBorder: true }
+    ]).document;
+    const cleared = engine.apply(boxed, [
+      { type: 'setRunStyle', blockId, characterBorder: false }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['characterBorder']).toBeUndefined();
+  });
+
+  test('rejects a non-boolean characterBorder', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, characterBorder: 'yes' as never }])
+    ).toThrow();
+  });
+});

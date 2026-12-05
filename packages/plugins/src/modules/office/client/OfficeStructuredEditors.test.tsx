@@ -5919,6 +5919,32 @@ it('keeps the symbol window open for repeated inserts and follows a new document
   expect(screen.queryByRole('dialog', { name: '插入符号' })).toBeNull();
 });
 
+it('toggles a character border on the selected text from the toolbar', async () => {
+  view.result = {
+    inspect: {
+      kind: 'docx',
+      blocks: [{ blockId: 'p1', type: 'paragraph', text: '正文', editable: true }]
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字符边框' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, characterBorder: true }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

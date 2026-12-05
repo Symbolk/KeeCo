@@ -1,6 +1,13 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown } from '@keeco/components/basic';
-import { Highlighter, Strikethrough, Subscript, Superscript, ChevronDown } from 'lucide-react';
+import {
+  Highlighter,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  ChevronDown,
+  Square
+} from 'lucide-react';
 import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { ReactNode } from 'react';
@@ -114,6 +121,16 @@ export function OfficeWordCharacterTools({
         }
       >
         <Superscript size={14} />
+      </Button>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('字符边框')}
+        title={interfaceCopy('字符边框')}
+        disabled={disabled}
+        aria-pressed={mixed.has('characterBorder') ? 'mixed' : Boolean(format.characterBorder)}
+        onClick={() => onChange({ characterBorder: !format.characterBorder })}
+      >
+        <Square size={14} />
       </Button>
       {beforeHighlight}
       <Dropdown

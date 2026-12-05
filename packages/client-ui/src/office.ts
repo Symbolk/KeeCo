@@ -155,6 +155,8 @@ export interface DocxBlock {
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */
     shading?: string;
+    /** A single-line box around the run (Word 字符边框). */
+    characterBorder?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

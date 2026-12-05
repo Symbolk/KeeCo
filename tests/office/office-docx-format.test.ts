@@ -3214,3 +3214,52 @@ describe('Word small-caps run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word specVanish run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('大纲隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { specVanish?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the specVanish run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, specVanish: true }
+    ]).document;
+    expect(readRun(engine, applied, blockId).specVanish).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:specVanish w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, specVanish: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, specVanish: false }]).document;
+    expect(readRun(engine, off, blockId).specVanish).toBeUndefined();
+  });
+
+  test('rejects a non-boolean specVanish', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, specVanish: 'yes' } as never])
+    ).toThrow();
+  });
+});

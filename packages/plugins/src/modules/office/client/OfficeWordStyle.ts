@@ -116,7 +116,8 @@ const CHARACTER_FIELDS = [
   'hidden',
   'kerningPt',
   'caps',
-  'smallCaps'
+  'smallCaps',
+  'specVanish'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,

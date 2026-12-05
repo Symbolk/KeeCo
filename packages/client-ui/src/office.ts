@@ -175,6 +175,8 @@ export interface DocxBlock {
     caps?: boolean;
     /** Display lowercase letters as small capitals without changing the text. */
     smallCaps?: boolean;
+    /** Hide this run in specialized views without removing the text. */
+    specVanish?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

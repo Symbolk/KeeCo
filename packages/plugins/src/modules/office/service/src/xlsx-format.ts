@@ -180,6 +180,8 @@ type CellEdit =
       range: string;
       chartType?: 'column' | 'bar' | 'line' | 'pie' | 'area' | 'doughnut';
       title?: string;
+      /** Draw each point's value as a data label. */
+      showValues?: boolean;
     }
   | {
       type: 'setRangeValues';
@@ -412,9 +414,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       const bounds = typeof command['range'] === 'string' ? rangeBounds(command['range']) : null;
       const chartType = command['chartType'] === undefined ? 'column' : command['chartType'];
       const title = command['title'];
+      const showValues = command['showValues'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'range', 'chartType', 'title'].includes(key)
+          (key) => !['type', 'sheetId', 'range', 'chartType', 'title', 'showValues'].includes(key)
         ) ||
         typeof command['sheetId'] !== 'string' ||
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
@@ -423,6 +426,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         bounds.right <= bounds.left ||
         !['column', 'bar', 'line', 'pie', 'area', 'doughnut'].includes(String(chartType)) ||
         (['pie', 'doughnut'].includes(String(chartType)) && bounds.right - bounds.left > 1) ||
+        (showValues !== undefined && typeof showValues !== 'boolean') ||
         (title !== undefined &&
           (typeof title !== 'string' ||
             title.trim() === '' ||
@@ -6586,16 +6590,22 @@ function placeExcelChart(
   const radial = kind === 'pie' || kind === 'doughnut';
   const axis = radial ? '' : '<c:axId val="184422312"/><c:axId val="184424376"/>';
   const body = series.join('');
+  // Data labels sit after the series in every CT_*Chart sequence. Show values
+  // (and percentages on a pie) without a legend-style leader.
+  const labels =
+    command.showValues === true
+      ? `<c:dLbls><c:showVal val="1"/>${kind === 'pie' ? '<c:showPercent val="0"/>' : ''}<c:showCatName val="0"/><c:showSerName val="0"/></c:dLbls>`
+      : '';
   const plot =
     kind === 'column' || kind === 'bar'
-      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}<c:gapWidth val="90"/>${axis}</c:barChart>`
+      ? `<c:barChart><c:barDir val="${kind === 'column' ? 'col' : 'bar'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}${labels}<c:gapWidth val="90"/>${axis}</c:barChart>`
       : kind === 'line'
-        ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}<c:marker val="1"/>${axis}</c:lineChart>`
+        ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}${labels}<c:marker val="1"/>${axis}</c:lineChart>`
         : kind === 'area'
-          ? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}${axis}</c:areaChart>`
+          ? `<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>${body}${labels}${axis}</c:areaChart>`
           : kind === 'doughnut'
-            ? `<c:doughnutChart><c:varyColors val="1"/>${body}<c:firstSliceAng val="270"/><c:holeSize val="50"/></c:doughnutChart>`
-            : `<c:pieChart><c:varyColors val="1"/>${body}<c:firstSliceAng val="270"/></c:pieChart>`;
+            ? `<c:doughnutChart><c:varyColors val="1"/>${body}${labels}<c:firstSliceAng val="270"/><c:holeSize val="50"/></c:doughnutChart>`
+            : `<c:pieChart><c:varyColors val="1"/>${body}${labels}<c:firstSliceAng val="270"/></c:pieChart>`;
   const axes = radial
     ? ''
     : '<c:catAx><c:axId val="184422312"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="184424376"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/></c:catAx><c:valAx><c:axId val="184424376"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/><c:tickLblPos val="nextTo"/><c:crossAx val="184422312"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>';
@@ -6990,13 +7000,14 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId', 'range'],
     additionalProperties: false,
     description:
-      'Chart a range on the same sheet. The range is at least 2 by 2: header row, category column, one data row. chartType is column, bar, line, area, pie or doughnut; the default is column. Pie and doughnut allow one series. Series colors use the theme accents. Do not supply geometry. A stale chart cache is reported as calculationMismatch.',
+      'Chart a range on the same sheet. The range is at least 2 by 2: header row, category column, one data row. chartType is column, bar, line, area, pie or doughnut; the default is column. Pie and doughnut allow one series. showValues draws each point value as a data label. Series colors use the theme accents. Do not supply geometry. A stale chart cache is reported as calculationMismatch.',
     properties: {
       type: { const: 'insertChart' },
       sheetId: { type: 'string' },
       range: { type: 'string' },
       chartType: { type: 'string', enum: ['column', 'bar', 'line', 'area', 'pie', 'doughnut'] },
-      title: { type: 'string' }
+      title: { type: 'string' },
+      showValues: { type: 'boolean' }
     }
   },
   moveSheet: {

@@ -10,7 +10,13 @@ import {
   sheetResizeDisabled
 } from './officeSheetMenus';
 
-type Item = { label?: unknown; disabled?: boolean; onClick?: () => void };
+type Item = {
+  label?: unknown;
+  disabled?: boolean;
+  type?: string;
+  checked?: boolean;
+  onClick?: () => void;
+};
 
 function labels(items: unknown): string[] {
   return ((items ?? []) as Item[]).map((item) => String(item.label));
@@ -416,9 +422,28 @@ it('offers the chart types through the insert menu when a handler is supplied', 
     '圆环图'
   ]);
   chart.children![4]!.onClick!();
-  expect(insertChart).toHaveBeenLastCalledWith('pie');
+  expect(insertChart).toHaveBeenLastCalledWith('pie', false);
   chart.children![5]!.onClick!();
-  expect(insertChart).toHaveBeenLastCalledWith('doughnut');
+  expect(insertChart).toHaveBeenLastCalledWith('doughnut', false);
+});
+
+it('adds a data-label toggle that forwards showValues with the chosen chart', () => {
+  const insertChart = vi.fn();
+  const onToggleShowValues = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertChart, {
+    showValues: false,
+    onToggleShowValues
+  }) as Array<{ key?: string; children?: Item[] }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  const [labels, divider, ...kinds] = chart.children!;
+  expect(String(labels!.label)).toBe('显示数据标签');
+  expect(labels!.type).toBe('checkbox');
+  expect(labels!.checked).toBe(false);
+  expect(divider!.type).toBe('divider');
+  labels!.onClick!();
+  expect(onToggleShowValues).toHaveBeenCalledWith(true);
+  kinds[0]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('column', false);
 });
 
 it('keeps the chart entry as a pending leaf without a handler', () => {
@@ -470,7 +495,12 @@ it.each([false, true])(
     chart.children![5]!.onClick!();
     expect(insertChart).not.toHaveBeenCalled();
     for (const item of chart.children!.slice(0, 4)) item.onClick!();
-    expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line'], ['area']]);
+    expect(insertChart.mock.calls).toEqual([
+      ['column', false],
+      ['bar', false],
+      ['line', false],
+      ['area', false]
+    ]);
   }
 );
 

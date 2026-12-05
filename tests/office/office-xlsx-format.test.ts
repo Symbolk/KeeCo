@@ -5080,6 +5080,37 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  test('draws data labels only when insertChart asks for showValues', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('标签', 'briefing').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '数量'],
+          ['苹果', 10],
+          ['香蕉', 20]
+        ]
+      }
+    ]).document;
+    const chartXml = (extra: object) => {
+      const saved = engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', ...extra }
+      ]);
+      const archive = new OoxmlPackage(saved.document);
+      return new TextDecoder().decode(archive.part('xl/charts/chart1.xml'));
+    };
+    expect(chartXml({ showValues: true })).toContain('<c:dLbls><c:showVal val="1"/>');
+    expect(chartXml({})).not.toContain('<c:dLbls>');
+    expect(() =>
+      engine.apply(filled, [
+        // showValues must be a boolean.
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', showValues: 'yes' }
+      ])
+    ).toThrow(/Spreadsheet chart is invalid/);
+  });
+
   test('merges and unmerges cells in a chart workbook without changing chart parts', () => {
     const engine = new XlsxFormatEngine();
     const filled = engine.apply(engine.create('Chart').document, [

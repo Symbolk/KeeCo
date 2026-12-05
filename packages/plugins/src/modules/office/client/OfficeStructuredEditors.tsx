@@ -87,6 +87,7 @@ import {
   X,
   TextCursorInput,
   SeparatorHorizontal,
+  Square,
   MoveVertical
 } from 'lucide-react';
 import {
@@ -3079,6 +3080,16 @@ export function OfficeTextEditor({
             }
           >
             <SeparatorHorizontal size={14} />
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('段落方框')}
+            title={interfaceCopy('为段落添加或移除四周边框（方框）')}
+            disabled={formatLocked}
+            aria-pressed={format.border === 'box'}
+            onClick={() => setFormat({ border: format.border === 'box' ? 'none' : 'box' })}
+          >
+            <Square size={14} />
           </TextButton>
           <TextButton
             type="text"

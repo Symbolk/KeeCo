@@ -528,9 +528,13 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     if (Number.isInteger(level) && level >= 0 && level <= 9) format['outlineLevel'] = level;
   }
   const border = child(properties, 'pBdr');
-  const bottom = border ? child(border, 'bottom') : undefined;
-  if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
-    format['border'] = 'horizontal';
+  const ruled = (edge: string): boolean => {
+    if (!border) return false;
+    const node = child(border, edge);
+    return Boolean(node) && ['single', 'thin', 'medium', 'thick'].includes(attribute(node!, 'val'));
+  };
+  if (border && ['top', 'left', 'bottom', 'right'].every(ruled)) format['border'] = 'box';
+  else if (ruled('bottom')) format['border'] = 'horizontal';
   // Pagination flags are on/off elements; an explicit off is the default.
   for (const [key, name] of [
     ['keepNext', 'keepNext'],
@@ -1695,9 +1699,9 @@ interface ParagraphStyleCommand extends RunStyleFields {
   hangingChars?: number;
   /** Right indent in characters; 0 clears it. */
   rightChars?: number;
-  /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
-   *  clears it. */
-  border?: 'horizontal' | 'none';
+  /** Paragraph border: 'horizontal' draws a bottom rule, 'box' frames all four
+   *  edges, 'none' clears it. */
+  border?: 'horizontal' | 'box' | 'none';
   /** Allow CJK punctuation to hang past the right margin (overflowPunct) and
    *  allow Latin words to break mid-word when no better line break exists
    *  (wordWrap). */
@@ -1900,7 +1904,7 @@ const RUN_STYLE_GUIDANCE =
   'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), outline/shadow/emboss/imprint (Word character effects: hollow, shadowed, raised, engraved), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent), positionPt (raised positive / lowered negative baseline offset in points, 0 clears it), hidden (true marks the text as hidden/not displayed, false shows it), kerningPt (kerning threshold in points, 0 disables); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
+  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border), border=box frames all four edges, and border=none clears the bottom border. For whole-heading character formatting use setRunStyle without start/count.';
 
 const COLUMN_BREAK_GUIDANCE =
   'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
@@ -2622,7 +2626,7 @@ function textCommands(raw: unknown): WordCommand[] {
               (command['hangingChars'] as number) < 0 ||
               (command['hangingChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
-            !['horizontal', 'none'].includes(command['border'] as string)) ||
+            !['horizontal', 'box', 'none'].includes(command['border'] as string)) ||
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
@@ -5141,19 +5145,28 @@ function runStyleProperties(
   return properties;
 }
 
-/** A paragraph border element; `horizontal` draws the Word horizontal line as a
- *  single bottom border, `none` clears it. */
-function paragraphBorderProperty(border: 'horizontal' | 'none'): WordProperty {
+/** A paragraph border element. `horizontal` draws the Word horizontal line as a
+ *  single bottom border and `none` clears that bottom border; both leave any
+ *  other edges untouched. `box` frames all four edges with a single rule. */
+function paragraphBorderProperty(border: 'horizontal' | 'box' | 'none'): WordProperty {
+  const rule = { val: 'single', sz: '6', space: '1', color: 'auto' };
+  const cleared = { val: 'none', sz: '0', space: '0', color: 'auto' };
+  if (border === 'box')
+    return {
+      localName: 'pBdr',
+      values: {},
+      children: (['top', 'left', 'bottom', 'right'] as const).map((edge) => ({
+        localName: edge,
+        values: rule
+      }))
+    };
   return {
     localName: 'pBdr',
     values: {},
     children: [
       {
         localName: 'bottom',
-        values:
-          border === 'horizontal'
-            ? { val: 'single', sz: '6', space: '1', color: 'auto' }
-            : { val: 'none', sz: '0', space: '0', color: 'auto' }
+        values: border === 'horizontal' ? rule : cleared
       }
     ]
   };
@@ -6940,9 +6953,9 @@ export class DocxFormatEngine {
             rightChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {
               type: 'string',
-              enum: ['horizontal', 'none'],
+              enum: ['horizontal', 'box', 'none'],
               description:
-                'Paragraph bottom border: horizontal draws a Word horizontal line, none clears it.'
+                'Paragraph border: horizontal draws a Word horizontal line (bottom only), box frames all four edges, none clears the bottom border.'
             },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },

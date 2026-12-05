@@ -2431,6 +2431,27 @@ it('toggles a paragraph bottom border through the 段落边框 button', async ()
   );
 });
 
+it('frames a paragraph on all four edges through the 段落方框 button', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="方框.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  const box = await wordFormatControl('button', '段落方框');
+  fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('opens the style pane and applies a paragraph style from it', async () => {
   render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });

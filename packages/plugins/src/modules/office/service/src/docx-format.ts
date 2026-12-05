@@ -442,6 +442,9 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     const halfPoints = Number(attribute(kern, 'val'));
     if (Number.isFinite(halfPoints) && halfPoints > 0) format['kerningPt'] = halfPoints / 2;
   }
+  const noProof = child(props, 'noProof');
+  if (noProof && !['0', 'false', 'off', 'none'].includes(attribute(noProof, 'val')))
+    format['noProof'] = true;
   return format;
 }
 
@@ -1612,6 +1615,8 @@ interface RunStyleFields {
   /** Kerning threshold in points: apply pair kerning to runs at or above this
    *  font size. 0 disables it. */
   kerningPt?: number;
+  /** Skip proofing (spell/grammar check) for this run (noProof). */
+  noProof?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1819,7 +1824,8 @@ const RUN_STYLE_FIELDS = [
   'imprint',
   'positionPt',
   'hidden',
-  'kerningPt'
+  'kerningPt',
+  'noProof'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1860,7 +1866,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'shadow',
     'emboss',
     'imprint',
-    'hidden'
+    'hidden',
+    'noProof'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2573,7 +2580,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'imprint',
             'positionPt',
             'hidden',
-            'kerningPt'
+            'kerningPt',
+            'noProof'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4613,6 +4621,7 @@ const RUN_PROPERTY_ORDER = [
   'bdr',
   'vertAlign',
   'em',
+  'noProof',
   'lang'
 ];
 
@@ -4920,6 +4929,8 @@ function runStyleProperties(
   }
   if (command.hidden !== undefined)
     properties.push({ localName: 'vanish', values: { val: command.hidden ? '1' : '0' } });
+  if (command.noProof !== undefined)
+    properties.push({ localName: 'noProof', values: { val: command.noProof ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6730,7 +6741,8 @@ export class DocxFormatEngine {
             imprint: { type: 'boolean' },
             positionPt: { type: 'number', minimum: -100, maximum: 100 },
             hidden: { type: 'boolean' },
-            kerningPt: { type: 'number', minimum: 0, maximum: 400 }
+            kerningPt: { type: 'number', minimum: 0, maximum: 400 },
+            noProof: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6764,6 +6776,7 @@ export class DocxFormatEngine {
             characterBorder: { type: 'boolean' },
             emphasisMark: { type: 'boolean' },
             hidden: { type: 'boolean' },
+            noProof: { type: 'boolean' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
             fontEa: { type: 'string', minLength: 1, maxLength: 64 },

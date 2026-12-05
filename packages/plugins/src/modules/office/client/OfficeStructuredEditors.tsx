@@ -2800,6 +2800,27 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('段前段后间距')}
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('spaceBeforeLines')
+                ? ''
+                : String(format.spaceBeforeLines || 0)
+            }
+            onChange={(selectedValue) => {
+              const lines = Number(selectedValue);
+              setFormat({ spaceBeforeLines: lines, spaceAfterLines: lines });
+            }}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合间距')}</>, disabled: true },
+              { value: String(0), label: <>{interfaceCopy('无段前段后')}</> },
+              { value: String(0.5), label: <>{interfaceCopy('0.5 行')}</> },
+              { value: String(1), label: <>{interfaceCopy('1 行')}</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
             aria-label={interfaceCopy('首行缩进')}
             disabled={formatLocked}
             value={

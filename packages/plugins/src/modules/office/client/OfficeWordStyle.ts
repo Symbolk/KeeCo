@@ -174,8 +174,18 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
         : format.hangingChars !== undefined
           ? `${format.hangingChars}em`
           : undefined,
-    marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
-    marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
+    marginTop:
+      format.spaceBeforeLines !== undefined
+        ? `${format.spaceBeforeLines}em`
+        : format.spaceBeforePt === undefined
+          ? undefined
+          : `${format.spaceBeforePt}pt`,
+    marginBottom:
+      format.spaceAfterLines !== undefined
+        ? `${format.spaceAfterLines}em`
+        : format.spaceAfterPt === undefined
+          ? undefined
+          : `${format.spaceAfterPt}pt`
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {

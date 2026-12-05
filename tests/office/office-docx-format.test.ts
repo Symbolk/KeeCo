@@ -2440,3 +2440,57 @@ describe('Word right-to-left paragraph direction', () => {
     ).toThrow();
   });
 });
+
+describe('Word paragraph shading', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('底纹', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { paragraphShading?: string };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes a paragraph shd fill and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: '#FFF3EB' }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).paragraphShading).toBe('#FFF3EB');
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('<w:shd w:val="clear" w:color="auto" w:fill="FFF3EB"/>');
+  });
+
+  test('clears the paragraph fill with none', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: '#FFF3EB' }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: 'none' }
+    ]).document;
+    expect(readFormat(engine, off, blockId).paragraphShading).toBe('none');
+  });
+
+  test('rejects an invalid paragraph fill color', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, paragraphShading: 'red' } as never])
+    ).toThrow();
+  });
+});

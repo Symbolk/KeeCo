@@ -23,6 +23,17 @@ it('browses colors without applying them and lets the main action reuse the last
   expect(change).toHaveBeenLastCalledWith('#FF0000');
 });
 
+it('applies a paragraph fill through the paragraph shading tool', async () => {
+  const change = vi.fn();
+  render(<OfficeWordColorTool kind="paragraph" value="#FFF3EB" onChange={change} />);
+  fireEvent.click(screen.getByRole('button', { name: '段落底纹' }));
+  expect(change).toHaveBeenLastCalledWith('#FFF3EB');
+  fireEvent.click(screen.getByRole('button', { name: '段落底纹 更多选项' }));
+  const colors = await screen.findByRole('listbox', { name: '段落底纹标准色' });
+  fireEvent.click(within(colors).getByRole('option', { name: '#FF0000' }));
+  expect(change).toHaveBeenLastCalledWith('#FF0000');
+});
+
 it('applies a character shading fill and clears it through 无颜色', async () => {
   const change = vi.fn();
   render(

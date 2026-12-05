@@ -153,6 +153,10 @@ export function wordFontFamily(format: TextFormat): string {
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {
     direction: format.rightToLeft ? 'rtl' : undefined,
+    backgroundColor:
+      format.paragraphShading && format.paragraphShading !== 'none'
+        ? format.paragraphShading
+        : undefined,
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,

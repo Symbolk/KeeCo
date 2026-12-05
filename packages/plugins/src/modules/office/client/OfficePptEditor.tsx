@@ -85,6 +85,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptLineDash } from './OfficePptLineDash';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -145,6 +146,7 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  lineDash?: string;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -909,7 +911,8 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
-      patch.lineWidthPt === undefined
+      patch.lineWidthPt === undefined &&
+      patch.lineDash === undefined
     ) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -2149,25 +2152,35 @@ export function OfficePptEditor({
   // regardless of any run selection. 'none' removes the line.
   const outlineAction =
     element?.kind === 'shape' && !element.parentId ? (
-      <OfficeColorPicker
-        label={interfaceCopy('边框颜色')}
-        value={element.lineColor}
-        theme={themePalette}
-        disabled={styleDisabled}
-        allowTransparent
-        transparentLabel={interfaceCopy('无边框')}
-        onChange={(color) => style({ lineColor: color ?? 'none' })}
-      >
-        <TextButton
-          autoInsertSpace={false}
-          htmlType="button"
-          aria-label={interfaceCopy('边框设置')}
+      <>
+        <OfficeColorPicker
+          label={interfaceCopy('边框颜色')}
+          value={element.lineColor}
+          theme={themePalette}
           disabled={styleDisabled}
-          type="text"
+          allowTransparent
+          transparentLabel={interfaceCopy('无边框')}
+          onChange={(color) => style({ lineColor: color ?? 'none' })}
         >
-          <Square size={14} style={{ color: element.lineColor }} />
-        </TextButton>
-      </OfficeColorPicker>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            aria-label={interfaceCopy('边框设置')}
+            disabled={styleDisabled}
+            type="text"
+          >
+            <Square size={14} style={{ color: element.lineColor }} />
+          </TextButton>
+        </OfficeColorPicker>
+        {element.lineColor ? (
+          <OfficePptLineDash
+            key={element.elementId}
+            value={element.lineDash}
+            disabled={styleDisabled}
+            onChange={(lineDash) => style({ lineDash })}
+          />
+        ) : null}
+      </>
     ) : undefined;
   return (
     <div

@@ -21,6 +21,7 @@ import {
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OfficeWordPresentation } from './OfficeWordPresentation';
+import { OfficeWordPrintPreview } from './OfficeWordPrintPreview';
 import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
@@ -571,6 +572,7 @@ export function OfficeTextEditor({
   // with Esc without touching our menu.
   const [wordFullscreen, setWordFullscreen] = useState(false);
   const [wordPresenting, setWordPresenting] = useState(false);
+  const [wordPrinting, setWordPrinting] = useState(false);
   useEffect(() => {
     const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
     sync();
@@ -2800,7 +2802,16 @@ export function OfficeTextEditor({
           })}
         </div>
         <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
-        <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+        <TextButton
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('打印')}
+          title={interfaceCopy('打印预览')}
+          aria-haspopup="dialog"
+          onClick={() => setWordPrinting(true)}
+        >
+          <Printer size={14} />
+        </TextButton>
       </section>
       <div className="office-word-format-footer">
         {onReferenceSelection && !multiSelection.length ? (
@@ -3650,6 +3661,7 @@ export function OfficeTextEditor({
                 mixed={selectionStyle.mixed}
                 disabled={Boolean(formatLocked)}
                 onChange={setFormat}
+                onPrint={() => setWordPrinting(true)}
               />
             </OfficeToolbarPopover>
           ) : undefined
@@ -3882,6 +3894,21 @@ export function OfficeTextEditor({
             ) : null
           }
           onClose={() => setWordPresenting(false)}
+        />
+      ) : null}
+      {wordPrinting && active ? (
+        <OfficeWordPrintPreview
+          blocks={blocks}
+          layout={session.document?.result?.inspect?.pageLayout}
+          pageStories={session.document?.result?.inspect?.pageStories}
+          noteNumber={noteIndex.number}
+          noteText={noteIndex.text}
+          renderImage={(blockId, image) =>
+            session.document ? (
+              <OfficeWordImage document={session.document} blockId={blockId} image={image} />
+            ) : null
+          }
+          onClose={() => setWordPrinting(false)}
         />
       ) : null}
       {settingsDialog && active ? (

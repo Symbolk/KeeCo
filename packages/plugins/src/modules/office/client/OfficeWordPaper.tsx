@@ -1,0 +1,152 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import type { ReactNode } from 'react';
+import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
+import { wordFontFamily, wordTextStyle } from './OfficeWordText';
+import { wordParagraphStyle } from './OfficeWordStyle';
+import { OfficeWordContent, type WordImage } from './OfficeWordContent';
+import { OfficeWordTable } from './OfficeWordTable';
+
+type PageLayout = NonNullable<OfficeInspectResult['pageLayout']>;
+type PageStory = NonNullable<OfficeInspectResult['pageStories']>[number];
+
+const NO_BLOCKS: DocxBlock[] = [];
+
+/** One read-only rendered page: header/footer stories, paragraphs, tables,
+ *  footnotes and the page field. Shared by the presentation view and print
+ *  preview so both paint the document the same way. */
+export function OfficeWordPaper({
+  blocks,
+  pageBlocks,
+  pageNumber,
+  layout,
+  pageStories,
+  noteNumber,
+  noteText,
+  renderImage,
+  className
+}: {
+  blocks?: DocxBlock[];
+  pageBlocks: DocxBlock[];
+  /** One-based page number for the header/footer page field. */
+  pageNumber: number;
+  layout?: PageLayout;
+  pageStories?: PageStory[];
+  /** Note number by `kind:id`, matching the superscript reference order. */
+  noteNumber: Record<string, number>;
+  noteText: Record<string, string>;
+  renderImage?: (blockId: string, image: WordImage) => ReactNode;
+  className?: string;
+}) {
+  const all = blocks ?? NO_BLOCKS;
+  const tables = new Set<string>();
+
+  const paragraph = (block: DocxBlock) => {
+    const format = block.format ?? {};
+    return (
+      <p
+        key={block.blockId}
+        style={{
+          ...wordTextStyle(format),
+          ...wordParagraphStyle(format),
+          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
+        }}
+      >
+        {block.list?.label ? (
+          <span className="office-word-present-list">{block.list.label}</span>
+        ) : null}
+        <OfficeWordContent
+          block={block}
+          renderImage={renderImage ? (image) => renderImage(block.blockId, image) : undefined}
+        />
+        {block.runs?.some((run) => run.note) ? (
+          <span className="office-word-note-refs">
+            {block.runs.map((run, runIndex) =>
+              run.note ? (
+                <sup key={runIndex} className="office-word-note-ref">
+                  {noteNumber[`${run.note.kind}:${run.note.id}`] ?? ''}
+                </sup>
+              ) : null
+            )}
+          </span>
+        ) : null}
+      </p>
+    );
+  };
+
+  const notesOnPage = (() => {
+    const seen = new Set<string>();
+    return pageBlocks.flatMap((block) =>
+      (block.runs ?? []).flatMap((run) => {
+        if (!run.note) return [];
+        const key = `${run.note.kind}:${run.note.id}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
+      })
+    );
+  })();
+
+  const story = (kind: 'header' | 'footer') => {
+    const section = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]?.[kind];
+    if (!section?.length) return null;
+    return (
+      <div className={`office-word-present-story is-${kind}`}>
+        {section.map((entry, entryIndex) => (
+          <p key={entryIndex} style={{ textAlign: entry.align }}>
+            {entry.runs.map((run, runIndex) =>
+              'field' in run ? (
+                <span key={runIndex}>{pageNumber}</span>
+              ) : (
+                <span key={runIndex}>{run.text}</span>
+              )
+            )}
+          </p>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <article
+      className={`office-word-present-paper${className ? ` ${className}` : ''}`}
+      style={{
+        width: layout ? `${layout.widthPt}pt` : '595.3pt',
+        minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
+        paddingTop: `${layout?.marginTopPt ?? 72}pt`,
+        paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
+        paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
+        paddingRight: `${layout?.marginRightPt ?? 90}pt`,
+        fontFamily: wordFontFamily({})
+      }}
+    >
+      {story('header')}
+      {pageBlocks.map((block) => {
+        if (block.type === 'paragraph') return paragraph(block);
+        const tableId = block.type === 'table' ? block.blockId : block.table;
+        if (!tableId || tables.has(tableId)) return null;
+        const table = all.find((item) => item.blockId === tableId && item.type === 'table');
+        if (table?.parentTable) return null;
+        tables.add(tableId);
+        return (
+          <OfficeWordTable
+            key={tableId}
+            table={table ?? { blockId: tableId, type: 'table' }}
+            blocks={all}
+            renderParagraph={paragraph}
+          />
+        );
+      })}
+      {notesOnPage.length ? (
+        <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
+          {notesOnPage.map((entry) => (
+            <li key={entry.key}>
+              <sup>{entry.number}</sup> {entry.text}
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {story('footer')}
+    </article>
+  );
+}

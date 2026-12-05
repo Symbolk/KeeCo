@@ -2815,6 +2815,19 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('悬挂缩进')}
+            disabled={formatLocked}
+            value={selectionStyle.mixed.has('hangingChars') ? '' : String(format.hangingChars || 0)}
+            onChange={(selectedValue) => setFormat({ hangingChars: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合悬挂')}</>, disabled: true },
+              { value: String(0), label: <>{interfaceCopy('无悬挂缩进')}</> },
+              { value: String(2), label: <>{interfaceCopy('悬挂缩进 2 字')}</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
             aria-label={interfaceCopy('段落对齐')}
             disabled={formatLocked}
             value={selectionStyle.mixed.has('align') ? '' : String(format.align || 'left')}

@@ -178,6 +178,7 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
         : format.hangingChars !== undefined
           ? `${format.hangingChars}em`
           : undefined,
+    paddingRight: format.rightChars === undefined ? undefined : `${format.rightChars}em`,
     marginTop:
       format.spaceBeforeLines !== undefined
         ? `${format.spaceBeforeLines}em`

@@ -191,6 +191,8 @@ export interface DocxBlock {
     leftChars?: number;
     /** Hanging indent in characters; the first line sits left of the body. */
     hangingChars?: number;
+    /** Right indent in characters; absent when the paragraph uses its default. */
+    rightChars?: number;
     charSpacingPt?: number;
     /** Raised (positive) or lowered (negative) baseline offset in points. */
     positionPt?: number;

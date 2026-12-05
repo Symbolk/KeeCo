@@ -3312,3 +3312,63 @@ describe('Word complex-script run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word right indent in characters', () => {
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('右缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { rightChars?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back rightChars', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, rightChars: 2 }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).rightChars).toBe(2);
+  });
+
+  test('rightChars combines with leftChars on the same ind element', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, leftChars: 1, rightChars: 3 }
+    ]).document;
+    const format = readFormat(engine, applied, blockId) as {
+      leftChars?: number;
+      rightChars?: number;
+    };
+    expect(format.leftChars).toBe(1);
+    expect(format.rightChars).toBe(3);
+  });
+
+  test('zero clears the right indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 4 }]).document;
+    const off = engine.apply(on, [{ type: 'setParagraphStyle', blockId, rightChars: 0 }]).document;
+    expect(readFormat(engine, off, blockId).rightChars).toBe(0);
+  });
+
+  test('rejects a rightChars above the 20-character bound', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 21 } as never])
+    ).toThrow();
+  });
+});

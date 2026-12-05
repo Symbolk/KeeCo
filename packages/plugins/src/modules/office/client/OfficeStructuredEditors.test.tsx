@@ -6080,6 +6080,23 @@ it('toggles complex-script run formatting from the toolbar', async () => {
   );
 });
 
+it('increases the paragraph right indent in characters from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="右缩进.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  fireEvent.click(await wordFormatControl('button', '增加右缩进'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', rightChars: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

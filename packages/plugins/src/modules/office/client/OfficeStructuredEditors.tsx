@@ -2786,6 +2786,28 @@ export function OfficeTextEditor({
       >
         <IndentIncrease size={14} />
       </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('减少右缩进')}
+        title={interfaceCopy('减少右缩进')}
+        disabled={formatLocked || (format.rightChars ?? 0) <= 0}
+        onClick={() => setFormat({ rightChars: Math.max(0, (format.rightChars ?? 0) - 1) })}
+        type="text"
+      >
+        <IndentDecrease size={14} style={{ transform: 'scaleX(-1)' }} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('增加右缩进')}
+        title={interfaceCopy('增加右缩进')}
+        disabled={formatLocked || (format.rightChars ?? 0) >= 20}
+        onClick={() => setFormat({ rightChars: Math.min(20, (format.rightChars ?? 0) + 1) })}
+        type="text"
+      >
+        <IndentIncrease size={14} style={{ transform: 'scaleX(-1)' }} />
+      </TextButton>
     </>
   );
   const formatPanel = (

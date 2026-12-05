@@ -5910,7 +5910,12 @@ export function OfficeSheetEditor({
                   selectedKeys: [format.border || 'none'],
                   items: [
                     { key: 'none', label: interfaceCopy('无边框') },
-                    { key: 'thin', label: interfaceCopy('细边框') }
+                    { key: 'thin', label: interfaceCopy('细边框') },
+                    { key: 'medium', label: interfaceCopy('中等边框') },
+                    { key: 'thick', label: interfaceCopy('粗边框') },
+                    { key: 'dashed', label: interfaceCopy('虚线边框') },
+                    { key: 'dotted', label: interfaceCopy('点线边框') },
+                    { key: 'double', label: interfaceCopy('双线边框') }
                   ],
                   onClick: ({ key }) => setFormat({ border: key === 'none' ? '' : key })
                 }}
@@ -6557,7 +6562,29 @@ export function OfficeSheetEditor({
                                   ? 'top'
                                   : 'bottom',
                             boxShadow:
-                              style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
+                              style.border === 'thin'
+                                ? 'inset 0 0 0 1px currentColor'
+                                : style.border === 'medium'
+                                  ? 'inset 0 0 0 2px currentColor'
+                                  : style.border === 'thick'
+                                    ? 'inset 0 0 0 3px currentColor'
+                                    : style.border === 'double'
+                                      ? 'inset 0 0 0 1px currentColor, inset 0 0 0 3px currentColor'
+                                      : undefined,
+                            borderStyle:
+                              style.border === 'dashed'
+                                ? 'dashed'
+                                : style.border === 'dotted'
+                                  ? 'dotted'
+                                  : undefined,
+                            borderWidth:
+                              style.border === 'dashed' || style.border === 'dotted'
+                                ? '1px'
+                                : undefined,
+                            borderColor:
+                              style.border === 'dashed' || style.border === 'dotted'
+                                ? 'currentColor'
+                                : undefined
                           }}
                           tabIndex={activeCell === cell ? 0 : -1}
                           role="gridcell"

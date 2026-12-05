@@ -2549,3 +2549,58 @@ describe('Word hanging indent', () => {
     ).toThrow();
   });
 });
+
+describe('Word suppress auto hyphenation', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('断字', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { suppressAutoHyphens?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the suppressAutoHyphens flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).suppressAutoHyphens).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:suppressAutoHyphens w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).suppressAutoHyphens).toBeUndefined();
+  });
+
+  test('rejects a non-boolean suppressAutoHyphens', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [
+        { type: 'setParagraphStyle', blockId, suppressAutoHyphens: 'yes' } as never
+      ])
+    ).toThrow();
+  });
+});

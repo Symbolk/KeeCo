@@ -211,6 +211,8 @@ export interface DocxBlock {
     wordWrap?: boolean;
     /** Lay out the paragraph right-to-left, as for Arabic or Hebrew text. */
     rightToLeft?: boolean;
+    /** Suppress automatic hyphenation for this paragraph. */
+    suppressAutoHyphens?: boolean;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
   };

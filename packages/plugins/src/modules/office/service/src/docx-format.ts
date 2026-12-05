@@ -521,6 +521,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const bidi = child(properties, 'bidi');
   if (bidi && !['0', 'false', 'off', 'none'].includes(attribute(bidi, 'val')))
     format['rightToLeft'] = true;
+  const suppressHyphens = child(properties, 'suppressAutoHyphens');
+  if (suppressHyphens && !['0', 'false', 'off', 'none'].includes(attribute(suppressHyphens, 'val')))
+    format['suppressAutoHyphens'] = true;
   // Paragraph shading is a solid `w:shd` fill in pPr, distinct from character
   // shading in rPr.
   const paragraphShading = child(properties, 'shd');
@@ -1625,6 +1628,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   wordWrap?: boolean;
   /** Lay out the paragraph right-to-left (bidi), as for Arabic or Hebrew text. */
   rightToLeft?: boolean;
+  /** Suppress automatic hyphenation for this paragraph (suppressAutoHyphens). */
+  suppressAutoHyphens?: boolean;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
 }
@@ -2382,6 +2387,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'overflowPunct',
             'wordWrap',
             'rightToLeft',
+            'suppressAutoHyphens',
             'paragraphShading',
             'hangingChars',
             'border'
@@ -2462,6 +2468,8 @@ function textCommands(raw: unknown): WordCommand[] {
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
+          (command['suppressAutoHyphens'] !== undefined &&
+            typeof command['suppressAutoHyphens'] !== 'boolean') ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2483,6 +2491,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'overflowPunct',
             'wordWrap',
             'rightToLeft',
+            'suppressAutoHyphens',
             'paragraphShading',
             'hangingChars',
             'border',
@@ -4505,6 +4514,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'spacing',
   'contextualSpacing',
   'ind',
+  'suppressAutoHyphens',
   'autoSpaceDE',
   'autoSpaceDN',
   'jc',
@@ -5021,6 +5031,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       ...(clearAttrs ? { clearAttrs } : {})
     });
   }
+  if (command.suppressAutoHyphens !== undefined)
+    properties.push({
+      localName: 'suppressAutoHyphens',
+      values: { val: command.suppressAutoHyphens ? '1' : '0' }
+    });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -6579,6 +6594,7 @@ export class DocxFormatEngine {
             overflowPunct: { type: 'boolean' },
             wordWrap: { type: 'boolean' },
             rightToLeft: { type: 'boolean' },
+            suppressAutoHyphens: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {

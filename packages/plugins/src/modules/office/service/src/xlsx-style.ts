@@ -26,6 +26,8 @@ export interface XlsxStylePatch {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Double underline (u val="double"); mutually exclusive with underline. */
+  doubleUnderline?: boolean;
   strike?: boolean;
   wrapText?: boolean;
   fontSizePt?: number;
@@ -74,7 +76,17 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     });
   const tests: Record<string, (item: unknown) => boolean> = {
     ...Object.fromEntries(
-      ['bold', 'italic', 'underline', 'strike', 'wrapText', 'shrinkToFit', 'locked', 'formulaHidden'].map((key) => [
+      [
+        'bold',
+        'italic',
+        'underline',
+        'doubleUnderline',
+        'strike',
+        'wrapText',
+        'shrinkToFit',
+        'locked',
+        'formulaHidden'
+      ].map((key) => [
         key,
         (item: unknown) => typeof item === 'boolean'
       ])
@@ -363,13 +375,18 @@ export class XlsxStyleRegistry {
     for (const [key, local] of [
       ['bold', 'b'],
       ['italic', 'i'],
-      ['underline', 'u'],
       ['strike', 'strike']
     ] as const)
       if (patch[key] !== undefined)
-        fontChanges[local] = leaf(font.node.prefix, local, {
-          val: key === 'underline' ? (patch[key] ? 'single' : 'none') : patch[key] ? '1' : '0'
-        });
+        fontChanges[local] = leaf(font.node.prefix, local, { val: patch[key] ? '1' : '0' });
+    // Underline and double underline share `w:u`; double wins when both are set.
+    if (patch.doubleUnderline !== undefined || patch.underline !== undefined) {
+      const double = patch.doubleUnderline === true;
+      const single = patch.underline === true;
+      fontChanges['u'] = leaf(font.node.prefix, 'u', {
+        val: double ? 'double' : single ? 'single' : 'none'
+      });
+    }
     if (patch.fontSizePt !== undefined)
       fontChanges['sz'] = leaf(font.node.prefix, 'sz', { val: String(patch.fontSizePt) });
     if (patch.fontName === '') {

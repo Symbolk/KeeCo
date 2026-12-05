@@ -165,6 +165,8 @@ export interface DocxBlock {
     emphasisMark?: boolean;
     /** Hidden text (w:vanish): kept in the document but not displayed. */
     hidden?: boolean;
+    /** Skip spell/grammar proofing for this run. */
+    noProof?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

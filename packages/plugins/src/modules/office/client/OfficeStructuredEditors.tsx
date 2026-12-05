@@ -1800,7 +1800,9 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
+        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading', 'noProof'].includes(
+          key
+        )
       )
     ) {
       setRun(change);
@@ -2405,6 +2407,18 @@ export function OfficeTextEditor({
         type="text"
       >
         <Italic size={14} />
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('忽略拼写检查')}
+        title={interfaceCopy('忽略拼写检查')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.noProof)}
+        onClick={() => setFormat({ noProof: !format.noProof })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ✓
+        </span>
       </TextButton>
       <OfficeWordUnderlineMenu
         disabled={Boolean(formatLocked)}

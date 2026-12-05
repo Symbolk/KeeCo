@@ -5945,6 +5945,25 @@ it('toggles a character border on the selected text from the toolbar', async () 
   );
 });
 
+it('raises the selected text baseline from the character position menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="字符位置.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '字符位置' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '提升 2 磅' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, positionPt: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('applies a hollow outline effect to the selected text from the character menu', async () => {
   render(<OfficeDocumentEditor documentId="word" name="文字效果.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
@@ -6022,6 +6041,7 @@ it('applies a double strikethrough to the selected text from the toolbar', async
     )
   );
 });
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

@@ -109,7 +109,8 @@ const RUN_FORMAT_FIELDS = [
   'shadow',
   'emboss',
   'imprint',
-  'positionPt'
+  'positionPt',
+  'hidden'
 ] as const;
 export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 
@@ -157,7 +158,8 @@ export function wordSelectionStyle(
             'outline',
             'shadow',
             'emboss',
-            'imprint'
+            'imprint',
+            'hidden'
           ].includes(key)
         ? Boolean(value)
         : key === 'highlight' || key === 'shading'

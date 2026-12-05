@@ -2050,3 +2050,46 @@ describe('Word character position', () => {
     ).toThrow();
   });
 });
+
+describe('Word hidden text', () => {
+  type HiddenBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as HiddenBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as HiddenBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('marks text hidden and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '隐藏');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: true }]);
+    expect(readFormat(engine, applied.document, blockId).hidden).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vanish w:val="1"/>');
+  });
+
+  test('shows hidden text again with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '显示');
+    const hidden = engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: true }]);
+    const shown = engine.apply(hidden.document, [{ type: 'setRunStyle', blockId, hidden: false }]);
+    expect(readFormat(engine, shown.document, blockId).hidden).toBeUndefined();
+  });
+
+  test('rejects a non-boolean hidden value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '非法');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: 'yes' } as never])
+    ).toThrow();
+  });
+});

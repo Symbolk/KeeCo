@@ -163,6 +163,8 @@ export interface DocxBlock {
     characterBorder?: boolean;
     /** 着重号 emphasis mark (w:em) on the run. */
     emphasisMark?: boolean;
+    /** Hidden text (w:vanish): kept in the document but not displayed. */
+    hidden?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

@@ -112,7 +112,8 @@ const CHARACTER_FIELDS = [
   'shadow',
   'emboss',
   'imprint',
-  'positionPt'
+  'positionPt',
+  'hidden'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -249,6 +250,15 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : undefined,
     // A raised/lowered baseline is a vertical shift; positive raises the run.
     ...(format.positionPt ? { position: 'relative' as const, top: `${-format.positionPt}pt` } : {}),
+    // Hidden text stays editable: dim it and mark it dotted instead of removing
+    // it, so the author can still find and unhide it in the editor.
+    ...(format.hidden
+      ? {
+          opacity: 0.5,
+          textDecorationLine: 'underline',
+          textDecorationStyle: 'dotted' as const
+        }
+      : {}),
     fontFamily: wordFontFamily(format)
   };
 }

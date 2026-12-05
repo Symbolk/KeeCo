@@ -432,6 +432,10 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     if (Number.isFinite(halfPoints) && attribute(position, 'val') !== '' && halfPoints !== 0)
       format['positionPt'] = halfPoints / 2;
   }
+  // Hidden text is `w:vanish`; an explicit off means visible.
+  const vanish = child(props, 'vanish');
+  if (vanish && !['0', 'false', 'off', 'none'].includes(attribute(vanish, 'val')))
+    format['hidden'] = true;
   return format;
 }
 
@@ -1537,6 +1541,8 @@ interface RunStyleFields {
   imprint?: boolean;
   /** Raised (positive) or lowered (negative) baseline offset in points; 0 clears it. */
   positionPt?: number;
+  /** Hidden text (w:vanish), not shown in the document view. */
+  hidden?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1703,11 +1709,12 @@ const RUN_STYLE_FIELDS = [
   'shadow',
   'emboss',
   'imprint',
-  'positionPt'
+  'positionPt',
+  'hidden'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), outline/shadow/emboss/imprint (Word character effects: hollow, shadowed, raised, engraved), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent), positionPt (raised positive / lowered negative baseline offset in points, 0 clears it); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), outline/shadow/emboss/imprint (Word character effects: hollow, shadowed, raised, engraved), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent), positionPt (raised positive / lowered negative baseline offset in points, 0 clears it), hidden (true marks the text as hidden/not displayed, false shows it); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1743,7 +1750,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'outline',
     'shadow',
     'emboss',
-    'imprint'
+    'imprint',
+    'hidden'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2379,7 +2387,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'shadow',
             'emboss',
             'imprint',
-            'positionPt'
+            'positionPt',
+            'hidden'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4392,6 +4401,7 @@ const RUN_PROPERTY_ORDER = [
   'shadow',
   'emboss',
   'imprint',
+  'vanish',
   'color',
   'spacing',
   'w',
@@ -4709,6 +4719,8 @@ function runStyleProperties(
     if (value !== undefined)
       properties.push({ localName: name, values: { val: value ? '1' : '0' } });
   }
+  if (command.hidden !== undefined)
+    properties.push({ localName: 'vanish', values: { val: command.hidden ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6397,7 +6409,8 @@ export class DocxFormatEngine {
             shadow: { type: 'boolean' },
             emboss: { type: 'boolean' },
             imprint: { type: 'boolean' },
-            positionPt: { type: 'number', minimum: -100, maximum: 100 }
+            positionPt: { type: 'number', minimum: -100, maximum: 100 },
+            hidden: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6430,6 +6443,7 @@ export class DocxFormatEngine {
             shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             characterBorder: { type: 'boolean' },
             emphasisMark: { type: 'boolean' },
+            hidden: { type: 'boolean' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
             fontEa: { type: 'string', minLength: 1, maxLength: 64 },

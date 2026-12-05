@@ -7,7 +7,8 @@ import {
   Superscript,
   ChevronDown,
   Square,
-  Sparkles
+  Sparkles,
+  EyeOff
 } from 'lucide-react';
 import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
@@ -237,6 +238,16 @@ export function OfficeWordCharacterTools({
           <ChevronDown size={10} />
         </Button>
       </Dropdown>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('隐藏文字')}
+        title={interfaceCopy('隐藏文字')}
+        disabled={disabled}
+        aria-pressed={mixed.has('hidden') ? 'mixed' : Boolean(format.hidden)}
+        onClick={() => onChange({ hidden: !format.hidden })}
+      >
+        <EyeOff size={14} />
+      </Button>
     </>
   );
 }

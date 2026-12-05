@@ -6152,3 +6152,21 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
     )
   );
 });
+
+it('marks the selected text hidden from the character menu', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="隐藏文字.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  selectWordText(editor);
+  fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
+  fireEvent.click(await screen.findByRole('button', { name: '隐藏文字' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, hidden: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

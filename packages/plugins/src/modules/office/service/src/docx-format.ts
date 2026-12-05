@@ -511,6 +511,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const hangingChars = Number(attribute(indent, 'hangingChars'));
     if (Number.isFinite(hangingChars) && attribute(indent, 'hangingChars') !== '')
       format['hangingChars'] = hangingChars / 100;
+    const rightChars = Number(attribute(indent, 'rightChars'));
+    if (Number.isFinite(rightChars) && attribute(indent, 'rightChars') !== '')
+      format['rightChars'] = rightChars / 100;
   }
   const outline = child(properties, 'outlineLvl');
   const numbering = child(properties, 'numPr');
@@ -1690,6 +1693,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   /** Hanging indent in characters: the first line is pulled left of the body
    *  by this many characters; 0 clears it. */
   hangingChars?: number;
+  /** Right indent in characters; 0 clears it. */
+  rightChars?: number;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2477,6 +2482,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterLines',
             'firstLineChars',
             'leftChars',
+            'rightChars',
             'keepNext',
             'keepLines',
             'widowControl',
@@ -2561,6 +2567,11 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          (command['rightChars'] !== undefined &&
+            (typeof command['rightChars'] !== 'number' ||
+              !Number.isFinite(command['rightChars']) ||
+              (command['rightChars'] as number) < 0 ||
+              (command['rightChars'] as number) > 20)) ||
           [
             'keepNext',
             'keepLines',
@@ -2607,6 +2618,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'spaceAfterLines',
             'firstLineChars',
             'leftChars',
+            'rightChars',
             'keepNext',
             'keepLines',
             'widowControl',
@@ -5184,6 +5196,7 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (
     command.firstLineChars !== undefined ||
     command.leftChars !== undefined ||
+    command.rightChars !== undefined ||
     command.hangingChars !== undefined
   ) {
     // firstLineChars and hangingChars are mutually exclusive in OOXML: setting
@@ -5205,6 +5218,9 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
           : {}),
         ...(command.leftChars !== undefined
           ? { leftChars: String(Math.round(command.leftChars * 100)) }
+          : {}),
+        ...(command.rightChars !== undefined
+          ? { rightChars: String(Math.round(command.rightChars * 100)) }
           : {})
       },
       ...(clearAttrs ? { clearAttrs } : {})
@@ -6815,6 +6831,7 @@ export class DocxFormatEngine {
             mirrorIndents: { type: 'boolean' },
             spaceBeforeLines: { type: 'number', minimum: 0, maximum: 50 },
             spaceAfterLines: { type: 'number', minimum: 0, maximum: 50 },
+            rightChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

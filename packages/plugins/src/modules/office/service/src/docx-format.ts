@@ -450,6 +450,9 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const webHidden = child(props, 'webHidden');
   if (webHidden && !['0', 'false', 'off', 'none'].includes(attribute(webHidden, 'val')))
     format['webHidden'] = true;
+  const caps = child(props, 'caps');
+  if (caps && !['0', 'false', 'off', 'none'].includes(attribute(caps, 'val')))
+    format['caps'] = true;
   return format;
 }
 
@@ -1635,6 +1638,8 @@ interface RunStyleFields {
   rtl?: boolean;
   /** Hide this run when the document is viewed on the web (webHidden). */
   webHidden?: boolean;
+  /** Display all letters as capitals without changing the underlying text (caps). */
+  caps?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1849,7 +1854,8 @@ const RUN_STYLE_FIELDS = [
   'kerningPt',
   'noProof',
   'rtl',
-  'webHidden'
+  'webHidden',
+  'caps'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1893,7 +1899,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'hidden',
     'noProof',
     'rtl',
-    'webHidden'
+    'webHidden',
+    'caps'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2619,7 +2626,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'kerningPt',
             'noProof',
             'rtl',
-            'webHidden'
+            'webHidden',
+            'caps'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4977,6 +4985,8 @@ function runStyleProperties(
     properties.push({ localName: 'rtl', values: { val: command.rtl ? '1' : '0' } });
   if (command.webHidden !== undefined)
     properties.push({ localName: 'webHidden', values: { val: command.webHidden ? '1' : '0' } });
+  if (command.caps !== undefined)
+    properties.push({ localName: 'caps', values: { val: command.caps ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6802,7 +6812,8 @@ export class DocxFormatEngine {
             kerningPt: { type: 'number', minimum: 0, maximum: 400 },
             noProof: { type: 'boolean' },
             rtl: { type: 'boolean' },
-            webHidden: { type: 'boolean' }
+            webHidden: { type: 'boolean' },
+            caps: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6849,7 +6860,8 @@ export class DocxFormatEngine {
             emboss: { type: 'boolean' },
             imprint: { type: 'boolean' },
             positionPt: { type: 'number', minimum: -100, maximum: 100 },
-            kerningPt: { type: 'number', minimum: 0, maximum: 400 }
+            kerningPt: { type: 'number', minimum: 0, maximum: 400 },
+            caps: { type: 'boolean' }
           }
         },
         setTextSegment: {

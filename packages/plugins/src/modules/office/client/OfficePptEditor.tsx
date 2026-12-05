@@ -153,6 +153,7 @@ type PptTextStylePatch = {
   lineDash?: string;
   lineStartArrow?: boolean;
   lineEndArrow?: boolean;
+  glow?: boolean;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -925,6 +926,7 @@ export function OfficePptEditor({
       patch.lineStartArrow === undefined &&
       patch.lineEndArrow === undefined &&
       patch.shadow === undefined &&
+      patch.glow === undefined &&
       patch.softEdgePt === undefined
     ) {
       if (patch.align !== undefined) {
@@ -2202,6 +2204,20 @@ export function OfficePptEditor({
         <span>{interfaceCopy('阴影')}</span>
       </TextButton>
     ) : undefined;
+  const glowAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('发光效果')}
+        aria-pressed={Boolean(element.glow)}
+        disabled={styleDisabled}
+        onClick={() => style({ glow: !element.glow })}
+        type="text"
+      >
+        <Sparkles size={14} />
+      </TextButton>
+    ) : undefined;
   const dashAction =
     element?.kind === 'shape' && !element.parentId ? (
       <OfficePptLineDashMenu
@@ -2242,6 +2258,7 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
         effectAction={effectAction}
+        glowAction={glowAction}
         dashAction={dashAction}
         softEdgeAction={softEdgeAction}
         lineArrowAction={lineArrowAction}

@@ -71,6 +71,8 @@ export interface ElementModel {
   lineEndArrow?: boolean | undefined;
   /** True when spPr/effectLst carries an outer shadow. */
   shadow?: boolean | undefined;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean | undefined;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
   softEdgePt?: number | undefined;
   textColor?: string | undefined;
@@ -241,6 +243,13 @@ function shadowStyle(shapeProperties: XmlElement | undefined): { shadow?: boolea
   const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
   if (effects && directChildren(effects, NS.drawing, 'outerShdw').length) return { shadow: true };
   return {};
+}
+
+/** Whether an spPr/effectLst carries a glow child. */
+function hasGlow(shapeProperties: XmlElement | undefined): boolean | undefined {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  if (!effects) return undefined;
+  return directChildren(effects, NS.drawing, 'glow').length > 0 ? true : undefined;
 }
 
 /** Read the soft-edge blur radius in points from spPr/effectLst/softEdge. */
@@ -571,6 +580,7 @@ export function projectSlide(
       fillTransparency: fillTransparency(shapeProperties),
       ...lineStyle(shapeProperties, scheme),
       ...shadowStyle(shapeProperties),
+      glow: hasGlow(shapeProperties),
       ...softEdgeStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,

@@ -53,6 +53,8 @@ export interface OfficeElement {
   lineEndArrow?: boolean;
   /** True when the shape carries an outer shadow effect. */
   shadow?: boolean;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean;
   /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
   softEdgePt?: number;
   textColor?: string;

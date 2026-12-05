@@ -1,0 +1,80 @@
+.office-sheet-print {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+  overflow: auto;
+  background: var(--keeco-color-media-backdrop);
+  color: var(--keeco-color-on-media);
+  outline: none;
+}
+.office-sheet-print-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.office-sheet-print-table {
+  border-collapse: collapse;
+  background: var(--keeco-color-bg-container);
+  box-shadow: var(--keeco-shadow-card);
+  color: var(--keeco-color-text-body);
+  font-size: 12px;
+}
+.office-sheet-print-table th,
+.office-sheet-print-table td {
+  min-width: 40px;
+  max-width: 240px;
+  padding: 2px 6px;
+  border: 1px solid var(--keeco-color-border-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-sheet-print-table thead th,
+.office-sheet-print-table tbody th {
+  background: var(--keeco-color-bg-elevated);
+  font-weight: 400;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
+.office-sheet-print-nav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--keeco-color-bg-elevated);
+  box-shadow: var(--keeco-shadow-modal);
+  color: var(--keeco-color-text-body);
+}
+
+/* Printing shows only the value grid: the preview chrome and every other part
+   of the app are hidden so the browser paginates the table alone. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .office-sheet-print,
+  .office-sheet-print * {
+    visibility: visible;
+  }
+  .office-sheet-print {
+    position: static;
+    padding: 0;
+    background: none;
+    color: var(--keeco-color-text-body);
+  }
+  .office-sheet-print-nav {
+    display: none;
+  }
+  .office-sheet-print-table {
+    box-shadow: none;
+  }
+}

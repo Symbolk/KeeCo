@@ -1172,6 +1172,40 @@ it('toggles the dark sheet palette from the view menu without writing the workbo
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
 });
 
+it('opens the sheet print preview from the toolbar without writing the workbook', async () => {
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-print',
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        partial: true,
+        sheets: [
+          {
+            sheetId: 's1',
+            name: '销售',
+            rowCount: 2,
+            columnCount: 2,
+            cells: [{ cell: 'A1', value: '产品' }],
+            window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 2 }
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="销售.xlsx" onClose={() => {}} />);
+  await screen.findByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.click(await screen.findByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '打印' }));
+  const dialog = await screen.findByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('2 行 × 2 列')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+  expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
+});
+
 it('inverts a coloured cell only when dark smart invert is on', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;

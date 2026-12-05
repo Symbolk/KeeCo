@@ -192,6 +192,8 @@ export interface DocxBlock {
     keepNext?: boolean;
     keepLines?: boolean;
     widowControl?: boolean;
+    /** Suppress spacing between paragraphs of the same style. */
+    contextualSpacing?: boolean;
   };
 }
 

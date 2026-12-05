@@ -2145,3 +2145,51 @@ describe('Word paragraph pagination', () => {
     ).toThrow();
   });
 });
+
+describe('Word contextual spacing', () => {
+  type SpacingBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as SpacingBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as SpacingBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('enables contextual spacing and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, contextualSpacing: true }
+    ]);
+    expect(readFormat(engine, applied.document, blockId).contextualSpacing).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:contextualSpacing w:val="1"/>');
+  });
+
+  test('clears contextual spacing with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, contextualSpacing: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, contextualSpacing: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).contextualSpacing).toBeUndefined();
+  });
+
+  test('rejects a non-boolean contextual spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, contextualSpacing: 'yes' } as never])
+    ).toThrow();
+  });
+});

@@ -171,6 +171,8 @@ export interface DocxBlock {
     rtl?: boolean;
     /** Hide this run when the document is viewed on the web. */
     webHidden?: boolean;
+    /** Display all letters as capitals without changing the underlying text. */
+    caps?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

@@ -1809,7 +1809,8 @@ export function OfficeTextEditor({
           'shading',
           'noProof',
           'rtl',
-          'webHidden'
+          'webHidden',
+          'caps'
         ].includes(key)
       )
     ) {
@@ -2450,6 +2451,20 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           ㏬
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('全部大写字母')}
+        title={interfaceCopy('全部大写字母 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('caps') ? 'mixed' : Boolean(format.caps)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ caps: !format.caps })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          A
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

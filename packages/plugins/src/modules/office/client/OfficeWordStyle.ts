@@ -152,6 +152,7 @@ export function wordFontFamily(format: TextFormat): string {
 /** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {
+    direction: format.rightToLeft ? 'rtl' : undefined,
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,

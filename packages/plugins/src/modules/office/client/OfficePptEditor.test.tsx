@@ -1600,6 +1600,16 @@ it('aligns the whole selection to its top edge with one atomic transform batch',
   );
 });
 
+it('opens the print preview from the 开始 ribbon without editing the file', () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '打印' }));
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByRole('button', { name: '关闭预览' })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
 it('does not label the last object as a comment for the entire multi-selection', () => {
   render(workspace());
   fireEvent.click(object());

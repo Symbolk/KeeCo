@@ -6394,3 +6394,20 @@ it('toggles East Asian line-breaking rules from the paragraph toolbar', async ()
     )
   );
 });
+
+it('toggles top-line punctuation hanging from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="悬挂.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '顶部标点悬挂'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', topLinePunct: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

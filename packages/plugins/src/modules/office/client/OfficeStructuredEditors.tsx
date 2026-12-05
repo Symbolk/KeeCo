@@ -3007,6 +3007,18 @@ export function OfficeTextEditor({
               禁
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('顶部标点悬挂')}
+            title={interfaceCopy('顶部标点悬挂')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.topLinePunct)}
+            onClick={() => setFormat({ topLinePunct: !format.topLinePunct })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ˄
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

@@ -1812,7 +1812,8 @@ export function OfficeTextEditor({
           'webHidden',
           'caps',
           'smallCaps',
-          'specVanish'
+          'specVanish',
+          'complexScript'
         ].includes(key)
       )
     ) {
@@ -2495,6 +2496,22 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           ⊘
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('复杂文字')}
+        title={interfaceCopy('复杂文字 · {{v0}}', { v0: formatScope })}
+        aria-pressed={
+          selectionStyle.mixed.has('complexScript') ? 'mixed' : Boolean(format.complexScript)
+        }
+        disabled={formatLocked}
+        onClick={() => setFormat({ complexScript: !format.complexScript })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ع
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

@@ -177,6 +177,8 @@ export interface DocxBlock {
     smallCaps?: boolean;
     /** Hide this run in specialized views without removing the text. */
     specVanish?: boolean;
+    /** Treat this run as complex-script text so complex-script fonts apply. */
+    complexScript?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

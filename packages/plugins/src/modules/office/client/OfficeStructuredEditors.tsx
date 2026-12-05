@@ -419,6 +419,7 @@ export function OfficeTextEditor({
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
   const [recentWordUnderlineColors, setRecentWordUnderlineColors] = useState<string[]>([]);
   const [recentWordParagraphShading, setRecentWordParagraphShading] = useState<string[]>([]);
+  const [recentWordCellShading, setRecentWordCellShading] = useState<string[]>([]);
   useEffect(() => {
     setRecentWordColors([]);
     setRecentWordShading([]);
@@ -827,6 +828,23 @@ export function OfficeTextEditor({
       });
   }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
+  // The Word table cell that directly contains the selected paragraph, if any.
+  // Its native fill and vertical anchor are read back from the owning table's
+  // cells[] view, keyed by the paragraph's table/row/column.
+  const selectedCell =
+    selectedBlock?.type === 'cell' && selectedBlock.table
+      ? blocks
+          .find((block) => block.blockId === selectedBlock.table && block.type === 'table')
+          ?.cells?.find(
+            (cell) =>
+              cell.row === selectedBlock.row &&
+              cell.column === selectedBlock.column &&
+              !cell.mergedInto
+          )
+      : undefined;
+  const selectedCellStyle:
+    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
+    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1831,6 +1849,17 @@ export function OfficeTextEditor({
         type: 'setParagraphStyle',
         blockId: selectedBlock.blockId
       }
+    ]);
+  };
+  // Cell fill and vertical anchor target the table cell that contains the
+  // selected paragraph; they ride on a dedicated command, not paragraph style.
+  const setCellStyle = (change: {
+    background?: string;
+    verticalAlign?: 'top' | 'center' | 'bottom';
+  }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -3211,6 +3240,47 @@ export function OfficeTextEditor({
           ))}
         </div>
       </section>
+      {selectedBlock?.type === 'cell' ? (
+        <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('单元格格式')}</strong>
+            <span>{interfaceCopy('应用于所在单元格')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <OfficeWordColorTool
+              kind="shading"
+              value={selectedCellStyle?.background ? `#${selectedCellStyle.background}` : undefined}
+              recent={recentWordCellShading}
+              disabled={formatLocked}
+              onChange={(color) => {
+                if (color !== 'none')
+                  setRecentWordCellShading((previous) =>
+                    [
+                      color.toUpperCase(),
+                      ...previous.filter((item) => item !== color.toUpperCase())
+                    ].slice(0, 10)
+                  );
+                setCellStyle({ background: color });
+              }}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格垂直对齐')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.verticalAlign ?? 'top'}
+              onChange={(selectedValue) =>
+                setCellStyle({ verticalAlign: selectedValue as 'top' | 'center' | 'bottom' })
+              }
+              options={[
+                { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
+                { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+          </div>
+        </section>
+      ) : null}
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
           {/* The gallery applies the same paragraph styles as the dropdown, so a

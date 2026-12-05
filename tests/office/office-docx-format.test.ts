@@ -339,6 +339,69 @@ describe('Word format computation', () => {
     ).toHaveLength(21);
   });
 
+  test('fills and vertically aligns a Word table cell, and clears both', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const filled = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', background: '#FFCC00', verticalAlign: 'center' }
+    ]);
+    expect(cellOf(filled.metadata)).toMatchObject({
+      background: 'FFCC00',
+      verticalAlign: 'middle'
+    });
+    // Re-applying the alignment alone keeps the fill; clearing the fill keeps it too.
+    const aligned = engine.apply(filled.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'bottom' }
+    ]);
+    expect(cellOf(aligned.metadata)).toMatchObject({
+      background: 'FFCC00',
+      verticalAlign: 'bottom'
+    });
+    const cleared = engine.apply(aligned.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', background: 'none' }
+    ]);
+    const clearedCell = cellOf(cleared.metadata);
+    expect(clearedCell['background']).toBeUndefined();
+    expect(clearedCell['verticalAlign']).toBe('bottom');
+    // The cell paragraph stays editable after styling.
+    const cellParagraph = (cleared.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect(cellParagraph['editable']).toBe(true);
+  });
+
+  test('rejects table cell styling on a body paragraph and invalid values', () => {
+    const engine = new DocxFormatEngine();
+    // p10 is the body "Hello" paragraph, not inside a table.
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p10', background: '#FFFFFF' }
+      ])
+    ).toThrow(/inside a Word table cell/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // No background or verticalAlign supplied.
+        { type: 'setTableCellStyle', blockId: 'p11' }
+      ])
+    ).toThrow(/cell style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', background: 'red' }
+      ])
+    ).toThrow(/cell style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error invalid vertical alignment is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();

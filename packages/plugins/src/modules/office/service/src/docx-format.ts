@@ -1769,6 +1769,18 @@ interface SetParagraphListCommand {
   restart?: boolean;
 }
 
+/** Style the Word table cell that contains `blockId`. Both fields are
+ *  optional; `background: 'none'` and `verticalAlign: 'top'`'s absence restore
+ *  the cell's default. The block must be a paragraph directly inside a cell. */
+interface SetTableCellStyleCommand {
+  type: 'setTableCellStyle';
+  blockId: string;
+  /** Cell fill as #RRGGBB, or 'none' to clear the shading. */
+  background?: string;
+  /** Vertical anchor of the cell's text. */
+  verticalAlign?: 'top' | 'center' | 'bottom';
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1777,6 +1789,7 @@ type WordCommand =
   | BulkCommand
   | InsertParagraphCommand
   | InsertColumnBreakCommand
+  | SetTableCellStyleCommand
   | SetTodoCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
@@ -2081,6 +2094,27 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
         );
       parsed.push(command as unknown as SetTodoCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableCellStyle') {
+      const background = command['background'];
+      const verticalAlign = command['verticalAlign'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (background !== undefined &&
+          !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
+        (verticalAlign !== undefined &&
+          !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
+        (background === undefined && verticalAlign === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+        );
+      parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -4914,7 +4948,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -5651,6 +5685,63 @@ function applyParagraphFormatting(
   return RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)
     ? applyWholeRunStyle(withParagraph, command.blockId, command)
     : withParagraph;
+}
+
+/** CT_TcPr child order; `shd` precedes `vAlign` in the OOXML sequence. */
+const TCPR_PROPERTY_ORDER = [
+  'cnfStyle',
+  'tcW',
+  'gridSpan',
+  'hMerge',
+  'vMerge',
+  'tcBorders',
+  'shd',
+  'noWrap',
+  'tcMar',
+  'textDirection',
+  'tcFitText',
+  'vAlign',
+  'hideMark',
+  'headers',
+  'cellIns',
+  'cellDel',
+  'cellMerge',
+  'tcPrChange'
+];
+
+function applyTableCellStyle(
+  documentPart: Uint8Array,
+  command: SetTableCellStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const cell = parentOf(root, paragraph);
+  if (!cell || cell.ns !== WORD || cell.localName !== 'tc')
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table cell style requires a paragraph directly inside a Word table cell.'
+    );
+  const properties: WordProperty[] = [];
+  if (command.background !== undefined) {
+    // Word writes cell shading as a clear solid fill; `none` restores the
+    // default by removing the direct shading element.
+    if (command.background === 'none') properties.push({ localName: 'shd', remove: true });
+    else
+      properties.push({
+        localName: 'shd',
+        values: { val: 'clear', color: 'auto', fill: command.background.slice(1).toUpperCase() }
+      });
+  }
+  if (command.verticalAlign !== undefined)
+    properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  const patches = propertyContainerPatches(
+    documentPart,
+    cell,
+    'tcPr',
+    properties,
+    TCPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
 interface WordComposeParagraph {
@@ -6436,6 +6527,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'setTableCellStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6790,6 +6882,19 @@ export class DocxFormatEngine {
                 }
               }
             }
+          }
+        },
+        setTableCellStyle: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+          properties: {
+            type: { const: 'setTableCellStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
           }
         },
         setParagraphStyle: {
@@ -7346,6 +7451,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setParagraphStyle') {
         documentPart = applyParagraphFormatting(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableCellStyle') {
+        documentPart = applyTableCellStyle(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

@@ -501,7 +501,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     ['keepLines', 'keepLines'],
     ['widowControl', 'widowControl'],
     ['autoSpaceDE', 'autoSpaceDE'],
-    ['autoSpaceDN', 'autoSpaceDN']
+    ['autoSpaceDN', 'autoSpaceDN'],
+    ['overflowPunct', 'overflowPunct'],
+    ['wordWrap', 'wordWrap']
   ] as const) {
     const element = child(properties, name);
     if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
@@ -1599,6 +1601,11 @@ interface ParagraphStyleCommand extends RunStyleFields {
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
+  /** Allow CJK punctuation to hang past the right margin (overflowPunct) and
+   *  allow Latin words to break mid-word when no better line break exists
+   *  (wordWrap). */
+  overflowPunct?: boolean;
+  wordWrap?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -2351,6 +2358,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'snapToGrid',
             'autoSpaceDE',
             'autoSpaceDN',
+            'overflowPunct',
+            'wordWrap',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2421,6 +2430,9 @@ function textCommands(raw: unknown): WordCommand[] {
           ].some((field) => command[field] !== undefined && typeof command[field] !== 'boolean') ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
+          ['overflowPunct', 'wordWrap'].some(
+            (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
+          ) ||
           ![
             'style',
             'align',
@@ -2436,6 +2448,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'snapToGrid',
             'autoSpaceDE',
             'autoSpaceDN',
+            'overflowPunct',
+            'wordWrap',
             'border',
             'fontSizePt',
             'bold',
@@ -4449,6 +4463,8 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'numPr',
   'pBdr',
   'snapToGrid',
+  'wordWrap',
+  'overflowPunct',
   'spacing',
   'contextualSpacing',
   'ind',
@@ -4909,6 +4925,14 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.snapToGrid !== undefined)
     properties.push({ localName: 'snapToGrid', values: { val: command.snapToGrid ? '1' : '0' } });
   if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
+  for (const [key, name] of [
+    ['overflowPunct', 'overflowPunct'],
+    ['wordWrap', 'wordWrap']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -6486,6 +6510,8 @@ export class DocxFormatEngine {
             snapToGrid: { type: 'boolean' },
             autoSpaceDE: { type: 'boolean' },
             autoSpaceDN: { type: 'boolean' },
+            overflowPunct: { type: 'boolean' },
+            wordWrap: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

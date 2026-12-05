@@ -202,6 +202,11 @@ export interface DocxBlock {
      *  between East Asian text and numbers (autoSpaceDN). */
     autoSpaceDE?: boolean;
     autoSpaceDN?: boolean;
+    /** Allow CJK punctuation to hang past the right margin (overflowPunct). */
+    overflowPunct?: boolean;
+    /** Allow Latin words to break mid-word when no better line break exists
+     *  (wordWrap). */
+    wordWrap?: boolean;
   };
 }
 

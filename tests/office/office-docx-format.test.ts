@@ -2332,3 +2332,58 @@ describe('Word auto spacing', () => {
     ).toThrow();
   });
 });
+
+describe('Word Asian typography line breaking', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('版式', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { overflowPunct?: boolean; wordWrap?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back overflowPunct and wordWrap', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '中文 English');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, overflowPunct: true, wordWrap: true }
+    ]).document;
+    const format = readFormat(engine, applied, blockId);
+    expect(format.overflowPunct).toBe(true);
+    expect(format.wordWrap).toBe(true);
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('<w:overflowPunct w:val="1"/>');
+    expect(xml).toContain('<w:wordWrap w:val="1"/>');
+  });
+
+  test('explicit false clears the flag from the reader', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, wordWrap: true }]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, wordWrap: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).wordWrap).toBeUndefined();
+  });
+
+  test('rejects a non-boolean overflowPunct', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, overflowPunct: 'yes' } as never])
+    ).toThrow();
+  });
+});

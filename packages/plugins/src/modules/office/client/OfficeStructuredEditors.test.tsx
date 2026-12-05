@@ -6256,3 +6256,20 @@ it('toggles auto spacing between East Asian and Latin text from the toolbar', as
     )
   );
 });
+
+it('toggles CJK punctuation overflow from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="版式.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '允许标点溢出边界'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', overflowPunct: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

@@ -2875,10 +2875,12 @@ export function OfficeTextEditor({
           </TextButton>
           {(
             [
-              ['autoSpaceDE', '自动调整中文与西文的间距'],
-              ['autoSpaceDN', '自动调整中文与数字的间距']
+              ['autoSpaceDE', '自动调整中文与西文的间距', 'A中'],
+              ['autoSpaceDN', '自动调整中文与数字的间距', '1中'],
+              ['overflowPunct', '允许标点溢出边界', '，'],
+              ['wordWrap', '允许西文单词中间换行', 'Ab']
             ] as const
-          ).map(([field, label]) => (
+          ).map(([field, label, glyph]) => (
             <TextButton
               key={field}
               type="text"
@@ -2889,7 +2891,7 @@ export function OfficeTextEditor({
               onClick={() => setFormat({ [field]: !format[field] })}
             >
               <span className="office-word-flow-glyph" aria-hidden>
-                {field === 'autoSpaceDE' ? 'A中' : '1中'}
+                {glyph}
               </span>
             </TextButton>
           ))}

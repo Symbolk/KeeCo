@@ -566,6 +566,12 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const adjustRightInd = child(properties, 'adjustRightInd');
   if (adjustRightInd && !['0', 'false', 'off', 'none'].includes(attribute(adjustRightInd, 'val')))
     format['adjustRightInd'] = true;
+  const textAlignment = child(properties, 'textAlignment');
+  if (textAlignment) {
+    const value = attribute(textAlignment, 'val');
+    if (['auto', 'top', 'center', 'baseline', 'bottom'].includes(value))
+      format['textAlignment'] = value;
+  }
   return format;
 }
 
@@ -1682,6 +1688,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   topLinePunct?: boolean;
   /** Auto-adjust the right indent to fit the page grid (adjustRightInd). */
   adjustRightInd?: boolean;
+  /** Vertical alignment of characters within a line (textAlignment). */
+  textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
@@ -2454,6 +2462,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'kinsoku',
             'topLinePunct',
             'adjustRightInd',
+            'textAlignment',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents'
@@ -2549,6 +2558,10 @@ function textCommands(raw: unknown): WordCommand[] {
           (command['topLinePunct'] !== undefined && typeof command['topLinePunct'] !== 'boolean') ||
           (command['adjustRightInd'] !== undefined &&
             typeof command['adjustRightInd'] !== 'boolean') ||
+          (command['textAlignment'] !== undefined &&
+            !['auto', 'top', 'center', 'baseline', 'bottom'].includes(
+              command['textAlignment'] as string
+            )) ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2579,6 +2592,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'kinsoku',
             'topLinePunct',
             'adjustRightInd',
+            'textAlignment',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -4611,6 +4625,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'kinsoku',
   'topLinePunct',
   'adjustRightInd',
+  'textAlignment',
   'autoSpaceDE',
   'autoSpaceDN',
   'jc',
@@ -5182,6 +5197,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       localName: 'adjustRightInd',
       values: { val: command.adjustRightInd ? '1' : '0' }
     });
+  if (command.textAlignment !== undefined)
+    properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -6745,6 +6762,10 @@ export class DocxFormatEngine {
             kinsoku: { type: 'boolean' },
             topLinePunct: { type: 'boolean' },
             adjustRightInd: { type: 'boolean' },
+            textAlignment: {
+              type: 'string',
+              enum: ['auto', 'top', 'center', 'baseline', 'bottom']
+            },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             mirrorIndents: { type: 'boolean' },

@@ -2908,6 +2908,26 @@ export function OfficeTextEditor({
               { value: 'distribute', label: <>{interfaceCopy('分散对齐')}</> }
             ]}
           />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('字符垂直对齐')}
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('textAlignment')
+                ? ''
+                : String(format.textAlignment || 'auto')
+            }
+            onChange={(selectedValue) => setFormat({ textAlignment: selectedValue })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合')}</>, disabled: true },
+              { value: 'auto', label: <>{interfaceCopy('自动')}</> },
+              { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+              { value: 'center', label: <>{interfaceCopy('居中对齐')}</> },
+              { value: 'baseline', label: <>{interfaceCopy('基线对齐')}</> },
+              { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+            ]}
+          />
         </div>
         <div
           className="office-word-alignment-buttons"

@@ -3067,3 +3067,56 @@ describe('Word web-hidden run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word vertical character alignment', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('对齐', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { textAlignment?: string };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the textAlignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'center' }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).textAlignment).toBe('center');
+    expect(partText(applied, 'word/document.xml')).toContain('<w:textAlignment w:val="center"/>');
+  });
+
+  test('updates an existing alignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const top = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'top' }
+    ]).document;
+    const bottom = engine.apply(top, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'bottom' }
+    ]).document;
+    expect(readFormat(engine, bottom, blockId).textAlignment).toBe('bottom');
+  });
+
+  test('rejects an unknown textAlignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, textAlignment: 'middle' } as never])
+    ).toThrow();
+  });
+});

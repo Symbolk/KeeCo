@@ -196,6 +196,7 @@ export interface InspectView {
         indentLevel?: number | undefined;
         bullet?: 'none' | 'char' | 'number' | undefined;
         bulletChar?: string | undefined;
+        bulletColor?: string | undefined;
       }>;
       tableGeometry?:
         | {
@@ -600,7 +601,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
               : {}),
             ...(paragraph.indentLevel !== undefined ? { indentLevel: paragraph.indentLevel } : {}),
             ...(paragraph.bullet ? { bullet: paragraph.bullet } : {}),
-            ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {})
+            ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {}),
+            ...(paragraph.bulletColor ? { bulletColor: paragraph.bulletColor } : {})
           })),
           cells,
           tableGeometry: table?.geometry,
@@ -2284,6 +2286,17 @@ function assertF2(
       }
       if (command.bullet === 'number' && !directChildren(pPr, NS.drawing, 'buAutoNum').length)
         return 'fail';
+      if (command.bulletColor !== undefined) {
+        const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
+        const srgb = buClr && directChildren(buClr, NS.drawing, 'srgbClr')[0];
+        const value = srgb && attr(srgb, 'val');
+        if (
+          command.bulletColor === ''
+            ? value !== undefined
+            : value?.toUpperCase() !== command.bulletColor.slice(1).toUpperCase()
+        )
+          return 'fail';
+      }
     }
     if (command.type === 'insertTable') {
       const slide = model.slides.find((item) => item.slideId === command.slideId);

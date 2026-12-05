@@ -1004,6 +1004,16 @@ describe('XLSX read computation', () => {
     });
   });
 
+  test('declares every setCellStyle font/alignment field the parser accepts', () => {
+    const schemas = new XlsxFormatEngine().capabilities()['commandSchemas'] as Record<
+      string,
+      { properties: Record<string, unknown> }
+    >;
+    const properties = schemas['setCellStyle']!.properties;
+    for (const field of ['bold', 'italic', 'underline', 'strike', 'wrapText'])
+      expect(properties).toHaveProperty(field);
+  });
+
   test('declares the default empty viewport around a small sheet before and after editing', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

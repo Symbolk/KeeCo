@@ -5795,6 +5795,7 @@ export function OfficeSheetEditor({
                 underline: false,
                 doubleUnderline: false,
                 strike: false,
+                vertAlign: 'baseline',
                 wrapText: false,
                 fontSizePt: 11,
                 // Excel's Clear Formats drops the number format as well, so a
@@ -6559,7 +6560,13 @@ export function OfficeSheetEditor({
                         fontFamily: style.fontName,
                         fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                         color: invertCellColor(style.textColor, smartInvert),
-                        textAlign: style.align as CSSProperties['textAlign']
+                        textAlign: style.align as CSSProperties['textAlign'],
+                        verticalAlign:
+                          style.vertAlign === 'superscript'
+                            ? 'super'
+                            : style.vertAlign === 'subscript'
+                              ? 'sub'
+                              : undefined
                       };
                       return (
                         <td

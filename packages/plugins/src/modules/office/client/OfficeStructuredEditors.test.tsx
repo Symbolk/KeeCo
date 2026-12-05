@@ -6042,6 +6042,25 @@ it('applies a double strikethrough to the selected text from the toolbar', async
   );
 });
 
+it('toggles specVanish run formatting from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="大纲隐藏.docx" onClose={() => {}} />);
+  const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(first);
+  restoreWordRange(first, { start: 0, count: 2 });
+  fireEvent.mouseUp(first);
+  fireEvent.click(await wordFormatControl('button', '大纲视图隐藏'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setRunStyle', blockId: 'p1', start: 0, count: 2, specVanish: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles a todo checkbox control on the selected paragraph from the toolbar', async () => {
   view.result = {
     inspect: {

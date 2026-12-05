@@ -1811,7 +1811,8 @@ export function OfficeTextEditor({
           'rtl',
           'webHidden',
           'caps',
-          'smallCaps'
+          'smallCaps',
+          'specVanish'
         ].includes(key)
       )
     ) {
@@ -2480,6 +2481,20 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           a
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('大纲视图隐藏')}
+        title={interfaceCopy('大纲视图隐藏 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('specVanish') ? 'mixed' : Boolean(format.specVanish)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ specVanish: !format.specVanish })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ⊘
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

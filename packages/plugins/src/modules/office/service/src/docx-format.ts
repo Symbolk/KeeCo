@@ -456,6 +456,11 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const smallCaps = child(props, 'smallCaps');
   if (smallCaps && !['0', 'false', 'off', 'none'].includes(attribute(smallCaps, 'val')))
     format['smallCaps'] = true;
+  // specVanish hides the run in specialized views (Word uses it for field codes)
+  // while the text stays in the document; it is distinct from `vanish`.
+  const specVanish = child(props, 'specVanish');
+  if (specVanish && !['0', 'false', 'off', 'none'].includes(attribute(specVanish, 'val')))
+    format['specVanish'] = true;
   return format;
 }
 
@@ -1645,6 +1650,8 @@ interface RunStyleFields {
   caps?: boolean;
   /** Display lowercase letters as small capitals without changing the text (smallCaps). */
   smallCaps?: boolean;
+  /** Hide this run in specialized views without removing the text (specVanish). */
+  specVanish?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1861,7 +1868,8 @@ const RUN_STYLE_FIELDS = [
   'rtl',
   'webHidden',
   'caps',
-  'smallCaps'
+  'smallCaps',
+  'specVanish'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1907,7 +1915,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'rtl',
     'webHidden',
     'caps',
-    'smallCaps'
+    'smallCaps',
+    'specVanish'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2635,7 +2644,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'rtl',
             'webHidden',
             'caps',
-            'smallCaps'
+            'smallCaps',
+            'specVanish'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4997,6 +5007,8 @@ function runStyleProperties(
     properties.push({ localName: 'caps', values: { val: command.caps ? '1' : '0' } });
   if (command.smallCaps !== undefined)
     properties.push({ localName: 'smallCaps', values: { val: command.smallCaps ? '1' : '0' } });
+  if (command.specVanish !== undefined)
+    properties.push({ localName: 'specVanish', values: { val: command.specVanish ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6824,7 +6836,8 @@ export class DocxFormatEngine {
             rtl: { type: 'boolean' },
             webHidden: { type: 'boolean' },
             caps: { type: 'boolean' },
-            smallCaps: { type: 'boolean' }
+            smallCaps: { type: 'boolean' },
+            specVanish: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6873,7 +6886,8 @@ export class DocxFormatEngine {
             positionPt: { type: 'number', minimum: -100, maximum: 100 },
             kerningPt: { type: 'number', minimum: 0, maximum: 400 },
             caps: { type: 'boolean' },
-            smallCaps: { type: 'boolean' }
+            smallCaps: { type: 'boolean' },
+            specVanish: { type: 'boolean' }
           }
         },
         setTextSegment: {

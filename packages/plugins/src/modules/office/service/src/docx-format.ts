@@ -532,6 +532,12 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
   else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
     format['paragraphShading'] = 'none';
+  const suppressLineNumbers = child(properties, 'suppressLineNumbers');
+  if (
+    suppressLineNumbers &&
+    !['0', 'false', 'off', 'none'].includes(attribute(suppressLineNumbers, 'val'))
+  )
+    format['suppressLineNumbers'] = true;
   return format;
 }
 
@@ -1630,6 +1636,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   rightToLeft?: boolean;
   /** Suppress automatic hyphenation for this paragraph (suppressAutoHyphens). */
   suppressAutoHyphens?: boolean;
+  /** Exclude this paragraph from document line numbering (suppressLineNumbers). */
+  suppressLineNumbers?: boolean;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
 }
@@ -2388,6 +2396,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'wordWrap',
             'rightToLeft',
             'suppressAutoHyphens',
+            'suppressLineNumbers',
             'paragraphShading',
             'hangingChars',
             'border'
@@ -2470,6 +2479,8 @@ function textCommands(raw: unknown): WordCommand[] {
           ) ||
           (command['suppressAutoHyphens'] !== undefined &&
             typeof command['suppressAutoHyphens'] !== 'boolean') ||
+          (command['suppressLineNumbers'] !== undefined &&
+            typeof command['suppressLineNumbers'] !== 'boolean') ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2492,6 +2503,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'wordWrap',
             'rightToLeft',
             'suppressAutoHyphens',
+            'suppressLineNumbers',
             'paragraphShading',
             'hangingChars',
             'border',
@@ -4515,6 +4527,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'contextualSpacing',
   'ind',
   'suppressAutoHyphens',
+  'suppressLineNumbers',
   'autoSpaceDE',
   'autoSpaceDN',
   'jc',
@@ -5035,6 +5048,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     properties.push({
       localName: 'suppressAutoHyphens',
       values: { val: command.suppressAutoHyphens ? '1' : '0' }
+    });
+  if (command.suppressLineNumbers !== undefined)
+    properties.push({
+      localName: 'suppressLineNumbers',
+      values: { val: command.suppressLineNumbers ? '1' : '0' }
     });
   if (command.align !== undefined)
     properties.push({
@@ -6595,6 +6613,7 @@ export class DocxFormatEngine {
             wordWrap: { type: 'boolean' },
             rightToLeft: { type: 'boolean' },
             suppressAutoHyphens: { type: 'boolean' },
+            suppressLineNumbers: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {

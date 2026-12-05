@@ -6324,3 +6324,20 @@ it('toggles automatic hyphenation suppression from the paragraph toolbar', async
     )
   );
 });
+
+it('excludes a paragraph from line numbering from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="行号.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '禁止行号'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', suppressLineNumbers: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

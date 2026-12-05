@@ -2950,6 +2950,18 @@ export function OfficeTextEditor({
               ⁃
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('禁止行号')}
+            title={interfaceCopy('禁止行号')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.suppressLineNumbers)}
+            onClick={() => setFormat({ suppressLineNumbers: !format.suppressLineNumbers })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              №
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

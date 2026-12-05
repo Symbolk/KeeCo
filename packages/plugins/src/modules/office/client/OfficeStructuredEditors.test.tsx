@@ -2359,6 +2359,27 @@ it('preserves paragraph format order and keeps the same paragraph selected after
   expect(screen.queryByRole('button', { name: '删除段落' })).toBeNull();
 });
 
+it('toggles a paragraph bottom border through the 段落边框 button', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="边框.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  const border = await wordFormatControl('button', '段落边框');
+  fireEvent.click(border);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', border: 'horizontal' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('inserts a native table through the same transaction API', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));

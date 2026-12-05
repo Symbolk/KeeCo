@@ -85,7 +85,8 @@ import {
   ArrowRight,
   Check,
   X,
-  TextCursorInput
+  TextCursorInput,
+  SeparatorHorizontal
 } from 'lucide-react';
 import {
   useContext,
@@ -2772,6 +2773,18 @@ export function OfficeTextEditor({
               <Icon size={14} />
             </TextButton>
           ))}
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('段落边框')}
+            title={interfaceCopy('为段落添加或移除下框线（水平线）')}
+            disabled={formatLocked}
+            aria-pressed={format.border === 'horizontal'}
+            onClick={() =>
+              setFormat({ border: format.border === 'horizontal' ? 'none' : 'horizontal' })
+            }
+          >
+            <SeparatorHorizontal size={14} />
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
       </section>

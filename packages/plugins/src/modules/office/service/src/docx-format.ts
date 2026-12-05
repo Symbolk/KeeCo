@@ -453,6 +453,9 @@ function runFormat(run: XmlElement): Record<string, unknown> {
   const caps = child(props, 'caps');
   if (caps && !['0', 'false', 'off', 'none'].includes(attribute(caps, 'val')))
     format['caps'] = true;
+  const smallCaps = child(props, 'smallCaps');
+  if (smallCaps && !['0', 'false', 'off', 'none'].includes(attribute(smallCaps, 'val')))
+    format['smallCaps'] = true;
   return format;
 }
 
@@ -1640,6 +1643,8 @@ interface RunStyleFields {
   webHidden?: boolean;
   /** Display all letters as capitals without changing the underlying text (caps). */
   caps?: boolean;
+  /** Display lowercase letters as small capitals without changing the text (smallCaps). */
+  smallCaps?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1855,7 +1860,8 @@ const RUN_STYLE_FIELDS = [
   'noProof',
   'rtl',
   'webHidden',
-  'caps'
+  'caps',
+  'smallCaps'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
@@ -1900,7 +1906,8 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     'noProof',
     'rtl',
     'webHidden',
-    'caps'
+    'caps',
+    'smallCaps'
   ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
@@ -2627,7 +2634,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'noProof',
             'rtl',
             'webHidden',
-            'caps'
+            'caps',
+            'smallCaps'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -4987,6 +4995,8 @@ function runStyleProperties(
     properties.push({ localName: 'webHidden', values: { val: command.webHidden ? '1' : '0' } });
   if (command.caps !== undefined)
     properties.push({ localName: 'caps', values: { val: command.caps ? '1' : '0' } });
+  if (command.smallCaps !== undefined)
+    properties.push({ localName: 'smallCaps', values: { val: command.smallCaps ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
@@ -6813,7 +6823,8 @@ export class DocxFormatEngine {
             noProof: { type: 'boolean' },
             rtl: { type: 'boolean' },
             webHidden: { type: 'boolean' },
-            caps: { type: 'boolean' }
+            caps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6861,7 +6872,8 @@ export class DocxFormatEngine {
             imprint: { type: 'boolean' },
             positionPt: { type: 'number', minimum: -100, maximum: 100 },
             kerningPt: { type: 'number', minimum: 0, maximum: 400 },
-            caps: { type: 'boolean' }
+            caps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' }
           }
         },
         setTextSegment: {

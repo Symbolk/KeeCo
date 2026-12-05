@@ -173,6 +173,8 @@ export interface DocxBlock {
     webHidden?: boolean;
     /** Display all letters as capitals without changing the underlying text. */
     caps?: boolean;
+    /** Display lowercase letters as small capitals without changing the text. */
+    smallCaps?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

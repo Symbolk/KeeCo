@@ -29,6 +29,8 @@ export interface XlsxStylePatch {
   /** Double underline (u val="double"); mutually exclusive with underline. */
   doubleUnderline?: boolean;
   strike?: boolean;
+  /** Vertical alignment of the run text; baseline clears a super/subscript. */
+  vertAlign?: 'superscript' | 'subscript' | 'baseline';
   wrapText?: boolean;
   fontSizePt?: number;
   fontName?: string;
@@ -108,6 +110,8 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     indent: (item) => typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 250,
     readingOrder: (item) =>
       typeof item === 'number' && Number.isInteger(item) && [0, 1, 2].includes(item),
+    vertAlign: (item) =>
+      typeof item === 'string' && ['superscript', 'subscript', 'baseline'].includes(item),
     border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
@@ -402,6 +406,11 @@ export class XlsxStyleRegistry {
       fontChanges['color'] = leaf(font.node.prefix, 'color', {
         rgb: `FF${patch.textColor.slice(1).toUpperCase()}`
       });
+    if (patch.vertAlign !== undefined)
+      fontChanges['vertAlign'] =
+        patch.vertAlign === 'baseline'
+          ? ''
+          : leaf(font.node.prefix, 'vertAlign', { val: patch.vertAlign });
     if (Object.keys(fontChanges).length) {
       attributes['fontId'] = String(this.add('fonts', edited(font, {}, fontChanges)));
       attributes['applyFont'] = '1';

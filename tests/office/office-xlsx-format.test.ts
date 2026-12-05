@@ -426,6 +426,29 @@ describe('XLSX native formatting', () => {
     expect(readCell(single.document).format['doubleUnderline']).toBeUndefined();
   });
 
+  test('applies a superscript and subscript and reads them back from the font', () => {
+    const engine = new XlsxFormatEngine();
+    const readCell = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!;
+    const superscript = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
+    ]);
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
+    const subscript = engine.apply(superscript.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }
+    ]);
+    expect(readCell(subscript.document).format['vertAlign']).toBe('subscript');
+    const baseline = engine.apply(subscript.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'baseline' }
+    ]);
+    expect(readCell(baseline.document).format['vertAlign']).toBeUndefined();
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

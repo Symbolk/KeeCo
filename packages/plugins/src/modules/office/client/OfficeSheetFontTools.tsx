@@ -104,6 +104,38 @@ export function OfficeSheetFontTools({
           >
             <Strikethrough size={14} aria-hidden />
           </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格上标')}
+            title={interfaceCopy('上标')}
+            aria-pressed={format.vertAlign === 'superscript'}
+            disabled={disabled}
+            onClick={() =>
+              onChange({
+                vertAlign: format.vertAlign === 'superscript' ? 'baseline' : 'superscript'
+              })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              x<sup>2</sup>
+            </span>
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格下标')}
+            title={interfaceCopy('下标')}
+            aria-pressed={format.vertAlign === 'subscript'}
+            disabled={disabled}
+            onClick={() =>
+              onChange({ vertAlign: format.vertAlign === 'subscript' ? 'baseline' : 'subscript' })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              x<sub>2</sub>
+            </span>
+          </Button>
         </div>
       </OfficeToolbarPopover>
     </span>

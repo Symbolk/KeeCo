@@ -73,6 +73,7 @@ import {
   Compass,
   Underline,
   WrapText,
+  Minimize2,
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
@@ -6003,16 +6004,29 @@ export function OfficeSheetEditor({
           </Dropdown>
         }
         wrapAction={
-          <TextButton
-            type="text"
-            aria-label={interfaceCopy('单元格自动换行')}
-            title={interfaceCopy('自动换行')}
-            aria-pressed={Boolean(format.wrapText)}
-            disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ wrapText: !format.wrapText })}
-          >
-            <WrapText size={14} />
-          </TextButton>
+          <>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('单元格自动换行')}
+              title={interfaceCopy('自动换行')}
+              aria-pressed={Boolean(format.wrapText)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ wrapText: !format.wrapText })}
+            >
+              <WrapText size={14} />
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('收缩以适合')}
+              title={interfaceCopy('收缩文字以适合单元格宽度')}
+              aria-pressed={Boolean(format.shrinkToFit)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ shrinkToFit: !format.shrinkToFit })}
+            >
+              <Minimize2 size={14} />
+            </TextButton>
+          </>
         }
         decreaseIndentAction={
           <TextButton

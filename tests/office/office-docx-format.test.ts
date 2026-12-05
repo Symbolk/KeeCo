@@ -1777,3 +1777,53 @@ describe('Word character border', () => {
     ).toThrow();
   });
 });
+
+describe('Word emphasis mark', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('着重号', 'blank').document, [
+      { type: 'insertParagraph', text: '强调' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === '强调')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes a w:em dot mark and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, emphasisMark: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:em w:val="dot"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ emphasisMark: true });
+    expect(block['text']).toBe('强调');
+  });
+
+  test('removes the mark with emphasisMark: false', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const marked = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, emphasisMark: true }
+    ]).document;
+    const cleared = engine.apply(marked, [
+      { type: 'setRunStyle', blockId, emphasisMark: false }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['emphasisMark']).toBeUndefined();
+  });
+
+  test('rejects a non-boolean emphasisMark', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, emphasisMark: 'dot' as never }])
+    ).toThrow();
+  });
+});

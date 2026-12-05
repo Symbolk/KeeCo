@@ -157,6 +157,8 @@ export interface DocxBlock {
     shading?: string;
     /** A single-line box around the run (Word 字符边框). */
     characterBorder?: boolean;
+    /** 着重号 emphasis mark (w:em) on the run. */
+    emphasisMark?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;

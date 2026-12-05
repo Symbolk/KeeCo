@@ -81,6 +81,7 @@ const CHARACTER_FIELDS = [
   'highlight',
   'shading',
   'characterBorder',
+  'emphasisMark',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
@@ -199,6 +200,9 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // the presence, so a single 1px solid line in the text colour stands in.
     outline: format.characterBorder ? '1px solid currentColor' : undefined,
     outlineOffset: format.characterBorder ? '1px' : undefined,
+    // 着重号 draws a dot under each character; CSS text-emphasis is the closest
+    // native equivalent and does not disturb the text baseline.
+    textEmphasis: format.emphasisMark ? 'dot' : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

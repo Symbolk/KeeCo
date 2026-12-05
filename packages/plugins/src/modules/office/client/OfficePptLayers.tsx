@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Popover } from '@keeco/components/basic';
 import { Layers } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 
 /**
@@ -22,14 +22,19 @@ export function OfficePptLayers({
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   // The document paints earlier elements first, so the last one sits on top.
   const ordered = [...elements].reverse();
   return (
     <Popover
       trigger="click"
       placement="bottomLeft"
-      open={open}
-      onOpenChange={setOpen}
+      open={open && !disabled}
+      onOpenChange={(nextOpen) => setOpen(!disabled && nextOpen)}
       content={
         <div className="office-ppt-layers" role="group" aria-label={interfaceCopy('幻灯片图层')}>
           {ordered.length ? (
@@ -40,13 +45,15 @@ export function OfficePptLayers({
                   key={element.elementId}
                   type="text"
                   className="office-ppt-layers-row"
+                  disabled={disabled}
                   aria-pressed={selected}
                   aria-label={interfaceCopy('选择图层 {{v0}}', {
                     v0: element.name || element.text.slice(0, 32) || element.kind
                   })}
-                  onClick={(event) =>
-                    onSelect(element, event.metaKey || event.ctrlKey ? 'toggle' : 'replace')
-                  }
+                  onClick={(event) => {
+                    if (!disabledRef.current)
+                      onSelect(element, event.metaKey || event.ctrlKey ? 'toggle' : 'replace');
+                  }}
                 >
                   <Layers size={13} aria-hidden />
                   <span>

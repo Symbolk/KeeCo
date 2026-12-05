@@ -2494,3 +2494,58 @@ describe('Word paragraph shading', () => {
     ).toThrow();
   });
 });
+
+describe('Word hanging indent', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { hangingChars?: number; firstLineChars?: number; leftChars?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes a hanging indent and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, hangingChars: 2 }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).hangingChars).toBe(2);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:ind w:hangingChars="200"/>');
+  });
+
+  test('a hanging indent replaces a first-line indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const firstLine = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, firstLineChars: 2 }
+    ]).document;
+    const hanging = engine.apply(firstLine, [
+      { type: 'setParagraphStyle', blockId, hangingChars: 2 }
+    ]).document;
+    const format = readFormat(engine, hanging, blockId);
+    expect(format.hangingChars).toBe(2);
+    expect(format.firstLineChars).toBeUndefined();
+  });
+
+  test('rejects a negative hanging indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, hangingChars: -1 } as never])
+    ).toThrow();
+  });
+});

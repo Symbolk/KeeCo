@@ -6290,3 +6290,20 @@ it('toggles right-to-left paragraph direction from the toolbar', async () => {
     )
   );
 });
+
+it('sets a hanging indent on the selected paragraph from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="缩进.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  await selectOption(await wordFormatControl('combobox', '悬挂缩进'), '悬挂缩进 2 字');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', hangingChars: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+});

@@ -478,6 +478,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const leftChars = Number(attribute(indent, 'leftChars'));
     if (Number.isFinite(leftChars) && attribute(indent, 'leftChars') !== '')
       format['leftChars'] = leftChars / 100;
+    const hangingChars = Number(attribute(indent, 'hangingChars'));
+    if (Number.isFinite(hangingChars) && attribute(indent, 'hangingChars') !== '')
+      format['hangingChars'] = hangingChars / 100;
   }
   const outline = child(properties, 'outlineLvl');
   const numbering = child(properties, 'numPr');
@@ -1609,6 +1612,9 @@ interface ParagraphStyleCommand extends RunStyleFields {
    *  between East Asian text and numbers (autoSpaceDN). */
   autoSpaceDE?: boolean;
   autoSpaceDN?: boolean;
+  /** Hanging indent in characters: the first line is pulled left of the body
+   *  by this many characters; 0 clears it. */
+  hangingChars?: number;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2377,6 +2383,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'wordWrap',
             'rightToLeft',
             'paragraphShading',
+            'hangingChars',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2445,6 +2452,11 @@ function textCommands(raw: unknown): WordCommand[] {
             'autoSpaceDE',
             'autoSpaceDN'
           ].some((field) => command[field] !== undefined && typeof command[field] !== 'boolean') ||
+          (command['hangingChars'] !== undefined &&
+            (typeof command['hangingChars'] !== 'number' ||
+              !Number.isFinite(command['hangingChars']) ||
+              (command['hangingChars'] as number) < 0 ||
+              (command['hangingChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
@@ -2472,6 +2484,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'wordWrap',
             'rightToLeft',
             'paragraphShading',
+            'hangingChars',
             'border',
             'fontSizePt',
             'bold',
@@ -4979,18 +4992,35 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
   if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
-  if (command.firstLineChars !== undefined || command.leftChars !== undefined)
+  if (
+    command.firstLineChars !== undefined ||
+    command.leftChars !== undefined ||
+    command.hangingChars !== undefined
+  ) {
+    // firstLineChars and hangingChars are mutually exclusive in OOXML: setting
+    // one clears the other so the paragraph keeps a single indent kind.
+    const clearAttrs =
+      command.hangingChars !== undefined
+        ? ['firstLineChars']
+        : command.firstLineChars !== undefined
+          ? ['hangingChars']
+          : undefined;
     properties.push({
       localName: 'ind',
       values: {
         ...(command.firstLineChars !== undefined
           ? { firstLineChars: String(command.firstLineChars * 100) }
           : {}),
+        ...(command.hangingChars !== undefined
+          ? { hangingChars: String(Math.round(command.hangingChars * 100)) }
+          : {}),
         ...(command.leftChars !== undefined
           ? { leftChars: String(Math.round(command.leftChars * 100)) }
           : {})
-      }
+      },
+      ...(clearAttrs ? { clearAttrs } : {})
     });
+  }
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -6550,6 +6580,7 @@ export class DocxFormatEngine {
             wordWrap: { type: 'boolean' },
             rightToLeft: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

@@ -162,8 +162,18 @@ export function wordParagraphStyle(format: TextFormat): CSSProperties {
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
     lineHeight:
       format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
-    textIndent: format.firstLineChars === undefined ? undefined : `${format.firstLineChars}em`,
-    paddingLeft: format.leftChars === undefined ? undefined : `${format.leftChars}em`,
+    textIndent:
+      format.hangingChars !== undefined
+        ? `-${format.hangingChars}em`
+        : format.firstLineChars === undefined
+          ? undefined
+          : `${format.firstLineChars}em`,
+    paddingLeft:
+      format.leftChars !== undefined
+        ? `${format.leftChars}em`
+        : format.hangingChars !== undefined
+          ? `${format.hangingChars}em`
+          : undefined,
     marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
     marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
   };

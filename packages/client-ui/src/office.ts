@@ -175,6 +175,8 @@ export interface DocxBlock {
     lineSpacingPercent?: number;
     firstLineChars?: number;
     leftChars?: number;
+    /** Hanging indent in characters; the first line sits left of the body. */
+    hangingChars?: number;
     charSpacingPt?: number;
     /** Raised (positive) or lowered (negative) baseline offset in points. */
     positionPt?: number;

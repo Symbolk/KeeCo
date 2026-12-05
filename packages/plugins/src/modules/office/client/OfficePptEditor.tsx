@@ -90,6 +90,7 @@ import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptFillTransparency } from './OfficePptFillTransparency';
 import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptRotateMenu } from './OfficePptRotateMenu';
+import { OfficePptLineTransparency } from './OfficePptLineTransparency';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -154,6 +155,7 @@ type PptTextStylePatch = {
   lineDash?: string;
   lineStartArrow?: boolean;
   lineEndArrow?: boolean;
+  lineTransparency?: number;
   glow?: boolean;
   highlightColor?: string;
   textColor?: string;
@@ -926,6 +928,7 @@ export function OfficePptEditor({
       patch.lineDash === undefined &&
       patch.lineStartArrow === undefined &&
       patch.lineEndArrow === undefined &&
+      patch.lineTransparency === undefined &&
       patch.shadow === undefined &&
       patch.glow === undefined &&
       patch.softEdgePt === undefined
@@ -2271,6 +2274,17 @@ export function OfficePptEditor({
         onFlip={(patch) => styleTransform(element, patch)}
       />
     ) : undefined;
+  // Line transparency attenuates a visible outline; a lineless shape has no
+  // line to fade.
+  const lineTransparencyAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineTransparency
+        key={element.elementId}
+        value={element.lineTransparency}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(lineTransparency) => style({ lineTransparency })}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2287,6 +2301,7 @@ export function OfficePptEditor({
         glowAction={glowAction}
         dashAction={dashAction}
         softEdgeAction={softEdgeAction}
+        lineTransparencyAction={lineTransparencyAction}
         lineArrowAction={lineArrowAction}
         rotateAction={rotateAction}
         toolbarContainer={toolbarContainer}

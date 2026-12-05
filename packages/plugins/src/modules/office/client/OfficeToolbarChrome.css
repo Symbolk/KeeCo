@@ -1010,14 +1010,16 @@
 .office-ppt-line-spacing,
 .office-ppt-line-spacing-options,
 .office-ppt-text-anchor,
-.office-ppt-fill-transparency {
+.office-ppt-fill-transparency,
+.office-ppt-line-transparency {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
 }
 .office-ppt-character-spacing-current,
 .office-ppt-line-spacing-current,
-.office-ppt-fill-transparency-current {
+.office-ppt-fill-transparency-current,
+.office-ppt-line-transparency-current {
   font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
 }

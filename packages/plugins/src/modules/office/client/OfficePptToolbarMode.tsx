@@ -131,6 +131,7 @@ export function OfficePptCompactTools({
   lineArrowAction,
   glowAction,
   rotateAction,
+  lineTransparencyAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -162,6 +163,7 @@ export function OfficePptCompactTools({
   lineArrowAction?: ReactNode;
   glowAction?: ReactNode;
   rotateAction?: ReactNode;
+  lineTransparencyAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -292,6 +294,7 @@ export function OfficePptCompactTools({
             lineArrowAction={lineArrowAction}
             glowAction={glowAction}
             rotateAction={rotateAction}
+            lineTransparencyAction={lineTransparencyAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
             layersAction={layersAction}

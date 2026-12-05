@@ -65,14 +65,15 @@ const outline = (
   widthPt?: number,
   dash?: string,
   startArrow = false,
-  endArrow = false
+  endArrow = false,
+  transparency = 0
 ) => {
   if (color === 'none') return `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`;
   const dashXml = dash && dash !== 'solid' ? `<a:prstDash val="${dash}"/>` : '';
   const arrows =
     (startArrow ? '<a:headEnd type="triangle" w="med" len="med"/>' : '') +
     (endArrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '');
-  return `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color).replace(/ xmlns:a="[^"]*"/g, '')}${dashXml}${arrows}</a:ln>`;
+  return `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color, transparency).replace(/ xmlns:a="[^"]*"/g, '')}${dashXml}${arrows}</a:ln>`;
 };
 
 /** Read an explicit rgb colour from an element carrying a solidFill; theme
@@ -288,7 +289,8 @@ export function applySetElementStyle(
     command.lineWidthPt !== undefined ||
     command.lineDash !== undefined ||
     command.lineStartArrow !== undefined ||
-    command.lineEndArrow !== undefined
+    command.lineEndArrow !== undefined ||
+    command.lineTransparency !== undefined
   ) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
@@ -316,8 +318,21 @@ export function applySetElementStyle(
       const endArrow =
         command.lineEndArrow ??
         Boolean(existing && directChildren(existing, NS.drawing, 'tailEnd').length);
+      // A transparency-only change keeps the existing alpha unless overridden.
+      const solid = existing && directChildren(existing, NS.drawing, 'solidFill')[0];
+      const srgb = solid && directChildren(solid, NS.drawing, 'srgbClr')[0];
+      const existingAlpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+      const alphaValue = existingAlpha && Number(attr(existingAlpha, 'val'));
+      const existingTransparency =
+        alphaValue && alphaValue < 100000 ? Math.round((100 - alphaValue / 1000) * 100) / 100 : 0;
+      const transparency = command.lineTransparency ?? existingTransparency;
       mutate((bytes) =>
-        replaceChild(bytes, properties, ['ln'], outline(color, widthPt, dash, startArrow, endArrow))
+        replaceChild(
+          bytes,
+          properties,
+          ['ln'],
+          outline(color, widthPt, dash, startArrow, endArrow, transparency)
+        )
       );
     }
   }

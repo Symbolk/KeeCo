@@ -339,6 +339,7 @@ export function OfficePptDrawingTools({
   lineArrowAction,
   glowAction,
   rotateAction,
+  lineTransparencyAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -367,6 +368,8 @@ export function OfficePptDrawingTools({
   glowAction?: ReactNode;
   /** Rotation / mirror control; absent keeps 旋转 as a roadmap item. */
   rotateAction?: ReactNode;
+  /** Outline transparency picker; absent keeps 线条透明度 as a roadmap item. */
+  lineTransparencyAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -480,6 +483,13 @@ export function OfficePptDrawingTools({
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
         {dashAction ?? <OfficePendingCommand label={interfaceCopy('线型')} icon={Minus} />}
+        {lineTransparencyAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('线条透明度')}
+            icon={Minus}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
         {lineArrowAction ?? (
           <OfficePendingCommand
             label={interfaceCopy('箭头')}

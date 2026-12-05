@@ -69,6 +69,8 @@ export interface ElementModel {
   lineStartArrow?: boolean | undefined;
   /** Triangular arrowhead at the line's end. */
   lineEndArrow?: boolean | undefined;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number | undefined;
   /** True when spPr/effectLst carries an outer shadow. */
   shadow?: boolean | undefined;
   /** Whether the shape carries an explicit glow effect. */
@@ -221,6 +223,7 @@ function lineStyle(
   lineDash?: string | undefined;
   lineStartArrow?: boolean | undefined;
   lineEndArrow?: boolean | undefined;
+  lineTransparency?: number | undefined;
 } {
   const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
   if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
@@ -229,6 +232,11 @@ function lineStyle(
   const width = Number(attr(ln, 'w'));
   const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
   const dashValue = dash ? attr(dash, 'val') : undefined;
+  const srgb =
+    directChildren(ln, NS.drawing, 'solidFill')[0] &&
+    directChildren(directChildren(ln, NS.drawing, 'solidFill')[0]!, NS.drawing, 'srgbClr')[0];
+  const alpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+  const alphaValue = alpha && Number(attr(alpha, 'val'));
   return {
     lineColor: color,
     lineWidthPt:
@@ -239,7 +247,11 @@ function lineStyle(
       : undefined,
     lineEndArrow: directChildren(ln, NS.drawing, 'tailEnd').length
       ? attr(directChildren(ln, NS.drawing, 'tailEnd')[0]!, 'type') !== 'none'
-      : undefined
+      : undefined,
+    lineTransparency:
+      alphaValue && Number.isFinite(alphaValue) && alphaValue < 100000
+        ? Math.round((100 - alphaValue / 1000) * 100) / 100
+        : undefined
   };
 }
 

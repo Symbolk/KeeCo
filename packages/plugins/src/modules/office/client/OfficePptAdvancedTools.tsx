@@ -168,6 +168,7 @@ export function OfficePptAdvancedTools({
   lineArrowAction,
   glowAction,
   rotateAction,
+  lineTransparencyAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -220,6 +221,7 @@ export function OfficePptAdvancedTools({
   lineArrowAction?: ReactNode;
   glowAction?: ReactNode;
   rotateAction?: ReactNode;
+  lineTransparencyAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -355,6 +357,7 @@ export function OfficePptAdvancedTools({
             lineArrowAction={lineArrowAction}
             glowAction={glowAction}
             rotateAction={rotateAction}
+            lineTransparencyAction={lineTransparencyAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -424,6 +427,7 @@ export function OfficePptAdvancedTools({
                     lineArrowAction={lineArrowAction}
                     glowAction={glowAction}
                     rotateAction={rotateAction}
+                    lineTransparencyAction={lineTransparencyAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}

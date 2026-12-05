@@ -1536,6 +1536,17 @@ interface InsertTableCommand {
   columns: number;
 }
 
+/** Format the native table cell that owns a paragraph: vertical alignment and
+ *  a solid background fill. blockId addresses any paragraph inside the cell. */
+interface SetTableCellFormatCommand {
+  type: 'setTableCellFormat';
+  blockId: string;
+  /** top/middle/bottom, or 'none' to clear. */
+  verticalAlign?: 'top' | 'middle' | 'bottom' | 'none';
+  /** #rrggbb, or 'none' to clear the fill. */
+  background?: string;
+}
+
 /** Insert a caption line under (or above) an anchor block. The number is a
  * static, document-order count of the same label so the reader sees "图 1"
  * immediately; Word itself would use a SEQ field, but this engine reads only
@@ -1787,6 +1798,7 @@ type WordCommand =
   | DeleteParagraphCommand
   | ParagraphRangeCommand
   | InsertTableCommand
+  | SetTableCellFormatCommand
   | SetParagraphListCommand
   | InsertCaptionCommand
   | SetBookmarkCommand
@@ -2081,6 +2093,27 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
         );
       parsed.push(command as unknown as SetTodoCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableCellFormat') {
+      const align = command['verticalAlign'];
+      const background = command['background'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'verticalAlign', 'background'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (align !== undefined && !['top', 'middle', 'bottom', 'none'].includes(align as string)) ||
+        (background !== undefined &&
+          background !== 'none' &&
+          (typeof background !== 'string' || !/^#[a-f0-9]{6}$/i.test(background))) ||
+        (align === undefined && background === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table cell format needs blockId and verticalAlign (top/middle/bottom/none) and/or background (#rrggbb or none).'
+        );
+      parsed.push(command as unknown as SetTableCellFormatCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -4914,7 +4947,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -5629,6 +5662,60 @@ function applyTodo(documentPart: Uint8Array, command: SetTodoCommand): Uint8Arra
     ]);
   const at = firstRun?.start ?? props?.end ?? paragraph.openEnd;
   return applyBytePatches(documentPart, [{ start: at, end: at, bytes: encode(markup) }]);
+}
+
+/** OOXML tcPr child order (subset we write): vAlign follows tcW/gridSpan, and
+ *  shd precedes vAlign. */
+const CELL_PROPERTY_ORDER = ['tcW', 'gridSpan', 'shd', 'vAlign'];
+
+/** Write vertical alignment and/or background onto the native table cell that
+ *  owns the addressed paragraph. */
+function applyTableCellFormat(
+  documentPart: Uint8Array,
+  command: SetTableCellFormatCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let node: XmlElement | undefined = paragraph;
+  while (node && node.localName !== 'tc') node = parentOf(root, node);
+  if (!node || node.localName !== 'tc')
+    throw new OfficeError(
+      'unsupportedFeature',
+      'Paragraph is not inside a table cell; table cell format needs a table.'
+    );
+  const cell = node;
+  const properties: WordProperty[] = [];
+  if (command.verticalAlign !== undefined)
+    properties.push(
+      command.verticalAlign === 'none'
+        ? { localName: 'vAlign', remove: true }
+        : {
+            localName: 'vAlign',
+            // OOXML spells middle alignment "center"; the reader maps it back.
+            values: { val: command.verticalAlign === 'middle' ? 'center' : command.verticalAlign }
+          }
+    );
+  if (command.background !== undefined)
+    properties.push(
+      command.background === 'none'
+        ? { localName: 'shd', remove: true }
+        : {
+            localName: 'shd',
+            values: {
+              val: 'clear',
+              color: 'auto',
+              fill: command.background.slice(1).toUpperCase()
+            }
+          }
+    );
+  const patches = propertyContainerPatches(
+    documentPart,
+    cell,
+    'tcPr',
+    properties,
+    CELL_PROPERTY_ORDER,
+    root
+  );
+  return patches.length ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
 function applyParagraphFormatting(
@@ -6436,6 +6523,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'setTableCellFormat',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6481,6 +6569,19 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             present: { type: 'boolean' },
             checked: { type: 'boolean' }
+          }
+        },
+        setTableCellFormat: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Format the native table cell that owns a paragraph: verticalAlign (top/middle/bottom, or none to clear) and background (#rrggbb, or none to clear). blockId addresses any paragraph inside the cell.',
+          properties: {
+            type: { const: 'setTableCellFormat' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            verticalAlign: { type: 'string', enum: ['top', 'middle', 'bottom', 'none'] },
+            background: { type: 'string' }
           }
         },
         insertShape: {
@@ -7309,6 +7410,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTodo') {
         documentPart = applyTodo(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableCellFormat') {
+        documentPart = applyTableCellFormat(documentPart, command);
         continue;
       }
       if (command.type === 'insertShape') {

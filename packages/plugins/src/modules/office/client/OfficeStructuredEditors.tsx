@@ -46,6 +46,7 @@ import {
   AlignCenter,
   AlignRight,
   AlignJustify,
+  AlignVerticalJustifyCenter,
   Pilcrow,
   Scaling,
   PanelRight,
@@ -827,6 +828,13 @@ export function OfficeTextEditor({
       });
   }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
+  const selectedCellTable =
+    selectedBlock?.table !== undefined
+      ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
+      : undefined;
+  const selectedCell = selectedCellTable?.cells?.find(
+    (cell) => cell.row === selectedBlock?.row && cell.column === selectedBlock?.column
+  );
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -3051,6 +3059,68 @@ export function OfficeTextEditor({
           >
             <SeparatorHorizontal size={14} />
           </TextButton>
+          {selectedCellTable && selectedBlock ? (
+            <>
+              <Dropdown
+                trigger={['click']}
+                destroyOnHidden
+                menu={{
+                  selectable: true,
+                  selectedKeys: [selectedCell?.verticalAlign ?? 'top'],
+                  items: [
+                    { key: 'top', label: interfaceCopy('单元格顶端对齐') },
+                    { key: 'middle', label: interfaceCopy('单元格居中') },
+                    { key: 'bottom', label: interfaceCopy('单元格底端对齐') }
+                  ],
+                  onClick: ({ key }) =>
+                    session.stage(`table-cell:${selectedBlock.blockId}:valign`, [
+                      {
+                        type: 'setTableCellFormat',
+                        blockId: selectedBlock.blockId,
+                        verticalAlign: key as 'top' | 'middle' | 'bottom'
+                      }
+                    ])
+                }}
+              >
+                <TextButton
+                  type="text"
+                  data-control="table-cell-valign"
+                  aria-label={interfaceCopy('单元格垂直对齐')}
+                  title={interfaceCopy('单元格垂直对齐')}
+                  disabled={formatLocked}
+                >
+                  <AlignVerticalJustifyCenter size={14} />
+                  <ChevronDown size={12} />
+                </TextButton>
+              </Dropdown>
+              <OfficeColorPicker
+                label={interfaceCopy('单元格底纹')}
+                value={selectedCell?.background ? `#${selectedCell.background}` : undefined}
+                allowTransparent
+                transparentLabel={interfaceCopy('无底纹')}
+                disabled={formatLocked}
+                onChange={(color) =>
+                  session.stage(`table-cell:${selectedBlock.blockId}:bg`, [
+                    {
+                      type: 'setTableCellFormat',
+                      blockId: selectedBlock.blockId,
+                      background: color ?? 'none'
+                    }
+                  ])
+                }
+              >
+                <TextButton
+                  type="text"
+                  data-control="table-cell-shading"
+                  aria-label={interfaceCopy('单元格底纹')}
+                  title={interfaceCopy('单元格底纹')}
+                  disabled={formatLocked}
+                >
+                  <PaintBucket size={14} />
+                </TextButton>
+              </OfficeColorPicker>
+            </>
+          ) : null}
           <TextButton
             type="text"
             aria-label={interfaceCopy('相同样式间不增加间距')}

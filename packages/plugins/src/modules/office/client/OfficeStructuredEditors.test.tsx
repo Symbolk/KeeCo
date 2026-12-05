@@ -3398,6 +3398,37 @@ it('toggles cell strikethrough as a live font style and stages a setCellStyle', 
   );
 });
 
+it('sets a table cell vertical alignment from the cell format menu', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [{ row: 0, column: 0, rowSpan: 1, columnSpan: 1, children: [{ type: 'paragraph', blockId: 'p1' }] }]
+    },
+    { blockId: 'p1', type: 'cell', table: 't1', row: 0, column: 0, text: '单元格', editable: true }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="表格.docx" onClose={() => {}} />);
+  const cell = await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' });
+  fireEvent.focus(cell);
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '单元格垂直对齐'));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '单元格居中' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setTableCellFormat', blockId: 'p1', verticalAlign: 'middle' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('keeps paragraph and selected-text formats in operation order and supports native shortcuts', async () => {
   view.result!.inspect!.blocks = [
     {

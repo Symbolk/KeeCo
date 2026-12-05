@@ -440,6 +440,8 @@ export interface XlsxCellFormat {
   indent?: number;
   /** Shrink text to fit the column width instead of wrapping (shrinkToFit). */
   shrinkToFit?: boolean;
+  /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
+  readingOrder?: number;
   border?: string;
   /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
   diagonalBorder?: 'up' | 'down' | 'both';

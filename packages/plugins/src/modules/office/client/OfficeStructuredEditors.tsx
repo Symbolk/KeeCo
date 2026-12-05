@@ -84,6 +84,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowLeftRight,
   Check,
   X,
   TextCursorInput,
@@ -6076,34 +6077,61 @@ export function OfficeSheetEditor({
           </TextButton>
         }
         textRotationAction={
-          <Dropdown
-            trigger={['click']}
-            destroyOnHidden
-            menu={{
-              selectable: true,
-              selectedKeys: [String(format.textRotation ?? 0)],
-              items: [
-                { key: '0', label: interfaceCopy('水平文字') },
-                { key: '45', label: interfaceCopy('向上旋转 45°') },
-                { key: '90', label: interfaceCopy('向上旋转 90°') },
-                { key: '135', label: interfaceCopy('向下旋转 45°') },
-                { key: '180', label: interfaceCopy('向下旋转 90°') },
-                { key: '255', label: interfaceCopy('竖排文字') }
-              ],
-              onClick: ({ key }) => setFormat({ textRotation: Number(key) })
-            }}
-          >
-            <TextButton
-              type="text"
-              size="small"
-              aria-label={interfaceCopy('文字方向')}
-              title={interfaceCopy('文字方向')}
-              disabled={cellLocked || styleLocked}
+          <>
+            <Dropdown
+              trigger={['click']}
+              destroyOnHidden
+              menu={{
+                selectable: true,
+                selectedKeys: [String(format.textRotation ?? 0)],
+                items: [
+                  { key: '0', label: interfaceCopy('水平文字') },
+                  { key: '45', label: interfaceCopy('向上旋转 45°') },
+                  { key: '90', label: interfaceCopy('向上旋转 90°') },
+                  { key: '135', label: interfaceCopy('向下旋转 45°') },
+                  { key: '180', label: interfaceCopy('向下旋转 90°') },
+                  { key: '255', label: interfaceCopy('竖排文字') }
+                ],
+                onClick: ({ key }) => setFormat({ textRotation: Number(key) })
+              }}
             >
-              <ALargeSmall size={14} />
-              <ChevronDown size={12} />
-            </TextButton>
-          </Dropdown>
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('文字方向')}
+                title={interfaceCopy('文字方向')}
+                disabled={cellLocked || styleLocked}
+              >
+                <ALargeSmall size={14} />
+                <ChevronDown size={12} />
+              </TextButton>
+            </Dropdown>
+            <Dropdown
+              trigger={['click']}
+              destroyOnHidden
+              menu={{
+                selectable: true,
+                selectedKeys: [String(format.readingOrder ?? 0)],
+                items: [
+                  { key: '0', label: interfaceCopy('上下文') },
+                  { key: '1', label: interfaceCopy('从左到右') },
+                  { key: '2', label: interfaceCopy('从右到左') }
+                ],
+                onClick: ({ key }) => setFormat({ readingOrder: Number(key) })
+              }}
+            >
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('文字阅读顺序')}
+                title={interfaceCopy('阅读顺序')}
+                disabled={cellLocked || styleLocked}
+              >
+                <ArrowLeftRight size={14} />
+                <ChevronDown size={12} />
+              </TextButton>
+            </Dropdown>
+          </>
         }
         cellStyleAction={
           cellStyles.length ? (

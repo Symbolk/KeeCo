@@ -532,6 +532,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const suppressHyphens = child(properties, 'suppressAutoHyphens');
   if (suppressHyphens && !['0', 'false', 'off', 'none'].includes(attribute(suppressHyphens, 'val')))
     format['suppressAutoHyphens'] = true;
+  const mirror = child(properties, 'mirrorIndents');
+  if (mirror && !['0', 'false', 'off', 'none'].includes(attribute(mirror, 'val')))
+    format['mirrorIndents'] = true;
   // Paragraph shading is a solid `w:shd` fill in pPr, distinct from character
   // shading in rPr.
   const paragraphShading = child(properties, 'shd');
@@ -1652,6 +1655,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   suppressLineNumbers?: boolean;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
+  /** Mirror left/right indents for facing pages (mirrorIndents). */
+  mirrorIndents?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -2413,7 +2418,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'suppressLineNumbers',
             'paragraphShading',
             'hangingChars',
-            'border'
+            'mirrorIndents'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2505,6 +2510,8 @@ function textCommands(raw: unknown): WordCommand[] {
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
+          (command['mirrorIndents'] !== undefined &&
+            typeof command['mirrorIndents'] !== 'boolean') ||
           ![
             'style',
             'align',
@@ -2529,6 +2536,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'suppressLineNumbers',
             'paragraphShading',
             'hangingChars',
+            'mirrorIndents',
             'border',
             'fontSizePt',
             'bold',
@@ -4549,6 +4557,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'spacing',
   'contextualSpacing',
   'ind',
+  'mirrorIndents',
   'suppressAutoHyphens',
   'suppressLineNumbers',
   'autoSpaceDE',
@@ -5083,6 +5092,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
       ...(clearAttrs ? { clearAttrs } : {})
     });
   }
+  if (command.mirrorIndents !== undefined)
+    properties.push({
+      localName: 'mirrorIndents',
+      values: { val: command.mirrorIndents ? '1' : '0' }
+    });
   if (command.suppressAutoHyphens !== undefined)
     properties.push({
       localName: 'suppressAutoHyphens',
@@ -6655,6 +6669,7 @@ export class DocxFormatEngine {
             suppressLineNumbers: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
+            mirrorIndents: { type: 'boolean' },
             spaceBeforeLines: { type: 'number', minimum: 0, maximum: 50 },
             spaceAfterLines: { type: 'number', minimum: 0, maximum: 50 },
             border: {

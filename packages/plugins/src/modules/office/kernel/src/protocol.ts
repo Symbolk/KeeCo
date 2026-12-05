@@ -390,6 +390,9 @@ export interface SetParagraphPropsCommand {
   bulletChar?: string;
   /** Bullet glyph colour #rrggbb, or '' to inherit the text colour. */
   bulletColor?: string;
+  /** Number style for bullet === "number"; defaults to arabicPeriod. */
+  bulletNumberType?:
+    'arabicPeriod' | 'alphaLcPeriod' | 'alphaUcPeriod' | 'romanLcPeriod' | 'romanUcPeriod';
 }
 
 export interface InsertTableCommand {
@@ -686,7 +689,7 @@ export const COMMAND_REGISTRY: Record<
   setParagraphProps: {
     edit: true,
     description:
-      'Format one paragraph: align (left/center/right/justify/distribute; justify stretches all but the last line, distribute every line), lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets, bulletColor #rrggbb or "" to inherit). Text content is unchanged.'
+      'Format one paragraph: align (left/center/right/justify/distribute; justify stretches all but the last line, distribute every line), lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets, bulletColor #rrggbb or "" to inherit, bulletNumberType for number bullets: arabicPeriod/alphaLcPeriod/alphaUcPeriod/romanLcPeriod/romanUcPeriod). Text content is unchanged.'
   },
   insertTable: {
     edit: true,

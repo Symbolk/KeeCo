@@ -6430,3 +6430,20 @@ it('skips proofing on the selected Word text from the toolbar', async () => {
     )
   );
 });
+
+it('toggles auto-adjust right indent from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="缩进.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '自动调整右缩进'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', adjustRightInd: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});

@@ -1808,7 +1808,8 @@ export function OfficeTextEditor({
           'fontSizePt',
           'shading',
           'noProof',
-          'rtl'
+          'rtl',
+          'webHidden'
         ].includes(key)
       )
     ) {
@@ -2437,6 +2438,18 @@ export function OfficeTextEditor({
       >
         <span className="office-word-flow-glyph" aria-hidden>
           ⟲
+        </span>
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('网页版隐藏')}
+        title={interfaceCopy('网页版隐藏')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.webHidden)}
+        onClick={() => setFormat({ webHidden: !format.webHidden })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ㏬
         </span>
       </TextButton>
       <OfficeWordUnderlineMenu

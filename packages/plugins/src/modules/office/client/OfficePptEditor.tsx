@@ -91,6 +91,7 @@ import { OfficePptFillTransparency } from './OfficePptFillTransparency';
 import { OfficePptLineArrow } from './OfficePptLineArrow';
 import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptLineTransparency } from './OfficePptLineTransparency';
+import { OfficePptTextInsets } from './OfficePptTextInsets';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -173,6 +174,7 @@ type PptTextStylePatch = {
   textAnchor?: 'top' | 'center' | 'bottom';
   shadow?: boolean;
   softEdgePt?: number;
+  textInsets?: { left?: number; right?: number; top?: number; bottom?: number };
 };
 type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
@@ -923,6 +925,7 @@ export function OfficePptEditor({
       patch.fillColor === undefined &&
       patch.fillTransparency === undefined &&
       patch.textAnchor === undefined &&
+      patch.textInsets === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined &&
       patch.lineDash === undefined &&
@@ -2285,6 +2288,18 @@ export function OfficePptEditor({
         onChange={(lineTransparency) => style({ lineTransparency })}
       />
     ) : undefined;
+  // Text-body margins target an editable text body on the selected shape.
+  const textInsetAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextInsets
+        key={element.elementId}
+        value={element.textInsetsEmu}
+        disabled={styleDisabled}
+        onChange={(inset) =>
+          style({ textInsets: { left: inset, right: inset, top: inset, bottom: inset } })
+        }
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2304,6 +2319,7 @@ export function OfficePptEditor({
         lineTransparencyAction={lineTransparencyAction}
         lineArrowAction={lineArrowAction}
         rotateAction={rotateAction}
+        textInsetAction={textInsetAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

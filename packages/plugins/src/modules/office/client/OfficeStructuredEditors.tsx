@@ -2873,6 +2873,26 @@ export function OfficeTextEditor({
               ⊞
             </span>
           </TextButton>
+          {(
+            [
+              ['autoSpaceDE', '自动调整中文与西文的间距'],
+              ['autoSpaceDN', '自动调整中文与数字的间距']
+            ] as const
+          ).map(([field, label]) => (
+            <TextButton
+              key={field}
+              type="text"
+              aria-label={label}
+              title={label}
+              disabled={formatLocked}
+              aria-pressed={Boolean(format[field])}
+              onClick={() => setFormat({ [field]: !format[field] })}
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                {field === 'autoSpaceDE' ? 'A中' : '1中'}
+              </span>
+            </TextButton>
+          ))}
           {settingsButton('paragraph')}
         </div>
         <div

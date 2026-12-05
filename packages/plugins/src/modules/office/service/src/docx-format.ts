@@ -499,7 +499,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   for (const [key, name] of [
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
-    ['widowControl', 'widowControl']
+    ['widowControl', 'widowControl'],
+    ['autoSpaceDE', 'autoSpaceDE'],
+    ['autoSpaceDN', 'autoSpaceDN']
   ] as const) {
     const element = child(properties, name);
     if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
@@ -1590,6 +1592,10 @@ interface ParagraphStyleCommand extends RunStyleFields {
   contextualSpacing?: boolean;
   /** Align the paragraph to the document grid. */
   snapToGrid?: boolean;
+  /** Auto-adjust spacing between East Asian and Latin text (autoSpaceDE) and
+   *  between East Asian text and numbers (autoSpaceDN). */
+  autoSpaceDE?: boolean;
+  autoSpaceDN?: boolean;
   /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
    *  clears it. */
   border?: 'horizontal' | 'none';
@@ -2343,6 +2349,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'widowControl',
             'contextualSpacing',
             'snapToGrid',
+            'autoSpaceDE',
+            'autoSpaceDN',
             'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2402,9 +2410,15 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
-          ['keepNext', 'keepLines', 'widowControl', 'contextualSpacing', 'snapToGrid'].some(
-            (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
-          ) ||
+          [
+            'keepNext',
+            'keepLines',
+            'widowControl',
+            'contextualSpacing',
+            'snapToGrid',
+            'autoSpaceDE',
+            'autoSpaceDN'
+          ].some((field) => command[field] !== undefined && typeof command[field] !== 'boolean') ||
           (command['border'] !== undefined &&
             !['horizontal', 'none'].includes(command['border'] as string)) ||
           ![
@@ -2420,6 +2434,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'widowControl',
             'contextualSpacing',
             'snapToGrid',
+            'autoSpaceDE',
+            'autoSpaceDN',
             'border',
             'fontSizePt',
             'bold',
@@ -4436,6 +4452,8 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'spacing',
   'contextualSpacing',
   'ind',
+  'autoSpaceDE',
+  'autoSpaceDN',
   'jc',
   'outlineLvl',
   'rPr',
@@ -4875,7 +4893,9 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   for (const [key, name] of [
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
-    ['widowControl', 'widowControl']
+    ['widowControl', 'widowControl'],
+    ['autoSpaceDE', 'autoSpaceDE'],
+    ['autoSpaceDN', 'autoSpaceDN']
   ] as const) {
     const value = command[key];
     if (value !== undefined)
@@ -6464,6 +6484,8 @@ export class DocxFormatEngine {
             widowControl: { type: 'boolean' },
             contextualSpacing: { type: 'boolean' },
             snapToGrid: { type: 'boolean' },
+            autoSpaceDE: { type: 'boolean' },
+            autoSpaceDN: { type: 'boolean' },
             border: {
               type: 'string',
               enum: ['horizontal', 'none'],

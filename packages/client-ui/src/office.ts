@@ -230,6 +230,8 @@ export interface DocxBlock {
     topLinePunct?: boolean;
     /** Auto-adjust the right indent to fit the page grid. */
     adjustRightInd?: boolean;
+    /** Vertical alignment of characters within a line. */
+    textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */

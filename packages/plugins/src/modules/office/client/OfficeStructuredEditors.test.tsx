@@ -6485,3 +6485,20 @@ it('toggles web-hidden run formatting from the toolbar', async () => {
     )
   );
 });
+
+it('sets vertical character alignment from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="对齐.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  await selectOption(await wordFormatControl('combobox', '字符垂直对齐'), '居中对齐');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'center' }]
+      }),
+      expect.any(String)
+    )
+  );
+});

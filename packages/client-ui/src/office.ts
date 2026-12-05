@@ -224,6 +224,8 @@ export interface DocxBlock {
     kinsoku?: boolean;
     /** Allow leading punctuation to hang into the top line. */
     topLinePunct?: boolean;
+    /** Auto-adjust the right indent to fit the page grid. */
+    adjustRightInd?: boolean;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */

@@ -3033,6 +3033,18 @@ export function OfficeTextEditor({
               ˄
             </span>
           </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('自动调整右缩进')}
+            title={interfaceCopy('自动调整右缩进')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.adjustRightInd)}
+            onClick={() => setFormat({ adjustRightInd: !format.adjustRightInd })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ↦
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
         <div

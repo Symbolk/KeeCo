@@ -2920,3 +2920,56 @@ describe('Word no-proof run formatting', () => {
     ).toThrow();
   });
 });
+
+describe('Word auto-adjust right indent', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { adjustRightInd?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the adjustRightInd flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).adjustRightInd).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:adjustRightInd w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).adjustRightInd).toBeUndefined();
+  });
+
+  test('rejects a non-boolean adjustRightInd', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, adjustRightInd: 'yes' } as never])
+    ).toThrow();
+  });
+});

@@ -558,6 +558,9 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   const topLinePunct = child(properties, 'topLinePunct');
   if (topLinePunct && !['0', 'false', 'off', 'none'].includes(attribute(topLinePunct, 'val')))
     format['topLinePunct'] = true;
+  const adjustRightInd = child(properties, 'adjustRightInd');
+  if (adjustRightInd && !['0', 'false', 'off', 'none'].includes(attribute(adjustRightInd, 'val')))
+    format['adjustRightInd'] = true;
   return format;
 }
 
@@ -1668,6 +1671,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   kinsoku?: boolean;
   /** Allow leading punctuation to hang into the top line (topLinePunct). */
   topLinePunct?: boolean;
+  /** Auto-adjust the right indent to fit the page grid (adjustRightInd). */
+  adjustRightInd?: boolean;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
@@ -2435,6 +2440,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'suppressLineNumbers',
             'kinsoku',
             'topLinePunct',
+            'adjustRightInd',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents'
@@ -2528,6 +2534,8 @@ function textCommands(raw: unknown): WordCommand[] {
             typeof command['suppressLineNumbers'] !== 'boolean') ||
           (command['kinsoku'] !== undefined && typeof command['kinsoku'] !== 'boolean') ||
           (command['topLinePunct'] !== undefined && typeof command['topLinePunct'] !== 'boolean') ||
+          (command['adjustRightInd'] !== undefined &&
+            typeof command['adjustRightInd'] !== 'boolean') ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2557,6 +2565,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'suppressLineNumbers',
             'kinsoku',
             'topLinePunct',
+            'adjustRightInd',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -4586,6 +4595,7 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'suppressLineNumbers',
   'kinsoku',
   'topLinePunct',
+  'adjustRightInd',
   'autoSpaceDE',
   'autoSpaceDN',
   'jc',
@@ -5145,6 +5155,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     properties.push({
       localName: 'topLinePunct',
       values: { val: command.topLinePunct ? '1' : '0' }
+    });
+  if (command.adjustRightInd !== undefined)
+    properties.push({
+      localName: 'adjustRightInd',
+      values: { val: command.adjustRightInd ? '1' : '0' }
     });
   if (command.align !== undefined)
     properties.push({
@@ -6708,6 +6723,7 @@ export class DocxFormatEngine {
             suppressLineNumbers: { type: 'boolean' },
             kinsoku: { type: 'boolean' },
             topLinePunct: { type: 'boolean' },
+            adjustRightInd: { type: 'boolean' },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
             mirrorIndents: { type: 'boolean' },

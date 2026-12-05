@@ -4,7 +4,7 @@ import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
 import { coerceCommands } from './coerce-commands.js';
 import { standardizeCommands } from './standardize-commands.js';
 import { validateCommands } from './validate-command.js';
-import { applyDuplicateElement, applyTableRow } from './clone-ops.js';
+import { applyDuplicateElement, applyTableColumn, applyTableRow } from './clone-ops.js';
 import { applySetSlideLayout } from './theme-slide.js';
 import { convertLegacyParts, rearrangeThemeParts } from './theme-package.js';
 import { isOfficeThemeId, officeChartStyle } from './theme-ids.js';
@@ -1486,6 +1486,14 @@ export function applyCommands(
         command.type === 'insertTableRow'
           ? [{ type: 'deleteTableRow', elementId: command.elementId, row: command.row + 1 }]
           : [];
+    } else if (command.type === 'insertTableColumn' || command.type === 'deleteTableColumn') {
+      applyTableColumn(parts, model, command);
+      // A removed column can have arbitrary OOXML styling. Restore it from the
+      // saved revision, never replay a destructive command.
+      commandInverses =
+        command.type === 'insertTableColumn'
+          ? [{ type: 'deleteTableColumn', elementId: command.elementId, column: command.column + 1 }]
+          : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);
     } else if (command.type === 'setTableColumnWidth') {
@@ -1976,6 +1984,16 @@ function assertF2(
         command.type === 'insertTableRow'
           ? element.cyEmu <= previous.cyEmu
           : element.cyEmu >= previous.cyEmu
+      )
+        return 'fail';
+    }
+    if (command.type === 'insertTableColumn' || command.type === 'deleteTableColumn') {
+      const { element } = findElement(model, command.elementId);
+      const previous = findElement(before, command.elementId).element;
+      if (
+        command.type === 'insertTableColumn'
+          ? element.cxEmu <= previous.cxEmu
+          : element.cxEmu >= previous.cxEmu
       )
         return 'fail';
     }

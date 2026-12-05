@@ -270,6 +270,10 @@ export function OfficePptAdvancedTools({
       ? [...new Set(element.cells.map((cell) => cell.row))].sort((left, right) => left - right)
       : [];
   const rowEditable = Boolean(element?.cells?.every((cell) => cell.editable));
+  const tableColumns =
+    element?.kind === 'table' && element.cells?.length
+      ? [...new Set(element.cells.map((cell) => cell.column))].sort((left, right) => left - right)
+      : [];
   const insertBlankSlide = (inline = false) => (
     <TextButton
       type="text"
@@ -756,6 +760,50 @@ export function OfficePptAdvancedTools({
                   }
                 >
                   {interfaceCopy('删除行')}
+                </TextButton>
+              </span>
+            ))}
+          </div>
+          <div
+            className="office-ppt-table-rows"
+            role="group"
+            aria-label={interfaceCopy('表格列操作')}
+          >
+            {tableColumns.map((column) => (
+              <span key={column} className="office-ppt-table-row">
+                <span className="office-ppt-table-row-label">
+                  {interfaceCopy('第 {{v0}} 列', { v0: column + 1 })}
+                </span>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('在第 {{v0}} 列后插入列', { v0: column + 1 })}
+                  disabled={locked || !rowEditable}
+                  onClick={() =>
+                    session.apply(`table-column:${element.elementId}:insert:${column}`, [
+                      {
+                        type: 'insertTableColumn',
+                        elementId: element.elementId,
+                        column,
+                        sourceColumn: column
+                      }
+                    ])
+                  }
+                >
+                  {interfaceCopy('插入列')}
+                </TextButton>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('删除第 {{v0}} 列', { v0: column + 1 })}
+                  disabled={locked || !rowEditable || tableColumns.length <= 1}
+                  onClick={() =>
+                    session.apply(`table-column:${element.elementId}:delete:${column}`, [
+                      { type: 'deleteTableColumn', elementId: element.elementId, column }
+                    ])
+                  }
+                >
+                  {interfaceCopy('删除列')}
                 </TextButton>
               </span>
             ))}

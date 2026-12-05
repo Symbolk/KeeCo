@@ -43,6 +43,8 @@ export interface OfficeElement {
   lineColor?: string;
   /** Outline width in points; undefined for the default hairline. */
   lineWidthPt?: number;
+  /** Outline dash preset; undefined for a solid line. */
+  lineDash?: string;
   /** True when the shape carries an outer shadow effect. */
   shadow?: boolean;
   textColor?: string;

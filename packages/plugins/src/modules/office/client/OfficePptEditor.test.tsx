@@ -1641,6 +1641,17 @@ it('opens the print preview from the 开始 ribbon without editing the file', ()
   expect(within(dialog).getByRole('button', { name: '关闭预览' })).toBeTruthy();
   fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
   expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+});
+
+it('lists the slide objects in the 全部图层 pane and selects one without editing', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '全部图层' }));
+  // Both top-level objects are listed; the last painted sits on top.
+  fireEvent.click(await screen.findByRole('button', { name: '选择图层 说明' }));
+  expect(object('说明').getAttribute('aria-pressed')).toBe('true');
+  // Picking a layer is a selection gesture, never a document edit.
   expect(session.apply).not.toHaveBeenCalled();
 });
 

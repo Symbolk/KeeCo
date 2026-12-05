@@ -49,6 +49,7 @@ import {
 import { z } from 'zod';
 import { OfficeViewActive, useOfficeViewState } from './officeViewState';
 import { pptAlignBounds, type PptAlignKind } from './OfficePptAlign';
+import { OfficePptLayers } from './OfficePptLayers';
 import { OfficePptPrintPreview } from './OfficePptPrintPreview';
 import { createOfficeSlideRenderer } from './OfficeSlideThumbnails';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
@@ -2042,6 +2043,19 @@ export function OfficePptEditor({
   };
   const alignAction = alignMembers.length >= 2 && !locked ? align : undefined;
   const alignCount = alignMembers.length;
+  // 全部图层 lists every top-level object; a group's placeholders live under it
+  // and are not listed on their own. Selecting a row is a selection gesture.
+  const layerElements = projected.filter(
+    (candidate) => !candidate.parentId && Boolean(candidate.cxEmu && candidate.cyEmu)
+  );
+  const layersAction = (
+    <OfficePptLayers
+      elements={layerElements}
+      selectedIds={selectedIds}
+      disabled={frozen}
+      onSelect={(item, mode) => select(item, mode)}
+    />
+  );
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -2162,6 +2176,7 @@ export function OfficePptEditor({
         verticalAlignAction={verticalAlignAction}
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
+        layersAction={layersAction}
         onAlign={alignAction}
         alignDisabled={locked}
         alignCount={alignCount}

@@ -128,6 +128,7 @@ export function OfficePptCompactTools({
   locked = false,
   onOrder,
   orderDisabled,
+  layersAction,
   onAlign,
   alignDisabled,
   alignCount,
@@ -150,6 +151,7 @@ export function OfficePptCompactTools({
   locked?: boolean;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  layersAction?: ReactNode;
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
@@ -268,6 +270,7 @@ export function OfficePptCompactTools({
             fillAction={fillAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            layersAction={layersAction}
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}

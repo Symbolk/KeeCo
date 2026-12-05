@@ -162,6 +162,7 @@ export function OfficePptAdvancedTools({
   fillAction,
   onOrder,
   orderDisabled,
+  layersAction,
   onAlign,
   alignDisabled,
   alignCount,
@@ -205,6 +206,7 @@ export function OfficePptAdvancedTools({
   fillAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  layersAction?: ReactNode;
   onAlign?: (kind: PptAlignKind) => void;
   alignDisabled?: boolean;
   alignCount?: number;
@@ -334,6 +336,7 @@ export function OfficePptAdvancedTools({
             locked={locked}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            layersAction={layersAction}
             onAlign={onAlign}
             alignDisabled={alignDisabled}
             alignCount={alignCount}
@@ -391,6 +394,7 @@ export function OfficePptAdvancedTools({
                     fillAction={fillAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
+                    layersAction={layersAction}
                     onAlign={onAlign}
                     alignDisabled={alignDisabled}
                     alignCount={alignCount}

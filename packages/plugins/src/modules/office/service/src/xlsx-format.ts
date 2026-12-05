@@ -1137,6 +1137,13 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         if ([0, 1, 2].includes(value)) view['readingOrder'] = value;
       }
     }
+    const protection = child(owner('applyProtection'), 'protection');
+    if (protection) {
+      const locked = attr(protection, 'locked');
+      if (locked !== undefined) view['locked'] = !['0', 'false'].includes(locked);
+      const hidden = attr(protection, 'hidden');
+      if (hidden !== undefined) view['formulaHidden'] = !['0', 'false'].includes(hidden);
+    }
     const border = borders[componentId('borderId', 'applyBorder')];
     if (
       border &&
@@ -7120,6 +7127,8 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       indent: { type: 'number', minimum: 0, maximum: 250 },
       shrinkToFit: { type: 'boolean' },
       readingOrder: { type: 'number', enum: [0, 1, 2] },
+      locked: { type: 'boolean' },
+      formulaHidden: { type: 'boolean' },
       border: { type: 'string' },
       diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }

@@ -449,6 +449,30 @@ describe('XLSX native formatting', () => {
     expect(readCell(baseline.document).format['vertAlign']).toBeUndefined();
   });
 
+  test('applies a styled cell border and reads its style back', () => {
+    const engine = new XlsxFormatEngine();
+    const readBorder = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!.format['border'];
+    for (const style of ['medium', 'thick', 'dashed', 'dotted', 'double'] as const) {
+      const saved = engine.apply(fixture(), [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: style }
+      ]);
+      expect(partText(saved.document, 'xl/styles.xml')).toContain(`style="${style}"`);
+      expect(readBorder(saved.document)).toBe(style);
+    }
+    const cleared = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: 'medium' }
+    ]);
+    const none = engine.apply(cleared.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: '' }
+    ]);
+    expect(readBorder(none.document)).toBeUndefined();
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

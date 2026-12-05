@@ -1151,25 +1151,20 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       if (hidden !== undefined) view['formulaHidden'] = !['0', 'false'].includes(hidden);
     }
     const border = borders[componentId('borderId', 'applyBorder')];
-    if (
-      border &&
-      ['left', 'right', 'top', 'bottom'].some((edge) => {
-        const side = child(border, edge);
-        return side && attr(side, 'style') === 'thin';
-      })
-    )
-      view['border'] = 'thin';
     if (border) {
-      const diagonal = child(border, 'diagonal');
-      const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
-      if (drawn) {
-        const up = ['1', 'true'].includes(attr(border, 'diagonalUp') ?? '');
-        const down = ['1', 'true'].includes(attr(border, 'diagonalDown') ?? '');
-        if (up && down) view['diagonalBorder'] = 'both';
-        else if (up) view['diagonalBorder'] = 'up';
-        else if (down) view['diagonalBorder'] = 'down';
-      }
+      const known = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'];
+      const styleOf = (edge: string) => {
+        const side = child(border, edge);
+        return side ? attr(side, 'style') : undefined;
+      };
+      const present = ['left', 'right', 'top', 'bottom']
+        .map(styleOf)
+        .find((value) => value && known.includes(value));
+      if (present) view['border'] = present;
     }
+      const diagonal = child(border, 'diagonal');
+      const direction = attr(border, 'diagonalUp') === '1' && attr(border, 'diagonalDown') === '1' ? 'both' : attr(border, 'diagonalUp') === '1' ? 'up' : attr(border, 'diagonalDown') === '1' ? 'down' : undefined;
+      if (direction && diagonal) view['diagonalBorder'] = direction;
     const numberId = componentId('numFmtId', 'applyNumberFormat');
     if (numberFormats.has(numberId)) view['numberFormat'] = numberFormats.get(numberId);
     else view['numberFormatId'] = numberId;
@@ -7141,7 +7136,10 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       locked: { type: 'boolean' },
       formulaHidden: { type: 'boolean' },
       doubleUnderline: { type: 'boolean' },
-      border: { type: 'string' },
+      border: {
+        type: 'string',
+        enum: ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double']
+      },
       diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }
     }

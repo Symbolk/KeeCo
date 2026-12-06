@@ -105,6 +105,8 @@ interface ParsedSheet {
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** printOptions flags; each is absent when the file does not set it. */
   printOptions?: { gridLines?: boolean; headings?: boolean };
+  /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
+  pageScale?: number;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -155,6 +157,7 @@ type CellEdit =
       gridLines?: boolean;
       headings?: boolean;
     }
+  | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -235,6 +238,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageOrientation',
         'setPageMargins',
         'setPrintOptions',
+        'setPageScale',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -629,6 +633,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['headings'] !== undefined && typeof command['headings'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageScale') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'scale'].includes(key)) ||
+        typeof command['scale'] !== 'number' ||
+        !Number.isInteger(command['scale']) ||
+        command['scale'] < 10 ||
+        command['scale'] > 400
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1295,6 +1310,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
           ...(flag('headings') !== undefined ? { headings: flag('headings')! } : {})
         }
       : undefined;
+  const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
+  const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
   return {
     cells,
     rowCount,
@@ -1309,6 +1326,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageOrientation ? { pageOrientation } : {}),
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
+    ...(pageScale ? { pageScale } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2217,6 +2235,52 @@ function patchPrintOptions(
       }
     ]);
   return insertWorksheetChild(source, root, 'printOptions', childMarkup(root.prefix, 'printOptions', values));
+}
+
+/** Set `<pageSetup scale="N">` (10–400 percent), creating the element in its
+ * worksheet-child position when absent. Orientation and paper size stay. */
+function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  let updated: Uint8Array;
+  if (existing) {
+    const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
+    attributes.delete('fitToWidth');
+    attributes.delete('fitToHeight');
+    attributes.set('scale', String(scale));
+    const rendered = [...attributes]
+      .map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`)
+      .join('');
+    const opening = `<${existing.rawName}${rendered}${existing.end === existing.openEnd ? '/>' : '>'}`;
+    updated = applyBytePatches(source, [
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(opening) }
+    ]);
+  } else {
+    updated = insertWorksheetChild(
+      source,
+      root,
+      'pageSetup',
+      childMarkup(root.prefix, 'pageSetup', { scale: String(scale) })
+    );
+  }
+
+  // Excel ignores scale while fit-to-page mode is enabled.
+  const updatedRoot = parseXml(updated);
+  const sheetProperties = child(updatedRoot, 'sheetPr');
+  const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
+  if (!setupProperties) return updated;
+  return applyBytePatches(updated, [
+    {
+      start: setupProperties.start,
+      end: setupProperties.openEnd,
+      bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
+    }
+  ]);
 }
 
 function insertWorksheetChild(
@@ -7194,6 +7258,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       headings: { type: 'boolean' }
     }
   },
+  setPageScale: {
+    type: 'object',
+    required: ['type', 'sheetId', 'scale'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print scale as an integer percent 10–400. It writes pageSetup@scale and keeps the paper size, orientation and margins.',
+    properties: {
+      type: { const: 'setPageScale' },
+      sheetId: { type: 'string' },
+      scale: { type: 'integer', minimum: 10, maximum: 400 }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7393,6 +7469,7 @@ export class XlsxFormatEngine {
         'setPageOrientation',
         'setPageMargins',
         'setPrintOptions',
+        'setPageScale',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7603,6 +7680,7 @@ export class XlsxFormatEngine {
           if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
+          if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8176,6 +8254,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageOrientation' ||
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
+        command.type === 'setPageScale' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8372,6 +8451,8 @@ export class XlsxFormatEngine {
         replacement = patchPageMargins(archive.part(entry.part), command.preset);
       } else if (command.type === 'setPrintOptions') {
         replacement = patchPrintOptions(archive.part(entry.part), command);
+      } else if (command.type === 'setPageScale') {
+        replacement = patchPageScale(archive.part(entry.part), command.scale);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

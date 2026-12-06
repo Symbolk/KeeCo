@@ -94,6 +94,8 @@ export function OfficeSheetExtendedTools({
   mergeAction,
   decreaseIndentAction,
   increaseIndentAction,
+  lockedAction,
+  formulaHiddenAction,
   tableStyleAction,
   numberFormatAction,
   percentAction,
@@ -114,6 +116,8 @@ export function OfficeSheetExtendedTools({
   mergeAction: ReactNode;
   decreaseIndentAction?: ReactNode;
   increaseIndentAction?: ReactNode;
+  lockedAction?: ReactNode;
+  formulaHiddenAction?: ReactNode;
   tableStyleAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
@@ -194,6 +198,8 @@ export function OfficeSheetExtendedTools({
         {mergeAction}
         {decreaseIndentAction}
         {increaseIndentAction}
+        {lockedAction}
+        {formulaHiddenAction}
       </div>
       <div className="office-sheet-extended-group">
         {numberFormatAction}

@@ -442,6 +442,9 @@ export interface XlsxCellFormat {
   shrinkToFit?: boolean;
   /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
   readingOrder?: number;
+  /** Cell protection: locked (default true) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
   /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
   diagonalBorder?: 'up' | 'down' | 'both';

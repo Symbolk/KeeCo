@@ -74,6 +74,8 @@ import {
   Underline,
   WrapText,
   Minimize2,
+  Lock,
+  EyeOff,
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
@@ -6051,6 +6053,36 @@ export function OfficeSheetEditor({
               <Minimize2 size={14} />
             </TextButton>
           </>
+        }
+        lockedAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('锁定单元格')}
+            title={
+              format.locked === false
+                ? interfaceCopy('单元格未锁定 · 点击锁定')
+                : interfaceCopy('单元格已锁定 · 点击解除')
+            }
+            aria-pressed={format.locked !== false}
+            disabled={cellLocked || styleLocked}
+            onClick={() => setFormat({ locked: format.locked === false })}
+          >
+            <Lock size={14} />
+          </TextButton>
+        }
+        formulaHiddenAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('隐藏公式')}
+            title={interfaceCopy('保护工作表时隐藏公式')}
+            aria-pressed={Boolean(format.formulaHidden)}
+            disabled={cellLocked || styleLocked}
+            onClick={() => setFormat({ formulaHidden: !format.formulaHidden })}
+          >
+            <EyeOff size={14} />
+          </TextButton>
         }
         decreaseIndentAction={
           <TextButton

@@ -427,6 +427,13 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'different-first-page',
+            label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
+            icon: PanelTop,
+            disabled: locked,
+            groupStart: true
+          },
+          {
             key: 'page-settings',
             label: interfaceCopy('页面设置'),
             icon: Settings2,
@@ -643,6 +650,17 @@ export function OfficeWordTools({
         onInsertEndnote?.();
         return;
       }
+      if (key === 'different-first-page') {
+        void session.run('transact', {
+          commands: [
+            {
+              type: 'setPageLayout',
+              pageLayout: { differentFirstPage: !layout?.differentFirstPage }
+            }
+          ]
+        });
+        return;
+      }
       const [kind, value] = key.split(':');
       const pageLayout =
         kind === 'columns'
@@ -720,6 +738,12 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'different-first-page',
+          label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
+          icon: PanelTop,
+          disabled: locked
         },
         {
           key: 'page-number',

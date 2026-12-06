@@ -506,6 +506,8 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** True when the first page uses a different header and footer (titlePg). */
+    differentFirstPage?: boolean;
   };
 
   kind?: DocumentFormat;

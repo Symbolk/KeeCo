@@ -993,6 +993,7 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  view['differentFirstPage'] = child(section, 'titlePg') !== undefined;
   return view;
 }
 
@@ -1581,6 +1582,8 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Use a different header and footer on the first page (titlePg). */
+    differentFirstPage?: boolean;
   };
 }
 
@@ -2420,7 +2423,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'columns',
+              'differentFirstPage'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2453,7 +2457,9 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['differentFirstPage'] !== undefined &&
+          typeof fields['differentFirstPage'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4044,7 +4050,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4068,6 +4074,16 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (layout.differentFirstPage !== undefined) {
+    const titlePg = child(section, 'titlePg');
+    if (layout.differentFirstPage && !titlePg) {
+      // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
+      const offset = size?.start ?? margin?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(`<${name('titlePg')}/>`) });
+    } else if (!layout.differentFirstPage && titlePg) {
+      patches.push({ start: titlePg.start, end: titlePg.end, bytes: encode('') });
     }
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -6803,7 +6819,8 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                differentFirstPage: { type: 'boolean' }
               }
             }
           }

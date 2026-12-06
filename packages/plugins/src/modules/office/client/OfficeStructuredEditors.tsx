@@ -936,6 +936,9 @@ export function OfficeTextEditor({
       selectedBlock.textBaseFormat ?? {}
     );
   const format: WordFormat = selectionStyle.format;
+  // A paragraph with direct numbering is a list; its depth is the current level.
+  const listLevel = format.listLevel ?? 0;
+  const isList = format.numberingId !== undefined || format.listLevel !== undefined;
   const formatScope = multiValid
     ? `已选择 ${multiSelection.length} 段 · ${multiSelection.reduce((sum, part) => sum + part.endCharacter - part.startCharacter, 0)} 字`
     : textRange.count
@@ -1885,6 +1888,53 @@ export function OfficeTextEditor({
           }
         ]);
   };
+  // Raising or lowering a list paragraph's depth re-emits its direct numbering
+  // at the new level; the marker format comes from the numbering definition the
+  // paragraph already points at, so the same bullet/number style carries over.
+  const listFormats = new Set<string>([
+    'bullet',
+    'decimal',
+    'decimalZero',
+    'lowerLetter',
+    'upperLetter',
+    'lowerRoman',
+    'upperRoman',
+    'chineseCounting',
+    'chineseCountingThousand'
+  ]);
+  const stepListLevel = (delta: 1 | -1) => {
+    if (formatLocked) return;
+    const targets =
+      multiSelection.length > 1
+        ? multiBlocks.map(({ block }) => block)
+        : selectedBlock
+          ? [selectedBlock]
+          : [];
+    const numbering = session.document?.result?.inspect?.numbering ?? [];
+    for (const block of targets) {
+      if (!block || block.editable === false || block.truncated) continue;
+      const current = block.format?.listLevel ?? 0;
+      const next = Math.min(8, Math.max(0, current + delta));
+      if (next === current) continue;
+      const definition = numbering.find((entry) => entry.numId === block.format?.numberingId);
+      const level =
+        definition?.levels.find((entry) => entry.level === next) ??
+        definition?.levels.find((entry) => entry.level === current) ??
+        definition?.levels[0];
+      const format = level?.format;
+      // Only step a list we can re-emit with a known marker format; an unknown
+      // definition is left as it is rather than rewritten as a bullet.
+      if (!format || !listFormats.has(format)) continue;
+      session.stage(`list-level:${block.blockId}`, [
+        {
+          type: 'setParagraphList',
+          blockId: block.blockId,
+          format: format as WordListFormat,
+          level: next
+        }
+      ]);
+    }
+  };
   // 待办事项 toggles an inline checkbox control on whole paragraphs. A new box
   // starts unchecked; toggling an existing one only flips its checked state.
   const toggleTodo = () => {
@@ -2799,9 +2849,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('减少缩进')}
-        title={interfaceCopy('减少缩进')}
-        disabled={formatLocked || (format.leftChars ?? 0) <= 0}
-        onClick={() => setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })}
+        title={
+          isList
+            ? interfaceCopy('减少缩进 · 降低列表级别')
+            : interfaceCopy('减少缩进')
+        }
+        disabled={formatLocked || (isList ? listLevel <= 0 : (format.leftChars ?? 0) <= 0)}
+        onClick={() => (isList ? stepListLevel(-1) : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) }))}
         type="text"
       >
         <IndentDecrease size={14} />
@@ -2810,9 +2864,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('增加缩进')}
-        title={interfaceCopy('增加缩进')}
-        disabled={formatLocked || (format.leftChars ?? 0) >= 20}
-        onClick={() => setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })}
+        title={
+          isList
+            ? interfaceCopy('增加缩进 · 提高列表级别')
+            : interfaceCopy('增加缩进')
+        }
+        disabled={formatLocked || (isList ? listLevel >= 8 : (format.leftChars ?? 0) >= 20)}
+        onClick={() => (isList ? stepListLevel(1) : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) }))}
         type="text"
       >
         <IndentIncrease size={14} />

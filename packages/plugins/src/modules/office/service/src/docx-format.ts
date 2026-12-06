@@ -7803,6 +7803,7 @@ export class DocxFormatEngine {
         }
       }
       applyDocxListLabels(archive, blocks);
+      const templateProfile = docxTemplateProfile(archive, body, scopes);
       return {
         document: content,
         metadata: {
@@ -7816,7 +7817,13 @@ export class DocxFormatEngine {
           statistics: { paragraphs, tables, characters },
           issues: wordIssues(body, scopes),
           styleParts: archive.styleDigests(),
-          templateProfile: docxTemplateProfile(archive, body, scopes)
+          // The editor maps a paragraph's numId back to its list format through
+          // these definitions, so it needs them beside the blocks, not only
+          // inside the template profile.
+          ...(Array.isArray(templateProfile.numbering) && templateProfile.numbering.length
+            ? { numbering: templateProfile.numbering }
+            : {}),
+          templateProfile
         }
       };
     }

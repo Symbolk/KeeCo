@@ -2452,6 +2452,55 @@ it('frames a paragraph on all four edges through the 段落方框 button', async
   );
 });
 
+it('raises a list paragraph one level through 增加缩进 and re-emits its numbering', async () => {
+  view = {
+    ...view,
+    result: {
+      inspect: {
+        kind: 'docx',
+        blocks: [
+          {
+            blockId: 'p1',
+            type: 'paragraph',
+            text: '列表项',
+            editable: true,
+            format: { numberingId: '1', listLevel: 0 }
+          }
+        ],
+        numbering: [
+          {
+            numId: '1',
+            levels: [
+              { level: 0, format: 'decimal', text: '%1.' },
+              { level: 1, format: 'decimal', text: '%2.' }
+            ]
+          }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="级别.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  const increase = await wordFormatControl('button', '增加缩进');
+  fireEvent.click(increase);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setParagraphList', blockId: 'p1', format: 'decimal', level: 1 }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('opens the style pane and applies a paragraph style from it', async () => {
   render(<OfficeDocumentEditor documentId="word" name="样式.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });

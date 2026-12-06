@@ -128,6 +128,29 @@ it('rejects an unknown format and an out-of-range level', () => {
   ).toThrow();
 });
 
+it('exposes a paragraph direct list level and numbering id so the editor can step depth', () => {
+  const created = engine.apply(engine.create('级别', 'blank').document, [
+    { type: 'insertParagraph', text: '项' }
+  ]);
+  const block = (engine.inspect(created.document).metadata.blocks as Block[]).find(
+    (item) => item.text === '项'
+  )!;
+  const leveled = engine.apply(created.document, [
+    { type: 'setParagraphList', blockId: block.blockId, format: 'decimal', level: 2 }
+  ]);
+  const listed = (engine.inspect(leveled.document).metadata.blocks as Block[]).find(
+    (item) => item.blockId === block.blockId
+  )!;
+  expect(listed.format?.listLevel).toBe(2);
+  expect(listed.format?.numberingId).toBeDefined();
+  const numbering = engine.inspect(leveled.document).metadata.numbering as Array<{
+    numId: string;
+    levels: Array<{ level: number; format: string }>;
+  }>;
+  const definition = numbering.find((entry) => entry.numId === listed.format!.numberingId);
+  expect(definition?.levels.find((level) => level.level === 2)?.format).toBe('decimal');
+});
+
 it('continues the most recently restarted numbered sequence', () => {
   const source = engine.apply(
     engine.create('Restart', 'blank').document,

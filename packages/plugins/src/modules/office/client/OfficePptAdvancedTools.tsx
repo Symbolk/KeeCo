@@ -36,10 +36,16 @@ import {
   OfficePptStartToolbar
 } from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
+import type { PptAlignKind } from './OfficePptAlign';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
 import { OfficePptFindReplace } from './OfficePptFindReplace';
-import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
+import {
+  OfficePptTableMenu,
+  OfficePptChartMenu,
+  OfficePptTemplateMenu
+} from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
+import { OfficeColorPicker } from './OfficeStylePickers';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import {
   OfficePptParagraphTools,
@@ -153,13 +159,29 @@ export function OfficePptAdvancedTools({
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
+  verticalAlignAction,
   fillAction,
+  fillTransparencyAction,
+  outlineAction,
+  effectAction,
+  dashAction,
+  softEdgeAction,
+  lineArrowAction,
+  glowAction,
+  rotateAction,
+  lineTransparencyAction,
+  textInsetAction,
   onOrder,
   orderDisabled,
+  layersAction,
+  onAlign,
+  alignDisabled,
+  alignCount,
   backgroundAction,
   slideSize,
   onSlideSize,
   onPresent,
+  onPrint,
   zoom,
   onZoom,
   snap,
@@ -191,13 +213,30 @@ export function OfficePptAdvancedTools({
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
+  verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
+  fillTransparencyAction?: ReactNode;
+  outlineAction?: ReactNode;
+  effectAction?: ReactNode;
+  dashAction?: ReactNode;
+  softEdgeAction?: ReactNode;
+  lineArrowAction?: ReactNode;
+  glowAction?: ReactNode;
+  rotateAction?: ReactNode;
+  lineTransparencyAction?: ReactNode;
+  textInsetAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  layersAction?: ReactNode;
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  alignCount?: number;
   backgroundAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   onPresent?: (fromStart: boolean) => void;
+  /** Open the print preview; absent keeps 打印 as a roadmap placeholder. */
+  onPrint?: () => void;
   /** Deck zoom in percent shared with the status bar; undefined disables the control. */
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -224,6 +263,13 @@ export function OfficePptAdvancedTools({
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const key = `notes:${slide.slideId}`;
+  // Row operations need every cell unmerged: a merged cell (editable:false) makes
+  // the kernel refuse insert/delete, so disable the controls instead of failing.
+  const tableRows =
+    element?.kind === 'table' && element.cells?.length
+      ? [...new Set(element.cells.map((cell) => cell.row))].sort((left, right) => left - right)
+      : [];
+  const rowEditable = Boolean(element?.cells?.every((cell) => cell.editable));
   const insertBlankSlide = (inline = false) => (
     <TextButton
       type="text"
@@ -245,6 +291,30 @@ export function OfficePptAdvancedTools({
       <FilePlus size={inline ? 15 : 18} aria-hidden />
       <span>{interfaceCopy('空白页面')}</span>
     </TextButton>
+  );
+  // Reuse the deck's real layout placeholders instead of synthesizing a blank
+  // page: insertSlide with a layout builds the titled/body slide from that
+  // layout's geometry, matching the page-actions layout select.
+  const templateSlideAction = (
+    <OfficePptTemplateMenu
+      disabled={locked}
+      items={insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
+        id: key,
+        label: officeSlideLayoutLabels[key] ?? key
+      }))}
+      onInsert={(layout) =>
+        session.apply(`slide:${createClientCorrelationToken()}`, [
+          {
+            type: 'insertSlide',
+            afterSlideId: slide.slideId,
+            clientRef: createClientCorrelationToken(),
+            title: officeSlideLayoutLabels[layout] ?? interfaceCopy('新幻灯片'),
+            layout,
+            bullets: []
+          }
+        ])
+      }
+    />
   );
   const insertContent = (
     <div className="office-ppt-insert-menu">
@@ -280,12 +350,27 @@ export function OfficePptAdvancedTools({
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
             lineSpacingAction={lineSpacingAction}
+            verticalAlignAction={verticalAlignAction}
             fillAction={fillAction}
+            fillTransparencyAction={fillTransparencyAction}
+            outlineAction={outlineAction}
+            effectAction={effectAction}
+            dashAction={dashAction}
+            softEdgeAction={softEdgeAction}
+            lineArrowAction={lineArrowAction}
+            glowAction={glowAction}
+            rotateAction={rotateAction}
+            lineTransparencyAction={lineTransparencyAction}
+            textInsetAction={textInsetAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            layersAction={layersAction}
+            onAlign={onAlign}
+            alignDisabled={alignDisabled}
+            alignCount={alignCount}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
           />
@@ -332,13 +417,28 @@ export function OfficePptAdvancedTools({
                     paragraphActions={paragraphActions}
                     alignmentActions={alignmentActions}
                     lineSpacingAction={lineSpacingAction}
+                    verticalAlignAction={verticalAlignAction}
                   />
                 ) : null}
                 {!toolbarHidden ? (
                   <OfficePptDrawingTools
                     fillAction={fillAction}
+                    fillTransparencyAction={fillTransparencyAction}
+                    outlineAction={outlineAction}
+                    effectAction={effectAction}
+                    dashAction={dashAction}
+                    softEdgeAction={softEdgeAction}
+                    lineArrowAction={lineArrowAction}
+                    glowAction={glowAction}
+                    rotateAction={rotateAction}
+                    lineTransparencyAction={lineTransparencyAction}
+                    textInsetAction={textInsetAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
+                    layersAction={layersAction}
+                    onAlign={onAlign}
+                    alignDisabled={alignDisabled}
+                    alignCount={alignCount}
                   />
                 ) : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
@@ -349,7 +449,14 @@ export function OfficePptAdvancedTools({
                     disabled={locked}
                   />
                 ) : null}
-                <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
+                {onPrint ? (
+                  <TextButton type="text" aria-label={interfaceCopy('打印')} onClick={onPrint}>
+                    <Printer size={15} aria-hidden />
+                    <span>{interfaceCopy('打印')}</span>
+                  </TextButton>
+                ) : (
+                  <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
+                )}
               </OfficePptStartToolbar>
             ) : null}
             {activeTab !== '开始' && !toolbarHidden ? (
@@ -366,6 +473,7 @@ export function OfficePptAdvancedTools({
                 onSlideSize={onSlideSize}
                 slideSizeDisabled={locked}
                 insertSlideAction={insertBlankSlide()}
+                templateSlideAction={templateSlideAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}
@@ -424,6 +532,90 @@ export function OfficePptAdvancedTools({
             <Grid2X2 size={14} />
             {interfaceCopy('编辑表格内容')}
           </Disclosure.Summary>
+          {element.tableGeometry?.columnWidths.length ? (
+            <div
+              className="office-ppt-table-columns"
+              role="group"
+              aria-label={interfaceCopy('表格列宽')}
+            >
+              {element.tableGeometry.columnWidths.map((width, column) => {
+                // EMU → cm (1 cm = 360000 EMU), one decimal.
+                const cm = Math.round((width / 360000) * 10) / 10;
+                return (
+                  <label key={`column:${column}`}>
+                    <span>
+                      {column + 1} {interfaceCopy(' 列宽（厘米）')}
+                    </span>
+                    <TextInput
+                      type="number"
+                      step={0.1}
+                      aria-label={interfaceCopy('演示表格第 {{v0}} 列宽度（厘米）', {
+                        v0: column + 1
+                      })}
+                      disabled={locked || width <= 0}
+                      defaultValue={String(cm)}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (!Number.isFinite(value) || value <= 0) return;
+                        const widthEmu = Math.round(value * 360000);
+                        if (widthEmu === width) return;
+                        session.apply(`table-column:${element.elementId}:${column}`, [
+                          {
+                            type: 'setTableColumnWidth',
+                            elementId: element.elementId,
+                            column,
+                            widthEmu
+                          }
+                        ]);
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+          {element.tableGeometry?.rowHeights.length ? (
+            <div
+              className="office-ppt-table-rows"
+              role="group"
+              aria-label={interfaceCopy('表格行高')}
+            >
+              {element.tableGeometry.rowHeights.map((height, row) => {
+                // EMU → cm (1 cm = 360000 EMU), one decimal.
+                const cm = Math.round((height / 360000) * 10) / 10;
+                return (
+                  <label key={`row:${row}`}>
+                    <span>
+                      {row + 1} {interfaceCopy(' 行高（厘米）')}
+                    </span>
+                    <TextInput
+                      type="number"
+                      step={0.1}
+                      aria-label={interfaceCopy('演示表格第 {{v0}} 行高度（厘米）', {
+                        v0: row + 1
+                      })}
+                      disabled={locked || height <= 0}
+                      defaultValue={String(cm)}
+                      onBlur={(event) => {
+                        const value = Number(event.target.value);
+                        if (!Number.isFinite(value) || value <= 0) return;
+                        const heightEmu = Math.round(value * 360000);
+                        if (heightEmu === height) return;
+                        session.apply(`table-row:${element.elementId}:${row}`, [
+                          {
+                            type: 'setTableRowHeight',
+                            elementId: element.elementId,
+                            row,
+                            heightEmu
+                          }
+                        ]);
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
           <div>
             {element.cells.map((cell) => (
               <label key={`${cell.row}:${cell.column}`}>
@@ -451,7 +643,121 @@ export function OfficePptAdvancedTools({
                       ]);
                   }}
                 />
+                <OfficeColorPicker
+                  label={interfaceCopy('单元格填充 {{v0}} 行 {{v1}} 列', {
+                    v0: cell.row + 1,
+                    v1: cell.column + 1
+                  })}
+                  value={cell.fillColor}
+                  disabled={locked || !cell.editable}
+                  allowTransparent
+                  transparentLabel={interfaceCopy('无填充')}
+                  closeOnPick
+                  onChange={(color) =>
+                    session.apply(
+                      `table-cell-fill:${element.elementId}:${cell.row}:${cell.column}`,
+                      [
+                        {
+                          type: 'setTableCellFill',
+                          elementId: element.elementId,
+                          row: cell.row,
+                          column: cell.column,
+                          fillColor: color ?? 'none'
+                        }
+                      ]
+                    )
+                  }
+                >
+                  <TextButton
+                    type="text"
+                    size="small"
+                    aria-label={interfaceCopy('单元格填充 {{v0}} 行 {{v1}} 列', {
+                      v0: cell.row + 1,
+                      v1: cell.column + 1
+                    })}
+                    disabled={locked || !cell.editable}
+                  >
+                    <span className="office-color-dot" aria-hidden>
+                      <span
+                        className="office-color-dot-fill"
+                        style={{
+                          background:
+                            cell.fillColor ??
+                            'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+                        }}
+                      />
+                    </span>
+                  </TextButton>
+                </OfficeColorPicker>
+                <AntSelect
+                  size="small"
+                  aria-label={interfaceCopy('演示表格 {{v0}} 行 {{v1}} 列垂直对齐', {
+                    v0: cell.row + 1,
+                    v1: cell.column + 1
+                  })}
+                  disabled={locked || !cell.editable}
+                  value={cell.anchor ?? 'top'}
+                  onChange={(anchor: 'top' | 'center' | 'bottom') => {
+                    if (anchor === (cell.anchor ?? 'top')) return;
+                    session.apply(
+                      `table-cell-anchor:${element.elementId}:${cell.row}:${cell.column}`,
+                      [
+                        {
+                          type: 'setTableCellAnchor',
+                          elementId: element.elementId,
+                          row: cell.row,
+                          column: cell.column,
+                          anchor
+                        }
+                      ]
+                    );
+                  }}
+                  options={[
+                    { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+                    { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
+                    { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+                  ]}
+                />
               </label>
+            ))}
+          </div>
+          <div
+            className="office-ppt-table-rows"
+            role="group"
+            aria-label={interfaceCopy('表格行操作')}
+          >
+            {tableRows.map((row) => (
+              <span key={row} className="office-ppt-table-row">
+                <span className="office-ppt-table-row-label">
+                  {interfaceCopy('第 {{v0}} 行', { v0: row + 1 })}
+                </span>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('在第 {{v0}} 行后插入行', { v0: row + 1 })}
+                  disabled={locked || !rowEditable}
+                  onClick={() =>
+                    session.apply(`table-row:${element.elementId}:insert:${row}`, [
+                      { type: 'insertTableRow', elementId: element.elementId, row, sourceRow: row }
+                    ])
+                  }
+                >
+                  {interfaceCopy('插入行')}
+                </TextButton>
+                <TextButton
+                  type="text"
+                  size="small"
+                  aria-label={interfaceCopy('删除第 {{v0}} 行', { v0: row + 1 })}
+                  disabled={locked || !rowEditable || tableRows.length <= 1}
+                  onClick={() =>
+                    session.apply(`table-row:${element.elementId}:delete:${row}`, [
+                      { type: 'deleteTableRow', elementId: element.elementId, row }
+                    ])
+                  }
+                >
+                  {interfaceCopy('删除行')}
+                </TextButton>
+              </span>
             ))}
           </div>
         </Disclosure>

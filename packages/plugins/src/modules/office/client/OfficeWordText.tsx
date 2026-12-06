@@ -91,16 +91,27 @@ const RUN_FORMAT_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'underlineColor',
   'strike',
+  'doubleStrike',
   'highlight',
   'shading',
+  'characterBorder',
+  'emphasisMark',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
   'fontLatin',
   'textColor',
   'charSpacingPt',
-  'characterScale'
+  'characterScale',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint',
+  'positionPt',
+  'hidden',
+  'kerningPt'
 ] as const;
 export type WordFormatToggle = 'bold' | 'italic' | 'underline';
 
@@ -138,13 +149,25 @@ export function wordSelectionStyle(
     key === 'underline'
       ? // Compare by line style so single vs double reads as a mixed selection.
         (underlineStyle(value as TextFormat['underline']) ?? 'none')
-      : ['bold', 'italic', 'strike'].includes(key)
+      : [
+            'bold',
+            'italic',
+            'strike',
+            'characterBorder',
+            'emphasisMark',
+            'doubleStrike',
+            'outline',
+            'shadow',
+            'emboss',
+            'imprint',
+            'hidden'
+          ].includes(key)
         ? Boolean(value)
         : key === 'highlight' || key === 'shading'
           ? (value ?? 'none')
           : key === 'verticalAlign'
             ? (value ?? 'baseline')
-            : key === 'textColor' && typeof value === 'string'
+            : (key === 'textColor' || key === 'underlineColor') && typeof value === 'string'
               ? value.toLowerCase()
               : value;
   for (const position of points.length ? points : [start]) {

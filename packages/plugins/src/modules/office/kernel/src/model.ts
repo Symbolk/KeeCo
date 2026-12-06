@@ -32,13 +32,15 @@ export interface Paragraph {
   paragraphId: string;
   runs: TextRun[];
   text: string;
-  align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | undefined;
   lineSpacing?: number | undefined;
   spaceBeforePt?: number | undefined;
   spaceAfterPt?: number | undefined;
   indentLevel?: number | undefined;
   bullet?: 'none' | 'char' | 'number' | undefined;
   bulletChar?: string | undefined;
+  bulletColor?: string | undefined;
+  bulletNumberType?: string | undefined;
 }
 
 export interface ElementModel {
@@ -57,6 +59,26 @@ export interface ElementModel {
   capability: FeatureState;
   /** Explicit styles only; inherited theme/master styles remain draft-only. */
   fillColor?: string | undefined;
+  /** Solid fill transparency in percent; undefined when opaque or absent. */
+  fillTransparency?: number | undefined;
+  /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
+  lineColor?: string | undefined;
+  /** Outline width in points; undefined for the default hairline. */
+  lineWidthPt?: number | undefined;
+  /** Outline dash preset (a:prstDash); undefined for a solid line. */
+  lineDash?: string | undefined;
+  /** Triangular arrowhead at the line's start. */
+  lineStartArrow?: boolean | undefined;
+  /** Triangular arrowhead at the line's end. */
+  lineEndArrow?: boolean | undefined;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number | undefined;
+  /** True when spPr/effectLst carries an outer shadow. */
+  shadow?: boolean | undefined;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean | undefined;
+  /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
+  softEdgePt?: number | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -70,6 +92,13 @@ export interface ElementModel {
   fontEa?: string | undefined;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
   textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
+  /** Clockwise rotation in degrees; undefined when unrotated. */
+  rotationDeg?: number | undefined;
+  /** Mirrored horizontally. */
+  flipH?: boolean | undefined;
+  /** Mirrored vertically. */
+  flipV?: boolean | undefined;
   transformEditable: boolean;
 }
 
@@ -174,6 +203,105 @@ function solidColor(
   return value ? `#${value.toUpperCase()}` : undefined;
 }
 
+/** Solid fill transparency in percent from an spPr solidFill's srgbClr alpha.
+ * OOXML alpha runs 0..100000 (opaque); transparency inverts it. Absent or
+ * fully opaque alpha yields undefined so opaque fills read as the default. */
+function fillTransparency(element: XmlElement | undefined): number | undefined {
+  const solid = element && directChildren(element, NS.drawing, 'solidFill')[0];
+  const srgb = solid && directChildren(solid, NS.drawing, 'srgbClr')[0];
+  const alpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+  const value = alpha && Number(attr(alpha, 'val'));
+  if (value === undefined || !Number.isFinite(value) || value >= 100000) return undefined;
+  return Math.round((100 - value / 1000) * 100) / 100;
+}
+
+/** A buClr container holds its colour child directly (srgbClr/schemeClr),
+ * unlike a fill which wraps the colour in solidFill. */
+function buClrColor(
+  buClr: XmlElement | undefined,
+  scheme?: Record<string, string>
+): string | undefined {
+  if (!buClr) return undefined;
+  const srgb = directChildren(buClr, NS.drawing, 'srgbClr')[0];
+  const hex = srgb && attr(srgb, 'val');
+  if (hex) return /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+  const schemeRef = directChildren(buClr, NS.drawing, 'schemeClr')[0];
+  const slot = schemeRef && attr(schemeRef, 'val');
+  const value = slot && scheme?.[SCHEME_ALIAS[slot] ?? slot];
+  return value ? `#${value.toUpperCase()}` : undefined;
+}
+
+/** Read the explicit outline of a shape from spPr/ln. No line, noFill line,
+ * or an absent explicit colour yields no model line. */
+function lineStyle(
+  shapeProperties: XmlElement | undefined,
+  scheme?: Record<string, string>
+): {
+  lineColor?: string | undefined;
+  lineWidthPt?: number | undefined;
+  lineDash?: string | undefined;
+  lineStartArrow?: boolean | undefined;
+  lineEndArrow?: boolean | undefined;
+  lineTransparency?: number | undefined;
+} {
+  const ln = shapeProperties && directChildren(shapeProperties, NS.drawing, 'ln')[0];
+  if (!ln || directChildren(ln, NS.drawing, 'noFill').length) return {};
+  const color = solidColor(ln, scheme);
+  if (!color) return {};
+  const width = Number(attr(ln, 'w'));
+  const dash = directChildren(ln, NS.drawing, 'prstDash')[0];
+  const dashValue = dash ? attr(dash, 'val') : undefined;
+  const srgb =
+    directChildren(ln, NS.drawing, 'solidFill')[0] &&
+    directChildren(directChildren(ln, NS.drawing, 'solidFill')[0]!, NS.drawing, 'srgbClr')[0];
+  const alpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+  const alphaValue = alpha && Number(attr(alpha, 'val'));
+  return {
+    lineColor: color,
+    lineWidthPt:
+      Number.isFinite(width) && width > 0 ? Math.round((width / 12700) * 100) / 100 : undefined,
+    lineDash: dashValue && dashValue !== 'solid' ? dashValue : undefined,
+    lineStartArrow: directChildren(ln, NS.drawing, 'headEnd').length
+      ? attr(directChildren(ln, NS.drawing, 'headEnd')[0]!, 'type') !== 'none'
+      : undefined,
+    lineEndArrow: directChildren(ln, NS.drawing, 'tailEnd').length
+      ? attr(directChildren(ln, NS.drawing, 'tailEnd')[0]!, 'type') !== 'none'
+      : undefined,
+    lineTransparency:
+      alphaValue && Number.isFinite(alphaValue) && alphaValue < 100000
+        ? Math.round((100 - alphaValue / 1000) * 100) / 100
+        : undefined
+  };
+}
+
+/** Read the presence of an outer shadow from spPr/effectLst. The renderer reads
+ * the shadow's geometry; the model only needs whether one is present. */
+function shadowStyle(shapeProperties: XmlElement | undefined): { shadow?: boolean | undefined } {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  if (effects && directChildren(effects, NS.drawing, 'outerShdw').length) return { shadow: true };
+  return {};
+}
+
+/** Whether an spPr/effectLst carries a glow child. */
+function hasGlow(shapeProperties: XmlElement | undefined): boolean | undefined {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  if (!effects) return undefined;
+  return directChildren(effects, NS.drawing, 'glow').length > 0 ? true : undefined;
+}
+
+/** Read the soft-edge blur radius in points from spPr/effectLst/softEdge. */
+function softEdgeStyle(shapeProperties: XmlElement | undefined): {
+  softEdgePt?: number | undefined;
+} {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  const softEdge = effects && directChildren(effects, NS.drawing, 'softEdge')[0];
+  if (!softEdge) return {};
+  const rad = Number(attr(softEdge, 'rad'));
+  return Number.isFinite(rad) && rad > 0
+    ? { softEdgePt: Math.round((rad / 12700) * 100) / 100 }
+    : {};
+}
+
 function highlightColor(
   properties: XmlElement | undefined,
   scheme?: Record<string, string>
@@ -222,14 +350,36 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 /** Read a paragraph's bullet kind from its pPr, matching the writer in
  * style-ops applySetParagraphProps: buNone / buAutoNum / buChar. */
 function paragraphBullet(
-  pPr: XmlElement
-): { kind: 'none' | 'char' | 'number'; char?: string } | undefined {
+  pPr: XmlElement,
+  scheme?: Record<string, string>
+): {
+  kind: 'none' | 'char' | 'number';
+  char?: string;
+  color?: string;
+  numberType?: string;
+} | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
-  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0]) return { kind: 'number' };
+  // buClr is a colour container holding srgbClr/schemeClr directly (no
+  // solidFill wrapper), so it cannot reuse solidColor.
+  const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
+  const color = buClrColor(buClr, scheme);
+  const auto = directChildren(pPr, NS.drawing, 'buAutoNum')[0];
+  if (auto) {
+    const numberType = attr(auto, 'type');
+    return {
+      kind: 'number',
+      ...(color ? { color } : {}),
+      ...(numberType ? { numberType } : {})
+    };
+  }
   const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
   if (buChar) {
     const char = attr(buChar, 'char');
-    return char ? { kind: 'char', char } : { kind: 'char' };
+    return {
+      kind: 'char',
+      ...(char ? { char } : {}),
+      ...(color ? { color } : {})
+    };
   }
   return undefined;
 }
@@ -313,13 +463,14 @@ function paragraphsFrom(
     const spacing = (name: 'spcBef' | 'spcAft') => {
       const node = pPr && directChildren(pPr, NS.drawing, name)[0];
       const points = node && directChildren(node, NS.drawing, 'spcPts')[0];
-      const value = points && Number(attr(points, 'val')) / 100;
-      return value && Number.isFinite(value) ? value : undefined;
+      if (!points) return undefined;
+      const value = Number(attr(points, 'val')) / 100;
+      return Number.isFinite(value) ? value : undefined;
     };
     const lineSpacing = pPr && directChildren(pPr, NS.drawing, 'lnSpc')[0];
     const percent = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPct')[0];
     const points = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPts')[0];
-    const bullet = pPr && paragraphBullet(pPr);
+    const bullet = pPr && paragraphBullet(pPr, scheme);
     paragraphs.push({
       ...(sizes.length
         ? { fontSizePt: sizes.reduce((largest, size) => Math.max(largest, size), 0) }
@@ -330,7 +481,7 @@ function paragraphsFrom(
       ...(pPr && attr(pPr, 'algn')
         ? {
             align: (
-              { l: 'left', ctr: 'center', r: 'right', just: 'justify', dist: 'justify' } as const
+              { l: 'left', ctr: 'center', r: 'right', just: 'justify', dist: 'distribute' } as const
             )[attr(pPr, 'algn') as 'l']
           }
         : {}),
@@ -345,7 +496,11 @@ function paragraphsFrom(
         ? { indentLevel: Number(attr(pPr, 'lvl')) }
         : {}),
       ...(bullet ? { bullet: bullet.kind } : {}),
-      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {})
+      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {}),
+      ...(bullet?.color ? { bulletColor: bullet.color } : {}),
+      ...(bullet?.kind === 'number' && bullet.numberType
+        ? { bulletNumberType: bullet.numberType }
+        : {})
     });
   });
   return paragraphs;
@@ -486,6 +641,11 @@ export function projectSlide(
       cyEmu: readEmu(ext, 'cy'),
       paragraphs,
       fillColor: solidColor(shapeProperties, scheme),
+      fillTransparency: fillTransparency(shapeProperties),
+      ...lineStyle(shapeProperties, scheme),
+      ...shadowStyle(shapeProperties),
+      glow: hasGlow(shapeProperties),
+      ...softEdgeStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
@@ -518,6 +678,21 @@ export function projectSlide(
               attr(bodyProperties, 'anchor') as 't'
             ]
           : undefined,
+      autoFit: bodyProperties
+        ? directChildren(bodyProperties, NS.drawing, 'normAutofit')[0]
+          ? 'shrinkText'
+          : directChildren(bodyProperties, NS.drawing, 'spAutoFit')[0]
+            ? 'resizeShape'
+            : directChildren(bodyProperties, NS.drawing, 'noAutofit')[0]
+              ? 'none'
+              : undefined
+        : undefined,
+      rotationDeg:
+        xfrm && Number(attr(xfrm, 'rot'))
+          ? Math.round((Number(attr(xfrm, 'rot')) / 60000) * 100) / 100
+          : undefined,
+      flipH: xfrm && ['1', 'true'].includes(attr(xfrm, 'flipH') ?? '') ? true : undefined,
+      flipV: xfrm && ['1', 'true'].includes(attr(xfrm, 'flipV') ?? '') ? true : undefined,
       transformEditable: Boolean(
         xfrm &&
         off &&
@@ -541,7 +716,7 @@ export function projectSlide(
     orderKey,
     presentationSlideId,
     elements,
-    hidden: false,
+    hidden: ['0', 'false'].includes(attr(root, 'show') ?? ''),
     // Slides without their own background inherit the master background.
     backgroundColor:
       solidColor(elementsByNs(root, NS.presentation, 'bgPr')[0], scheme) ?? inheritedBackground

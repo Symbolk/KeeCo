@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { selectOption } from '@keeco/shared/test/selectOption';
+import { selectedOption, selectOption } from '@keeco/shared/test/selectOption';
 import { renderText } from '@keeco/office-kernel/text';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
@@ -712,6 +712,45 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
   );
 });
 
+it('duplicates the selected object with a nudged frame', () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '复制选中对象' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'duplicate:shape-1',
+    [
+      expect.objectContaining({
+        type: 'duplicateElement',
+        elementId: 'shape-1',
+        xEmu: 100_000 + 154_305,
+        yEmu: 700_000 + 154_305,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      })
+    ],
+    undefined
+  );
+});
+
+it('does not offer duplication for a chart', () => {
+  const chart: OfficeElement = {
+    ...elements[0]!,
+    elementId: 'chart-1',
+    name: '图表',
+    kind: 'chart',
+    chart: {
+      kind: 'column',
+      categories: ['A'],
+      series: [{ name: 'S', values: [1], color: '#000' }]
+    }
+  };
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [chart] } }));
+  fireEvent.click(screen.getByRole('button', { name: '选择 图表' }));
+  expect((screen.getByRole('button', { name: '复制选中对象' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
 it('toggles superscript and subscript on the selected text range and reflects its run style', async () => {
   const text = '输6666入文字';
   const firstRun = (baseline?: number) => ({
@@ -850,6 +889,63 @@ it('keeps paragraph actions bound to selection and dismisses their flyout when c
   await waitFor(() => expect(screen.queryByRole('group', { name: '幻灯片段落工具' })).toBeNull());
 });
 
+it('sets a bullet colour from the paragraph tools', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '项目符号颜色' }));
+  const palette = await screen.findByRole('listbox', { name: '项目符号颜色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bulletColor: '#FADB14'
+      })
+    ],
+    undefined
+  );
+});
+
+it('changes the numbered bullet style for the selected object', async () => {
+  render(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [
+          elements[0]!,
+          {
+            ...elements[1]!,
+            paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', bullet: 'number' as const }]
+          }
+        ]
+      }
+    })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.mouseDown(within(panel).getByRole('combobox', { name: '编号样式' }));
+  fireEvent.click(await screen.findByText('i, ii, iii'));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bullet: 'number',
+        bulletNumberType: 'romanLcPeriod'
+      })
+    ],
+    undefined
+  );
+});
+
 it('toggles paragraph bullets and steps indent for the selected object', async () => {
   const view = render(workspace());
   fireEvent.click(object('说明'));
@@ -969,6 +1065,62 @@ it('sets paragraph line spacing and reflects the stored value', async () => {
   ).toBe(1);
 });
 
+it('sets paragraph before/after spacing and reflects the stored value', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  const choices = await screen.findByRole('radiogroup', { name: '段前段后间距选项' });
+  expect(screen.getByText('当前段前段后：0 磅')).toBeTruthy();
+  fireEvent.click(within(choices).getByRole('radio', { name: '12 磅' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        spaceBeforePt: 12,
+        spaceAfterPt: 12
+      })
+    ],
+    undefined
+  );
+
+  const spaced = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', spaceBeforePt: 12, spaceAfterPt: 12 }]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, spaced] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  expect(await screen.findByText('当前段前段后：12 磅')).toBeTruthy();
+  expect(
+    (await screen.findByRole('radiogroup', { name: '段前段后间距选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
+it('reports mixed paragraph spacing when before and after disagree', async () => {
+  const uneven = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', spaceBeforePt: 6, spaceAfterPt: 18 }]
+  };
+  render(
+    workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [elements[0]!, uneven] } })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '段前段后间距' }));
+  expect(await screen.findByText('当前段前段后：混合格式')).toBeTruthy();
+});
+
 it('reports mixed line spacing across paragraphs and keeps non-preset values unchecked', async () => {
   const mixed = {
     ...elements[1]!,
@@ -988,6 +1140,74 @@ it('reports mixed line spacing across paragraphs and keeps non-preset values unc
   expect(screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(
     true
   );
+});
+
+it('sets the shape text body vertical anchor and reflects the stored value', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '垂直对齐' }));
+  const choices = await screen.findByRole('radiogroup', { name: '垂直对齐选项' });
+  fireEvent.click(within(choices).getByRole('radio', { name: '居中对齐' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        textAnchor: 'center'
+      })
+    ],
+    undefined
+  );
+
+  const anchored = { ...elements[1]!, textAnchor: 'center' as const };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, anchored] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '垂直对齐' }));
+  expect(
+    (await screen.findByRole('radiogroup', { name: '垂直对齐选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
+it('sets the shape text body auto-fit and reflects the stored mode', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '自动调整' }));
+  const choices = await screen.findByRole('radiogroup', { name: '自动调整选项' });
+  fireEvent.click(within(choices).getByRole('radio', { name: '溢出时缩小文字' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        autoFit: 'shrinkText'
+      })
+    ],
+    undefined
+  );
+
+  const fitted = { ...elements[1]!, autoFit: 'shrinkText' as const };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, fitted] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '自动调整' }));
+  expect(
+    (await screen.findByRole('radiogroup', { name: '自动调整选项' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
 });
 
 it('displays imported exact-point line spacing without checking a preset', async () => {
@@ -1048,6 +1268,46 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('sets distributed paragraph alignment through the paragraph command', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  const distribute = within(panel).getByRole('button', { name: '分散对齐' });
+  expect(distribute.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(distribute);
+  // dist is a paragraph property; it travels on setParagraphProps, not style.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        align: 'distribute'
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [
+          elements[0]!,
+          {
+            ...elements[1]!,
+            paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', align: 'distribute' }]
+          }
+        ]
+      }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '分散对齐' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+});
+
 it('clears explicit text formatting from the 开始 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(object('标题'));
@@ -1102,6 +1362,23 @@ it('sets the deck master background from the 美化 tab instead of a placeholder
   expect(session.apply).toHaveBeenLastCalledWith(
     'background',
     [{ type: 'setMasterBackground', color: '#FADB14' }],
+    undefined
+  );
+});
+
+it('sets one slide background override from the 美化 tab', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const trigger = within(panel).getByRole('button', { name: '本页背景' });
+  expect((trigger as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(trigger);
+  const palette = await screen.findByRole('listbox', { name: '本页背景' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  // A per-slide override targets the current slide, not the deck master.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'slide-background:slide-1',
+    [{ type: 'setSlideBackground', slideId: 'slide-1', color: '#FADB14' }],
     undefined
   );
 });
@@ -1526,6 +1803,277 @@ it('keeps the 排列 entries inert until a single object is selected', async () 
   fireEvent.click(screen.getByRole('button', { name: '绘图' }));
   await screen.findByRole('button', { name: '排列' });
   expect(screen.queryByRole('button', { name: '置顶' })).toBeNull();
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('aligns the whole selection to its top edge with one atomic transform batch', async () => {
+  render(workspace());
+  selectBoth();
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '对齐' }));
+  fireEvent.click(await screen.findByRole('button', { name: '顶端对齐' }));
+  // Both objects share one revision; the lower one rises to the top edge.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'align:top:shape-0:shape-1',
+    [
+      {
+        type: 'setTransform',
+        elementId: 'shape-0',
+        xEmu: 100_000,
+        yEmu: 100_000,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      },
+      {
+        type: 'setTransform',
+        elementId: 'shape-1',
+        xEmu: 100_000,
+        yEmu: 100_000,
+        cxEmu: 1_000_000,
+        cyEmu: 500_000
+      }
+    ],
+    undefined
+  );
+});
+
+it('sets the shape outline colour from the 边框设置 picker', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '边框设置' }));
+  fireEvent.click(await screen.findByRole('option', { name: '#FF4D4F' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        lineColor: expect.stringMatching(/^#[0-9A-Fa-f]{6}$/)
+      })
+    ],
+    undefined
+  );
+});
+
+it('toggles a shape shadow from the 绘图 tools', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  const shadow = await screen.findByRole('button', { name: '阴影' });
+  expect(shadow.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(shadow);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        shadow: true
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [elements[0]!, { ...elements[1]!, shadow: true }]
+      }
+    })
+  );
+  expect(
+    within(screen.getByRole('group', { name: '幻灯片绘图工具' }))
+      .getByRole('button', { name: '阴影' })
+      .getAttribute('aria-pressed')
+  ).toBe('true');
+});
+
+it('sets the shape outline dash from the 线型 menu', async () => {
+  render(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: [elements[0]!, { ...elements[1]!, lineColor: '#000000' }]
+      }
+    })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '线型' }));
+  fireEvent.click(await screen.findByRole('button', { name: '虚线' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        lineDash: 'dash'
+      })
+    ],
+    undefined
+  );
+});
+
+it('sets a shape soft edge from the 柔化边缘 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '柔化边缘' }));
+  fireEvent.click(await screen.findByRole('button', { name: '5 磅' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        softEdgePt: 5
+      })
+    ],
+    undefined
+  );
+});
+
+it('sets uniform text-body margins from the 文本边距 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文本边距' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '宽' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        textInsets: { left: 182880, right: 182880, top: 182880, bottom: 182880 }
+      })
+    ],
+    undefined
+  );
+});
+
+it('sets the shape fill transparency from the 填充透明度 menu', async () => {
+  const filled = elements.map((element) =>
+    element.elementId === 'shape-1' ? { ...element, fillColor: '#3366CC' } : element
+  );
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: filled } }));
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '填充透明度' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '50%' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        fillTransparency: 50
+      })
+    ],
+    undefined
+  );
+});
+
+it('sets the shape line transparency from the 线条透明度 menu', async () => {
+  const outlined = elements.map((element) =>
+    element.elementId === 'shape-1' ? { ...element, lineColor: '#000000' } : element
+  );
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: outlined } }));
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '线条透明度' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '50%' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        lineTransparency: 50
+      })
+    ],
+    undefined
+  );
+});
+
+it('adds a line end arrowhead from the 箭头 menu', async () => {
+  const outlined = elements.map((element) =>
+    element.elementId === 'shape-1' ? { ...element, lineColor: '#000000' } : element
+  );
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: outlined } }));
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '箭头' }));
+  fireEvent.click(await screen.findByRole('button', { name: '终点箭头' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        lineEndArrow: true
+      })
+    ],
+    undefined
+  );
+});
+
+it('toggles a shape glow from the 绘图 tools', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '发光效果' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        glow: true
+      })
+    ],
+    undefined
+  );
+});
+
+it('rotates the selected shape from the 旋转 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '旋转' }));
+  fireEvent.click(await screen.findByRole('button', { name: '顺时针 90°' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setTransform',
+        elementId: 'shape-1',
+        rotationDeg: 90
+      })
+    ],
+    undefined
+  );
+});
+it('opens the print preview from the 开始 ribbon without editing the file', () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '打印' }));
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByRole('button', { name: '关闭预览' })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(screen.queryByRole('dialog', { name: '打印预览' })).toBeNull();
+});
+
+it('lists the slide objects in the 全部图层 pane and selects one without editing', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排列' }));
+  fireEvent.click(await screen.findByRole('button', { name: '全部图层' }));
+  // Both top-level objects are listed; the last painted sits on top.
+  fireEvent.click(await screen.findByRole('button', { name: '选择图层 说明' }));
+  expect(object('说明').getAttribute('aria-pressed')).toBe('true');
+  // Picking a layer is a selection gesture, never a document edit.
   expect(session.apply).not.toHaveBeenCalled();
 });
 
@@ -2005,12 +2553,12 @@ it('sets the deck zoom from the View ribbon and falls back to 100% for 适应窗
   render(workspace(true, 'slide-1', { zoomPercent: 75, onZoom }));
   await chooseToolbarMode('专业工具栏');
   fireEvent.click(screen.getByRole('tab', { name: '视图' }));
-  const select = (await screen.findByRole('combobox', {
+  const select = await screen.findByRole('combobox', {
     name: '幻灯片缩放'
-  })) as HTMLSelectElement;
-  expect(select.value).toBe('75');
+  });
+  expect(selectedOption(select)).toBe('75%');
 
-  fireEvent.change(select, { target: { value: '125' } });
+  await selectOption(select, '125%');
   expect(onZoom).toHaveBeenLastCalledWith(125);
 
   fireEvent.click(screen.getByRole('button', { name: '适应窗口' }));

@@ -181,6 +181,8 @@ export interface InsertChartCommand {
   chartType: OfficeChartKind;
   title?: string;
   highlightCategory?: string;
+  /** Show a legend; omitted keeps the default (multi-series or pie/doughnut). */
+  showLegend?: boolean;
   categories: string[];
   series: OfficeChartSeries[];
   xEmu?: number;
@@ -195,6 +197,8 @@ export interface SetChartDataCommand {
   chartType: OfficeChartKind;
   title?: string;
   highlightCategory?: string;
+  /** Show a legend; omitted keeps the default (multi-series or pie/doughnut). */
+  showLegend?: boolean;
   categories: string[];
   series: OfficeChartSeries[];
 }
@@ -206,6 +210,12 @@ export interface SetTransformCommand {
   yEmu: number;
   cxEmu: number;
   cyEmu: number;
+  /** Clockwise rotation in degrees; 0 clears the rotation. */
+  rotationDeg?: number;
+  /** Mirror the element horizontally. */
+  flipH?: boolean;
+  /** Mirror the element vertically. */
+  flipV?: boolean;
 }
 
 export interface DuplicateElementCommand {
@@ -233,10 +243,84 @@ export interface SetTableCellCommand {
   text: string;
 }
 
+export interface SetTableCellAnchorCommand {
+  type: 'setTableCellAnchor';
+  elementId: string;
+  /** Zero-based cell coordinates. */
+  row: number;
+  column: number;
+  /** Vertical alignment of the cell text: top, center or bottom. */
+  anchor: 'top' | 'center' | 'bottom';
+}
+
+export interface SetTableColumnWidthCommand {
+  type: 'setTableColumnWidth';
+  elementId: string;
+  /** Zero-based index of the grid column to resize. */
+  column: number;
+  /** New column width in EMU; positive integer. */
+  widthEmu: number;
+}
+
+export interface SetTableRowHeightCommand {
+  type: 'setTableRowHeight';
+  elementId: string;
+  /** Zero-based row index to resize. */
+  row: number;
+  /** New row height in EMU; positive integer. */
+  heightEmu: number;
+}
+
+/** Preset line dash values shared with a:prstDash in DrawingML. */
+export type OfficeLineDash =
+  | 'solid'
+  | 'dash'
+  | 'dot'
+  | 'sysDash'
+  | 'sysDot'
+  | 'sysDashDot'
+  | 'sysDashDotDot'
+  | 'lgDash'
+  | 'lgDashDot'
+  | 'lgDashDotDot';
+
+export interface SetTableCellFillCommand {
+  type: 'setTableCellFill';
+  elementId: string;
+  /** Zero-based cell coordinates. */
+  row: number;
+  column: number;
+  /** #rrggbb fill for this cell, or 'none' to clear the explicit cell fill and
+   * inherit the table style. */
+  fillColor: string;
+}
+
 export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
   fillColor?: string;
+  /** Solid fill transparency in percent; 0 is opaque, 100 fully transparent.
+   * Needs an explicit fill colour (this command's fillColor or the shape's
+   * existing solid fill) to have an effect. */
+  fillTransparency?: number;
+  /** Outline colour #rrggbb, or 'none' to remove the line. */
+  lineColor?: string;
+  /** Outline width in points; 0.25 to 20. Zero omits the width (default hairline). */
+  lineWidthPt?: number;
+  /** Outline dash preset (a:prstDash); "solid" or absent draws a continuous line. */
+  lineDash?: OfficeLineDash;
+  /** Add a triangular arrowhead at the line's start; false removes it. Needs a
+   * visible line. */
+  lineStartArrow?: boolean;
+  /** Add a triangular arrowhead at the line's end; false removes it. Needs a
+   * visible line. */
+  lineEndArrow?: boolean;
+  /** Outline transparency in percent; 0 opaque, 100 fully transparent. Needs a
+   * visible line. */
+  lineTransparency?: number;
+  /** Add a default glow effect; false removes it. Other effects on the shape are
+   * preserved. */
+  glow?: boolean;
   /** #rrggbb, or transparent to clear explicit and inherited text highlighting. */
   highlightColor?: string;
   /** #rrggbb, or '' to remove the explicit fill and inherit the placeholder/master colour. */
@@ -256,6 +340,18 @@ export interface SetElementStyleCommand {
   fontLatin?: string;
   /** East-Asian typeface for CJK runs, e.g. "微软雅黑"; ≤64 chars. */
   fontEa?: string;
+  /** Vertical anchor of the text body inside the shape: top, center or bottom. */
+  textAnchor?: 'top' | 'center' | 'bottom';
+  /** true adds a default outer shadow (45°, 4pt blur, 35% black); false removes
+   *  it. Other effect children (glow, soft edge) are left intact. */
+  shadow?: boolean;
+  /** Soft-edge blur radius in points; 0 removes the effect (a:softEdge@rad). */
+  softEdgePt?: number;
+  /** Text body inner margins in EMU; each side is optional and 0..914400. */
+  textInsets?: { left?: number; right?: number; top?: number; bottom?: number };
+  /** How the text body resizes to fit: none keeps the box and overflows,
+   * shrinkText scales the text down, resizeShape grows the shape. */
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
 }
 
 /** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
@@ -285,7 +381,8 @@ export interface SetParagraphPropsCommand {
   type: 'setParagraphProps';
   elementId: string;
   paragraphId?: string | undefined;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  /** justify stretches all but the last line; distribute stretches every line. */
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   /** 10–1000 percent of a normal line. */
   lineSpacingPercent?: number;
   spaceBeforePt?: number;
@@ -295,6 +392,11 @@ export interface SetParagraphPropsCommand {
   bullet?: 'none' | 'char' | 'number';
   /** Required single character when bullet === "char". */
   bulletChar?: string;
+  /** Bullet glyph colour #rrggbb, or '' to inherit the text colour. */
+  bulletColor?: string;
+  /** Number style for bullet === "number"; defaults to arabicPeriod. */
+  bulletNumberType?:
+    'arabicPeriod' | 'alphaLcPeriod' | 'alphaUcPeriod' | 'romanLcPeriod' | 'romanUcPeriod';
 }
 
 export interface InsertTableCommand {
@@ -370,6 +472,21 @@ export interface SetSlideSizeCommand {
   size: 'standard' | 'widescreen';
 }
 
+export interface SetSlideHiddenCommand {
+  type: 'setSlideHidden';
+  slideId: string;
+  /** true marks the slide hidden in a show but keeps it in the deck; false shows it. */
+  hidden: boolean;
+}
+
+export interface SetSlideBackgroundCommand {
+  type: 'setSlideBackground';
+  slideId: string;
+  /** "#rrggbb", "transparent", or "inherit" to drop this slide's override and
+   * follow the layout/master background again. */
+  color: string;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -441,6 +558,10 @@ export type DocumentCommand =
   | DuplicateElementCommand
   | TableRowCommand
   | SetTableCellCommand
+  | SetTableCellAnchorCommand
+  | SetTableColumnWidthCommand
+  | SetTableRowHeightCommand
+  | SetTableCellFillCommand
   | SetElementStyleCommand
   | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
@@ -450,6 +571,8 @@ export type DocumentCommand =
   | SetThemeFontsCommand
   | SetMasterBackgroundCommand
   | SetSlideSizeCommand
+  | SetSlideHiddenCommand
+  | SetSlideBackgroundCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -510,14 +633,18 @@ export const COMMAND_REGISTRY: Record<
   insertChart: {
     edit: true,
     description:
-      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, categories (1-12), series (1-6), and EMU geometry. Omit the box to fill the slide layout chart placeholder.'
+      'Insert a native editable chart. Fields: slideId, clientRef, chartType (column/bar/line/area/pie/doughnut), optional title, showLegend (defaults to true for multi-series or pie/doughnut), categories (1-12), series (1-6), and EMU geometry. Omit the box to fill the slide layout chart placeholder.'
   },
   setChartData: {
     edit: true,
     description:
-      'Update the selected native chart type, title, categories and series while preserving its slide geometry.'
+      'Update the selected native chart type, title, showLegend, categories and series while preserving its slide geometry.'
   },
-  setTransform: { edit: true, description: 'Set element geometry in EMU.' },
+  setTransform: {
+    edit: true,
+    description:
+      'Set element geometry in EMU. Optional rotationDeg (clockwise degrees; 0 clears), flipH and flipV mirror the element; omitted flags keep the current orientation.'
+  },
   duplicateElement: {
     edit: true,
     description:
@@ -533,10 +660,30 @@ export const COMMAND_REGISTRY: Record<
     description: 'Delete zero-based row from a native table that has at least two rows.'
   },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
+  setTableCellAnchor: {
+    edit: true,
+    description:
+      'Vertically align one native table cell’s text: fields elementId, row, column (zero-based), anchor (top/center/bottom).'
+  },
+  setTableColumnWidth: {
+    edit: true,
+    description:
+      'Resize zero-based column of a native table to widthEmu (positive integer EMU); all rows in that column reflow.'
+  },
+  setTableRowHeight: {
+    edit: true,
+    description:
+      'Resize zero-based row of a native table to heightEmu (positive integer EMU); the table frame height grows or shrinks to match.'
+  },
+  setTableCellFill: {
+    edit: true,
+    description:
+      "Fill one native table cell: fields elementId, row, column (zero-based), and fillColor ('#rrggbb', or 'none' to clear the explicit cell fill and inherit the table style)."
+  },
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, fillTransparency (0..100 percent; 0 opaque, 100 fully transparent; needs an explicit solid fill), lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), lineStartArrow, lineEndArrow (triangular line arrowheads; need a visible line), lineTransparency (0..100 percent outline opacity; needs a visible line), glow (true adds a default glow, false removes it), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), textInsets ({left,right,top,bottom} inner margins in EMU; each 0..914400), autoFit (none/shrinkText/resizeShape: how the text body fits its frame), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
   },
   setTextRangeStyle: {
     edit: true,
@@ -546,7 +693,7 @@ export const COMMAND_REGISTRY: Record<
   setParagraphProps: {
     edit: true,
     description:
-      'Format one paragraph: align, lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets). Text content is unchanged.'
+      'Format one paragraph: align (left/center/right/justify/distribute; justify stretches all but the last line, distribute every line), lineSpacingPercent, spaceBeforePt/spaceAfterPt, indentLevel, bullet (none/char/number, bulletChar for char bullets, bulletColor #rrggbb or "" to inherit, bulletNumberType for number bullets: arabicPeriod/alphaLcPeriod/alphaUcPeriod/romanLcPeriod/romanUcPeriod). Text content is unchanged.'
   },
   insertTable: {
     edit: true,
@@ -577,6 +724,16 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       "Set the deck's slide size: 'standard' is 4:3, 'widescreen' is 16:9. Element geometry is not rescaled, so re-check slides after a size change."
+  },
+  setSlideHidden: {
+    edit: true,
+    description:
+      'Hide or show one slide during a slide show (p:sld@show). A hidden slide stays in the deck and keeps its order; fields: slideId, hidden (boolean).'
+  },
+  setSlideBackground: {
+    edit: true,
+    description:
+      "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
   },
   setBrandMark: {
     edit: true,

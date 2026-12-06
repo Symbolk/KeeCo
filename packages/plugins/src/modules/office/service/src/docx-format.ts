@@ -163,11 +163,6 @@ function wordText(element: XmlElement, scopes?: WeakMap<XmlElement, Map<string, 
     if (element.localName === 't') return nodeText(element);
     if (element.localName === 'tab') return '\t';
     if (element.localName === 'br' || element.localName === 'cr') return '\n';
-    // A phonetic guide's base text is body text; its `rt` annotation is not.
-    if (element.localName === 'ruby') {
-      const base = child(element, 'rubyBase');
-      return base ? wordText(base, scopes) : '';
-    }
   }
   // A text box's content is a nested story, not body text: its runs must not
   // shift the paragraph's character offsets. Skip the whole `w:txbxContent`.
@@ -201,48 +196,6 @@ function wordCheckboxState(paragraph: XmlElement): { checked: boolean } | undefi
   return { checked: ['1', 'true', 'on'].includes(value) };
 }
 
-// Annotation text never advances body offsets, including in imported run-contained guides.
-function paragraphRuby(paragraph: XmlElement, scopes?: WeakMap<XmlElement, Map<string, string>>) {
-  const guides: Array<{
-    node: XmlElement;
-    parent: XmlElement;
-    base: XmlElement;
-    baseText: string;
-    rubyText: string;
-    start: number;
-  }> = [];
-  let offset = 0;
-  const visit = (node: XmlElement, parent: XmlElement) => {
-    if (node.ns === MARKUP_COMPAT && node.localName === 'AlternateContent') {
-      const branch = activeAlternateBranch(node, scopes ?? new Map());
-      if (branch) visit(branch, node);
-      return;
-    }
-    if (node.ns === WORD && node.localName === 'ruby') {
-      const base = child(node, 'rubyBase');
-      const annotation = child(node, 'rt');
-      const baseText = base ? wordText(base, scopes) : '';
-      if (base)
-        guides.push({
-          node,
-          parent,
-          base,
-          baseText,
-          rubyText: annotation ? wordText(annotation, scopes) : '',
-          start: offset
-        });
-      offset += [...baseText].length;
-      return;
-    }
-    if (node.ns === WORD && ['t', 'tab', 'br', 'cr'].includes(node.localName)) {
-      offset += [...wordText(node)].length;
-      return;
-    }
-    for (const part of node.children) if (part.kind === 'element') visit(part, node);
-  };
-  visit(paragraph, paragraph);
-  return guides;
-}
 function editableParagraph(paragraph: XmlElement): boolean {
   for (const node of paragraph.children) {
     if (node.kind !== 'element') continue;
@@ -382,7 +335,15 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     else if (value !== 'single' && (UNDERLINE_STYLES as readonly string[]).includes(value))
       format[key] = value;
     else format[key] = true;
+    // The underline colour rides on the same `w:u` element as `w:color`.
+    const underlineColor = attribute(element, 'color');
+    if (/^[0-9a-fA-F]{6}$/.test(underlineColor))
+      format['underlineColor'] = `#${underlineColor.toUpperCase()}`;
   }
+  // Double strikethrough (`w:dstrike`) is a separate run toggle from `w:strike`.
+  const doubleStrike = child(props, 'dstrike');
+  if (doubleStrike)
+    format['doubleStrike'] = !['0', 'false', 'off'].includes(attribute(doubleStrike, 'val'));
   const highlight = child(props, 'highlight');
   if (highlight && HIGHLIGHT_COLORS.includes(attribute(highlight, 'val')))
     format['highlight'] = attribute(highlight, 'val');
@@ -440,6 +401,69 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     if (Number.isInteger(percent) && percent >= 1 && percent <= 600 && percent !== 100)
       format['characterScale'] = percent;
   }
+  // A character border (`w:bdr`) boxes the run; it is distinct from the
+  // paragraph bottom border stored as `border` in `pPr`.
+  const border = child(props, 'bdr');
+  if (border) {
+    const value = attribute(border, 'val').toLowerCase();
+    if (value && !['nil', 'none'].includes(value)) format['characterBorder'] = true;
+  }
+  // 着重号 (emphasis mark): `w:em` with a non-none value marks the run.
+  const emphasis = child(props, 'em');
+  if (emphasis) {
+    const value = attribute(emphasis, 'val').toLowerCase();
+    if (value && value !== 'none') format['emphasisMark'] = true;
+  }
+  // Word character effects are on/off elements; an explicit off is the default.
+  for (const [key, name] of [
+    ['outline', 'outline'],
+    ['shadow', 'shadow'],
+    ['emboss', 'emboss'],
+    ['imprint', 'imprint']
+  ] as const) {
+    const element = child(props, name);
+    if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
+      format[key] = true;
+  }
+  // Character position (raised/lowered baseline) is stored in half-points.
+  const position = child(props, 'position');
+  if (position) {
+    const halfPoints = Number(attribute(position, 'val'));
+    if (Number.isFinite(halfPoints) && attribute(position, 'val') !== '' && halfPoints !== 0)
+      format['positionPt'] = halfPoints / 2;
+  }
+  // Hidden text is `w:vanish`; an explicit off means visible.
+  const vanish = child(props, 'vanish');
+  if (vanish && !['0', 'false', 'off', 'none'].includes(attribute(vanish, 'val')))
+    format['hidden'] = true;
+  // Kerning is a minimum font size in half-points; 0 disables it.
+  const kern = child(props, 'kern');
+  if (kern) {
+    const halfPoints = Number(attribute(kern, 'val'));
+    if (Number.isFinite(halfPoints) && halfPoints > 0) format['kerningPt'] = halfPoints / 2;
+  }
+  const noProof = child(props, 'noProof');
+  if (noProof && !['0', 'false', 'off', 'none'].includes(attribute(noProof, 'val')))
+    format['noProof'] = true;
+  const rtl = child(props, 'rtl');
+  if (rtl && !['0', 'false', 'off', 'none'].includes(attribute(rtl, 'val'))) format['rtl'] = true;
+  const webHidden = child(props, 'webHidden');
+  if (webHidden && !['0', 'false', 'off', 'none'].includes(attribute(webHidden, 'val')))
+    format['webHidden'] = true;
+  const caps = child(props, 'caps');
+  if (caps && !['0', 'false', 'off', 'none'].includes(attribute(caps, 'val')))
+    format['caps'] = true;
+  const smallCaps = child(props, 'smallCaps');
+  if (smallCaps && !['0', 'false', 'off', 'none'].includes(attribute(smallCaps, 'val')))
+    format['smallCaps'] = true;
+  // specVanish hides the run in specialized views (Word uses it for field codes)
+  // while the text stays in the document; it is distinct from `vanish`.
+  const specVanish = child(props, 'specVanish');
+  if (specVanish && !['0', 'false', 'off', 'none'].includes(attribute(specVanish, 'val')))
+    format['specVanish'] = true;
+  const complexScript = child(props, 'cs');
+  if (complexScript && !['0', 'false', 'off', 'none'].includes(attribute(complexScript, 'val')))
+    format['complexScript'] = true;
   return format;
 }
 
@@ -467,6 +491,14 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
       format['spaceBeforePt'] = before / 20;
     if (Number.isFinite(after) && attribute(spacing, 'after') !== '')
       format['spaceAfterPt'] = after / 20;
+    // Word also stores paragraph spacing in lines (beforeLines/afterLines),
+    // each in hundredths of a line. When present these take precedence.
+    const beforeLines = Number(attribute(spacing, 'beforeLines'));
+    if (Number.isFinite(beforeLines) && attribute(spacing, 'beforeLines') !== '')
+      format['spaceBeforeLines'] = beforeLines / 100;
+    const afterLines = Number(attribute(spacing, 'afterLines'));
+    if (Number.isFinite(afterLines) && attribute(spacing, 'afterLines') !== '')
+      format['spaceAfterLines'] = afterLines / 100;
   }
   const indent = child(properties, 'ind');
   if (indent) {
@@ -476,6 +508,12 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     const leftChars = Number(attribute(indent, 'leftChars'));
     if (Number.isFinite(leftChars) && attribute(indent, 'leftChars') !== '')
       format['leftChars'] = leftChars / 100;
+    const hangingChars = Number(attribute(indent, 'hangingChars'));
+    if (Number.isFinite(hangingChars) && attribute(indent, 'hangingChars') !== '')
+      format['hangingChars'] = hangingChars / 100;
+    const rightChars = Number(attribute(indent, 'rightChars'));
+    if (Number.isFinite(rightChars) && attribute(indent, 'rightChars') !== '')
+      format['rightChars'] = rightChars / 100;
   }
   const outline = child(properties, 'outlineLvl');
   const numbering = child(properties, 'numPr');
@@ -490,41 +528,69 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     if (Number.isInteger(level) && level >= 0 && level <= 9) format['outlineLevel'] = level;
   }
   const border = child(properties, 'pBdr');
-  const bottom = border ? child(border, 'bottom') : undefined;
-  if (bottom && ['single', 'thin', 'medium', 'thick'].includes(attribute(bottom, 'val')))
-    format['border'] = 'horizontal';
-  const tabs = child(properties, 'tabs');
-  if (tabs) {
-    const stops = directChildren(tabs, WORD, 'tab')
-      .map((stop) => {
-        const pos = Number(attribute(stop, 'pos'));
-        if (!Number.isFinite(pos) || pos < 0) return undefined;
-        const align = attribute(stop, 'val');
-        return {
-          positionPt: Math.round((pos / 20) * 100) / 100,
-          align: WORD_TAB_ALIGNS.includes(align) ? align : 'left',
-          leader: WORD_TAB_LEADERS.includes(attribute(stop, 'leader'))
-            ? attribute(stop, 'leader')
-            : 'none'
-        };
-      })
-      .filter((stop): stop is NonNullable<typeof stop> => stop !== undefined)
-      .sort((left, right) => left.positionPt - right.positionPt);
-    if (stops.length) format['tabs'] = stops;
-  }
-  for (const [field, localName] of [
-    ['kinsoku', 'kinsoku'],
-    ['wordWrap', 'wordWrap'],
+  const ruled = (edge: string): boolean => {
+    if (!border) return false;
+    const node = child(border, edge);
+    return Boolean(node) && ['single', 'thin', 'medium', 'thick'].includes(attribute(node!, 'val'));
+  };
+  if (border && ['top', 'left', 'bottom', 'right'].every(ruled)) format['border'] = 'box';
+  else if (ruled('bottom')) format['border'] = 'horizontal';
+  // Pagination flags are on/off elements; an explicit off is the default.
+  for (const [key, name] of [
+    ['keepNext', 'keepNext'],
+    ['keepLines', 'keepLines'],
+    ['widowControl', 'widowControl'],
     ['autoSpaceDE', 'autoSpaceDE'],
-    ['autoSpaceDN', 'autoSpaceDN']
+    ['autoSpaceDN', 'autoSpaceDN'],
+    ['overflowPunct', 'overflowPunct'],
+    ['wordWrap', 'wordWrap']
   ] as const) {
-    const toggle = child(properties, localName);
-    if (toggle) format[field] = !['0', 'false', 'off'].includes(attribute(toggle, 'val'));
+    const element = child(properties, name);
+    if (element && !['0', 'false', 'off', 'none'].includes(attribute(element, 'val')))
+      format[key] = true;
   }
+  const contextual = child(properties, 'contextualSpacing');
+  if (contextual && !['0', 'false', 'off', 'none'].includes(attribute(contextual, 'val')))
+    format['contextualSpacing'] = true;
+  const snapToGrid = child(properties, 'snapToGrid');
+  if (snapToGrid && !['0', 'false', 'off', 'none'].includes(attribute(snapToGrid, 'val')))
+    format['snapToGrid'] = true;
+  const bidi = child(properties, 'bidi');
+  if (bidi && !['0', 'false', 'off', 'none'].includes(attribute(bidi, 'val')))
+    format['rightToLeft'] = true;
+  const suppressHyphens = child(properties, 'suppressAutoHyphens');
+  if (suppressHyphens && !['0', 'false', 'off', 'none'].includes(attribute(suppressHyphens, 'val')))
+    format['suppressAutoHyphens'] = true;
+  const mirror = child(properties, 'mirrorIndents');
+  if (mirror && !['0', 'false', 'off', 'none'].includes(attribute(mirror, 'val')))
+    format['mirrorIndents'] = true;
+  // Paragraph shading is a solid `w:shd` fill in pPr, distinct from character
+  // shading in rPr.
+  const paragraphShading = child(properties, 'shd');
+  const shadingFill = paragraphShading ? attribute(paragraphShading, 'fill') : undefined;
+  if (shadingFill && /^[0-9a-fA-F]{6}$/.test(shadingFill))
+    format['paragraphShading'] = `#${shadingFill.toUpperCase()}`;
+  else if (paragraphShading && shadingFill?.toLowerCase() === 'auto')
+    format['paragraphShading'] = 'none';
+  const suppressLineNumbers = child(properties, 'suppressLineNumbers');
+  if (
+    suppressLineNumbers &&
+    !['0', 'false', 'off', 'none'].includes(attribute(suppressLineNumbers, 'val'))
+  )
+    format['suppressLineNumbers'] = true;
+  const kinsoku = child(properties, 'kinsoku');
+  if (kinsoku && !['0', 'false', 'off', 'none'].includes(attribute(kinsoku, 'val')))
+    format['kinsoku'] = true;
+  const topLinePunct = child(properties, 'topLinePunct');
+  if (topLinePunct && !['0', 'false', 'off', 'none'].includes(attribute(topLinePunct, 'val')))
+    format['topLinePunct'] = true;
+  const adjustRightInd = child(properties, 'adjustRightInd');
+  if (adjustRightInd && !['0', 'false', 'off', 'none'].includes(attribute(adjustRightInd, 'val')))
+    format['adjustRightInd'] = true;
   const textAlignment = child(properties, 'textAlignment');
   if (textAlignment) {
     const value = attribute(textAlignment, 'val');
-    if (['top', 'center', 'baseline', 'bottom', 'auto'].includes(value))
+    if (['auto', 'top', 'center', 'baseline', 'bottom'].includes(value))
       format['textAlignment'] = value;
   }
   return format;
@@ -840,16 +906,12 @@ function paragraphView(
     directChildren(run, WORD, 'br').some((br) => attribute(br, 'type') === 'column')
   );
   const columnBreak = hasColumnBreak && text.replaceAll('\n', '') === '';
-  const ruby = paragraphRuby(paragraph, scopes).flatMap(({ baseText, rubyText, start }) =>
-    baseText && rubyText ? [{ text: baseText, rubyText, start }] : []
-  );
   return {
     blockId: id,
     type,
     text,
     style: style ? attribute(style, 'val') : '',
     editable,
-    ...(ruby.length ? { ruby } : {}),
     ...(columnBreak ? { columnBreak: true } : {}),
     ...(directChildren(paragraph, WORD, 'hyperlink').length ? { hasHyperlinks: true } : {}),
     ...(() => {
@@ -1337,11 +1399,6 @@ function validWordText(text: string): boolean {
   return true;
 }
 
-/** Phonetic (ruby) annotation text: non-empty printable scalars within a cap. */
-function validRubyText(text: string): boolean {
-  return text.length > 0 && [...text].length <= 256 && validWordText(text);
-}
-
 interface TextCommand {
   type: 'setTextBody' | 'replaceTextRange';
   blockId: string;
@@ -1563,8 +1620,12 @@ interface RunStyleFields {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean | UnderlineStyle;
+  /** Underline colour as #RRGGBB; 'none' restores the automatic (text) colour. */
+  underlineColor?: string;
   textColor?: string;
   strike?: boolean;
+  /** Double strikethrough (`w:dstrike`); mutually exclusive with strike. */
+  doubleStrike?: boolean;
   highlight?: string;
   verticalAlign?: 'baseline' | 'superscript' | 'subscript';
   /** Expanded (positive) or condensed (negative) character spacing in points. */
@@ -1572,6 +1633,37 @@ interface RunStyleFields {
   characterScale?: number;
   /** Character background fill as #RRGGBB; 'none' clears it. */
   shading?: string;
+  /** A single-line box around the run; false clears it. */
+  characterBorder?: boolean;
+  /** 着重号 emphasis mark; false removes it. */
+  emphasisMark?: boolean;
+  /** Word character effects: outline (空心), shadow (阴影), emboss (阳文),
+   *  imprint (阴文). */
+  outline?: boolean;
+  shadow?: boolean;
+  emboss?: boolean;
+  imprint?: boolean;
+  /** Raised (positive) or lowered (negative) baseline offset in points; 0 clears it. */
+  positionPt?: number;
+  /** Hidden text (w:vanish), not shown in the document view. */
+  hidden?: boolean;
+  /** Kerning threshold in points: apply pair kerning to runs at or above this
+   *  font size. 0 disables it. */
+  kerningPt?: number;
+  /** Skip proofing (spell/grammar check) for this run (noProof). */
+  noProof?: boolean;
+  /** Lay out this run right-to-left (rtl), for Arabic/Hebrew characters. */
+  rtl?: boolean;
+  /** Hide this run when the document is viewed on the web (webHidden). */
+  webHidden?: boolean;
+  /** Display all letters as capitals without changing the underlying text (caps). */
+  caps?: boolean;
+  /** Display lowercase letters as small capitals without changing the text (smallCaps). */
+  smallCaps?: boolean;
+  /** Hide this run in specialized views without removing the text (specVanish). */
+  specVanish?: boolean;
+  /** Treat this run as complex-script text so complex-script fonts/weights apply (cs). */
+  complexScript?: boolean;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1583,24 +1675,56 @@ interface ParagraphStyleCommand extends RunStyleFields {
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
+  /** Space before/after the paragraph measured in lines (beforeLines/afterLines);
+   *  each in hundredths of a line is stored, exposed here in whole lines. */
+  spaceBeforeLines?: number;
+  spaceAfterLines?: number;
   /** Left indent in characters; 0 clears it. */
   leftChars?: number;
-  /** Paragraph bottom border: 'horizontal' draws a horizontal line, 'none'
-   *  clears it. */
-  border?: 'horizontal' | 'none';
-  /** Tab stops; an empty array clears them. Positions are in points. */
-  tabs?: Array<{
-    positionPt: number;
-    align: 'left' | 'center' | 'right' | 'decimal';
-    leader?: 'none' | 'dot' | 'hyphen' | 'underscore';
-  }>;
-  /** East Asian typography toggles; false writes the explicit off value. */
-  kinsoku?: boolean;
-  wordWrap?: boolean;
+  /** Pagination: keep with the next paragraph, keep lines together, and orphan
+   *  control (widowControl). */
+  keepNext?: boolean;
+  keepLines?: boolean;
+  widowControl?: boolean;
+  /** Suppress spacing between paragraphs of the same style. */
+  contextualSpacing?: boolean;
+  /** Align the paragraph to the document grid. */
+  snapToGrid?: boolean;
+  /** Auto-adjust spacing between East Asian and Latin text (autoSpaceDE) and
+   *  between East Asian text and numbers (autoSpaceDN). */
   autoSpaceDE?: boolean;
   autoSpaceDN?: boolean;
-  /** Vertical alignment of text on the line. */
-  textAlignment?: 'top' | 'center' | 'baseline' | 'bottom' | 'auto';
+  /** Hanging indent in characters: the first line is pulled left of the body
+   *  by this many characters; 0 clears it. */
+  hangingChars?: number;
+  /** Right indent in characters; 0 clears it. */
+  rightChars?: number;
+  /** Paragraph border: 'horizontal' draws a bottom rule, 'box' frames all four
+   *  edges, 'none' clears it. */
+  border?: 'horizontal' | 'box' | 'none';
+  /** Allow CJK punctuation to hang past the right margin (overflowPunct) and
+   *  allow Latin words to break mid-word when no better line break exists
+   *  (wordWrap). */
+  overflowPunct?: boolean;
+  wordWrap?: boolean;
+  /** Lay out the paragraph right-to-left (bidi), as for Arabic or Hebrew text. */
+  rightToLeft?: boolean;
+  /** Suppress automatic hyphenation for this paragraph (suppressAutoHyphens). */
+  suppressAutoHyphens?: boolean;
+  /** Exclude this paragraph from document line numbering (suppressLineNumbers). */
+  suppressLineNumbers?: boolean;
+  /** Use East Asian line-breaking rules (kinsoku) for this paragraph. */
+  kinsoku?: boolean;
+  /** Allow leading punctuation to hang into the top line (topLinePunct). */
+  topLinePunct?: boolean;
+  /** Auto-adjust the right indent to fit the page grid (adjustRightInd). */
+  adjustRightInd?: boolean;
+  /** Vertical alignment of characters within a line (textAlignment). */
+  textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+  /** Paragraph background fill as #RRGGBB; 'none' clears it. */
+  paragraphShading?: string;
+  /** Mirror left/right indents for facing pages (mirrorIndents). */
+  mirrorIndents?: boolean;
 }
 
 interface RunStyleCommand extends RunStyleFields {
@@ -1609,17 +1733,6 @@ interface RunStyleCommand extends RunStyleFields {
   start?: number;
   count?: number;
   expectedText?: string;
-}
-
-/** Apply or remove a phonetic guide (ruby) over a paragraph text range. The
- *  range must fall inside a single run; `rubyText: null` unwraps the guide. */
-interface SetRubyCommand {
-  type: 'setRuby';
-  blockId: string;
-  start: number;
-  count: number;
-  expectedText?: string;
-  rubyText: string | null;
 }
 
 /** List markers the reader can resolve; mirrors SUPPORTED_FORMATS in
@@ -1660,6 +1773,18 @@ interface SetParagraphListCommand {
   restart?: boolean;
 }
 
+/** Style the Word table cell that contains `blockId`. Both fields are
+ *  optional; `background: 'none'` and `verticalAlign: 'top'`'s absence restore
+ *  the cell's default. The block must be a paragraph directly inside a cell. */
+interface SetTableCellStyleCommand {
+  type: 'setTableCellStyle';
+  blockId: string;
+  /** Cell fill as #RRGGBB, or 'none' to clear the shading. */
+  background?: string;
+  /** Vertical anchor of the cell's text. */
+  verticalAlign?: 'top' | 'center' | 'bottom';
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1668,6 +1793,7 @@ type WordCommand =
   | BulkCommand
   | InsertParagraphCommand
   | InsertColumnBreakCommand
+  | SetTableCellStyleCommand
   | SetTodoCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
@@ -1685,8 +1811,7 @@ type WordCommand =
   | PageStoryCommand
   | InsertNoteCommand
   | ParagraphStyleCommand
-  | RunStyleCommand
-  | SetRubyCommand;
+  | RunStyleCommand;
 
 function validParagraphId(value: unknown): value is string {
   return typeof value === 'string' && /^p[1-9]\d{0,9}$/.test(value);
@@ -1695,32 +1820,6 @@ function validParagraphId(value: unknown): value is string {
 /** Deepest table-of-contents level; 1 is the top heading, 9 the deepest. */
 function validTocLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9;
-}
-
-const WORD_TAB_ALIGNS = ['left', 'center', 'right', 'decimal'];
-const WORD_TAB_LEADERS = ['none', 'dot', 'hyphen', 'underscore'];
-
-/** A bounded list of tab stops; positions are 0–1584 pt (page text width). */
-function validWordTabStops(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.length <= 32 &&
-    value.every((stop) => {
-      if (typeof stop !== 'object' || stop === null || Array.isArray(stop)) return false;
-      const entry = stop as Record<string, unknown>;
-      if (Object.keys(entry).some((key) => !['positionPt', 'align', 'leader'].includes(key)))
-        return false;
-      if (
-        typeof entry['positionPt'] !== 'number' ||
-        !Number.isFinite(entry['positionPt']) ||
-        entry['positionPt'] < 0 ||
-        entry['positionPt'] > 1584 ||
-        !WORD_TAB_ALIGNS.includes(entry['align'] as string)
-      )
-        return false;
-      return entry['leader'] === undefined || WORD_TAB_LEADERS.includes(entry['leader'] as string);
-    })
-  );
 }
 
 const HIGHLIGHT_COLORS = [
@@ -1775,22 +1874,37 @@ const RUN_STYLE_FIELDS = [
   'italic',
   'underline',
   'strike',
+  'doubleStrike',
   'highlight',
   'verticalAlign',
   'textColor',
   'charSpacingPt',
   'characterScale',
-  'shading'
+  'shading',
+  'underlineColor',
+  'characterBorder',
+  'emphasisMark',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint',
+  'positionPt',
+  'hidden',
+  'kerningPt',
+  'noProof',
+  'rtl',
+  'webHidden',
+  'caps',
+  'smallCaps',
+  'specVanish',
+  'complexScript'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline (true for single, false for none, or one of single/double/thick/dotted/dashed/dotDash/dotDotDash/wave), underlineColor (#RRGGBB, or none for the automatic colour), strike, doubleStrike (true for a double line-through, clears strike), highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor (#RRGGBB, or none to restore the inherited color), shading (#RRGGBB character background fill, or none to clear it), characterBorder (true boxes the run, false clears the box), emphasisMark (true underlines the run with 着重号, false removes it), outline/shadow/emboss/imprint (Word character effects: hollow, shadowed, raised, engraved), fontSizePt, fontLatin, fontEa, charSpacingPt, characterScale (1-600 percent), positionPt (raised positive / lowered negative baseline offset in points, 0 clears it), hidden (true marks the text as hidden/not displayed, false shows it), kerningPt (kerning threshold in points, 0 disables); or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
-  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border) and border=none clears it. tabs is an array of {positionPt,align,leader}; align is left/center/right/decimal, leader is none/dot/hyphen/underscore; an empty array clears the tab stops. kinsoku/wordWrap/autoSpaceDE/autoSpaceDN are East Asian typography toggles; textAlignment is top/center/baseline/bottom/auto. For whole-heading character formatting use setRunStyle without start/count.';
-
-const RUBY_GUIDANCE =
-  'DOCX setRuby applies a phonetic guide (ruby) over a text range: {"type":"setRuby","blockId":"p2","start":0,"count":2,"expectedText":"文字","rubyText":"wén zì"}. The range must fall inside one run of an editable paragraph; applying a guide makes that paragraph read-only. Use "rubyText":null to remove the guide and restore editing. Offsets count Unicode scalars.';
+  'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. border=horizontal adds a Word horizontal line (a bottom border), border=box frames all four edges, and border=none clears the bottom border. For whole-heading character formatting use setRunStyle without start/count.';
 
 const COLUMN_BREAK_GUIDANCE =
   'DOCX insertColumnBreak adds a column break so following text starts in the next text column: {"type":"insertColumnBreak","afterBlockId":"p2"}. Omit afterBlockId to append before the trailing section. It only changes the layout when the section has more than one column (see setPageLayout columns). The break is a dedicated paragraph, so the text around it stays editable.';
@@ -1813,7 +1927,26 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     )
       return false;
   }
-  for (const field of ['bold', 'italic', 'strike'])
+  for (const field of [
+    'bold',
+    'italic',
+    'strike',
+    'doubleStrike',
+    'characterBorder',
+    'emphasisMark',
+    'outline',
+    'shadow',
+    'emboss',
+    'imprint',
+    'hidden',
+    'noProof',
+    'rtl',
+    'webHidden',
+    'caps',
+    'smallCaps',
+    'specVanish',
+    'complexScript'
+  ])
     if (command[field] !== undefined && typeof command[field] !== 'boolean') return false;
   const underline = command['underline'];
   if (
@@ -1837,6 +1970,12 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
     !HIGHLIGHT_COLORS.includes(command['highlight'] as string)
   )
     return false;
+  const underlineColor = command['underlineColor'];
+  if (
+    underlineColor !== undefined &&
+    !(typeof underlineColor === 'string' && TEXT_COLOR_VALUES.test(underlineColor))
+  )
+    return false;
   if (
     command['verticalAlign'] !== undefined &&
     !['baseline', 'superscript', 'subscript'].includes(command['verticalAlign'] as string)
@@ -1856,10 +1995,16 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
       charSpacing >= -10 &&
       charSpacing <= 100);
   const scale = command['characterScale'];
+  const position = command['positionPt'];
+  const kerning = command['kerningPt'];
   return (
     validSpacing &&
     (scale === undefined ||
-      (typeof scale === 'number' && Number.isInteger(scale) && scale >= 1 && scale <= 600))
+      (typeof scale === 'number' && Number.isInteger(scale) && scale >= 1 && scale <= 600)) &&
+    (position === undefined ||
+      (typeof position === 'number' && Number.isFinite(position) && Math.abs(position) <= 100)) &&
+    (kerning === undefined ||
+      (typeof kerning === 'number' && Number.isFinite(kerning) && kerning >= 0 && kerning <= 400))
   );
 }
 
@@ -1953,6 +2098,27 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word todo command needs blockId and present (boolean), with optional checked (boolean).'
         );
       parsed.push(command as unknown as SetTodoCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableCellStyle') {
+      const background = command['background'];
+      const verticalAlign = command['verticalAlign'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (background !== undefined &&
+          !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
+        (verticalAlign !== undefined &&
+          !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
+        (background === undefined && verticalAlign === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+        );
+      parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -2350,15 +2516,31 @@ function textCommands(raw: unknown): WordCommand[] {
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
+            'spaceBeforeLines',
+            'spaceAfterLines',
             'firstLineChars',
             'leftChars',
-            'border',
-            'tabs',
-            'kinsoku',
-            'wordWrap',
+            'rightChars',
+            'keepNext',
+            'keepLines',
+            'widowControl',
+            'contextualSpacing',
+            'snapToGrid',
             'autoSpaceDE',
             'autoSpaceDN',
-            'textAlignment'
+            'overflowPunct',
+            'wordWrap',
+            'rightToLeft',
+            'suppressAutoHyphens',
+            'suppressLineNumbers',
+            'kinsoku',
+            'topLinePunct',
+            'adjustRightInd',
+            'textAlignment',
+            'paragraphShading',
+            'hangingChars',
+            'mirrorIndents',
+            'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph
@@ -2408,6 +2590,13 @@ function textCommands(raw: unknown): WordCommand[] {
               (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 500)
             );
           }) ||
+          ['spaceBeforeLines', 'spaceAfterLines'].some((field) => {
+            const value = command[field];
+            return (
+              value !== undefined &&
+              (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 50)
+            );
+          }) ||
           (command['firstLineChars'] !== undefined &&
             (!Number.isInteger(command['firstLineChars']) ||
               (command['firstLineChars'] as number) < 0 ||
@@ -2417,40 +2606,105 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['leftChars']) ||
               (command['leftChars'] as number) < 0 ||
               (command['leftChars'] as number) > 20)) ||
+          (command['rightChars'] !== undefined &&
+            (typeof command['rightChars'] !== 'number' ||
+              !Number.isFinite(command['rightChars']) ||
+              (command['rightChars'] as number) < 0 ||
+              (command['rightChars'] as number) > 20)) ||
+          [
+            'keepNext',
+            'keepLines',
+            'widowControl',
+            'contextualSpacing',
+            'snapToGrid',
+            'autoSpaceDE',
+            'autoSpaceDN'
+          ].some((field) => command[field] !== undefined && typeof command[field] !== 'boolean') ||
+          (command['hangingChars'] !== undefined &&
+            (typeof command['hangingChars'] !== 'number' ||
+              !Number.isFinite(command['hangingChars']) ||
+              (command['hangingChars'] as number) < 0 ||
+              (command['hangingChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
-            !['horizontal', 'none'].includes(command['border'] as string)) ||
-          (command['tabs'] !== undefined && !validWordTabStops(command['tabs'])) ||
-          ['kinsoku', 'wordWrap', 'autoSpaceDE', 'autoSpaceDN'].some(
+            !['horizontal', 'box', 'none'].includes(command['border'] as string)) ||
+          ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
+          (command['suppressAutoHyphens'] !== undefined &&
+            typeof command['suppressAutoHyphens'] !== 'boolean') ||
+          (command['suppressLineNumbers'] !== undefined &&
+            typeof command['suppressLineNumbers'] !== 'boolean') ||
+          (command['kinsoku'] !== undefined && typeof command['kinsoku'] !== 'boolean') ||
+          (command['topLinePunct'] !== undefined && typeof command['topLinePunct'] !== 'boolean') ||
+          (command['adjustRightInd'] !== undefined &&
+            typeof command['adjustRightInd'] !== 'boolean') ||
           (command['textAlignment'] !== undefined &&
-            !['top', 'center', 'baseline', 'bottom', 'auto'].includes(
+            !['auto', 'top', 'center', 'baseline', 'bottom'].includes(
               command['textAlignment'] as string
             )) ||
+          (command['paragraphShading'] !== undefined &&
+            (typeof command['paragraphShading'] !== 'string' ||
+              !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
+          (command['mirrorIndents'] !== undefined &&
+            typeof command['mirrorIndents'] !== 'boolean') ||
           ![
             'style',
             'align',
             'lineSpacingPercent',
             'spaceBeforePt',
             'spaceAfterPt',
+            'spaceBeforeLines',
+            'spaceAfterLines',
             'firstLineChars',
             'leftChars',
-            'border',
-            'tabs',
-            'kinsoku',
-            'wordWrap',
+            'rightChars',
+            'keepNext',
+            'keepLines',
+            'widowControl',
+            'contextualSpacing',
+            'snapToGrid',
             'autoSpaceDE',
             'autoSpaceDN',
+            'overflowPunct',
+            'wordWrap',
+            'rightToLeft',
+            'suppressAutoHyphens',
+            'suppressLineNumbers',
+            'kinsoku',
+            'topLinePunct',
+            'adjustRightInd',
             'textAlignment',
+            'paragraphShading',
+            'hangingChars',
+            'mirrorIndents',
+            'border',
             'fontSizePt',
             'bold',
             'italic',
             'underline',
             'strike',
+            'doubleStrike',
             'highlight',
             'verticalAlign',
             'textColor',
-            'shading'
+            'shading',
+            'underlineColor',
+            'characterBorder',
+            'emphasisMark',
+            'outline',
+            'shadow',
+            'emboss',
+            'imprint',
+            'positionPt',
+            'hidden',
+            'kerningPt',
+            'noProof',
+            'rtl',
+            'webHidden',
+            'caps',
+            'smallCaps',
+            'specVanish',
+            'complexScript'
           ].some((field) => command[field] !== undefined)
         )
           throw new OfficeError('operationInvalid', 'Word paragraph formatting is invalid.');
@@ -2502,26 +2756,6 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word list command needs blockId and format (bullet, decimal, lowerLetter, chineseCounting, … or none), with optional level 0–8 and restart.'
         );
       parsed.push(command as unknown as SetParagraphListCommand);
-      continue;
-    }
-    if (command['type'] === 'setRuby') {
-      const rubyText = command['rubyText'];
-      if (
-        Object.keys(command).some(
-          (key) => !['type', 'blockId', 'start', 'count', 'expectedText', 'rubyText'].includes(key)
-        ) ||
-        !validParagraphId(command['blockId']) ||
-        !Number.isInteger(command['start']) ||
-        !Number.isInteger(command['count']) ||
-        (command['start'] as number) < 0 ||
-        (command['count'] as number) <= 0 ||
-        (command['expectedText'] !== undefined &&
-          (typeof command['expectedText'] !== 'string' ||
-            !validWordText(command['expectedText']))) ||
-        (rubyText !== null && (typeof rubyText !== 'string' || !validRubyText(rubyText)))
-      )
-        throw new OfficeError('operationInvalid', RUBY_GUIDANCE);
-      parsed.push(command as unknown as SetRubyCommand);
       continue;
     }
     const imageCommand = parseWordImageCommand(command);
@@ -4450,9 +4684,6 @@ interface WordProperty {
   values?: Record<string, string>;
   remove?: true;
   clearAttrs?: string[];
-  /** Rewrite the whole element instead of merging children (e.g. w:tabs, whose
-   *  repeated w:tab children must not collapse into one). */
-  replace?: true;
   /** Nested child properties, such as a paragraph bottom border. */
   children?: WordProperty[];
 }
@@ -4462,17 +4693,27 @@ const PARAGRAPH_PROPERTY_ORDER = [
   'keepNext',
   'keepLines',
   'pageBreakBefore',
+  'widowControl',
   'numPr',
   'pBdr',
-  'tabs',
-  'kinsoku',
+  'snapToGrid',
   'wordWrap',
+  'overflowPunct',
+  'bidi',
+  'shd',
+  'spacing',
+  'contextualSpacing',
+  'ind',
+  'mirrorIndents',
+  'suppressAutoHyphens',
+  'suppressLineNumbers',
+  'kinsoku',
+  'topLinePunct',
+  'adjustRightInd',
+  'textAlignment',
   'autoSpaceDE',
   'autoSpaceDN',
-  'spacing',
-  'ind',
   'jc',
-  'textAlignment',
   'outlineLvl',
   'rPr',
   'sectPr'
@@ -4488,6 +4729,12 @@ const RUN_PROPERTY_ORDER = [
   'caps',
   'smallCaps',
   'strike',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint',
+  'vanish',
+  'cs',
   'color',
   'spacing',
   'w',
@@ -4497,7 +4744,12 @@ const RUN_PROPERTY_ORDER = [
   'szCs',
   'highlight',
   'u',
+  'bdr',
   'vertAlign',
+  'em',
+  'noProof',
+  'rtl',
+  'webHidden',
   'lang'
 ];
 
@@ -4605,16 +4857,6 @@ function wordPropertyPatches(
     if (property.remove) continue;
     const values = property.values ?? {};
     const existing = directChildren(container, property.ns ?? WORD, property.localName)[0];
-    if (existing && property.replace) {
-      // Rewrite the whole element: children like repeated w:tab must not merge.
-      const binding = resolveWordAttrPrefix(ancestors, existing);
-      patches.push({
-        start: existing.start,
-        end: existing.end,
-        bytes: encode(wordPropertyMarkup(container.prefix, property, binding))
-      });
-      continue;
-    }
     if (existing && property.children) {
       // Update only the requested children, preserving other borders and extensions.
       patches.push(
@@ -4711,7 +4953,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -4768,24 +5010,73 @@ function runStyleProperties(
     ['strike', 'strike']
   ] as const) {
     const value = command[key];
-    if (value !== undefined)
-      properties.push({
-        localName: name,
-        values: {
-          val:
-            key === 'underline'
-              ? underlineXmlValue(value as boolean | UnderlineStyle)
-              : value
-                ? '1'
-                : '0'
-        }
-      });
+    if (value !== undefined) {
+      const values: Record<string, string> = {
+        val:
+          key === 'underline'
+            ? underlineXmlValue(value as boolean | UnderlineStyle)
+            : value
+              ? '1'
+              : '0'
+      };
+      // The underline colour shares the `w:u` element; `none` restores `auto`.
+      if (key === 'underline' && command.underlineColor !== undefined)
+        values.color =
+          command.underlineColor === 'none'
+            ? 'auto'
+            : command.underlineColor.slice(1).toUpperCase();
+      properties.push({ localName: name, values });
+    }
   }
+  // A colour set without an explicit underline style keeps the current line and
+  // only recolours it; `w:u` defaults its val to single when omitted.
+  if (command.underlineColor !== undefined && command.underline === undefined)
+    properties.push({
+      localName: 'u',
+      values: {
+        color:
+          command.underlineColor === 'none' ? 'auto' : command.underlineColor.slice(1).toUpperCase()
+      }
+    });
   if (command.strike !== undefined) properties.push({ localName: 'dstrike', values: { val: '0' } });
+  if (command.doubleStrike !== undefined) {
+    // Single and double strikethrough are mutually exclusive: turning double on
+    // clears the single strike, turning it off only removes the double.
+    if (command.doubleStrike) properties.push({ localName: 'strike', values: { val: '0' } });
+    properties.push({ localName: 'dstrike', values: { val: command.doubleStrike ? '1' : '0' } });
+  }
+  for (const [key, name] of [
+    ['outline', 'outline'],
+    ['shadow', 'shadow'],
+    ['emboss', 'emboss'],
+    ['imprint', 'imprint']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  if (command.hidden !== undefined)
+    properties.push({ localName: 'vanish', values: { val: command.hidden ? '1' : '0' } });
+  if (command.noProof !== undefined)
+    properties.push({ localName: 'noProof', values: { val: command.noProof ? '1' : '0' } });
+  if (command.rtl !== undefined)
+    properties.push({ localName: 'rtl', values: { val: command.rtl ? '1' : '0' } });
+  if (command.webHidden !== undefined)
+    properties.push({ localName: 'webHidden', values: { val: command.webHidden ? '1' : '0' } });
+  if (command.caps !== undefined)
+    properties.push({ localName: 'caps', values: { val: command.caps ? '1' : '0' } });
+  if (command.smallCaps !== undefined)
+    properties.push({ localName: 'smallCaps', values: { val: command.smallCaps ? '1' : '0' } });
+  if (command.specVanish !== undefined)
+    properties.push({ localName: 'specVanish', values: { val: command.specVanish ? '1' : '0' } });
+  if (command.complexScript !== undefined)
+    properties.push({ localName: 'cs', values: { val: command.complexScript ? '1' : '0' } });
   if (command.highlight !== undefined)
     properties.push({ localName: 'highlight', values: { val: command.highlight } });
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vertAlign', values: { val: command.verticalAlign } });
+  if (command.emphasisMark !== undefined)
+    properties.push({ localName: 'em', values: { val: command.emphasisMark ? 'dot' : 'none' } });
   if (command.fontSizePt !== undefined) {
     const size = String(command.fontSizePt * 2);
     properties.push({ localName: 'sz', values: { val: size } });
@@ -4810,6 +5101,16 @@ function runStyleProperties(
     });
   if (command.characterScale !== undefined)
     properties.push({ localName: 'w', values: { val: String(command.characterScale) } });
+  if (command.positionPt !== undefined)
+    properties.push({
+      localName: 'position',
+      values: { val: String(Math.round(command.positionPt * 2)) }
+    });
+  if (command.kerningPt !== undefined)
+    properties.push({
+      localName: 'kern',
+      values: { val: String(Math.round(command.kerningPt * 2)) }
+    });
   if (command.shading !== undefined) {
     // Word writes character shading as a solid fill with no pattern; `none`
     // clears it by writing an explicit `auto` fill, matching Word's own XML.
@@ -4831,22 +5132,41 @@ function runStyleProperties(
         : {})
     });
   }
+  if (command.characterBorder !== undefined) {
+    // A single-line box; false writes `w:val="nil"`, matching Word's own
+    // removal, so the run keeps an explicit cleared border instead of none.
+    properties.push({
+      localName: 'bdr',
+      values: command.characterBorder
+        ? { val: 'single', sz: '4', space: '1', color: 'auto' }
+        : { val: 'nil' }
+    });
+  }
   return properties;
 }
 
-/** A paragraph border element; `horizontal` draws the Word horizontal line as a
- *  single bottom border, `none` clears it. */
-function paragraphBorderProperty(border: 'horizontal' | 'none'): WordProperty {
+/** A paragraph border element. `horizontal` draws the Word horizontal line as a
+ *  single bottom border and `none` clears that bottom border; both leave any
+ *  other edges untouched. `box` frames all four edges with a single rule. */
+function paragraphBorderProperty(border: 'horizontal' | 'box' | 'none'): WordProperty {
+  const rule = { val: 'single', sz: '6', space: '1', color: 'auto' };
+  const cleared = { val: 'none', sz: '0', space: '0', color: 'auto' };
+  if (border === 'box')
+    return {
+      localName: 'pBdr',
+      values: {},
+      children: (['top', 'left', 'bottom', 'right'] as const).map((edge) => ({
+        localName: edge,
+        values: rule
+      }))
+    };
   return {
     localName: 'pBdr',
     values: {},
     children: [
       {
         localName: 'bottom',
-        values:
-          border === 'horizontal'
-            ? { val: 'single', sz: '6', space: '1', color: 'auto' }
-            : { val: 'none', sz: '0', space: '0', color: 'auto' }
+        values: border === 'horizontal' ? rule : cleared
       }
     ]
   };
@@ -4856,7 +5176,45 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
   const properties: WordProperty[] = [];
   if (command.style !== undefined)
     properties.push({ localName: 'pStyle', values: { val: command.style } });
+  for (const [key, name] of [
+    ['keepNext', 'keepNext'],
+    ['keepLines', 'keepLines'],
+    ['widowControl', 'widowControl'],
+    ['autoSpaceDE', 'autoSpaceDE'],
+    ['autoSpaceDN', 'autoSpaceDN']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  if (command.contextualSpacing !== undefined)
+    properties.push({
+      localName: 'contextualSpacing',
+      values: { val: command.contextualSpacing ? '1' : '0' }
+    });
+  if (command.snapToGrid !== undefined)
+    properties.push({ localName: 'snapToGrid', values: { val: command.snapToGrid ? '1' : '0' } });
   if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
+  for (const [key, name] of [
+    ['overflowPunct', 'overflowPunct'],
+    ['wordWrap', 'wordWrap']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  if (command.rightToLeft !== undefined)
+    properties.push({ localName: 'bidi', values: { val: command.rightToLeft ? '1' : '0' } });
+  if (command.paragraphShading !== undefined) {
+    const fill =
+      command.paragraphShading === 'none'
+        ? 'auto'
+        : command.paragraphShading.slice(1).toUpperCase();
+    properties.push({
+      localName: 'shd',
+      values: { val: 'clear', color: 'auto', fill }
+    });
+  }
   const spacing: Record<string, string> = {};
   if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
@@ -4866,58 +5224,93 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     spacing['before'] = String(Math.trunc(command.spaceBeforePt * 20));
   if (command.spaceAfterPt !== undefined)
     spacing['after'] = String(Math.trunc(command.spaceAfterPt * 20));
-  if (Object.keys(spacing).length > 0) properties.push({ localName: 'spacing', values: spacing });
-  if (command.firstLineChars !== undefined || command.leftChars !== undefined)
+  // Line-based spacing takes precedence over the twip equivalents in Word, so
+  // drop the point attribute whenever the caller switches to lines.
+  const clearSpacing: string[] = [];
+  if (command.spaceBeforeLines !== undefined) {
+    spacing['beforeLines'] = String(Math.round(command.spaceBeforeLines * 100));
+    clearSpacing.push('before');
+  }
+  if (command.spaceAfterLines !== undefined) {
+    spacing['afterLines'] = String(Math.round(command.spaceAfterLines * 100));
+    clearSpacing.push('after');
+  }
+  if (Object.keys(spacing).length > 0)
+    properties.push({
+      localName: 'spacing',
+      values: spacing,
+      ...(clearSpacing.length ? { clearAttrs: clearSpacing } : {})
+    });
+  if (
+    command.firstLineChars !== undefined ||
+    command.leftChars !== undefined ||
+    command.rightChars !== undefined ||
+    command.hangingChars !== undefined
+  ) {
+    // firstLineChars and hangingChars are mutually exclusive in OOXML: setting
+    // one clears the other so the paragraph keeps a single indent kind.
+    const clearAttrs =
+      command.hangingChars !== undefined
+        ? ['firstLineChars']
+        : command.firstLineChars !== undefined
+          ? ['hangingChars']
+          : undefined;
     properties.push({
       localName: 'ind',
       values: {
         ...(command.firstLineChars !== undefined
           ? { firstLineChars: String(command.firstLineChars * 100) }
           : {}),
+        ...(command.hangingChars !== undefined
+          ? { hangingChars: String(Math.round(command.hangingChars * 100)) }
+          : {}),
         ...(command.leftChars !== undefined
           ? { leftChars: String(Math.round(command.leftChars * 100)) }
+          : {}),
+        ...(command.rightChars !== undefined
+          ? { rightChars: String(Math.round(command.rightChars * 100)) }
           : {})
-      }
+      },
+      ...(clearAttrs ? { clearAttrs } : {})
     });
+  }
+  if (command.mirrorIndents !== undefined)
+    properties.push({
+      localName: 'mirrorIndents',
+      values: { val: command.mirrorIndents ? '1' : '0' }
+    });
+  if (command.suppressAutoHyphens !== undefined)
+    properties.push({
+      localName: 'suppressAutoHyphens',
+      values: { val: command.suppressAutoHyphens ? '1' : '0' }
+    });
+  if (command.suppressLineNumbers !== undefined)
+    properties.push({
+      localName: 'suppressLineNumbers',
+      values: { val: command.suppressLineNumbers ? '1' : '0' }
+    });
+  if (command.kinsoku !== undefined)
+    properties.push({
+      localName: 'kinsoku',
+      values: { val: command.kinsoku ? '1' : '0' }
+    });
+  if (command.topLinePunct !== undefined)
+    properties.push({
+      localName: 'topLinePunct',
+      values: { val: command.topLinePunct ? '1' : '0' }
+    });
+  if (command.adjustRightInd !== undefined)
+    properties.push({
+      localName: 'adjustRightInd',
+      values: { val: command.adjustRightInd ? '1' : '0' }
+    });
+  if (command.textAlignment !== undefined)
+    properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
       values: { val: command.align === 'justify' ? 'both' : command.align }
     });
-  if (command.tabs !== undefined)
-    properties.push(
-      command.tabs.length === 0
-        ? { localName: 'tabs', remove: true }
-        : {
-            localName: 'tabs',
-            replace: true,
-            values: {},
-            children: command.tabs.map((stop) => ({
-              localName: 'tab',
-              values: {
-                pos: String(Math.round(stop.positionPt * 20)),
-                val: stop.align,
-                ...(stop.leader && stop.leader !== 'none' ? { leader: stop.leader } : {})
-              }
-            }))
-          }
-    );
-  // East Asian toggles: true keeps the element without a value (the OOXML
-  // default), false writes the explicit off value.
-  for (const [field, localName] of [
-    ['kinsoku', 'kinsoku'],
-    ['wordWrap', 'wordWrap'],
-    ['autoSpaceDE', 'autoSpaceDE'],
-    ['autoSpaceDN', 'autoSpaceDN']
-  ] as const)
-    if (command[field] !== undefined)
-      properties.push(
-        command[field]
-          ? { localName, values: {}, clearAttrs: ['val'] }
-          : { localName, values: { val: '0' } }
-      );
-  if (command.textAlignment !== undefined)
-    properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
   return properties;
 }
 
@@ -4953,6 +5346,7 @@ const CLEAR_RUN_PROPERTIES = new Set([
   'imprint',
   'vanish',
   'webHidden',
+  'cs',
   'color',
   'spacing',
   'w',
@@ -5044,128 +5438,6 @@ function rangeRunCanSplit(run: XmlElement): boolean {
       );
     return false;
   });
-}
-
-/** Apply (rubyText string) or remove (rubyText null) a phonetic guide over a
- *  single run of an editable paragraph. A range that does not cover exactly one
- *  whole run, or that overlaps an existing guide, is rejected rather than
- *  risked — a partial rewrite could corrupt the base text. */
-function applyRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Array {
-  if (command.rubyText === null) return applyRemoveRuby(documentPart, command);
-  const { root, paragraph } = paragraphById(documentPart, command.blockId);
-  if (!editableParagraph(paragraph))
-    throw new OfficeError(
-      'operationUnsupported',
-      'Paragraph has fields, links, embedded objects or an existing phonetic guide.'
-    );
-  const value = wordText(paragraph);
-  const scalars = [...value];
-  const start = command.start;
-  const end = start + command.count;
-  if (
-    command.expectedText !== undefined &&
-    scalars.slice(start, end).join('') !== command.expectedText
-  )
-    throw new OfficeError(
-      'operationInvalid',
-      'Word phonetic range does not match expectedText. Inspect the exact range before applying.'
-    );
-  if (end > scalars.length)
-    throw new OfficeError('operationInvalid', 'Word phonetic range exceeds its paragraph.');
-  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-  const attributes = resolveWordAttrPrefix(xmlAncestors(root, paragraph));
-  const name = (local: string): string => xmlName(paragraph.prefix, local);
-  const attr = (key: string, value: string): string =>
-    ` ${attributes.prefix}:${key}="${escapedWordAttribute(value)}"`;
-  // Find the one run whose scalar span is exactly the requested range.
-  let cursor = 0;
-  let target: XmlElement | undefined;
-  for (const run of wordParagraphRuns(paragraph)) {
-    const runScalars = [...wordText(run)];
-    const from = cursor;
-    cursor += runScalars.length;
-    if (runScalars.length === 0) continue;
-    if (cursor === end && from === start) {
-      target = run;
-      break;
-    }
-    if (cursor > start) break;
-  }
-  if (!target)
-    throw new OfficeError(
-      'unsupportedFeature',
-      'Word phonetic guides must cover exactly one run; select a range inside a single text run.'
-    );
-  // Keep the run's own properties; rubyBase wraps the original run verbatim.
-  const original = decode(documentPart.subarray(target.start, target.end));
-  const baseSize = Math.round(Number(runFormat(target)['fontSizePt'] ?? 11) * 2);
-  const properties =
-    `<${name('rubyAlign')}${attr('val', 'center')}/>` +
-    `<${name('hps')}${attr('val', String(Math.max(2, Math.round(baseSize / 2))))}/>` +
-    `<${name('hpsRaise')}${attr('val', String(baseSize))}/>` +
-    `<${name('hpsBaseText')}${attr('val', String(baseSize))}/>` +
-    `<${name('lid')}${attr('val', 'zh-CN')}/>`;
-  const markup =
-    `<${name('r')} xmlns:${attributes.prefix}="${WORD}"><${name('ruby')}>` +
-    `<${name('rubyPr')}>${properties}</${name('rubyPr')}>` +
-    `<${name('rt')}><${name('r')}>${textParts(command.rubyText, paragraph.prefix)}</${name('r')}></${name('rt')}>` +
-    `<${name('rubyBase')}>${original}</${name('rubyBase')}>` +
-    `</${name('ruby')}></${name('r')}>`;
-  return applyBytePatches(documentPart, [
-    { start: target.start, end: target.end, bytes: encode(markup) }
-  ]);
-}
-
-/** Unwrap the phonetic guide whose base covers the requested range back to its
- *  base run, restoring editability. Used by the remove path (a ruby paragraph is
- *  not editable, so it cannot rely on editableParagraph). */
-function applyRemoveRuby(documentPart: Uint8Array, command: SetRubyCommand): Uint8Array {
-  const { root, paragraph } = paragraphById(documentPart, command.blockId);
-  const guide = paragraphRuby(paragraph).find(
-    ({ start, baseText }) => start === command.start && [...baseText].length === command.count
-  );
-  if (!guide)
-    throw new OfficeError(
-      'targetMissing',
-      'Word phonetic guide does not cover the requested range.'
-    );
-  if (command.expectedText !== undefined && guide.baseText !== command.expectedText)
-    throw new OfficeError('operationInvalid', 'Word phonetic range does not match expectedText.');
-  const { node, parent, base } = guide;
-  const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
-  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
-  // Unwrapped base runs must retain bindings declared on the removed ruby/run containers.
-  const bindings = new Map<string, string>();
-  for (const element of xmlAncestors(root, base))
-    for (const item of element.attrs)
-      if (item.rawName === 'xmlns' || item.rawName.startsWith('xmlns:'))
-        bindings.set(item.rawName, item.value);
-  // Apply insertions locally so byte offsets in the original document remain authoritative.
-  const baseBytes = documentPart.subarray(base.openEnd, base.closeStart);
-  const localPatches = base.children.flatMap((part) => {
-    if (part.kind !== 'element') return [];
-    const declarations = [...bindings]
-      .filter(([name]) => !part.attrs.some((item) => item.rawName === name))
-      .map(([name, value]) => ` ${name}="${escapedWordAttribute(value)}"`)
-      .join('');
-    const tag = decode(documentPart.subarray(part.start, part.openEnd)).match(/^<[^\s/>]+/)![0];
-    const at = part.start - base.openEnd + encode(tag).length;
-    return [{ start: at, end: at, bytes: encode(declarations) }];
-  });
-  const baseMarkup = decode(applyBytePatches(baseBytes, localPatches));
-  if (parent.ns === WORD && parent.localName === 'r') {
-    const open = decode(documentPart.subarray(parent.start, parent.openEnd));
-    const props = child(parent, 'rPr');
-    const properties = props ? decode(documentPart.subarray(props.start, props.end)) : '';
-    const close = `</${xmlName(parent.prefix, 'r')}>`;
-    return applyBytePatches(documentPart, [
-      { start: node.start, end: node.end, bytes: encode(close + baseMarkup + open + properties) }
-    ]);
-  }
-  return applyBytePatches(documentPart, [
-    { start: node.start, end: node.end, bytes: encode(baseMarkup) }
-  ]);
 }
 
 function applyRangeRunStyle(documentPart: Uint8Array, command: RunStyleCommand): Uint8Array {
@@ -5427,6 +5699,63 @@ function applyParagraphFormatting(
   return RUN_STYLE_FIELDS.some((field) => command[field] !== undefined)
     ? applyWholeRunStyle(withParagraph, command.blockId, command)
     : withParagraph;
+}
+
+/** CT_TcPr child order; `shd` precedes `vAlign` in the OOXML sequence. */
+const TCPR_PROPERTY_ORDER = [
+  'cnfStyle',
+  'tcW',
+  'gridSpan',
+  'hMerge',
+  'vMerge',
+  'tcBorders',
+  'shd',
+  'noWrap',
+  'tcMar',
+  'textDirection',
+  'tcFitText',
+  'vAlign',
+  'hideMark',
+  'headers',
+  'cellIns',
+  'cellDel',
+  'cellMerge',
+  'tcPrChange'
+];
+
+function applyTableCellStyle(
+  documentPart: Uint8Array,
+  command: SetTableCellStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const cell = parentOf(root, paragraph);
+  if (!cell || cell.ns !== WORD || cell.localName !== 'tc')
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table cell style requires a paragraph directly inside a Word table cell.'
+    );
+  const properties: WordProperty[] = [];
+  if (command.background !== undefined) {
+    // Word writes cell shading as a clear solid fill; `none` restores the
+    // default by removing the direct shading element.
+    if (command.background === 'none') properties.push({ localName: 'shd', remove: true });
+    else
+      properties.push({
+        localName: 'shd',
+        values: { val: 'clear', color: 'auto', fill: command.background.slice(1).toUpperCase() }
+      });
+  }
+  if (command.verticalAlign !== undefined)
+    properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  const patches = propertyContainerPatches(
+    documentPart,
+    cell,
+    'tcPr',
+    properties,
+    TCPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
 interface WordComposeParagraph {
@@ -6212,6 +6541,7 @@ export class DocxFormatEngine {
         'deleteParagraphRange',
         'replaceParagraphRange',
         'insertTable',
+        'setTableCellStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6226,8 +6556,7 @@ export class DocxFormatEngine {
         'setParagraphList',
         'setHyperlink',
         'setBookmark',
-        'setRunStyle',
-        'setRuby'
+        'setRunStyle'
       ],
       commandSchemas: {
         ...WORD_IMAGE_SCHEMAS,
@@ -6569,6 +6898,19 @@ export class DocxFormatEngine {
             }
           }
         },
+        setTableCellStyle: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+          properties: {
+            type: { const: 'setTableCellStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+          }
+        },
         setParagraphStyle: {
           type: 'object',
           required: ['type', 'blockId'],
@@ -6584,34 +6926,36 @@ export class DocxFormatEngine {
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
             leftChars: { type: 'number', minimum: 0, maximum: 20 },
-            border: {
-              type: 'string',
-              enum: ['horizontal', 'none'],
-              description:
-                'Paragraph bottom border: horizontal draws a Word horizontal line, none clears it.'
-            },
-            tabs: {
-              type: 'array',
-              maxItems: 32,
-              description: 'Tab stops in points; an empty array clears them.',
-              items: {
-                type: 'object',
-                required: ['positionPt', 'align'],
-                additionalProperties: false,
-                properties: {
-                  positionPt: { type: 'number', minimum: 0, maximum: 1584 },
-                  align: { type: 'string', enum: WORD_TAB_ALIGNS },
-                  leader: { type: 'string', enum: WORD_TAB_LEADERS }
-                }
-              }
-            },
-            kinsoku: { type: 'boolean' },
-            wordWrap: { type: 'boolean' },
+            keepNext: { type: 'boolean' },
+            keepLines: { type: 'boolean' },
+            widowControl: { type: 'boolean' },
+            contextualSpacing: { type: 'boolean' },
+            snapToGrid: { type: 'boolean' },
             autoSpaceDE: { type: 'boolean' },
             autoSpaceDN: { type: 'boolean' },
+            overflowPunct: { type: 'boolean' },
+            wordWrap: { type: 'boolean' },
+            rightToLeft: { type: 'boolean' },
+            suppressAutoHyphens: { type: 'boolean' },
+            suppressLineNumbers: { type: 'boolean' },
+            kinsoku: { type: 'boolean' },
+            topLinePunct: { type: 'boolean' },
+            adjustRightInd: { type: 'boolean' },
             textAlignment: {
               type: 'string',
-              enum: ['top', 'center', 'baseline', 'bottom', 'auto']
+              enum: ['auto', 'top', 'center', 'baseline', 'bottom']
+            },
+            paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            hangingChars: { type: 'number', minimum: 0, maximum: 20 },
+            mirrorIndents: { type: 'boolean' },
+            spaceBeforeLines: { type: 'number', minimum: 0, maximum: 50 },
+            spaceAfterLines: { type: 'number', minimum: 0, maximum: 50 },
+            rightChars: { type: 'number', minimum: 0, maximum: 20 },
+            border: {
+              type: 'string',
+              enum: ['horizontal', 'box', 'none'],
+              description:
+                'Paragraph border: horizontal draws a Word horizontal line (bottom only), box frames all four edges, none clears the bottom border.'
             },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
@@ -6620,11 +6964,29 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
+            doubleStrike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
             textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
+            shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            characterBorder: { type: 'boolean' },
+            emphasisMark: { type: 'boolean' },
+            outline: { type: 'boolean' },
+            shadow: { type: 'boolean' },
+            emboss: { type: 'boolean' },
+            imprint: { type: 'boolean' },
+            positionPt: { type: 'number', minimum: -100, maximum: 100 },
+            hidden: { type: 'boolean' },
+            kerningPt: { type: 'number', minimum: 0, maximum: 400 },
+            noProof: { type: 'boolean' },
+            rtl: { type: 'boolean' },
+            webHidden: { type: 'boolean' },
+            caps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' },
+            specVanish: { type: 'boolean' },
+            complexScript: { type: 'boolean' }
           }
         },
         setRunStyle: {
@@ -6648,36 +7010,34 @@ export class DocxFormatEngine {
             underline: {
               anyOf: [{ type: 'boolean' }, { type: 'string', enum: [...UNDERLINE_STYLES] }]
             },
+            underlineColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             strike: { type: 'boolean' },
+            doubleStrike: { type: 'boolean' },
             highlight: { type: 'string', enum: HIGHLIGHT_COLORS },
             verticalAlign: { type: 'string', enum: ['baseline', 'superscript', 'subscript'] },
             textColor: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             shading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
+            characterBorder: { type: 'boolean' },
+            emphasisMark: { type: 'boolean' },
+            hidden: { type: 'boolean' },
+            noProof: { type: 'boolean' },
+            rtl: { type: 'boolean' },
+            webHidden: { type: 'boolean' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
             fontEa: { type: 'string', minLength: 1, maxLength: 64 },
             charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
-            characterScale: { type: 'integer', minimum: 1, maximum: 600 }
-          }
-        },
-        setRuby: {
-          type: 'object',
-          required: ['type', 'blockId', 'start', 'count', 'rubyText'],
-          additionalProperties: false,
-          description: RUBY_GUIDANCE,
-          properties: {
-            type: { const: 'setRuby' },
-            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
-            start: { type: 'integer', minimum: 0 },
-            count: { type: 'integer', minimum: 1 },
-            expectedText: {
-              type: 'string',
-              description: 'Exact text of the range; checked before applying.'
-            },
-            rubyText: {
-              anyOf: [{ type: 'string', minLength: 1, maxLength: 256 }, { type: 'null' }],
-              description: 'Phonetic annotation; null removes the guide.'
-            }
+            characterScale: { type: 'integer', minimum: 1, maximum: 600 },
+            outline: { type: 'boolean' },
+            shadow: { type: 'boolean' },
+            emboss: { type: 'boolean' },
+            imprint: { type: 'boolean' },
+            positionPt: { type: 'number', minimum: -100, maximum: 100 },
+            kerningPt: { type: 'number', minimum: 0, maximum: 400 },
+            caps: { type: 'boolean' },
+            smallCaps: { type: 'boolean' },
+            specVanish: { type: 'boolean' },
+            complexScript: { type: 'boolean' }
           }
         },
         setTextSegment: {
@@ -7107,6 +7467,10 @@ export class DocxFormatEngine {
         documentPart = applyParagraphFormatting(documentPart, command);
         continue;
       }
+      if (command.type === 'setTableCellStyle') {
+        documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
       if (command.type === 'setParagraphList') {
         const listed = applyParagraphList(archive, documentPart, command);
         documentPart = listed.document;
@@ -7119,10 +7483,6 @@ export class DocxFormatEngine {
           command.start === undefined
             ? applyWholeRunStyle(documentPart, command.blockId, command)
             : applyRangeRunStyle(documentPart, command);
-        continue;
-      }
-      if (command.type === 'setRuby') {
-        documentPart = applyRuby(documentPart, command);
         continue;
       }
       if (command.type === 'setTextSegment') {
@@ -7443,6 +7803,7 @@ export class DocxFormatEngine {
         }
       }
       applyDocxListLabels(archive, blocks);
+      const templateProfile = docxTemplateProfile(archive, body, scopes);
       return {
         document: content,
         metadata: {
@@ -7456,7 +7817,13 @@ export class DocxFormatEngine {
           statistics: { paragraphs, tables, characters },
           issues: wordIssues(body, scopes),
           styleParts: archive.styleDigests(),
-          templateProfile: docxTemplateProfile(archive, body, scopes)
+          // The editor maps a paragraph's numId back to its list format through
+          // these definitions, so it needs them beside the blocks, not only
+          // inside the template profile.
+          ...(Array.isArray(templateProfile.numbering) && templateProfile.numbering.length
+            ? { numbering: templateProfile.numbering }
+            : {}),
+          templateProfile
         }
       };
     }

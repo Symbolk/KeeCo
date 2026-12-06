@@ -2,19 +2,29 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState, type ReactNode } from 'react';
 import { Button, Popover } from '@keeco/components/basic';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignStartHorizontal,
+  AlignStartVertical,
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
-  ArrowDownToLine,
-  ArrowUpToLine,
   ArrowDown,
+  ArrowDownToLine,
   ArrowUp,
+  ArrowRightToLine,
+  ArrowUpToLine,
+  Blend,
   Check,
   ChevronDown,
   ChevronRight,
   Columns2,
+  Frame,
   Group,
   IndentDecrease,
   IndentIncrease,
@@ -23,9 +33,11 @@ import {
   List,
   ListOrdered,
   ListStart,
+  Minus,
   PaintBucket,
   PenTool,
   RectangleHorizontal,
+  RotateCw,
   Scaling,
   Square,
   WandSparkles,
@@ -33,6 +45,7 @@ import {
 } from 'lucide-react';
 import { useOfficePptToolbarWidth } from './OfficePptToolbarLayout';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
+import type { PptAlignKind } from './OfficePptAlign';
 
 function Flyout({
   label,
@@ -74,15 +87,154 @@ function Flyout({
   );
 }
 
+/** Outline dash picker for a selected shape. Each preset writes a:prstDash via
+ *  setElementStyle; the active value shows a check. */
+export function OfficePptLineDashMenu({
+  value,
+  disabled = false,
+  onChange
+}: {
+  value?: string;
+  disabled?: boolean;
+  onChange: (dash: string) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const options = [
+    ['solid', '实线'],
+    ['dash', '虚线'],
+    ['dot', '点线'],
+    ['sysDash', '短划线'],
+    ['sysDot', '短点线'],
+    ['lgDash', '长虚线'],
+    ['lgDashDot', '长划线点'],
+    ['sysDashDot', '划线点']
+  ] as const;
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomLeft"
+      open={open}
+      onOpenChange={setOpen}
+      content={
+        <div
+          className="office-ppt-settings-menu"
+          role="group"
+          aria-label={interfaceCopy('线型选项')}
+        >
+          {options.map(([dash, label]) => (
+            <Button
+              key={dash}
+              type="text"
+              disabled={disabled}
+              aria-pressed={(value ?? 'solid') === dash}
+              aria-label={interfaceCopy(label)}
+              onClick={() => {
+                onChange(dash);
+                setOpen(false);
+              }}
+            >
+              <span>{interfaceCopy(label)}</span>
+              {(value ?? 'solid') === dash ? <Check size={14} aria-hidden /> : null}
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      <Button
+        type="text"
+        disabled={disabled}
+        aria-label={interfaceCopy('线型')}
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <Minus size={14} aria-hidden />
+        <span>{interfaceCopy('线型')}</span>
+        <ChevronDown size={10} aria-hidden />
+      </Button>
+    </Popover>
+  );
+}
+
+/** Soft-edge picker for a selected shape. Each preset writes a:softEdge@rad via
+ *  setElementStyle; 无 removes it (radius 0). */
+export function OfficePptSoftEdgeMenu({
+  value,
+  disabled = false,
+  onChange
+}: {
+  value?: number;
+  disabled?: boolean;
+  onChange: (softEdgePt: number) => void;
+}) {
+  useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const options = [
+    [0, '无'],
+    [2.5, '2.5 磅'],
+    [5, '5 磅'],
+    [10, '10 磅'],
+    [20, '20 磅']
+  ] as const;
+  const active = value ?? 0;
+  return (
+    <Popover
+      trigger="click"
+      placement="bottomLeft"
+      open={open}
+      onOpenChange={setOpen}
+      content={
+        <div
+          className="office-ppt-settings-menu"
+          role="group"
+          aria-label={interfaceCopy('柔化边缘选项')}
+        >
+          {options.map(([radius, label]) => (
+            <Button
+              key={radius}
+              type="text"
+              disabled={disabled}
+              aria-pressed={Math.abs(active - radius) < 0.01}
+              aria-label={interfaceCopy(label)}
+              onClick={() => {
+                onChange(radius);
+                setOpen(false);
+              }}
+            >
+              <span>{interfaceCopy(label)}</span>
+              {Math.abs(active - radius) < 0.01 ? <Check size={14} aria-hidden /> : null}
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      <Button
+        type="text"
+        disabled={disabled}
+        aria-label={interfaceCopy('柔化边缘')}
+        aria-expanded={open}
+        onMouseDown={(event) => event.preventDefault()}
+      >
+        <WandSparkles size={14} aria-hidden />
+        <span>{interfaceCopy('柔化边缘')}</span>
+        <ChevronDown size={10} aria-hidden />
+      </Button>
+    </Popover>
+  );
+}
+
 export function OfficePptParagraphTools({
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
+  verticalAlignAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
+  /** Vertical text anchor (top/center/bottom); absent keeps the placeholder. */
+  verticalAlignAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -156,11 +308,13 @@ export function OfficePptParagraphTools({
             <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
           </>
         )}
-        <OfficePendingCommand
-          label={interfaceCopy('垂直对齐')}
-          icon={AlignVerticalJustifyCenter}
-          compact
-        />
+        {verticalAlignAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('垂直对齐')}
+            icon={AlignVerticalJustifyCenter}
+            compact
+          />
+        )}
       </div>
     </div>
   );
@@ -175,15 +329,58 @@ export function OfficePptParagraphTools({
 
 export function OfficePptDrawingTools({
   fillAction,
+  fillTransparencyAction,
   onOrder,
   orderDisabled = false,
+  layersAction,
+  outlineAction,
+  effectAction,
+  dashAction,
+  softEdgeAction,
+  lineArrowAction,
+  glowAction,
+  rotateAction,
+  lineTransparencyAction,
+  textInsetAction,
+  onAlign,
+  alignDisabled = false,
+  alignCount = 0,
   inline = false
 }: {
   fillAction?: ReactNode;
+  /** Solid fill transparency picker; absent keeps 填充透明度 as a roadmap item. */
+  fillTransparencyAction?: ReactNode;
   /** Restack the selected object; absent keeps the arrangement entries as a
    * capability roadmap. */
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  /** The 全部图层 selection pane; absent keeps the entry as a roadmap placeholder. */
+  layersAction?: ReactNode;
+  /** Shape outline colour/width control; absent keeps 边框设置 as a roadmap item. */
+  outlineAction?: ReactNode;
+  /** Shape shadow effect control; absent keeps 效果 as a roadmap placeholder. */
+  effectAction?: ReactNode;
+  /** Shape outline dash control; absent keeps 线型 as a roadmap item. */
+  dashAction?: ReactNode;
+  /** Soft-edge blur control; absent keeps 柔化边缘 as a roadmap item. */
+  softEdgeAction?: ReactNode;
+  /** Outline start/end arrowhead toggles; absent keeps 箭头 as a roadmap item. */
+  lineArrowAction?: ReactNode;
+  /** Shape glow toggle; absent keeps 发光效果 as a roadmap item. */
+  glowAction?: ReactNode;
+  /** Rotation / mirror control; absent keeps 旋转 as a roadmap item. */
+  rotateAction?: ReactNode;
+  /** Outline transparency picker; absent keeps 线条透明度 as a roadmap item. */
+  lineTransparencyAction?: ReactNode;
+  /** Text-body inner margins control; absent keeps 文本边距 as a roadmap item. */
+  textInsetAction?: ReactNode;
+  /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
+   * placeholder. Distribution needs three or more objects. */
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  /** Number of objects the current selection can align; distribution needs at
+   * least three so the outermost two stay fixed. */
+  alignCount?: number;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -209,6 +406,33 @@ export function OfficePptDrawingTools({
         reason={interfaceCopy('请先选中可编辑形状')}
       />
     );
+  const align = (label: string, kind: PptAlignKind, Icon: LucideIcon, needs = 2) => (
+    <Button
+      type="text"
+      disabled={alignDisabled || alignCount < needs}
+      aria-label={interfaceCopy(label)}
+      onClick={() => onAlign?.(kind)}
+    >
+      <Icon size={15} aria-hidden />
+      <span>{interfaceCopy(label)}</span>
+    </Button>
+  );
+  const alignment = onAlign ? (
+    <Flyout label={interfaceCopy('对齐')} icon={AlignLeft} nested>
+      <div className="office-ppt-settings-menu" role="group" aria-label={interfaceCopy('对齐工具')}>
+        {align('左对齐', 'left', AlignStartVertical)}
+        {align('水平居中', 'center', AlignCenterHorizontal)}
+        {align('右对齐', 'right', AlignEndVertical)}
+        {align('顶端对齐', 'top', AlignStartHorizontal)}
+        {align('垂直居中', 'middle', AlignCenterVertical)}
+        {align('底端对齐', 'bottom', AlignEndHorizontal)}
+        {align('横向分布', 'distribute-horizontal', AlignHorizontalSpaceAround, 3)}
+        {align('纵向分布', 'distribute-vertical', AlignVerticalSpaceAround, 3)}
+      </div>
+    </Flyout>
+  ) : (
+    <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
+  );
   const content = (
     <div
       className="office-ppt-drawing-menu"
@@ -225,13 +449,27 @@ export function OfficePptDrawingTools({
           {arrange('置顶', 'front', ArrowUpToLine)}
           {arrange('下移一层', 'backward', ArrowDown)}
           {arrange('置底', 'back', ArrowDownToLine)}
-          <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />
-          <OfficePendingCommand label={interfaceCopy('对齐')} icon={AlignLeft} />
+          {layersAction ?? <OfficePendingCommand label={interfaceCopy('全部图层')} icon={Layers} />}
+          {alignment}
         </div>
       </Flyout>
       <div className="office-ppt-drawing-grid">
         {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
-        <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />
+        {effectAction ?? <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />}
+        {glowAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('发光效果')}
+            icon={WandSparkles}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {softEdgeAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('柔化边缘')}
+            icon={WandSparkles}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
         {fillAction ?? (
           <OfficePendingCommand
             label={interfaceCopy('填充颜色')}
@@ -239,8 +477,44 @@ export function OfficePptDrawingTools({
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}
+        {fillTransparencyAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('填充透明度')}
+            icon={Blend}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
         {!inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
-        <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />
+        {outlineAction ?? <OfficePendingCommand label={interfaceCopy('边框设置')} icon={Square} />}
+        {dashAction ?? <OfficePendingCommand label={interfaceCopy('线型')} icon={Minus} />}
+        {lineTransparencyAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('线条透明度')}
+            icon={Minus}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {lineArrowAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('箭头')}
+            icon={ArrowRightToLine}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {rotateAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('旋转')}
+            icon={RotateCw}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {textInsetAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('文本边距')}
+            icon={Frame}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
       </div>
     </div>
   );

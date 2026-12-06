@@ -1,0 +1,64 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
+import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
+
+const sheet = {
+  sheetId: 's1',
+  name: '销售',
+  rowCount: 2,
+  columnCount: 2,
+  window: { rowStart: 1, columnStart: 1, rowCount: 2, columnCount: 2 },
+  cells: []
+} as unknown as XlsxSheet;
+const cells = new Map([
+  ['A1', { value: '产品' }],
+  ['B1', { value: '销量' }],
+  ['A2', { value: '铅笔' }],
+  ['B2', { value: '120' }]
+]);
+const cellFormat = (): XlsxCellFormat => ({});
+
+beforeEach(() => {
+  window.print = vi.fn();
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('renders the loaded cells with column letters and row numbers, and prints', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: '打印预览' });
+  expect(within(dialog).getByText('产品')).toBeTruthy();
+  expect(within(dialog).getByText('铅笔')).toBeTruthy();
+  expect(within(dialog).getByText('2 行 × 2 列')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '打印' }));
+  expect(window.print).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭预览' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('closes on Escape and prints on Ctrl+P without editing the file', () => {
+  const onClose = vi.fn();
+  render(
+    <OfficeSheetPrintPreview
+      sheet={sheet}
+      cells={cells}
+      cellFormat={cellFormat}
+      onClose={onClose}
+    />
+  );
+  fireEvent.keyDown(document, { key: 'p', ctrlKey: true });
+  expect(window.print).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

@@ -12,7 +12,6 @@ import {
   Printer
 } from 'lucide-react';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
-import { OfficePendingCommand } from './OfficeToolbarChrome';
 
 type Format = NonNullable<DocxBlock['format']>;
 const alignments = [
@@ -34,7 +33,8 @@ export function OfficeWordCompactOverflow({
   mixed,
   disabled,
   onChange,
-  onParagraphSettings
+  onParagraphSettings,
+  onPrint
 }: {
   id: string;
   selectors?: ReactNode;
@@ -46,6 +46,7 @@ export function OfficeWordCompactOverflow({
   disabled: boolean;
   onChange: (change: Record<string, unknown>) => void;
   onParagraphSettings?: () => void;
+  onPrint?: () => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -162,7 +163,16 @@ export function OfficeWordCompactOverflow({
           <Pilcrow size={15} aria-hidden />
         </Button>
         <span className="office-word-overflow-print">
-          <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} />
+          <Button
+            type="text"
+            aria-label={interfaceCopy('打印')}
+            title={interfaceCopy('打印预览')}
+            aria-haspopup="dialog"
+            disabled={!onPrint}
+            onClick={onPrint}
+          >
+            <Printer size={15} aria-hidden />
+          </Button>
         </span>
       </div>
     </div>

@@ -9,6 +9,7 @@ import {
   sheetAutoRowHeights,
   sheetSortValues,
   sheetNumberFormatOptions,
+  stepDecimalPlaces,
   sheetReplaceValues,
   officeSheetTabs,
   sheetCellInputValue,
@@ -260,6 +261,24 @@ it('resolves the built-in ids an untouched workbook leaves without a format code
     value: 'm/d/yyyy',
     label: 'm/d/yyyy'
   });
+});
+
+it('steps decimal places of a numeric format like Excel Increase/Decrease Decimal', () => {
+  // General falls back to a plain integer and grows from there.
+  expect(stepDecimalPlaces('', 1)).toBe('0.0');
+  expect(stepDecimalPlaces('0', 1)).toBe('0.0');
+  expect(stepDecimalPlaces('0.0', 1)).toBe('0.00');
+  expect(stepDecimalPlaces('0.00', -1)).toBe('0.0');
+  expect(stepDecimalPlaces(stepDecimalPlaces('0.00', -1), -1)).toBe('0');
+  // Never drops below an integer, never grows past ten decimals.
+  expect(stepDecimalPlaces('0', -1)).toBe('0');
+  expect(stepDecimalPlaces(`0.${'0'.repeat(10)}`, 1)).toBe(`0.${'0'.repeat(10)}`);
+  // A percent keeps its sign; a thousands-separated or date format is left alone.
+  expect(stepDecimalPlaces('0%', 1)).toBe('0.0%');
+  expect(stepDecimalPlaces('0.00%', -1)).toBe('0.0%');
+  expect(stepDecimalPlaces('#,##0.00', 1)).toBe('#,##0.00');
+  expect(stepDecimalPlaces('yyyy-mm-dd', 1)).toBe('yyyy-mm-dd');
+  expect(stepDecimalPlaces('@', 1)).toBe('@');
 });
 
 it('finds the next matching cell in row-major order and wraps to the top', () => {

@@ -57,8 +57,14 @@ import {
   applyInsertTable,
   applyMoveSlide,
   applySetNotes,
+  applySetSlideHidden,
+  applySetSlideBackground,
   applySetChartData,
   applySetTableCell,
+  applySetTableColumnWidth,
+  applySetTableRowHeight,
+  applySetTableCellFill,
+  applySetTableCellAnchor,
   applySetTransform,
   tableCell,
   nativeText,
@@ -123,6 +129,8 @@ export interface InspectView {
     orderKey: number;
     notes?: string | undefined;
     layout?: string | undefined;
+    /** This slide's effective background (#rrggbb) from its own override, layout or master. */
+    backgroundColor?: string | undefined;
     /** No title text and no body text. A cover or end slide with a title is not empty. */
     empty: boolean;
     elements: Array<{
@@ -136,8 +144,16 @@ export interface InspectView {
       cyEmu: number;
       parentId?: string | undefined;
       transformEditable: boolean;
+      rotationDeg?: number | undefined;
+      flipH?: boolean | undefined;
+      flipV?: boolean | undefined;
       fillColor?: string | undefined;
+      fillTransparency?: number | undefined;
       textColor?: string | undefined;
+      lineStartArrow?: boolean | undefined;
+      lineEndArrow?: boolean | undefined;
+      lineTransparency?: number | undefined;
+      glow?: boolean | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -153,6 +169,7 @@ export interface InspectView {
       fontEa?: string | undefined;
       textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
       textAnchor?: 'top' | 'center' | 'bottom' | undefined;
+      autoFit?: 'none' | 'shrinkText' | 'resizeShape' | undefined;
       text: string;
       paragraphs: Array<{
         paragraphId: string;
@@ -172,13 +189,15 @@ export interface InspectView {
           latin?: string | undefined;
           ea?: string | undefined;
         }>;
-        align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+        align?: 'left' | 'center' | 'right' | 'justify' | 'distribute' | undefined;
         lineSpacing?: number | undefined;
         spaceBeforePt?: number | undefined;
         spaceAfterPt?: number | undefined;
         indentLevel?: number | undefined;
         bullet?: 'none' | 'char' | 'number' | undefined;
         bulletChar?: string | undefined;
+        bulletColor?: string | undefined;
+        bulletNumberType?: string | undefined;
       }>;
       tableGeometry?:
         | {
@@ -196,12 +215,15 @@ export interface InspectView {
             text: string;
             editable: boolean;
             fontSizePt?: number | undefined;
+            fillColor?: string | undefined;
+            anchor?: 'top' | 'center' | 'bottom' | undefined;
           }>
         | undefined;
       chart?:
         | {
             kind: string;
             title?: string | undefined;
+            showLegend?: boolean | undefined;
             categories: string[];
             series: Array<{ name: string; values: number[]; color: string }>;
           }
@@ -500,7 +522,20 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           cyEmu: element.cyEmu,
           parentId: element.parentId,
           transformEditable: element.transformEditable,
+          rotationDeg: element.rotationDeg,
+          flipH: element.flipH,
+          flipV: element.flipV,
           fillColor: element.fillColor,
+          fillTransparency: element.fillTransparency,
+          lineColor: element.lineColor,
+          lineWidthPt: element.lineWidthPt,
+          lineDash: element.lineDash,
+          lineStartArrow: element.lineStartArrow,
+          lineEndArrow: element.lineEndArrow,
+          lineTransparency: element.lineTransparency,
+          shadow: element.shadow,
+          glow: element.glow,
+          softEdgePt: element.softEdgePt,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
           estimatedMaxLines: capacity?.estimatedMaxLines,
@@ -521,6 +556,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           fontEa: element.fontEa,
           textInsetsEmu: element.textInsetsEmu,
           textAnchor: element.textAnchor,
+          autoFit: element.autoFit,
           text: element.text,
           paragraphs: element.paragraphs.map((paragraph) => ({
             paragraphId: paragraph.paragraphId,
@@ -567,7 +603,9 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
               : {}),
             ...(paragraph.indentLevel !== undefined ? { indentLevel: paragraph.indentLevel } : {}),
             ...(paragraph.bullet ? { bullet: paragraph.bullet } : {}),
-            ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {})
+            ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {}),
+            ...(paragraph.bulletColor ? { bulletColor: paragraph.bulletColor } : {}),
+            ...(paragraph.bulletNumberType ? { bulletNumberType: paragraph.bulletNumberType } : {})
           })),
           cells,
           tableGeometry: table?.geometry,
@@ -580,6 +618,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
         slideId: slide.slideId,
         partName: slide.partName,
         orderKey: slide.orderKey,
+        ...(slide.hidden ? { hidden: true } : {}),
+        ...(slide.backgroundColor ? { backgroundColor: slide.backgroundColor } : {}),
         notes: inspectNotes(opened.parts, slide.partName),
         layout: layoutNameForSlide(opened.parts, slide.partName),
         empty: !elements.some(
@@ -621,6 +661,13 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
       ? directChildren(grid, NS.drawing, 'gridCol').map((col) => Number(attr(col, 'w')))
       : []
   };
+  const cellFill = (cell: XmlElement): string | undefined => {
+    const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+    const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
+    const srgb = fill && directChildren(fill, NS.drawing, 'srgbClr')[0];
+    const hex = srgb && attr(srgb, 'val');
+    return hex && /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+  };
   const cells = rows.flatMap((line, row) =>
     directChildren(line, NS.drawing, 'tc').map((cell, column) => ({
       row,
@@ -630,6 +677,18 @@ function inspectTable(parts: Map<string, Uint8Array>, element: ElementModel) {
         Number(
           elementsByNs(cell, NS.drawing, 'rPr')[0]?.attrs.find((a) => a.rawName === 'sz')?.value
         ) / 100 || undefined,
+      ...(cellFill(cell) ? { fillColor: cellFill(cell) } : {}),
+      ...(() => {
+        const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+        const anchor = props && attr(props, 'anchor');
+        return anchor === 'ctr'
+          ? { anchor: 'center' as const }
+          : anchor === 'b'
+            ? { anchor: 'bottom' as const }
+            : anchor === 't'
+              ? { anchor: 'top' as const }
+              : {};
+      })(),
       editable:
         !['hMerge', 'vMerge'].some((name) => ['1', 'true'].includes(attr(cell, name) ?? '')) &&
         ['gridSpan', 'rowSpan'].every((name) => Number(attr(cell, name) ?? '1') === 1)
@@ -1429,6 +1488,14 @@ export function applyCommands(
           : [];
     } else if (command.type === 'setTableCell') {
       applySetTableCell(parts, model, command);
+    } else if (command.type === 'setTableColumnWidth') {
+      applySetTableColumnWidth(parts, model, command);
+    } else if (command.type === 'setTableRowHeight') {
+      applySetTableRowHeight(parts, model, command);
+    } else if (command.type === 'setTableCellFill') {
+      applySetTableCellFill(parts, model, command);
+    } else if (command.type === 'setTableCellAnchor') {
+      applySetTableCellAnchor(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
     } else if (command.type === 'setTextRangeStyle') {
@@ -1447,6 +1514,10 @@ export function applyCommands(
       applyMasterBackground(parts, command);
     } else if (command.type === 'setSlideSize') {
       applySlideSize(parts, command);
+    } else if (command.type === 'setSlideHidden') {
+      applySetSlideHidden(parts, model, command);
+    } else if (command.type === 'setSlideBackground') {
+      applySetSlideBackground(parts, model, command);
     } else if (command.type === 'setBrandMark') {
       if (!host.asset)
         throw new OfficeError('permissionDenied', 'Host has not authorized the brand mark.');
@@ -1852,6 +1923,52 @@ function assertF2(
       ) !== command.text
     )
       return 'fail';
+    if (command.type === 'setTableCellFill') {
+      const cell = tableCell(
+        parts,
+        findElement(model, command.elementId).element,
+        command.row,
+        command.column
+      );
+      const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+      const fill = props && directChildren(props, NS.drawing, 'solidFill')[0];
+      const srgb = fill && directChildren(fill, NS.drawing, 'srgbClr')[0];
+      const value = srgb && attr(srgb, 'val');
+      const actual = value ? `#${value.toUpperCase()}` : undefined;
+      const expected = command.fillColor === 'none' ? undefined : command.fillColor.toUpperCase();
+      if (actual !== expected) return 'fail';
+    }
+    if (command.type === 'setTableCellAnchor') {
+      const cell = tableCell(
+        parts,
+        findElement(model, command.elementId).element,
+        command.row,
+        command.column
+      );
+      const props = directChildren(cell, NS.drawing, 'tcPr')[0];
+      const value = props && attr(props, 'anchor');
+      const expected = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
+      if (value !== expected) return 'fail';
+    }
+    if (command.type === 'setTableColumnWidth') {
+      const table = elementsByNs(
+        nativeElement(parts, findElement(model, command.elementId).element),
+        NS.drawing,
+        'tbl'
+      )[0];
+      const grid = table && directChildren(table, NS.drawing, 'tblGrid')[0];
+      const column = grid && directChildren(grid, NS.drawing, 'gridCol')[command.column];
+      if (!column || Number(attr(column, 'w')) !== command.widthEmu) return 'fail';
+    }
+    if (command.type === 'setTableRowHeight') {
+      const table = elementsByNs(
+        nativeElement(parts, findElement(model, command.elementId).element),
+        NS.drawing,
+        'tbl'
+      )[0];
+      const row = table && directChildren(table, NS.drawing, 'tr')[command.row];
+      if (!row || Number(attr(row, 'h')) !== command.heightEmu) return 'fail';
+    }
     if (command.type === 'insertTableRow' || command.type === 'deleteTableRow') {
       const { element } = findElement(model, command.elementId);
       const previous = findElement(before, command.elementId).element;
@@ -1870,12 +1987,83 @@ function assertF2(
         )
       )
         return 'fail';
+      if (
+        command.rotationDeg !== undefined &&
+        Math.abs((element.rotationDeg ?? 0) - command.rotationDeg) > 0.01
+      )
+        return 'fail';
+      if (command.flipH !== undefined && Boolean(element.flipH) !== command.flipH) return 'fail';
+      if (command.flipV !== undefined && Boolean(element.flipV) !== command.flipV) return 'fail';
     }
     if (command.type === 'setElementStyle') {
       const element = findElement(model, command.elementId).element;
       if (
         command.fillColor !== undefined &&
         element.fillColor?.toUpperCase() !== command.fillColor.toUpperCase()
+      )
+        return 'fail';
+      if (
+        command.fillTransparency !== undefined &&
+        // Transparency only writes onto an explicit solid fill: either this
+        // command sets the colour, or the shape already carries one.
+        (command.fillColor !== undefined ||
+          (element.fillColor !== undefined && element.fillColor !== 'transparent')) &&
+        Math.abs((element.fillTransparency ?? 0) - command.fillTransparency) > 0.011
+      )
+        return 'fail';
+      // textAnchor is a body-level property, verified independently of runs.
+      if (command.textAnchor !== undefined && element.textAnchor !== command.textAnchor)
+        return 'fail';
+      if (command.textInsets !== undefined) {
+        const actual = element.textInsetsEmu;
+        if (!actual) return 'fail';
+        for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+          const expected = command.textInsets[side];
+          if (expected !== undefined && actual[side] !== expected) return 'fail';
+        }
+      }
+      if (command.autoFit !== undefined && element.autoFit !== command.autoFit) return 'fail';
+      if (
+        command.lineColor !== undefined &&
+        (command.lineColor === 'none'
+          ? element.lineColor !== undefined
+          : element.lineColor?.toUpperCase() !== command.lineColor.toUpperCase())
+      )
+        return 'fail';
+      if (
+        command.lineWidthPt !== undefined &&
+        element.lineColor !== undefined &&
+        Math.abs((element.lineWidthPt ?? 0) - command.lineWidthPt) > 0.011
+      )
+        return 'fail';
+      if (
+        command.lineDash !== undefined &&
+        (element.lineColor === undefined ||
+          (command.lineDash === 'solid'
+            ? element.lineDash !== undefined
+            : element.lineDash !== command.lineDash))
+      )
+        return 'fail';
+      // Arrowheads only attach to a visible line; a lineless shape ignores them.
+      if (
+        element.lineColor !== undefined &&
+        ((command.lineStartArrow !== undefined &&
+          Boolean(element.lineStartArrow) !== command.lineStartArrow) ||
+          (command.lineEndArrow !== undefined &&
+            Boolean(element.lineEndArrow) !== command.lineEndArrow))
+      )
+        return 'fail';
+      if (
+        command.lineTransparency !== undefined &&
+        element.lineColor !== undefined &&
+        Math.abs((element.lineTransparency ?? 0) - command.lineTransparency) > 0.011
+      )
+        return 'fail';
+      if (command.shadow !== undefined && Boolean(element.shadow) !== command.shadow) return 'fail';
+      if (command.glow !== undefined && Boolean(element.glow) !== command.glow) return 'fail';
+      if (
+        command.softEdgePt !== undefined &&
+        Math.abs((element.softEdgePt ?? 0) - command.softEdgePt) > 0.011
       )
         return 'fail';
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
@@ -2000,6 +2188,21 @@ function assertF2(
       ];
       if (model.pageWidthEmu !== expected[0] || model.pageHeightEmu !== expected[1]) return 'fail';
     }
+    if (command.type === 'setSlideHidden') {
+      const target = model.slides.find((slide) => slide.slideId === command.slideId);
+      if (!target || target.hidden !== command.hidden) return 'fail';
+    }
+    if (command.type === 'setSlideBackground') {
+      // A hex override must resolve to itself on that slide; the inherited
+      // background is only meaningful when the override is absent.
+      const target = model.slides.find((slide) => slide.slideId === command.slideId);
+      if (!target) return 'fail';
+      if (
+        command.color.startsWith('#') &&
+        target.backgroundColor?.toUpperCase() !== command.color.toUpperCase()
+      )
+        return 'fail';
+    }
     if (
       command.type === 'deleteElement' &&
       model.slides.some((slide) => slide.elements.some((el) => el.elementId === command.elementId))
@@ -2046,7 +2249,8 @@ function assertF2(
         left: 'l',
         center: 'ctr',
         right: 'r',
-        justify: 'just'
+        justify: 'just',
+        distribute: 'dist'
       } as const;
       if (command.align !== undefined && attr(pPr, 'algn') !== aligns[command.align]) return 'fail';
       if (command.indentLevel !== undefined && attr(pPr, 'lvl') !== String(command.indentLevel))
@@ -2083,8 +2287,26 @@ function assertF2(
         const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
         if (!buChar || attr(buChar, 'char') !== command.bulletChar) return 'fail';
       }
-      if (command.bullet === 'number' && !directChildren(pPr, NS.drawing, 'buAutoNum').length)
-        return 'fail';
+      if (command.bullet === 'number') {
+        const auto = directChildren(pPr, NS.drawing, 'buAutoNum')[0];
+        if (!auto) return 'fail';
+        if (
+          command.bulletNumberType !== undefined &&
+          (attr(auto, 'type') ?? 'arabicPeriod') !== command.bulletNumberType
+        )
+          return 'fail';
+      }
+      if (command.bulletColor !== undefined) {
+        const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
+        const srgb = buClr && directChildren(buClr, NS.drawing, 'srgbClr')[0];
+        const value = srgb && attr(srgb, 'val');
+        if (
+          command.bulletColor === ''
+            ? value !== undefined
+            : value?.toUpperCase() !== command.bulletColor.slice(1).toUpperCase()
+        )
+          return 'fail';
+      }
     }
     if (command.type === 'insertTable') {
       const slide = model.slides.find((item) => item.slideId === command.slideId);
@@ -2141,7 +2363,8 @@ function assertF2(
           (series, index) =>
             series.name !== command.series[index]?.name ||
             series.values.some((value, point) => value !== command.series[index]?.values[point])
-        )
+        ) ||
+        (command.showLegend !== undefined && Boolean(chart.showLegend) !== command.showLegend)
       )
         return 'fail';
     }

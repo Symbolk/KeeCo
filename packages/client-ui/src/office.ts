@@ -9,13 +9,17 @@ export interface OfficeElement {
   paragraphs: {
     paragraphId: string;
     text: string;
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     lineSpacing?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
     indentLevel?: number;
     bullet?: 'none' | 'char' | 'number';
     bulletChar?: string;
+    /** Bullet glyph colour (#rrggbb) when explicitly set. */
+    bulletColor?: string;
+    /** Number style for number bullets (arabicPeriod/alphaLcPeriod/…). */
+    bulletNumberType?: string;
     runs?: {
       startScalar: number;
       endScalar: number;
@@ -38,7 +42,33 @@ export interface OfficeElement {
   cyEmu?: number;
   parentId?: string;
   transformEditable?: boolean;
+  /** Clockwise rotation in degrees; undefined when unrotated. */
+  rotationDeg?: number;
+  /** Mirrored horizontally. */
+  flipH?: boolean;
+  /** Mirrored vertically. */
+  flipV?: boolean;
   fillColor?: string;
+  /** Solid fill transparency in percent; undefined when opaque or absent. */
+  fillTransparency?: number;
+  /** Outline colour (#rrggbb), or 'none' when the shape has no line. */
+  lineColor?: string;
+  /** Outline width in points; undefined for the default hairline. */
+  lineWidthPt?: number;
+  /** Outline dash preset; undefined for a solid line. */
+  lineDash?: string;
+  /** Triangular arrowhead at the line's start. */
+  lineStartArrow?: boolean;
+  /** Triangular arrowhead at the line's end. */
+  lineEndArrow?: boolean;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number;
+  /** True when the shape carries an outer shadow effect. */
+  shadow?: boolean;
+  /** Whether the shape carries an explicit glow effect. */
+  glow?: boolean;
+  /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
+  softEdgePt?: number;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;
@@ -52,10 +82,23 @@ export interface OfficeElement {
   fontEa?: string;
   textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
   textAnchor?: 'top' | 'center' | 'bottom';
-  cells?: { row: number; column: number; text: string; editable: boolean }[];
+  /** How the text body fits its frame: none overflows, shrinkText scales down,
+   *  resizeShape grows the shape. Absent when the shape sets no fit node. */
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
+  cells?: {
+    row: number;
+    column: number;
+    text: string;
+    editable: boolean;
+    fillColor?: string;
+    anchor?: 'top' | 'center' | 'bottom';
+  }[];
+  tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
     title?: string;
+    /** True when the chart shows a legend. */
+    showLegend?: boolean;
     categories: string[];
     series: { name: string; values: number[]; color: string }[];
   };
@@ -67,6 +110,10 @@ export interface OfficeSlide {
   notes?: string;
   /** Layout name stored on this slide. */
   layout?: string;
+  /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
+  hidden?: boolean;
+  /** Effective background (#rrggbb) from this slide's override, layout or master. */
+  backgroundColor?: string;
 }
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word
@@ -122,10 +169,6 @@ export interface DocxBlock {
   /** Text boxes this paragraph carries as inline objects. Their text is a nested
    *  story and never part of `text`; rendered read-only. */
   textBoxes?: { text: string; widthPt: number; heightPt: number }[];
-  /** Phonetic guides (ruby) in this paragraph. `start` is the base text's body
-   *  offset; the base stays in `text`, the annotation is `rubyText`. A paragraph
-   *  with a guide is read-only. */
-  ruby?: Array<{ text: string; rubyText: string; start: number }>;
   /** Inherited paragraph character defaults, excluding the first run's direct style. */
   textBaseFormat?: NonNullable<DocxBlock['format']>;
   runs?: {
@@ -155,10 +198,34 @@ export interface DocxBlock {
     /** A style name underlines with that line style; `true` is single and
      *  `false` clears it. Absent when the run inherits the paragraph default. */
     underline?: boolean | UnderlineStyle;
+    /** Underline colour as #RRGGBB; absent when it uses the automatic colour. */
+    underlineColor?: string;
     strike?: boolean;
+    /** Double strikethrough (`w:dstrike`); mutually exclusive with strike. */
+    doubleStrike?: boolean;
     highlight?: string;
     /** Character background fill as #RRGGBB; absent when the run has none. */
     shading?: string;
+    /** A single-line box around the run (Word 字符边框). */
+    characterBorder?: boolean;
+    /** 着重号 emphasis mark (w:em) on the run. */
+    emphasisMark?: boolean;
+    /** Hidden text (w:vanish): kept in the document but not displayed. */
+    hidden?: boolean;
+    /** Skip spell/grammar proofing for this run. */
+    noProof?: boolean;
+    /** Lay out this run right-to-left (Arabic/Hebrew). */
+    rtl?: boolean;
+    /** Hide this run when the document is viewed on the web. */
+    webHidden?: boolean;
+    /** Display all letters as capitals without changing the underlying text. */
+    caps?: boolean;
+    /** Display lowercase letters as small capitals without changing the text. */
+    smallCaps?: boolean;
+    /** Hide this run in specialized views without removing the text. */
+    specVanish?: boolean;
+    /** Treat this run as complex-script text so complex-script fonts apply. */
+    complexScript?: boolean;
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
@@ -169,20 +236,69 @@ export interface DocxBlock {
     lineSpacingPercent?: number;
     firstLineChars?: number;
     leftChars?: number;
+    /** Hanging indent in characters; the first line sits left of the body. */
+    hangingChars?: number;
+    /** Right indent in characters; absent when the paragraph uses its default. */
+    rightChars?: number;
     charSpacingPt?: number;
+    /** Raised (positive) or lowered (negative) baseline offset in points. */
+    positionPt?: number;
+    /** Kerning threshold in points; 0 or absent disables pair kerning. */
+    kerningPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
-    /** A paragraph bottom border, i.e. the Word "horizontal line". */
-    border?: 'horizontal';
-    /** Tab stops; absent when the paragraph has none. */
-    tabs?: Array<{ positionPt: number; align: string; leader?: string }>;
-    /** East Asian typography toggles. */
-    kinsoku?: boolean;
-    wordWrap?: boolean;
+    /** Paragraph spacing measured in lines (beforeLines/afterLines). */
+    spaceBeforeLines?: number;
+    spaceAfterLines?: number;
+    /** A paragraph border: 'horizontal' is the Word "horizontal line" (bottom
+     *  only), 'box' frames all four edges. */
+    border?: 'horizontal' | 'box';
+    /** Word character effects: hollow, shadowed, raised and engraved. */
+    outline?: boolean;
+    shadow?: boolean;
+    emboss?: boolean;
+    imprint?: boolean;
+    /** Pagination: keep with the next paragraph, keep lines together, and
+     *  orphan control. */
+    keepNext?: boolean;
+    keepLines?: boolean;
+    widowControl?: boolean;
+    /** Suppress spacing between paragraphs of the same style. */
+    contextualSpacing?: boolean;
+    /** Align the paragraph to the document grid. */
+    snapToGrid?: boolean;
+    /** Auto-adjust spacing between East Asian and Latin text (autoSpaceDE) and
+     *  between East Asian text and numbers (autoSpaceDN). */
     autoSpaceDE?: boolean;
     autoSpaceDN?: boolean;
-    /** Vertical alignment of text on the line. */
-    textAlignment?: 'top' | 'center' | 'baseline' | 'bottom' | 'auto';
+    /** Allow CJK punctuation to hang past the right margin (overflowPunct). */
+    overflowPunct?: boolean;
+    /** Allow Latin words to break mid-word when no better line break exists
+     *  (wordWrap). */
+    wordWrap?: boolean;
+    /** Lay out the paragraph right-to-left, as for Arabic or Hebrew text. */
+    rightToLeft?: boolean;
+    /** Suppress automatic hyphenation for this paragraph. */
+    suppressAutoHyphens?: boolean;
+    /** Exclude this paragraph from document line numbering. */
+    suppressLineNumbers?: boolean;
+    /** Use East Asian line-breaking rules (kinsoku) for this paragraph. */
+    kinsoku?: boolean;
+    /** Allow leading punctuation to hang into the top line. */
+    topLinePunct?: boolean;
+    /** Auto-adjust the right indent to fit the page grid. */
+    adjustRightInd?: boolean;
+    /** Vertical alignment of characters within a line. */
+    textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+    /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
+    paragraphShading?: string;
+    /** Mirror left/right indents for facing pages. */
+    mirrorIndents?: boolean;
+    /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
+     *  no direct numbering. */
+    listLevel?: number;
+    /** The numbering definition id a direct list points at. */
+    numberingId?: string;
   };
 }
 
@@ -340,14 +456,13 @@ export interface OfficeInspectResult {
   outline?: PdfOutlineNode[];
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
-  styles?: {
-    id: string;
-    name: string;
-    default?: boolean;
-    format?: DocxBlock['format'];
-    /** A short human note describing the style, such as font size or color. */
-    note?: string;
-  }[];
+  styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  /** Declared list definitions, each with the marker format at every level, so
+   *  the editor can map a paragraph's numId back to a list format. */
+  numbering?: Array<{
+    numId: string;
+    levels: Array<{ level: number; format: string; text: string }>;
+  }>;
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';

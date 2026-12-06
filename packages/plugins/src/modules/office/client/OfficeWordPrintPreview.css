@@ -1,0 +1,67 @@
+.office-word-print {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+  overflow: auto;
+  background: var(--keeco-color-media-backdrop);
+  color: var(--keeco-color-on-media);
+  outline: none;
+}
+.office-word-print-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.office-word-print-page {
+  break-after: page;
+  break-inside: avoid;
+}
+.office-word-print-page:last-child {
+  break-after: auto;
+}
+.office-word-print-nav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--keeco-color-bg-elevated);
+  box-shadow: var(--keeco-shadow-modal);
+  color: var(--keeco-color-text-body);
+}
+
+/* Printing shows only the paper flow: the preview chrome and every other
+   part of the app are hidden so the browser paginates the document alone. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .office-word-print,
+  .office-word-print * {
+    visibility: visible;
+  }
+  .office-word-print {
+    position: static;
+    padding: 0;
+    background: none;
+    color: var(--keeco-color-text-body);
+  }
+  .office-word-print-nav {
+    display: none;
+  }
+  .office-word-print-pages {
+    gap: 0;
+  }
+  .office-word-print-page {
+    box-shadow: none;
+    margin: 0;
+  }
+}

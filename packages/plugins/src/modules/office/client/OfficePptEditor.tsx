@@ -12,11 +12,14 @@ import {
   AArrowDown,
   AArrowUp,
   AlignCenter,
+  AlignHorizontalDistributeCenter,
   AlignJustify,
   AlignLeft,
   AlignRight,
   Bold,
   ChartColumn,
+  ChevronDown,
+  Copy,
   Eraser,
   ImagePlus,
   Highlighter,
@@ -24,11 +27,13 @@ import {
   IndentIncrease,
   Italic,
   Link2,
+  Layers2,
   List,
   ListOrdered,
   MessageSquareText,
   PaintRoller,
   Sparkles,
+  Square,
   Subscript,
   Superscript,
   Strikethrough,
@@ -47,6 +52,10 @@ import {
 } from 'react';
 import { z } from 'zod';
 import { OfficeViewActive, useOfficeViewState } from './officeViewState';
+import { pptAlignBounds, type PptAlignKind } from './OfficePptAlign';
+import { OfficePptLayers } from './OfficePptLayers';
+import { OfficePptPrintPreview } from './OfficePptPrintPreview';
+import { createOfficeSlideRenderer } from './OfficeSlideThumbnails';
 import { uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
@@ -78,8 +87,16 @@ import { ARROW_LINE_PRESETS } from './officeShapeCatalog';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
+import { OfficePptParagraphSpacing } from './OfficePptParagraphSpacing';
+import { OfficePptTextAnchor } from './OfficePptTextAnchor';
+import { OfficePptFillTransparency } from './OfficePptFillTransparency';
+import { OfficePptLineArrow } from './OfficePptLineArrow';
+import { OfficePptRotateMenu } from './OfficePptRotateMenu';
+import { OfficePptLineTransparency } from './OfficePptLineTransparency';
+import { OfficePptTextInsets } from './OfficePptTextInsets';
+import { OfficePptTextAutoFit } from './OfficePptTextAutoFit';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { officePptSlideSize } from './OfficePptStartMenus';
+import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -136,6 +153,14 @@ interface Props {
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
 type PptTextStylePatch = {
   fillColor?: string;
+  fillTransparency?: number;
+  lineColor?: string;
+  lineWidthPt?: number;
+  lineDash?: string;
+  lineStartArrow?: boolean;
+  lineEndArrow?: boolean;
+  lineTransparency?: number;
+  glow?: boolean;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -149,14 +174,23 @@ type PptTextStylePatch = {
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;
+  textAnchor?: 'top' | 'center' | 'bottom';
+  shadow?: boolean;
+  softEdgePt?: number;
+  textInsets?: { left?: number; right?: number; top?: number; bottom?: number };
+  autoFit?: 'none' | 'shrinkText' | 'resizeShape';
 };
 type PptParagraphPatch = {
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
+  bulletColor?: string;
+  bulletNumberType?: string;
   indentLevel?: number;
   /** Percent of a single line, 100 = single spacing; matches the kernel command. */
   lineSpacingPercent?: number;
+  spaceBeforePt?: number;
+  spaceAfterPt?: number;
 };
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
@@ -164,6 +198,8 @@ const geometry = (element: OfficeElement): Bounds => ({
   cxEmu: element.cxEmu ?? 0,
   cyEmu: element.cyEmu ?? 0
 });
+const sameBounds = (a: Bounds, b: Bounds) =>
+  a.xEmu === b.xEmu && a.yEmu === b.yEmu && a.cxEmu === b.cxEmu && a.cyEmu === b.cyEmu;
 /** Nudge a drag delta so the moved box's edges or centre land on the slide
  * centre lines. Only the delta changes; the drag stays free everywhere else. */
 function snapDelta(
@@ -463,6 +499,7 @@ export function OfficePptEditor({
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  const [printing, setPrinting] = useState(false);
   // Format painter: a copied text style waiting for the next object click.
   const [painter, setPainter] = useState<PptTextStylePatch>();
   const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
@@ -525,6 +562,12 @@ export function OfficePptEditor({
   >(undefined);
   const textTimers = useRef(new Map<string, number>());
   const inspect = session.document?.result?.inspect;
+  // One renderer per document version, shared by the print preview so it can
+  // draw every slide, not just the stage's.
+  const renderSlide = useMemo(
+    () => createOfficeSlideRenderer(session.document),
+    [session.document]
+  );
   const themes = useMemo(
     () => ({ ...FALLBACK_THEMES, ...(session.capabilities?.themes ?? {}) }),
     [session.capabilities?.themes]
@@ -882,7 +925,26 @@ export function OfficePptEditor({
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
     if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
-    if (textSelection && selectedTextTarget() && patch.fillColor === undefined) {
+    // textAnchor, autoFit, fillColor, the outline and the shadow are shape-level
+    // properties; they bypass the text-range path and go through setElementStyle.
+    if (
+      textSelection &&
+      selectedTextTarget() &&
+      patch.fillColor === undefined &&
+      patch.fillTransparency === undefined &&
+      patch.textAnchor === undefined &&
+      patch.textInsets === undefined &&
+      patch.autoFit === undefined &&
+      patch.lineColor === undefined &&
+      patch.lineWidthPt === undefined &&
+      patch.lineDash === undefined &&
+      patch.lineStartArrow === undefined &&
+      patch.lineEndArrow === undefined &&
+      patch.lineTransparency === undefined &&
+      patch.shadow === undefined &&
+      patch.glow === undefined &&
+      patch.softEdgePt === undefined
+    ) {
       if (patch.align !== undefined) {
         let cursor = 0;
         const commands = element.paragraphs.flatMap((paragraph) => {
@@ -1031,6 +1093,17 @@ export function OfficePptEditor({
     holdOptimistic(saved, { [item.elementId]: bounds }, { [item.elementId]: geometry(item) });
     return saved;
   };
+  // Rotation and mirroring reuse setTransform: the geometry stays fixed and only
+  // the orientation fields travel.
+  const styleTransform = (
+    item: OfficeElement,
+    patch: { rotationDeg?: number; flipH?: boolean; flipV?: boolean }
+  ) => {
+    if (locked) return undefined;
+    return apply(`transform:${item.elementId}`, [
+      { type: 'setTransform', elementId: item.elementId, ...geometry(item), ...patch }
+    ]);
+  };
   const moveObjects = (members: { id: string; start: Bounds }[], dx: number, dy: number) => {
     if (locked || !active || !members.length || (!dx && !dy)) return undefined;
     const moved: Record<string, Bounds> = Object.fromEntries(
@@ -1074,6 +1147,32 @@ export function OfficePptEditor({
     )
       return;
     apply(`delete:${element.elementId}`, [{ type: 'deleteElement', elementId: element.elementId }]);
+    setEditing('');
+    select();
+  };
+  // Clone the selected object just above its source in z-order, nudged down-right
+  // so the copy is visibly distinct. Charts have no duplicateElement support.
+  const duplicate = () => {
+    if (
+      !element ||
+      locked ||
+      element.parentId ||
+      !['shape', 'picture', 'table'].includes(element.kind)
+    )
+      return;
+    const bounds = geometry(element);
+    const nudge = Math.round(Math.min(pageWidth, pageHeight) * 0.03);
+    apply(`duplicate:${element.elementId}`, [
+      {
+        type: 'duplicateElement',
+        elementId: element.elementId,
+        clientRef: createClientCorrelationToken(),
+        xEmu: bounds.xEmu + nudge,
+        yEmu: bounds.yEmu + nudge,
+        cxEmu: bounds.cxEmu,
+        cyEmu: bounds.cyEmu
+      }
+    ]);
     setEditing('');
     select();
   };
@@ -1487,6 +1586,13 @@ export function OfficePptEditor({
     if (!paragraphFormatTargets.length || !has) return false;
     return has === paragraphFormatTargets.length ? true : 'mixed';
   };
+  const bulletColors = new Set(
+    paragraphFormatTargets
+      .filter((paragraph) => paragraph.bullet === 'char' || paragraph.bullet === 'number')
+      .map((paragraph) => paragraph.bulletColor ?? '')
+  );
+  const bulletColorMixed = bulletColors.size > 1;
+  const currentBulletColor = [...bulletColors][0] || undefined;
   const indentLevels = paragraphFormatTargets.map((paragraph) => paragraph.indentLevel ?? 0);
   // Indent steps act on each paragraph's own level, so the buttons only need
   // to know whether *every* target is already at a bound.
@@ -1499,15 +1605,84 @@ export function OfficePptEditor({
   );
   const lineSpacingMixed = lineSpacingValues.size > 1;
   const currentLineSpacing = [...lineSpacingValues][0] ?? 1;
+  // Paragraph spacing defaults to 0; before and after share one preset, so a
+  // target whose two sides disagree (or a mix across paragraphs) reads mixed.
+  const paragraphSpacingValues = new Set(
+    paragraphFormatTargets.flatMap((paragraph) => [
+      paragraph.spaceBeforePt ?? 0,
+      paragraph.spaceAfterPt ?? 0
+    ])
+  );
+  const paragraphSpacingMixed = paragraphSpacingValues.size > 1;
+  const currentParagraphSpacing = [...paragraphSpacingValues][0] ?? 0;
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
+  const bulletColorAction = textStyleEnabled ? (
+    <OfficeColorPicker
+      label={interfaceCopy('项目符号颜色')}
+      value={bulletColorMixed ? 'mixed' : currentBulletColor}
+      theme={themePalette}
+      disabled={paragraphDisabled}
+      closeOnPick
+      onChange={(color) => styleParagraphs({ bulletColor: color ?? '' })}
+    >
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('项目符号颜色')}
+        aria-description={bulletColorMixed ? interfaceCopy('混合格式') : undefined}
+        disabled={paragraphDisabled}
+        type="text"
+      >
+        <List
+          size={14}
+          style={{ color: bulletColorMixed ? undefined : currentBulletColor }}
+          aria-hidden
+        />
+        <ChevronDown size={10} aria-hidden />
+      </TextButton>
+    </OfficeColorPicker>
+  ) : undefined;
+  // Number style only applies to numbered bullets; read the current type from
+  // the selected paragraphs (default arabicPeriod).
+  const numberBulletTargets = paragraphFormatTargets.filter(
+    (paragraph) => paragraph.bullet === 'number'
+  );
+  const numberBulletTypes = new Set(
+    numberBulletTargets.map((paragraph) => paragraph.bulletNumberType ?? 'arabicPeriod')
+  );
+  const currentNumberBulletType = [...numberBulletTypes][0] ?? 'arabicPeriod';
+  const bulletNumberAction =
+    textStyleEnabled && numberBulletTargets.length ? (
+      <AntSelect
+        size="small"
+        aria-label={interfaceCopy('编号样式')}
+        disabled={paragraphDisabled}
+        value={currentNumberBulletType}
+        onChange={(bulletNumberType: string) =>
+          styleParagraphs({
+            bullet: 'number',
+            bulletNumberType: bulletNumberType as PptParagraphPatch['bulletNumberType']
+          })
+        }
+        options={[
+          { value: 'arabicPeriod', label: <>{interfaceCopy('1, 2, 3')}</> },
+          { value: 'alphaLcPeriod', label: <>{interfaceCopy('a, b, c')}</> },
+          { value: 'alphaUcPeriod', label: <>{interfaceCopy('A, B, C')}</> },
+          { value: 'romanLcPeriod', label: <>{interfaceCopy('i, ii, iii')}</> },
+          { value: 'romanUcPeriod', label: <>{interfaceCopy('I, II, III')}</> }
+        ]}
+      />
+    ) : undefined;
   // Justify is a paragraph property, not a shape one: setElementStyle's align
   // only accepts left/center/right, so 两端对齐 goes through styleParagraphs.
   const alignmentTargets = paragraphFormatTargets.map(
     (paragraph) => paragraph.align ?? element?.align ?? 'left'
   );
   const alignmentKinds = new Set(alignmentTargets);
-  const alignmentState = (align: 'left' | 'center' | 'right' | 'justify'): boolean | 'mixed' =>
+  const alignmentState = (
+    align: 'left' | 'center' | 'right' | 'justify' | 'distribute'
+  ): boolean | 'mixed' =>
     alignmentKinds.size > 1
       ? 'mixed'
       : alignmentTargets.length > 0 && alignmentTargets[0] === align;
@@ -1935,6 +2110,45 @@ export function OfficePptEditor({
         </TextButton>
       </OfficeColorPicker>
     );
+  // Per-slide background override; "inherit" clears it so the layout/master
+  // shows again. Only this slide changes, unlike the master background above.
+  const slideBackgroundAction =
+    locked || !session.document ? undefined : (
+      <OfficeColorPicker
+        label={interfaceCopy('本页背景')}
+        value={slide.backgroundColor?.startsWith('#') ? slide.backgroundColor : undefined}
+        theme={themePalette}
+        disabled={styleDisabled}
+        allowTransparent
+        transparentLabel={interfaceCopy('透明')}
+        closeOnPick
+        onChange={(color) =>
+          apply(`slide-background:${slide.slideId}`, [
+            { type: 'setSlideBackground', slideId: slide.slideId, color: color ?? 'transparent' }
+          ])
+        }
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('本页背景')}
+          disabled={styleDisabled}
+          type="text"
+        >
+          <span className="office-color-dot" aria-hidden>
+            <span
+              className="office-color-dot-fill"
+              style={{
+                background: slide.backgroundColor?.startsWith('#')
+                  ? slide.backgroundColor
+                  : 'linear-gradient(45deg, #d9dde3 25%, transparent 25%, transparent 75%, #d9dde3 75%)'
+              }}
+            />
+          </span>
+          {interfaceCopy('本页背景')}
+        </TextButton>
+      </OfficeColorPicker>
+    );
   // Slide size is deck-level, so the checked entry comes from the inspected
   // aspect ratio rather than any element selection.
   const slideSize = officePptSlideSize(inspect?.pageWidthEmu, inspect?.pageHeightEmu);
@@ -1958,6 +2172,56 @@ export function OfficePptEditor({
     ]);
   };
   const orderAction = orderTarget && !locked ? reorder : undefined;
+  // Alignment rewrites geometry across the whole selection, so it only takes
+  // top-level transform-editable objects: a placeholder inside a group never
+  // moves on its own.
+  const alignMembers = projected.filter(
+    (candidate) =>
+      selectedIds.includes(candidate.elementId) &&
+      candidate.transformEditable &&
+      !candidate.parentId
+  );
+  const align = (kind: PptAlignKind) => {
+    if (locked || alignMembers.length < 2) return;
+    const bases = alignMembers.map(geometry);
+    const targets = alignMembers.map((_, index) => pptAlignBounds(bases, index, kind));
+    if (targets.every((target, index) => sameBounds(target, bases[index]!))) return;
+    const saved = apply(
+      `align:${kind}:${alignMembers
+        .map((candidate) => candidate.elementId)
+        .sort()
+        .join(':')}`,
+      alignMembers.map((candidate, index) => ({
+        type: 'setTransform',
+        elementId: candidate.elementId,
+        ...targets[index]!
+      }))
+    );
+    holdOptimistic(
+      saved,
+      Object.fromEntries(
+        alignMembers.map((candidate, index) => [candidate.elementId, targets[index]!])
+      ),
+      Object.fromEntries(
+        alignMembers.map((candidate) => [candidate.elementId, geometry(candidate)])
+      )
+    );
+  };
+  const alignAction = alignMembers.length >= 2 && !locked ? align : undefined;
+  const alignCount = alignMembers.length;
+  // 全部图层 lists every top-level object; a group's placeholders live under it
+  // and are not listed on their own. Selecting a row is a selection gesture.
+  const layerElements = projected.filter(
+    (candidate) => !candidate.parentId && Boolean(candidate.cxEmu && candidate.cyEmu)
+  );
+  const layersAction = (
+    <OfficePptLayers
+      elements={layerElements}
+      selectedIds={selectedIds}
+      disabled={frozen}
+      onSelect={(item, mode) => select(item, mode)}
+    />
+  );
   const paragraphActions = textStyleEnabled ? (
     <>
       <TextButton
@@ -1992,6 +2256,8 @@ export function OfficePptEditor({
       >
         <ListOrdered size={14} />
       </TextButton>
+      {bulletColorAction}
+      {bulletNumberAction}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
@@ -2031,6 +2297,153 @@ export function OfficePptEditor({
       onChange={(value) => styleParagraphs({ lineSpacingPercent: Math.round(value * 100) })}
     />
   ) : null;
+  const paragraphSpacingAction = textStyleEnabled ? (
+    <OfficePptParagraphSpacing
+      key={element?.elementId}
+      value={currentParagraphSpacing}
+      mixed={paragraphSpacingMixed}
+      disabled={paragraphDisabled}
+      onChange={(spacingPt) =>
+        styleParagraphs({ spaceBeforePt: spacingPt, spaceAfterPt: spacingPt })
+      }
+    />
+  ) : null;
+  // Vertical anchor is a body-level property: it applies to the whole text body
+  // regardless of a run selection, so it goes through setElementStyle.
+  const verticalAlignAction = textStyleEnabled ? (
+    <OfficePptTextAnchor
+      key={element?.elementId}
+      value={element?.textAnchor}
+      disabled={styleDisabled}
+      onChange={(textAnchor) => style({ textAnchor })}
+    />
+  ) : null;
+  // Auto-fit is likewise a body-level property applied to the whole text body.
+  const autoFitAction = textStyleEnabled ? (
+    <OfficePptTextAutoFit
+      key={`auto-fit-${element?.elementId ?? ''}`}
+      value={element?.autoFit}
+      disabled={styleDisabled}
+      onChange={(autoFit) => style({ autoFit })}
+    />
+  ) : null;
+  // Outline is a shape-level property, so it targets the selected shape itself
+  // regardless of any run selection. 'none' removes the line.
+  const outlineAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficeColorPicker
+        label={interfaceCopy('边框颜色')}
+        value={element.lineColor}
+        theme={themePalette}
+        disabled={styleDisabled}
+        allowTransparent
+        transparentLabel={interfaceCopy('无边框')}
+        onChange={(color) => style({ lineColor: color ?? 'none' })}
+      >
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-label={interfaceCopy('边框设置')}
+          disabled={styleDisabled}
+          type="text"
+        >
+          <Square size={14} style={{ color: element.lineColor }} />
+        </TextButton>
+      </OfficeColorPicker>
+    ) : undefined;
+  const effectAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('阴影')}
+        aria-pressed={Boolean(element.shadow)}
+        disabled={styleDisabled}
+        onClick={() => style({ shadow: !element.shadow })}
+        type="text"
+      >
+        <Layers2 size={14} />
+        <span>{interfaceCopy('阴影')}</span>
+      </TextButton>
+    ) : undefined;
+  const glowAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('发光效果')}
+        aria-pressed={Boolean(element.glow)}
+        disabled={styleDisabled}
+        onClick={() => style({ glow: !element.glow })}
+        type="text"
+      >
+        <Sparkles size={14} />
+      </TextButton>
+    ) : undefined;
+  const dashAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineDashMenu
+        value={element.lineDash}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(dash) => style({ lineDash: dash })}
+      />
+    ) : undefined;
+  const softEdgeAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptSoftEdgeMenu
+        value={element.softEdgePt}
+        disabled={styleDisabled}
+        onChange={(softEdgePt) => style({ softEdgePt })}
+      />
+    ) : undefined;
+  // Arrowheads attach to a visible line; a lineless shape cannot show them.
+  const lineArrowAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineArrow
+        key={element.elementId}
+        start={element.lineStartArrow}
+        end={element.lineEndArrow}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(patch) => style(patch)}
+      />
+    ) : undefined;
+  // Rotation and mirroring are xfrm-level; only top-level objects have their own
+  // transform. Both write through setTransform with the current geometry.
+  const rotateAction =
+    element?.kind === 'shape' && !element.parentId && element.transformEditable ? (
+      <OfficePptRotateMenu
+        key={element.elementId}
+        rotationDeg={element.rotationDeg}
+        flipH={element.flipH}
+        flipV={element.flipV}
+        disabled={styleDisabled}
+        onRotate={(rotationDeg) => styleTransform(element, { rotationDeg })}
+        onFlip={(patch) => styleTransform(element, patch)}
+      />
+    ) : undefined;
+  // Line transparency attenuates a visible outline; a lineless shape has no
+  // line to fade.
+  const lineTransparencyAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineTransparency
+        key={element.elementId}
+        value={element.lineTransparency}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(lineTransparency) => style({ lineTransparency })}
+      />
+    ) : undefined;
+  // Text-body margins target an editable text body on the selected shape.
+  const textInsetAction =
+    element?.kind === 'shape' && !element.parentId && element.capability === 'editableVerified' ? (
+      <OfficePptTextInsets
+        key={element.elementId}
+        value={element.textInsetsEmu}
+        disabled={styleDisabled}
+        onChange={(inset) =>
+          style({ textInsets: { left: inset, right: inset, top: inset, bottom: inset } })
+        }
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2042,8 +2455,18 @@ export function OfficePptEditor({
       }}
     >
       <OfficePptAdvancedTools
+        outlineAction={outlineAction}
+        effectAction={effectAction}
+        glowAction={glowAction}
+        dashAction={dashAction}
+        softEdgeAction={softEdgeAction}
+        lineTransparencyAction={lineTransparencyAction}
+        lineArrowAction={lineArrowAction}
+        rotateAction={rotateAction}
+        textInsetAction={textInsetAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
+        onPrint={session.document ? () => setPrinting(true) : undefined}
         zoom={zoomPercent}
         onZoom={onZoom}
         snap={snapEnabled}
@@ -2063,10 +2486,36 @@ export function OfficePptEditor({
         }
         fontTools={fontTools}
         paragraphActions={paragraphActions}
-        lineSpacingAction={lineSpacingAction}
+        lineSpacingAction={
+          lineSpacingAction || paragraphSpacingAction ? (
+            <>
+              {lineSpacingAction}
+              {paragraphSpacingAction}
+            </>
+          ) : undefined
+        }
+        verticalAlignAction={
+          verticalAlignAction || autoFitAction ? (
+            <>
+              {verticalAlignAction}
+              {autoFitAction}
+            </>
+          ) : undefined
+        }
         onOrder={orderAction}
         orderDisabled={locked || !orderTarget}
-        backgroundAction={backgroundAction}
+        layersAction={layersAction}
+        onAlign={alignAction}
+        alignDisabled={locked}
+        alignCount={alignCount}
+        backgroundAction={
+          backgroundAction || slideBackgroundAction ? (
+            <>
+              {backgroundAction}
+              {slideBackgroundAction}
+            </>
+          ) : undefined
+        }
         slideSize={slideSize}
         onSlideSize={slideSizeAction}
         alignmentActions={
@@ -2109,6 +2558,17 @@ export function OfficePptEditor({
               >
                 <AlignJustify size={14} />
               </TextButton>
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label={interfaceCopy('分散对齐')}
+                aria-pressed={alignmentState('distribute')}
+                disabled={paragraphDisabled}
+                onClick={() => styleParagraphs({ align: 'distribute' })}
+                type="text"
+              >
+                <AlignHorizontalDistributeCenter size={14} />
+              </TextButton>
             </>
           ) : null
         }
@@ -2143,6 +2603,22 @@ export function OfficePptEditor({
                 {interfaceCopy('填充颜色')}
               </TextButton>
             </OfficeColorPicker>
+          ) : null
+        }
+        fillTransparencyAction={
+          element?.kind === 'shape' && !element.parentId ? (
+            <OfficePptFillTransparency
+              key={element.elementId}
+              value={element.fillTransparency}
+              // Transparency attenuates an explicit solid fill; a theme,
+              // gradient or transparent fill has no rgb to fade.
+              disabled={
+                styleDisabled ||
+                element.fillColor === undefined ||
+                element.fillColor === 'transparent'
+              }
+              onChange={(fillTransparency) => style({ fillTransparency })}
+            />
           ) : null
         }
         imageAction={imageAction}
@@ -2308,6 +2784,21 @@ export function OfficePptEditor({
                   </TextButton>
                 </OfficeChartComposer>
               ) : null}
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label={interfaceCopy('复制选中对象')}
+                title={interfaceCopy('复制所选对象')}
+                disabled={
+                  locked ||
+                  Boolean(element.parentId) ||
+                  !['shape', 'picture', 'table'].includes(element.kind)
+                }
+                onClick={duplicate}
+                type="text"
+              >
+                <Copy size={14} />
+              </TextButton>
               <i className="office-toolbar-divider" aria-hidden />
               <ConfirmActionButton
                 htmlType="button"
@@ -2899,6 +3390,13 @@ export function OfficePptEditor({
         <p className="office-editor-note">
           {interfaceCopy('组合、旋转或继承布局的对象暂不可在画布拖动；原始对象仍保留。')}
         </p>
+      ) : null}
+      {printing ? (
+        <OfficePptPrintPreview
+          slides={inspect?.slides ?? []}
+          renderSlide={renderSlide}
+          onClose={() => setPrinting(false)}
+        />
       ) : null}
     </div>
   );

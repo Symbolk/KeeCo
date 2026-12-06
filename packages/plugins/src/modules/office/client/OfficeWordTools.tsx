@@ -136,6 +136,7 @@ export function OfficeWordTools({
   onInsertEndnote,
   onNavigateNote,
   noteNavigation,
+  stylePane,
   toolbarNotice,
   statusActionsContainer,
   children
@@ -208,6 +209,12 @@ export function OfficeWordTools({
   onNavigateNote?: (kind: 'footnote' | 'endnote', direction: 'previous' | 'next' | 'first') => void;
   /** True when the document has no note reference of that kind to jump to. */
   noteNavigation?: { footnote: boolean; endnote: boolean };
+  /** Style pane listing every declared paragraph style; picking one applies it. */
+  stylePane?: {
+    open: boolean;
+    styles: { id: string; label: string }[];
+    onPick: (id: string) => void;
+  };
   toolbarNotice?: ReactNode;
   statusActionsContainer?: HTMLElement | null;
   children?: ReactNode;
@@ -938,6 +945,29 @@ export function OfficeWordTools({
       ) : null}
       {toolbarNotice}
       <div className="office-word-workspace">
+        {stylePane?.open ? (
+          <nav
+            className="office-word-outline office-word-style-pane"
+            aria-label={interfaceCopy('样式窗格')}
+          >
+            <strong>{interfaceCopy('样式')}</strong>
+            {stylePane.styles.map((style) => (
+              <OutlineButton
+                autoInsertSpace={false}
+                htmlType="button"
+                key={style.id}
+                aria-pressed={
+                  blocks.find((block) => block.blockId === activeBlock)?.style === style.id
+                }
+                title={interfaceCopy('应用 {{v0}} 样式', { v0: style.label })}
+                onClick={() => stylePane.onPick(style.id)}
+                type="text"
+              >
+                {style.label}
+              </OutlineButton>
+            ))}
+          </nav>
+        ) : null}
         {panel === 'outline' ? (
           <nav className="office-word-outline" aria-label={interfaceCopy('文档大纲')}>
             <strong>{interfaceCopy('目录')}</strong>

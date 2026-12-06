@@ -741,6 +741,36 @@
 .office-ppt-submenu-trigger > svg:last-child {
   margin-left: auto;
 }
+.office-ppt-layers {
+  display: grid;
+  min-width: 200px;
+  max-height: min(360px, 50dvh);
+  overflow-y: auto;
+  gap: 1px;
+}
+.office-ppt-layers-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.office-ppt-layers-row[aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+}
+.office-ppt-layers-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.office-ppt-layers-empty {
+  padding: 8px 10px;
+  color: var(--keeco-color-text-secondary);
+}
 
 .office-shape-gallery {
   width: min(280px, calc(100vw - 64px));
@@ -858,6 +888,34 @@
 .office-ppt-table-custom input {
   width: 56px;
 }
+.office-ppt-template-menu {
+  display: grid;
+  gap: 8px;
+  max-width: 320px;
+}
+.office-ppt-template-label {
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+}
+.office-ppt-template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.office-ppt-template-grid button.keeco-button {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-inline: 8px;
+  white-space: normal;
+  text-align: start;
+}
+.office-ppt-template-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--keeco-color-text-secondary);
+}
 .office-ppt-start-toolbar .office-ppt-textbox-split > .office-ppt-split-arrow,
 .office-ppt-tool-row .office-ppt-textbox-split > .office-ppt-split-arrow {
   justify-content: flex-start;
@@ -950,13 +1008,22 @@
 .office-ppt-character-spacing,
 .office-ppt-character-spacing-options,
 .office-ppt-line-spacing,
-.office-ppt-line-spacing-options {
+.office-ppt-line-spacing-options,
+.office-ppt-text-anchor,
+.office-ppt-fill-transparency,
+.office-ppt-line-transparency,
+.office-ppt-text-insets,
+.office-ppt-paragraph-spacing,
+.office-ppt-auto-fit {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);
 }
 .office-ppt-character-spacing-current,
-.office-ppt-line-spacing-current {
+.office-ppt-line-spacing-current,
+.office-ppt-fill-transparency-current,
+.office-ppt-line-transparency-current,
+.office-ppt-paragraph-spacing-current {
   font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
 }

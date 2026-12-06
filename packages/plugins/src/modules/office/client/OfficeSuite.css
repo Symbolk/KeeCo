@@ -412,9 +412,6 @@
   padding: 0 8px 10px;
   font-size: 12px;
 }
-.office-word-style-pane button[aria-pressed='true'] {
-  font-weight: 600;
-}
 .office-word-outline p {
   margin: 4px 8px;
   font-size: 12px;

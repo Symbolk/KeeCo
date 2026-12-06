@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Modal } from '@keeco/components/basic';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -71,62 +72,62 @@ export function OfficePdfPrintPreview({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
         window.print();
       }
     };
     globalThis.document.addEventListener('keydown', onKeyDown);
     return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, []);
 
   return (
-    <div
-      ref={root}
-      className="office-pdf-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
+    <Modal
+      open
+      title={interfaceCopy('打印预览')}
+      overlaySize="screen"
+      bodyLayout="canvas"
+      headerHidden
+      footer={null}
+      closable={false}
+      mask={{ closable: false }}
+      onCancel={onClose}
     >
-      <div className="office-pdf-print-pages">
-        {Array.from({ length: count }, (_, index) => {
-          const page = index + 1;
-          return (
-            <figure key={page} className="office-pdf-print-page">
-              <canvas
-                data-print-page={page}
-                aria-label={interfaceCopy('第 {{v0}} 页', { v0: page })}
-              />
-              {failed.includes(page) ? (
-                <StatusNotice as="div" tone="warning" role="alert">
-                  {interfaceCopy('第 {{v0}} 页暂时无法加载。', { v0: page })}
-                </StatusNotice>
-              ) : null}
-              <figcaption>{page}</figcaption>
-            </figure>
-          );
-        })}
+      <div ref={root} className="office-pdf-print" tabIndex={-1}>
+        <div className="office-pdf-print-pages">
+          {Array.from({ length: count }, (_, index) => {
+            const page = index + 1;
+            return (
+              <figure key={page} className="office-pdf-print-page">
+                <canvas
+                  data-print-page={page}
+                  aria-label={interfaceCopy('第 {{v0}} 页', { v0: page })}
+                />
+                {failed.includes(page) ? (
+                  <StatusNotice as="div" tone="warning" role="alert">
+                    {interfaceCopy('第 {{v0}} 页暂时无法加载。', { v0: page })}
+                  </StatusNotice>
+                ) : null}
+                <figcaption>{page}</figcaption>
+              </figure>
+            );
+          })}
+        </div>
+        <nav className="office-pdf-print-nav" aria-label={interfaceCopy('打印操作')}>
+          <span role="status">
+            {loading
+              ? interfaceCopy('正在渲染 {{v0}}/{{v1}} 页…', { v0: rendered, v1: count })
+              : interfaceCopy('共 {{v0}} 页', { v0: count })}
+          </span>
+          <Button onClick={() => window.print()} disabled={loading}>
+            {interfaceCopy('打印')}
+          </Button>
+          <Button onClick={() => setRetry((value) => value + 1)} disabled={loading}>
+            {interfaceCopy('重新渲染')}
+          </Button>
+          <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
+        </nav>
       </div>
-      <nav className="office-pdf-print-nav" aria-label={interfaceCopy('打印操作')}>
-        <span role="status">
-          {loading
-            ? interfaceCopy('正在渲染 {{v0}}/{{v1}} 页…', { v0: rendered, v1: count })
-            : interfaceCopy('共 {{v0}} 页', { v0: count })}
-        </span>
-        <button type="button" onClick={() => window.print()} disabled={loading}>
-          {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={() => setRetry((value) => value + 1)} disabled={loading}>
-          {interfaceCopy('重新渲染')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {interfaceCopy('关闭预览')}
-        </button>
-      </nav>
-    </div>
+    </Modal>
   );
 }

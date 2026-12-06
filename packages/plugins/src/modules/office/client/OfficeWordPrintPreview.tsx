@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages } from './OfficeWordTools';
@@ -47,52 +48,50 @@ export function OfficeWordPrintPreview({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
         window.print();
       }
     };
     globalThis.document.addEventListener('keydown', onKeyDown);
     return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, []);
 
   return (
-    <div
-      ref={root}
-      className="office-word-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
+    <Modal
+      open
+      title={interfaceCopy('打印预览')}
+      overlaySize="screen"
+      bodyLayout="canvas"
+      headerHidden
+      footer={null}
+      closable={false}
+      mask={{ closable: false }}
+      onCancel={onClose}
     >
-      <div className="office-word-print-pages">
-        {pages.map((pageBlocks, index) => (
-          <OfficeWordPaper
-            key={index}
-            blocks={blocks}
-            pageBlocks={pageBlocks}
-            pageNumber={index + 1}
-            layout={layout}
-            pageStories={pageStories}
-            noteNumber={noteNumber}
-            noteText={noteText}
-            renderImage={renderImage}
-            className="office-word-print-page"
-          />
-        ))}
+      <div ref={root} className="office-word-print" tabIndex={-1}>
+        <div className="office-word-print-pages">
+          {pages.map((pageBlocks, index) => (
+            <OfficeWordPaper
+              key={index}
+              blocks={blocks}
+              pageBlocks={pageBlocks}
+              pageNumber={index + 1}
+              layout={layout}
+              pageStories={pageStories}
+              noteNumber={noteNumber}
+              noteText={noteText}
+              renderImage={renderImage}
+              className="office-word-print-page"
+            />
+          ))}
+        </div>
+        <nav className="office-word-print-nav" aria-label={interfaceCopy('打印操作')}>
+          <span>{interfaceCopy('共 {{v0}} 页', { v0: pages.length })}</span>
+          <Button onClick={() => window.print()}>{interfaceCopy('打印')}</Button>
+          <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
+        </nav>
       </div>
-      <nav className="office-word-print-nav" aria-label={interfaceCopy('打印操作')}>
-        <span>{interfaceCopy('共 {{v0}} 页', { v0: pages.length })}</span>
-        <button type="button" onClick={() => window.print()}>
-          {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {interfaceCopy('关闭预览')}
-        </button>
-      </nav>
-    </div>
+    </Modal>
   );
 }

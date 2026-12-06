@@ -8,29 +8,6 @@
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
 }
-.office-word-style-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: var(--keeco-space-2, 8px) var(--keeco-space-3, 12px);
-  border: 1px solid transparent;
-  border-radius: var(--keeco-radius-sm);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-}
-.office-word-style-item:hover {
-  background: var(--keeco-color-bg-fill);
-}
-.office-word-style-item.is-active {
-  border-color: var(--keeco-color-primary);
-  background: var(--keeco-color-bg-fill);
-}
-.office-word-style-item:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
 .office-word-style-preview {
   display: block;
   overflow: hidden;

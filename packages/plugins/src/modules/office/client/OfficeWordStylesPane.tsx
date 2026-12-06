@@ -1,4 +1,4 @@
-import { Drawer } from '@keeco/components/basic';
+import { Drawer, ListItemButton } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { wordParagraphStyle, wordStyleLabel, wordTextStyle } from './OfficeWordStyle';
@@ -50,13 +50,12 @@ export function OfficeWordStylesPane({
           {styles.map((style) => {
             const selected = style.id === activeStyle;
             return (
-              <button
+              <ListItemButton
                 key={style.id}
-                type="button"
+                variant="option"
                 role="option"
                 aria-selected={selected}
                 disabled={locked}
-                className={`office-word-style-item${selected ? ' is-active' : ''}`}
                 onClick={() => onApply(style.id)}
               >
                 <span
@@ -75,7 +74,7 @@ export function OfficeWordStylesPane({
                     {style.note ?? null}
                   </span>
                 ) : null}
-              </button>
+              </ListItemButton>
             );
           })}
         </div>

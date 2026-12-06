@@ -103,6 +103,8 @@ interface ParsedSheet {
   pageOrientation?: 'portrait' | 'landscape';
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
+  /** printOptions flags; each is absent when the file does not set it. */
+  printOptions?: { gridLines?: boolean; headings?: boolean };
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -146,6 +148,12 @@ type CellEdit =
       type: 'setPageMargins';
       sheetId: string;
       preset: 'normal' | 'narrow' | 'wide';
+    }
+  | {
+      type: 'setPrintOptions';
+      sheetId: string;
+      gridLines?: boolean;
+      headings?: boolean;
     }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
@@ -226,6 +234,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setDefaultColumnWidth',
         'setPageOrientation',
         'setPageMargins',
+        'setPrintOptions',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -608,6 +617,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         !['normal', 'narrow', 'wide'].includes(String(command['preset']))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page margins are invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPrintOptions') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'gridLines', 'headings'].includes(key)
+        ) ||
+        (command['gridLines'] === undefined && command['headings'] === undefined) ||
+        (command['gridLines'] !== undefined && typeof command['gridLines'] !== 'boolean') ||
+        (command['headings'] !== undefined && typeof command['headings'] !== 'boolean')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1241,6 +1262,18 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     marginNode && margins.every((value) => Number.isFinite(value))
       ? { left: margins[0]!, right: margins[1]!, top: margins[2]!, bottom: margins[3]! }
       : undefined;
+  const printNode = child(root, 'printOptions');
+  const flag = (key: string) => {
+    const value = printNode ? attr(printNode, key) : undefined;
+    return value === undefined ? undefined : ['1', 'true'].includes(value);
+  };
+  const printOptions =
+    printNode && (flag('gridLines') !== undefined || flag('headings') !== undefined)
+      ? {
+          ...(flag('gridLines') !== undefined ? { gridLines: flag('gridLines')! } : {}),
+          ...(flag('headings') !== undefined ? { headings: flag('headings')! } : {})
+        }
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1254,6 +1287,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(pageOrientation ? { pageOrientation } : {}),
     ...(pageMargins ? { pageMargins } : {}),
+    ...(printOptions ? { printOptions } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2135,6 +2169,33 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
       }
     ]);
   return insertWorksheetChild(source, root, 'pageMargins', childMarkup(root.prefix, 'pageMargins', values));
+}
+
+/** Toggle `<printOptions gridLines/headings>`, creating the element in its
+ * worksheet-child position when absent. Each flag is an explicit 0/1. */
+function patchPrintOptions(
+  source: Uint8Array,
+  options: { gridLines?: boolean; headings?: boolean }
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'printOptions');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple print option sets.');
+  const values: Record<string, string> = {};
+  if (options.gridLines !== undefined) values['gridLines'] = options.gridLines ? '1' : '0';
+  if (options.headings !== undefined) values['headings'] = options.headings ? '1' : '0';
+  const existing = nodes[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, values))
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'printOptions', childMarkup(root.prefix, 'printOptions', values));
 }
 
 function insertWorksheetChild(
@@ -7113,6 +7174,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       preset: { type: 'string', enum: ['normal', 'narrow', 'wide'] }
     }
   },
+  setPrintOptions: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Toggle whether the sheet prints its grid lines (gridLines) and row/column headings (headings). Pass at least one boolean; each writes printOptions@gridLines/headings.',
+    properties: {
+      type: { const: 'setPrintOptions' },
+      sheetId: { type: 'string' },
+      gridLines: { type: 'boolean' },
+      headings: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7311,6 +7385,7 @@ export class XlsxFormatEngine {
         'setDefaultColumnWidth',
         'setPageOrientation',
         'setPageMargins',
+        'setPrintOptions',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7520,6 +7595,7 @@ export class XlsxFormatEngine {
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
+          if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8092,6 +8168,7 @@ export class XlsxFormatEngine {
         command.type === 'setDefaultColumnWidth' ||
         command.type === 'setPageOrientation' ||
         command.type === 'setPageMargins' ||
+        command.type === 'setPrintOptions' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8286,6 +8363,8 @@ export class XlsxFormatEngine {
         replacement = patchPageOrientation(archive.part(entry.part), command.orientation);
       } else if (command.type === 'setPageMargins') {
         replacement = patchPageMargins(archive.part(entry.part), command.preset);
+      } else if (command.type === 'setPrintOptions') {
+        replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

@@ -958,6 +958,19 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageMargins', sheetId: sheet.sheetId, preset }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setPrintOptions')
+                    ? {
+                        gridLines: sheet.printOptions?.gridLines,
+                        headings: sheet.printOptions?.headings,
+                        disabled: locked,
+                        onToggle: (patch) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintOptions', sheetId: sheet.sheetId, ...patch }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

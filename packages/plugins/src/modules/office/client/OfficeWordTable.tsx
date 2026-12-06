@@ -119,7 +119,8 @@ export function OfficeWordTable({
                   colSpan={cell.columnSpan}
                   style={{
                     background: cell.background ? `#${cell.background}` : undefined,
-                    verticalAlign: cell.verticalAlign
+                    verticalAlign: cell.verticalAlign,
+                    whiteSpace: cell.noWrap ? 'nowrap' : undefined
                   }}
                 >
                   {(grouped.get(cell) ?? []).map((item) => {

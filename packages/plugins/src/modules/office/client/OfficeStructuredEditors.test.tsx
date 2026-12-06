@@ -1657,6 +1657,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // The cell-format section only appears while a table cell is selected.
   expect(await screen.findByText('应用于所在单元格')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '单元格垂直对齐'), '垂直居中');
+  fireEvent.click(await wordFormatControl('button', '单元格不换行'));
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
@@ -1667,6 +1668,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
         ]
       }),

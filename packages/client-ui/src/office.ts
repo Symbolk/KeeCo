@@ -152,6 +152,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** True when the cell keeps its text on one line. */
+    noWrap?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

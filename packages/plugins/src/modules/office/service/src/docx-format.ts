@@ -1799,6 +1799,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** True keeps the cell's text on one line, letting the column widen (tcPr noWrap). */
+  noWrap?: boolean;
 }
 
 type WordCommand =
@@ -2119,20 +2121,22 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const noWrap = command['noWrap'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'noWrap'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (noWrap !== undefined && typeof noWrap !== 'boolean') ||
+        (background === undefined && verticalAlign === undefined && noWrap === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom) and/or noWrap (boolean).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5790,6 +5794,9 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  // noWrap is an on/off element; false removes it so the cell wraps again.
+  if (command.noWrap === true) properties.push({ localName: 'noWrap', values: { val: '1' } });
+  else if (command.noWrap === false) properties.push({ localName: 'noWrap', remove: true });
   const patches = propertyContainerPatches(
     documentPart,
     cell,
@@ -6946,12 +6953,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align or stop wrapping the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; noWrap keeps the text on one line. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            noWrap: { type: 'boolean' }
           }
         },
         setParagraphStyle: {

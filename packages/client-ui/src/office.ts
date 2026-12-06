@@ -99,6 +99,8 @@ export interface OfficeSlide {
   layout?: string;
   /** Hidden during a slide show (`p:sld@show="0"`); the slide stays in the deck. */
   hidden?: boolean;
+  /** Effective background (#rrggbb) from this slide's override, layout or master. */
+  backgroundColor?: string;
 }
 
 /** Word underline line styles, matching the OOXML `w:u w:val` values Word

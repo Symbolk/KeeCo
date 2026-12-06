@@ -449,6 +449,14 @@ export interface SetSlideHiddenCommand {
   hidden: boolean;
 }
 
+export interface SetSlideBackgroundCommand {
+  type: 'setSlideBackground';
+  slideId: string;
+  /** "#rrggbb", "transparent", or "inherit" to drop this slide's override and
+   * follow the layout/master background again. */
+  color: string;
+}
+
 export interface SetBrandMarkCommand {
   type: 'setBrandMark';
   /** Owner-authorized PNG or JPEG. Bytes never travel in the command. */
@@ -532,6 +540,7 @@ export type DocumentCommand =
   | SetMasterBackgroundCommand
   | SetSlideSizeCommand
   | SetSlideHiddenCommand
+  | SetSlideBackgroundCommand
   | SetBrandMarkCommand
   | SetSlideLayoutCommand
   | RearrangeThemeCommand
@@ -678,6 +687,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Hide or show one slide during a slide show (p:sld@show). A hidden slide stays in the deck and keeps its order; fields: slideId, hidden (boolean).'
+  },
+  setSlideBackground: {
+    edit: true,
+    description:
+      "Set one slide's background override: '#rrggbb', 'transparent', or 'inherit' to drop the override and follow the layout/master. Fields: slideId, color. Unlike setMasterBackground this affects only the chosen slide."
   },
   setBrandMark: {
     edit: true,

@@ -36,6 +36,7 @@ import {
   type SetChartDataCommand,
   type SetNotesCommand,
   type SetSlideHiddenCommand,
+  type SetSlideBackgroundCommand,
   type SetTableCellCommand,
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
@@ -564,6 +565,52 @@ export function applySetSlideHidden(
     target.partName,
     applyBytePatches(data, [
       { start: root.openEnd - 1, end: root.openEnd - 1, bytes: utf8Encode(' show="0"') }
+    ])
+  );
+  return parts;
+}
+/** Override one slide's background via `p:sld/p:cSld/p:bg`. "inherit" removes
+ * the override so the layout/master background shows again. */
+export function applySetSlideBackground(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideBackgroundCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const cSld = directChildren(root, NS.presentation, 'cSld')[0];
+  if (!cSld) throw new OfficeError('unsupportedFeature', 'Slide has no cSld container.');
+  const existing = directChildren(cSld, NS.presentation, 'bg')[0];
+  if (command.color === 'inherit') {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const fill =
+    command.color === 'transparent'
+      ? '<a:noFill/>'
+      : `<a:solidFill><a:srgbClr val="${command.color.slice(1).toUpperCase()}"/></a:solidFill>`;
+  const fragment = `<p:bg xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:bgPr>${fill}<a:effectLst/></p:bgPr></p:bg>`;
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(fragment) }
+      ])
+    );
+    return parts;
+  }
+  // No background yet: p:bg is the first child of cSld, ahead of spTree.
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: cSld.openEnd, end: cSld.openEnd, bytes: utf8Encode(fragment) }
     ])
   );
   return parts;

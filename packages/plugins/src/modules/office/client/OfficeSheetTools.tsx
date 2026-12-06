@@ -987,6 +987,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetOutlineSymbols')
+                    ? {
+                        show: sheet.outlineSymbols,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetOutlineSymbols', sheetId: sheet.sheetId, show }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

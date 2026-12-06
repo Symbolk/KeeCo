@@ -2226,20 +2226,40 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
   if (setups.length > 1)
     throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
   const existing = setups[0];
-  if (existing)
-    return applyBytePatches(source, [
-      {
-        start: existing.start,
-        end: existing.openEnd,
-        bytes: new TextEncoder().encode(openMarkup(existing, { scale: String(scale) }))
-      }
+  let updated: Uint8Array;
+  if (existing) {
+    const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
+    attributes.delete('fitToWidth');
+    attributes.delete('fitToHeight');
+    attributes.set('scale', String(scale));
+    const rendered = [...attributes]
+      .map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`)
+      .join('');
+    const opening = `<${existing.rawName}${rendered}${existing.end === existing.openEnd ? '/>' : '>'}`;
+    updated = applyBytePatches(source, [
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(opening) }
     ]);
-  return insertWorksheetChild(
-    source,
-    root,
-    'pageSetup',
-    childMarkup(root.prefix, 'pageSetup', { scale: String(scale) })
-  );
+  } else {
+    updated = insertWorksheetChild(
+      source,
+      root,
+      'pageSetup',
+      childMarkup(root.prefix, 'pageSetup', { scale: String(scale) })
+    );
+  }
+
+  // Excel ignores scale while fit-to-page mode is enabled.
+  const updatedRoot = parseXml(updated);
+  const sheetProperties = child(updatedRoot, 'sheetPr');
+  const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
+  if (!setupProperties) return updated;
+  return applyBytePatches(updated, [
+    {
+      start: setupProperties.start,
+      end: setupProperties.openEnd,
+      bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
+    }
+  ]);
 }
 
 function insertWorksheetChild(

@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  pageOrder?: {
+    current?: 'downThenOver' | 'overThenDown';
+    onSet?: (order: 'downThenOver' | 'overThenDown') => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,25 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    pageOrder?.onSet
+      ? {
+          key: 'view-page-order',
+          label: interfaceCopy('打印顺序'),
+          disabled: pageOrder.disabled,
+          children: (
+            [
+              ['downThenOver', '先列后行'],
+              ['overThenDown', '先行后列']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-page-order:${value}`,
+            label:
+              ((pageOrder.current ?? 'downThenOver') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: pageOrder.disabled,
+            onClick: () => pageOrder.onSet!(value)
+          }))
+        }
+      : pending('view-page-order', interfaceCopy('打印顺序')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

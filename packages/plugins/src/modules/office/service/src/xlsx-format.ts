@@ -107,6 +107,9 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Print page order from pageSetup@pageOrder; absent keeps Excel's default of
+   *  down-then-over. */
+  pageOrder?: 'downThenOver' | 'overThenDown';
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +161,7 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setPageOrder'; sheetId: string; order: 'downThenOver' | 'overThenDown' }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +243,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageOrder',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -644,6 +649,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageOrder') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'order'].includes(key)) ||
+        (command['order'] !== 'downThenOver' && command['order'] !== 'overThenDown')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1325,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const order = attr(child(root, 'pageSetup') ?? root, 'pageOrder');
+  const pageOrder =
+    order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
   return {
     cells,
     rowCount,
@@ -1327,6 +1343,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(pageOrder ? { pageOrder } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2281,6 +2298,36 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<pageSetup pageOrder="downThenOver|overThenDown">`, creating the element
+ * in its worksheet-child position when absent. Paper size, orientation, scale
+ * and margins stay. */
+function patchPageOrder(
+  source: Uint8Array,
+  order: 'downThenOver' | 'overThenDown'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { pageOrder: order }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { pageOrder: order })
+  );
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7317,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPageOrder: {
+    type: 'object',
+    required: ['type', 'sheetId', 'order'],
+    additionalProperties: false,
+    description:
+      'Choose how multi-page output is ordered: downThenOver prints down each column of pages then across, overThenDown prints across each row then down. Writes pageSetup@pageOrder.',
+    properties: {
+      type: { const: 'setPageOrder' },
+      sheetId: { type: 'string' },
+      order: { type: 'string', enum: ['downThenOver', 'overThenDown'] }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7529,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageOrder',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7741,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.pageOrder) view['pageOrder'] = parsed.pageOrder;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8453,6 +8514,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPageOrder') {
+        replacement = patchPageOrder(archive.part(entry.part), command.order);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setPageOrder')
+                    ? {
+                        current: sheet.pageOrder,
+                        disabled: locked,
+                        onSet: (order) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageOrder', sheetId: sheet.sheetId, order }]
+                          })
+                      }
                     : undefined
                 )
               }

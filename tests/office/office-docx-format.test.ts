@@ -517,6 +517,45 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph formatting/);
   });
 
+  test('sets exact and at-least line spacing in points and reads them back', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>行距</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const exact = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPt: 18, lineSpacingRule: 'exact' }
+    ]);
+    expect(exact.metadata).toMatchObject({
+      blocks: [{ format: { lineSpacingPt: 18, lineSpacingRule: 'exact' } }]
+    });
+    expect(documentXml(exact.document)).toContain('w:line="360"');
+    expect(documentXml(exact.document)).toContain('w:lineRule="exact"');
+    const atLeast = engine.apply(exact.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPt: 12, lineSpacingRule: 'atLeast' }
+    ]);
+    expect(atLeast.metadata).toMatchObject({
+      blocks: [{ format: { lineSpacingPt: 12, lineSpacingRule: 'atLeast' } }]
+    });
+    expect(documentXml(atLeast.document)).toContain('w:lineRule="atLeast"');
+    // Auto percent takes over again and clears the fixed spacing.
+    const auto = engine.apply(atLeast.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPercent: 150 }
+    ]);
+    expect(auto.metadata).toMatchObject({
+      blocks: [{ format: { lineSpacingPercent: 150 } }]
+    });
+    expect(documentXml(auto.document)).toContain('w:lineRule="auto"');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setParagraphStyle', blockId: 'p1', lineSpacingPt: 18, lineSpacingRule: 'bad' }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test('inserts a horizontal line and clears it from a paragraph', () => {
     const engine = new DocxFormatEngine();
     const documentXml = (content: Uint8Array) =>

@@ -483,9 +483,16 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     if (Number.isFinite(line) && line > 0) {
       // OOXML auto spacing uses 240ths of a line; exact/atLeast use twips.
       // Resolve fixed spacing after paragraph-style font inheritance below.
-      const fixed = ['exact', 'atLeast'].includes(attribute(spacing, 'lineRule'));
+      const rule = attribute(spacing, 'lineRule');
+      const fixed = ['exact', 'atLeast'].includes(rule);
       format['_lineSpacingTwips'] = fixed ? line : undefined;
-      format['lineSpacingPercent'] = fixed ? undefined : (line / 240) * 100;
+      if (fixed) {
+        // Fixed spacing is reported in points with its rule; auto stays a percent.
+        format['lineSpacingPt'] = line / 20;
+        format['lineSpacingRule'] = rule === 'exact' ? 'exact' : 'atLeast';
+      } else {
+        format['lineSpacingPercent'] = (line / 240) * 100;
+      }
     }
     if (Number.isFinite(before) && attribute(spacing, 'before') !== '')
       format['spaceBeforePt'] = before / 20;
@@ -540,6 +547,7 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
     ['widowControl', 'widowControl'],
+    ['pageBreakBefore', 'pageBreakBefore'],
     ['autoSpaceDE', 'autoSpaceDE'],
     ['autoSpaceDN', 'autoSpaceDN'],
     ['overflowPunct', 'overflowPunct'],
@@ -1672,6 +1680,10 @@ interface ParagraphStyleCommand extends RunStyleFields {
   style?: string;
   align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   lineSpacingPercent?: number;
+  /** Fixed line spacing in points; combined with lineSpacingRule. Overrides lineSpacingPercent. */
+  lineSpacingPt?: number;
+  /** exact = fixed height, atLeast = minimum height. Requires lineSpacingPt. */
+  lineSpacingRule?: 'exact' | 'atLeast';
   spaceBeforePt?: number;
   spaceAfterPt?: number;
   firstLineChars?: number;
@@ -1686,6 +1698,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   keepNext?: boolean;
   keepLines?: boolean;
   widowControl?: boolean;
+  /** Start this paragraph on a new page (pageBreakBefore). */
+  pageBreakBefore?: boolean;
   /** Suppress spacing between paragraphs of the same style. */
   contextualSpacing?: boolean;
   /** Align the paragraph to the document grid. */
@@ -1721,6 +1735,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   adjustRightInd?: boolean;
   /** Vertical alignment of characters within a line (textAlignment). */
   textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+  /** Outline level (outlineLvl) 0–9; 9 means body text and clears the heading. */
+  outlineLevel?: number;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
@@ -2514,6 +2530,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'style',
             'align',
             'lineSpacingPercent',
+            'lineSpacingPt',
+            'lineSpacingRule',
             'spaceBeforePt',
             'spaceAfterPt',
             'spaceBeforeLines',
@@ -2524,6 +2542,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -2537,6 +2556,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'topLinePunct',
             'adjustRightInd',
             'textAlignment',
+            'outlineLevel',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -2583,6 +2603,13 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(command['lineSpacingPercent']) ||
               command['lineSpacingPercent'] < 10 ||
               command['lineSpacingPercent'] > 1000)) ||
+          (command['lineSpacingPt'] !== undefined &&
+            (typeof command['lineSpacingPt'] !== 'number' ||
+              !Number.isFinite(command['lineSpacingPt']) ||
+              command['lineSpacingPt'] < 1 ||
+              command['lineSpacingPt'] > 1000)) ||
+          (command['lineSpacingRule'] !== undefined &&
+            !['exact', 'atLeast'].includes(command['lineSpacingRule'] as string)) ||
           ['spaceBeforePt', 'spaceAfterPt'].some((field) => {
             const value = command[field];
             return (
@@ -2615,6 +2642,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -2642,6 +2670,10 @@ function textCommands(raw: unknown): WordCommand[] {
             !['auto', 'top', 'center', 'baseline', 'bottom'].includes(
               command['textAlignment'] as string
             )) ||
+          (command['outlineLevel'] !== undefined &&
+            (!Number.isInteger(command['outlineLevel']) ||
+              (command['outlineLevel'] as number) < 0 ||
+              (command['outlineLevel'] as number) > 9)) ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2651,6 +2683,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'style',
             'align',
             'lineSpacingPercent',
+            'lineSpacingPt',
+            'lineSpacingRule',
             'spaceBeforePt',
             'spaceAfterPt',
             'spaceBeforeLines',
@@ -2661,6 +2695,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -2674,6 +2709,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'topLinePunct',
             'adjustRightInd',
             'textAlignment',
+            'outlineLevel',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -5180,6 +5216,7 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
     ['widowControl', 'widowControl'],
+    ['pageBreakBefore', 'pageBreakBefore'],
     ['autoSpaceDE', 'autoSpaceDE'],
     ['autoSpaceDN', 'autoSpaceDN']
   ] as const) {
@@ -5216,7 +5253,11 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     });
   }
   const spacing: Record<string, string> = {};
-  if (command.lineSpacingPercent !== undefined) {
+  if (command.lineSpacingPt !== undefined && command.lineSpacingRule !== undefined) {
+    // Fixed spacing uses twips with an exact/atLeast rule; it wins over percent.
+    spacing['line'] = String(Math.round(command.lineSpacingPt * 20));
+    spacing['lineRule'] = command.lineSpacingRule;
+  } else if (command.lineSpacingPercent !== undefined) {
     spacing['line'] = String(Math.trunc(command.lineSpacingPercent * 2.4));
     spacing['lineRule'] = 'auto';
   }
@@ -5306,6 +5347,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     });
   if (command.textAlignment !== undefined)
     properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
+  if (command.outlineLevel !== undefined)
+    properties.push({ localName: 'outlineLvl', values: { val: String(command.outlineLevel) } });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -6922,6 +6965,8 @@ export class DocxFormatEngine {
             style: { type: 'string', minLength: 1, maxLength: 120 },
             align: { type: 'string', enum: ['left', 'center', 'right', 'justify', 'distribute'] },
             lineSpacingPercent: { type: 'number', minimum: 10, maximum: 1000 },
+            lineSpacingPt: { type: 'number', minimum: 1, maximum: 1000 },
+            lineSpacingRule: { type: 'string', enum: ['exact', 'atLeast'] },
             spaceBeforePt: { type: 'number', minimum: 0, maximum: 500 },
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
@@ -6929,6 +6974,7 @@ export class DocxFormatEngine {
             keepNext: { type: 'boolean' },
             keepLines: { type: 'boolean' },
             widowControl: { type: 'boolean' },
+            pageBreakBefore: { type: 'boolean' },
             contextualSpacing: { type: 'boolean' },
             snapToGrid: { type: 'boolean' },
             autoSpaceDE: { type: 'boolean' },
@@ -6944,6 +6990,12 @@ export class DocxFormatEngine {
             textAlignment: {
               type: 'string',
               enum: ['auto', 'top', 'center', 'baseline', 'bottom']
+            },
+            outlineLevel: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 9,
+              description: 'Outline level (outlineLvl); 9 is body text.'
             },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },
@@ -7795,11 +7847,13 @@ export class DocxFormatEngine {
           const format = item[key] as Record<string, unknown> | undefined;
           if (!format) continue;
           const twips = format['_lineSpacingTwips'];
-          if (typeof twips === 'number') {
+          // Fixed spacing is already exposed as lineSpacingPt/lineSpacingRule;
+          // just drop the internal twips marker.
+          delete format['_lineSpacingTwips'];
+          if (typeof twips === 'number' && format['lineSpacingPt'] === undefined) {
             const size = Number(format['fontSizePt']) || 12;
             format['lineSpacingPercent'] = (twips / 20 / size) * 100;
           }
-          delete format['_lineSpacingTwips'];
         }
       }
       applyDocxListLabels(archive, blocks);

@@ -235,6 +235,9 @@ export interface DocxBlock {
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;
+    /** Fixed line spacing in points with its rule (exact/atLeast). */
+    lineSpacingPt?: number;
+    lineSpacingRule?: 'exact' | 'atLeast';
     firstLineChars?: number;
     leftChars?: number;
     /** Hanging indent in characters; the first line sits left of the body. */
@@ -265,6 +268,8 @@ export interface DocxBlock {
     keepNext?: boolean;
     keepLines?: boolean;
     widowControl?: boolean;
+    /** Start this paragraph on a new page (pageBreakBefore). */
+    pageBreakBefore?: boolean;
     /** Suppress spacing between paragraphs of the same style. */
     contextualSpacing?: boolean;
     /** Align the paragraph to the document grid. */
@@ -292,6 +297,8 @@ export interface DocxBlock {
     adjustRightInd?: boolean;
     /** Vertical alignment of characters within a line. */
     textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+    /** Outline level (outlineLvl) 0–9; 9 is body text. */
+    outlineLevel?: number;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
@@ -428,11 +435,16 @@ export interface XlsxCellFormat {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Double underline; mutually exclusive with underline. */
+  doubleUnderline?: boolean;
   strike?: boolean;
+  /** `baseline` clears a super/subscript and is never read back. */
+  vertAlign?: 'superscript' | 'subscript' | 'baseline';
   fontSizePt?: number;
   fontName?: string;
   textColor?: string;
   fillColor?: string;
+  fillPattern?: string;
   align?: string;
   vertical?: string;
   textRotation?: number;
@@ -440,6 +452,11 @@ export interface XlsxCellFormat {
   indent?: number;
   /** Shrink text to fit the column width instead of wrapping (shrinkToFit). */
   shrinkToFit?: boolean;
+  /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
+  readingOrder?: number;
+  /** Cell protection: locked (default true) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
   /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
   diagonalBorder?: 'up' | 'down' | 'both';

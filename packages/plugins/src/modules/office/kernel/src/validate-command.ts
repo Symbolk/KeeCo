@@ -95,6 +95,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
+  insertTableColumn: ['elementId', 'column', 'sourceColumn'],
+  deleteTableColumn: ['elementId', 'column'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
   setTableCellAnchor: ['elementId', 'row', 'column', 'anchor'],
   setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
@@ -212,6 +214,7 @@ const paragraphFields = [
 const optional = new Set([
   'picture',
   'sourceRow',
+  'sourceColumn',
   'sharePlaceholder',
   'cells',
   'paragraphId',
@@ -374,6 +377,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'row',
           'sourceRow',
           'column',
+          'sourceColumn',
           'offset',
           'rows',
           'columns',
@@ -383,7 +387,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       ) {
         if (
           !integer(item) ||
-          (['cxEmu', 'cyEmu', 'row', 'sourceRow', 'column'].includes(field) && item < 0)
+          (['cxEmu', 'cyEmu', 'row', 'sourceRow', 'column', 'sourceColumn'].includes(field) &&
+            item < 0)
         )
           invalid();
       } else if (!text(item)) invalid();

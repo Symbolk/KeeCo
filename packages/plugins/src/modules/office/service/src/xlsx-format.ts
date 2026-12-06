@@ -1087,14 +1087,17 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       for (const [field, local] of [
         ['bold', 'b'],
         ['italic', 'i'],
-        ['underline', 'u'],
         ['strike', 'strike']
       ] as const) {
-        const value =
-          local === 'u' && attr(child(font, local) ?? font, 'val') === 'none'
-            ? false
-            : flag(child(font, local));
+        const value = flag(child(font, local));
         if (value !== undefined) view[field] = value;
+      }
+      const underline = child(font, 'u');
+      if (underline) {
+        const style = attr(underline, 'val');
+        if (style === 'none') view['underline'] = false;
+        else if (style === 'double' || style === 'doubleAccounting') view['doubleUnderline'] = true;
+        else view['underline'] = true;
       }
       const sizeElement = child(font, 'sz');
       const size = sizeElement ? Number(attr(sizeElement, 'val')) : NaN;
@@ -1103,12 +1106,17 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       if (name && attr(name, 'val')) view['fontName'] = attr(name, 'val');
       const textColor = color(child(font, 'color'));
       if (textColor) view['textColor'] = textColor;
+      const verticalAlign = child(font, 'vertAlign');
+      const vertical = verticalAlign ? attr(verticalAlign, 'val') : undefined;
+      if (vertical === 'superscript' || vertical === 'subscript') view['vertAlign'] = vertical;
     }
     const fill = fills[componentId('fillId', 'applyFill')];
     const pattern = fill ? child(fill, 'patternFill') : undefined;
-    if (pattern && attr(pattern, 'patternType') === 'solid') {
+    const patternType = pattern ? attr(pattern, 'patternType') : undefined;
+    if (pattern && patternType && patternType !== 'none') {
       const fillColor = color(child(pattern, 'fgColor'));
       if (fillColor) view['fillColor'] = fillColor;
+      if (patternType !== 'solid') view['fillPattern'] = patternType;
     }
     const alignment = child(owner('applyAlignment'), 'alignment');
     if (alignment) {
@@ -1131,17 +1139,30 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       }
       const shrink = attr(alignment, 'shrinkToFit');
       if (shrink !== undefined) view['shrinkToFit'] = !['0', 'false'].includes(shrink);
+      const readingOrder = attr(alignment, 'readingOrder');
+      if (readingOrder !== undefined) {
+        const value = Number(readingOrder);
+        if ([0, 1, 2].includes(value)) view['readingOrder'] = value;
+      }
+    }
+    const protection = child(owner('applyProtection'), 'protection');
+    if (protection) {
+      const locked = attr(protection, 'locked');
+      if (locked !== undefined) view['locked'] = !['0', 'false'].includes(locked);
+      const hidden = attr(protection, 'hidden');
+      if (hidden !== undefined) view['formulaHidden'] = !['0', 'false'].includes(hidden);
     }
     const border = borders[componentId('borderId', 'applyBorder')];
-    if (
-      border &&
-      ['left', 'right', 'top', 'bottom'].some((edge) => {
-        const side = child(border, edge);
-        return side && attr(side, 'style') === 'thin';
-      })
-    )
-      view['border'] = 'thin';
     if (border) {
+      const known = ['thin', 'medium', 'thick', 'dashed', 'dotted', 'double'];
+      const styleOf = (edge: string) => {
+        const side = child(border, edge);
+        return side ? attr(side, 'style') : undefined;
+      };
+      const present = ['left', 'right', 'top', 'bottom']
+        .map(styleOf)
+        .find((value) => value && known.includes(value));
+      if (present) view['border'] = present;
       const diagonal = child(border, 'diagonal');
       const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
       if (drawn) {
@@ -7105,16 +7126,50 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       cell: { type: 'string' },
       styleName: { type: 'string' },
       bold: { type: 'boolean' },
+      italic: { type: 'boolean' },
+      underline: { type: 'boolean' },
+      strike: { type: 'boolean' },
+      wrapText: { type: 'boolean' },
+      vertAlign: { type: 'string', enum: ['superscript', 'subscript', 'baseline'] },
       fontSizePt: { type: 'number' },
       fontName: { type: 'string' },
       textColor: { type: 'string' },
       fillColor: { type: 'string' },
+      fillPattern: {
+        type: 'string',
+        enum: [
+          'solid',
+          'none',
+          'gray125',
+          'gray0625',
+          'lightGray',
+          'mediumGray',
+          'darkGray',
+          'lightUp',
+          'lightDown',
+          'lightHorizontal',
+          'lightVertical',
+          'lightTrellis',
+          'darkUp',
+          'darkDown',
+          'darkHorizontal',
+          'darkVertical',
+          'darkTrellis'
+        ]
+      },
       align: { type: 'string' },
       vertical: { type: 'string' },
       textRotation: { type: 'number' },
       indent: { type: 'number', minimum: 0, maximum: 250 },
       shrinkToFit: { type: 'boolean' },
-      border: { type: 'string' },
+      readingOrder: { type: 'number', enum: [0, 1, 2] },
+      locked: { type: 'boolean' },
+      formulaHidden: { type: 'boolean' },
+      doubleUnderline: { type: 'boolean' },
+      border: {
+        type: 'string',
+        enum: ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double']
+      },
       diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }
     }

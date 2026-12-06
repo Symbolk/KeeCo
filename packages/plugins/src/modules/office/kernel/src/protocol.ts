@@ -235,6 +235,12 @@ export type TableRowCommand = {
   row: number;
 } & ({ type: 'insertTableRow'; sourceRow?: number } | { type: 'deleteTableRow' });
 
+export type TableColumnCommand = {
+  elementId: string;
+  /** Zero-based column after which to insert, or which to remove. */
+  column: number;
+} & ({ type: 'insertTableColumn'; sourceColumn?: number } | { type: 'deleteTableColumn' });
+
 export interface SetTableCellCommand {
   type: 'setTableCell';
   elementId: string;
@@ -557,6 +563,7 @@ export type DocumentCommand =
   | SetTransformCommand
   | DuplicateElementCommand
   | TableRowCommand
+  | TableColumnCommand
   | SetTableCellCommand
   | SetTableCellAnchorCommand
   | SetTableColumnWidthCommand
@@ -658,6 +665,16 @@ export const COMMAND_REGISTRY: Record<
   deleteTableRow: {
     edit: true,
     description: 'Delete zero-based row from a native table that has at least two rows.'
+  },
+  insertTableColumn: {
+    edit: true,
+    description:
+      'Insert an empty column after zero-based column on a native table, inheriting cell styles and width from sourceColumn (defaults to column). The table frame grows by the new width.'
+  },
+  deleteTableColumn: {
+    edit: true,
+    description:
+      'Delete zero-based column from a native table that has at least two columns. The table frame shrinks by the removed width.'
   },
   setTableCell: { edit: true, description: 'Set one native table cell.' },
   setTableCellAnchor: {

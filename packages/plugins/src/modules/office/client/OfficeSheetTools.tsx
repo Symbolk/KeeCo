@@ -987,6 +987,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setFirstPageNumber')
+                    ? {
+                        current: sheet.firstPageNumber,
+                        disabled: locked,
+                        onSet: (firstPageNumber) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setFirstPageNumber', sheetId: sheet.sheetId, firstPageNumber }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

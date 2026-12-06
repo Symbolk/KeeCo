@@ -107,6 +107,9 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** First printed page number from pageSetup@firstPageNumber when
+   *  useFirstPageNumber is set; absent keeps page numbering from 1. */
+  firstPageNumber?: number;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +161,7 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setFirstPageNumber'; sheetId: string; firstPageNumber?: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +243,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setFirstPageNumber',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -644,6 +649,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setFirstPageNumber') {
+      const value = command['firstPageNumber'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'firstPageNumber'].includes(key)
+        ) ||
+        (value !== undefined &&
+          (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 9999))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet first page number is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1329,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const setupNode = child(root, 'pageSetup');
+  const firstNumberAttr = setupNode ? attr(setupNode, 'firstPageNumber') : undefined;
+  const firstNumber = Number(firstNumberAttr);
+  const useFirstNumber = setupNode ? attr(setupNode, 'useFirstPageNumber') : undefined;
+  const firstPageNumber =
+    ['1', 'true'].includes(useFirstNumber ?? '') &&
+    Number.isInteger(firstNumber) &&
+    firstNumber >= 1
+      ? firstNumber
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1327,6 +1354,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(firstPageNumber ? { firstPageNumber } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2281,6 +2309,46 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set or clear the printed first page number by writing
+ * `<pageSetup firstPageNumber useFirstPageNumber>`. Passing no number removes
+ * both attributes so the sheet numbers pages from 1 again. */
+function patchFirstPageNumber(source: Uint8Array, value: number | undefined): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing) {
+    const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
+    if (value === undefined) {
+      attributes.delete('firstPageNumber');
+      attributes.delete('useFirstPageNumber');
+    } else {
+      attributes.set('firstPageNumber', String(value));
+      attributes.set('useFirstPageNumber', '1');
+    }
+    const rendered = [...attributes]
+      .map(([name, attribute]) => ` ${name}="${xmlAttribute(attribute)}"`)
+      .join('');
+    const opening = `<${existing.rawName}${rendered}${existing.end === existing.openEnd ? '/>' : '>'}`;
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(opening) }
+    ]);
+  }
+  if (value === undefined) return source;
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', {
+      firstPageNumber: String(value),
+      useFirstPageNumber: '1'
+    })
+  );
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7338,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setFirstPageNumber: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Number the first printed page with the given positive integer, writing pageSetup@firstPageNumber and useFirstPageNumber. Omit firstPageNumber to resume numbering from 1.',
+    properties: {
+      type: { const: 'setFirstPageNumber' },
+      sheetId: { type: 'string' },
+      firstPageNumber: { type: 'integer', minimum: 1, maximum: 9999 }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7550,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setFirstPageNumber',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7762,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.firstPageNumber) view['firstPageNumber'] = parsed.firstPageNumber;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8453,6 +8535,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setFirstPageNumber') {
+        replacement = patchFirstPageNumber(archive.part(entry.part), command.firstPageNumber);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  firstPageNumber?: {
+    current?: number;
+    onSet?: (firstPageNumber: number | undefined) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    firstPageNumber?.onSet
+      ? {
+          key: 'view-first-page',
+          label: interfaceCopy('起始页码'),
+          disabled: firstPageNumber.disabled,
+          children: [
+            ...[1, 2, 3, 5, 10].map((value) => ({
+              key: `view-first-page:${value}`,
+              label: ((firstPageNumber.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+              disabled: firstPageNumber.disabled,
+              onClick: () => firstPageNumber.onSet!(value)
+            })),
+            {
+              key: 'view-first-page:reset',
+              label: interfaceCopy('从 1 开始'),
+              disabled: firstPageNumber.disabled || firstPageNumber.current === undefined,
+              onClick: () => firstPageNumber.onSet!(undefined)
+            }
+          ]
+        }
+      : pending('view-first-page', interfaceCopy('起始页码')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

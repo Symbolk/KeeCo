@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setShowZeros')
+                    ? {
+                        show: sheet.showZeros,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowZeros', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }

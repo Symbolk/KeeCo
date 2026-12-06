@@ -162,6 +162,7 @@ export function OfficePptAdvancedTools({
   fillAction,
   outlineAction,
   effectAction,
+  dashAction,
   onOrder,
   orderDisabled,
   layersAction,
@@ -208,6 +209,7 @@ export function OfficePptAdvancedTools({
   fillAction?: ReactNode;
   outlineAction?: ReactNode;
   effectAction?: ReactNode;
+  dashAction?: ReactNode;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
   layersAction?: ReactNode;
@@ -337,6 +339,7 @@ export function OfficePptAdvancedTools({
             fillAction={fillAction}
             outlineAction={outlineAction}
             effectAction={effectAction}
+            dashAction={dashAction}
             slideSize={slideSize}
             onSlideSize={onSlideSize}
             locked={locked}
@@ -400,6 +403,7 @@ export function OfficePptAdvancedTools({
                     fillAction={fillAction}
                     outlineAction={outlineAction}
                     effectAction={effectAction}
+                    dashAction={dashAction}
                     onOrder={onOrder}
                     orderDisabled={orderDisabled}
                     layersAction={layersAction}

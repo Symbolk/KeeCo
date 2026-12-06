@@ -88,7 +88,7 @@ import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { officePptSlideSize } from './OfficePptStartMenus';
+import { OfficePptLineDashMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
   OfficeColorPicker,
   OFFICE_THEME_EA_FONTS,
@@ -147,6 +147,7 @@ type PptTextStylePatch = {
   fillColor?: string;
   lineColor?: string;
   lineWidthPt?: number;
+  lineDash?: string;
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
@@ -913,6 +914,7 @@ export function OfficePptEditor({
       patch.textAnchor === undefined &&
       patch.lineColor === undefined &&
       patch.lineWidthPt === undefined &&
+      patch.lineDash === undefined &&
       patch.shadow === undefined
     ) {
       if (patch.align !== undefined) {
@@ -2190,6 +2192,14 @@ export function OfficePptEditor({
         <span>{interfaceCopy('阴影')}</span>
       </TextButton>
     ) : undefined;
+  const dashAction =
+    element?.kind === 'shape' && !element.parentId ? (
+      <OfficePptLineDashMenu
+        value={element.lineDash}
+        disabled={styleDisabled || element.lineColor === undefined}
+        onChange={(dash) => style({ lineDash: dash })}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2203,6 +2213,7 @@ export function OfficePptEditor({
       <OfficePptAdvancedTools
         outlineAction={outlineAction}
         effectAction={effectAction}
+        dashAction={dashAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

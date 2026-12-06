@@ -125,6 +125,7 @@ export function OfficePptCompactTools({
   fillAction,
   outlineAction,
   effectAction,
+  dashAction,
   slideSize,
   onSlideSize,
   locked = false,
@@ -150,6 +151,7 @@ export function OfficePptCompactTools({
   fillAction?: ReactNode;
   outlineAction?: ReactNode;
   effectAction?: ReactNode;
+  dashAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
@@ -274,6 +276,7 @@ export function OfficePptCompactTools({
             fillAction={fillAction}
             outlineAction={outlineAction}
             effectAction={effectAction}
+            dashAction={dashAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
             layersAction={layersAction}

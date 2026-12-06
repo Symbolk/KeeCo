@@ -92,6 +92,8 @@ export function wordDraftBlock(
   for (const key of [
     'align',
     'lineSpacingPercent',
+    'lineSpacingPt',
+    'lineSpacingRule',
     'firstLineChars',
     'spaceBeforePt',
     'spaceAfterPt'

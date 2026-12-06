@@ -89,6 +89,7 @@ import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptTextAnchor } from './OfficePptTextAnchor';
 import { OfficePptFillTransparency } from './OfficePptFillTransparency';
 import { OfficePptLineArrow } from './OfficePptLineArrow';
+import { OfficePptRotateMenu } from './OfficePptRotateMenu';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { OfficePptLineDashMenu, OfficePptSoftEdgeMenu, officePptSlideSize } from './OfficePptStartMenus';
 import {
@@ -1076,6 +1077,17 @@ export function OfficePptEditor({
     ]);
     holdOptimistic(saved, { [item.elementId]: bounds }, { [item.elementId]: geometry(item) });
     return saved;
+  };
+  // Rotation and mirroring reuse setTransform: the geometry stays fixed and only
+  // the orientation fields travel.
+  const styleTransform = (
+    item: OfficeElement,
+    patch: { rotationDeg?: number; flipH?: boolean; flipV?: boolean }
+  ) => {
+    if (locked) return undefined;
+    return apply(`transform:${item.elementId}`, [
+      { type: 'setTransform', elementId: item.elementId, ...geometry(item), ...patch }
+    ]);
   };
   const moveObjects = (members: { id: string; start: Bounds }[], dx: number, dy: number) => {
     if (locked || !active || !members.length || (!dx && !dy)) return undefined;
@@ -2245,6 +2257,20 @@ export function OfficePptEditor({
         onChange={(patch) => style(patch)}
       />
     ) : undefined;
+  // Rotation and mirroring are xfrm-level; only top-level objects have their own
+  // transform. Both write through setTransform with the current geometry.
+  const rotateAction =
+    element?.kind === 'shape' && !element.parentId && element.transformEditable ? (
+      <OfficePptRotateMenu
+        key={element.elementId}
+        rotationDeg={element.rotationDeg}
+        flipH={element.flipH}
+        flipV={element.flipV}
+        disabled={styleDisabled}
+        onRotate={(rotationDeg) => styleTransform(element, { rotationDeg })}
+        onFlip={(patch) => styleTransform(element, patch)}
+      />
+    ) : undefined;
   return (
     <div
       className="office-ppt-editor office-content-surface"
@@ -2262,6 +2288,7 @@ export function OfficePptEditor({
         dashAction={dashAction}
         softEdgeAction={softEdgeAction}
         lineArrowAction={lineArrowAction}
+        rotateAction={rotateAction}
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}
         onPrint={session.document ? () => setPrinting(true) : undefined}

@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages } from './OfficeWordTools';
@@ -74,12 +75,20 @@ export function OfficeWordPresentation({
   const pageNumber = shown + 1;
 
   return (
+    <Modal
+      open
+      title={interfaceCopy('文档演示')}
+      overlaySize="screen"
+      bodyLayout="canvas"
+      headerHidden
+      footer={null}
+      closable={false}
+      mask={{ closable: false }}
+      onCancel={onClose}
+    >
     <div
       ref={root}
       className="office-word-present"
-      role="dialog"
-      aria-modal="true"
-      aria-label={interfaceCopy('文档演示')}
       tabIndex={-1}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button')) return;
@@ -100,19 +109,20 @@ export function OfficeWordPresentation({
         renderImage={renderImage}
       />
       <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
-        <button type="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
+        <Button disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
           {interfaceCopy('上一页')}
-        </button>
+        </Button>
         <span>
           {pageNumber} / {pages.length}
         </span>
-        <button type="button" disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
+        <Button disabled={shown >= last} onClick={() => setIndex(shown + 1)}>
           {interfaceCopy('下一页')}
-        </button>
-        <button type="button" onClick={onClose}>
+        </Button>
+        <Button onClick={onClose}>
           {interfaceCopy('退出演示')}
-        </button>
+        </Button>
       </nav>
     </div>
+    </Modal>
   );
 }

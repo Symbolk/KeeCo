@@ -115,9 +115,10 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
       typeof item === 'number' && Number.isInteger(item) && [0, 1, 2].includes(item),
     vertAlign: (item) =>
       typeof item === 'string' && ['superscript', 'subscript', 'baseline'].includes(item),
-    border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
-    diagonalBorder: (item) =>
-      typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
+    border: (item) =>
+      typeof item === 'string' &&
+      ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double'].includes(item),
+    diagonalBorder: (item) => typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
   };
@@ -444,7 +445,7 @@ export class XlsxStyleRegistry {
           edge,
           patch.border === ''
             ? leaf(border.node.prefix, edge)
-            : `<${name(border.node.prefix, edge)} style="thin">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, edge)}>`
+            : `<${name(border.node.prefix, edge)} style="${patch.border}">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, edge)}>`
         ])
       );
       attributes['borderId'] = String(this.add('borders', edited(border, {}, changes)));

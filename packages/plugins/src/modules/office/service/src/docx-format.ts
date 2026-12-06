@@ -1801,6 +1801,14 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
 }
 
+interface SetTableAutofitCommand {
+  type: 'setTableAutofit';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** True lets Word size columns to their content; false fixes the grid. */
+  autofit: boolean;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1810,6 +1818,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
+  | SetTableAutofitCommand
   | SetTodoCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
@@ -2135,6 +2144,19 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableAutofit') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'autofit'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['autofit'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table autofit needs blockId and a boolean autofit.'
+        );
+      parsed.push(command as unknown as SetTableAutofitCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -4989,7 +5011,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr' | 'tcPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr' | 'tblPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -5801,6 +5823,53 @@ function applyTableCellStyle(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** CT_TblPr child order; `tblLayout` follows `tblBorders`. */
+const TBLPR_PROPERTY_ORDER = [
+  'tblStyle',
+  'tblpPr',
+  'tblOverlap',
+  'bidiVisual',
+  'tblStyleRowBandSize',
+  'tblStyleColBandSize',
+  'tblW',
+  'jc',
+  'tblCellSpacing',
+  'tblInd',
+  'tblBorders',
+  'shd',
+  'tblLayout',
+  'tblCellMar',
+  'tblLook'
+];
+
+function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table autofit requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [
+    { localName: 'tblLayout', values: { type: command.autofit ? 'autofit' : 'fixed' } }
+  ];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -6585,6 +6654,7 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'setTableCellStyle',
+        'setTableAutofit',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6952,6 +7022,18 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+          }
+        },
+        setTableAutofit: {
+          type: 'object',
+          required: ['type', 'blockId', 'autofit'],
+          additionalProperties: false,
+          description:
+            'Size the columns of the Word table that contains blockId (a paragraph inside a table) to their content. autofit=true writes tblLayout=autofit; autofit=false fixes the grid (tblLayout=fixed). The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableAutofit' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            autofit: { type: 'boolean' }
           }
         },
         setParagraphStyle: {
@@ -7521,6 +7603,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableCellStyle') {
         documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableAutofit') {
+        documentPart = applyTableAutofit(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

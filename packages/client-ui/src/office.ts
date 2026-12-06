@@ -143,6 +143,7 @@ export interface DocxBlock {
   gridWidthsPt?: number[];
   widthPt?: number;
   layoutWarnings?: string[];
+  autofit?: boolean;
   cells?: {
     row: number;
     column: number;

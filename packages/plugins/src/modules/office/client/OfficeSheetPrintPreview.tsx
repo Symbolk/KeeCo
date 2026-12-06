@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Modal } from '@keeco/components/basic';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import { sheetColumnName } from './officeSheetEditing';
@@ -35,17 +36,14 @@ export function OfficeSheetPrintPreview({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
         event.preventDefault();
         window.print();
       }
     };
     globalThis.document.addEventListener('keydown', onKeyDown);
     return () => globalThis.document.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, []);
 
   const view = sheet.window;
   const rowStart = view?.rowStart ?? 1;
@@ -56,76 +54,77 @@ export function OfficeSheetPrintPreview({
   const columns = Array.from({ length: columnCount }, (_, index) => columnStart + index);
 
   return (
-    <div
-      ref={root}
-      className="office-sheet-print"
-      role="dialog"
-      aria-modal="true"
-      aria-label={interfaceCopy('打印预览')}
-      tabIndex={-1}
+    <Modal
+      open
+      title={interfaceCopy('打印预览')}
+      overlaySize="screen"
+      bodyLayout="canvas"
+      headerHidden
+      footer={null}
+      closable={false}
+      mask={{ closable: false }}
+      onCancel={onClose}
     >
-      <div className="office-sheet-print-pages">
-        <table
-          className="office-sheet-print-table"
-          aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
-        >
-          <thead>
-            <tr>
-              <th />
-              {columns.map((column) => (
-                <th key={column} scope="col">
-                  {sheetColumnName(column)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row}>
-                <th scope="row">{row}</th>
-                {columns.map((column) => {
-                  const address = `${sheetColumnName(column)}${row}`;
-                  const cell = cells.get(address);
-                  const format = cellFormat(address);
-                  return (
-                    <td
-                      key={address}
-                      style={{
-                        fontWeight: format.bold ? 700 : undefined,
-                        fontStyle: format.italic ? 'italic' : undefined,
-                        textDecoration: format.underline ? 'underline' : undefined,
-                        fontFamily: format.fontName,
-                        fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-                        color: format.textColor,
-                        backgroundColor: format.fillColor,
-                        textAlign: format.align as CSSProperties['textAlign'],
-                        verticalAlign:
-                          format.vertical === 'center'
-                            ? 'middle'
-                            : format.vertical === 'top'
-                              ? 'top'
-                              : 'bottom',
-                        border: format.border === 'thin' ? '1px solid #000' : undefined
-                      }}
-                    >
-                      {cell?.value ?? ''}
-                    </td>
-                  );
-                })}
+      <div ref={root} className="office-sheet-print" tabIndex={-1}>
+        <div className="office-sheet-print-pages">
+          <table
+            className="office-sheet-print-table"
+            aria-label={interfaceCopy('{{v0}} 打印区域', { v0: sheet.name })}
+          >
+            <thead>
+              <tr>
+                <th />
+                {columns.map((column) => (
+                  <th key={column} scope="col">
+                    {sheetColumnName(column)}
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row}>
+                  <th scope="row">{row}</th>
+                  {columns.map((column) => {
+                    const address = `${sheetColumnName(column)}${row}`;
+                    const cell = cells.get(address);
+                    const format = cellFormat(address);
+                    return (
+                      <td
+                        key={address}
+                        style={{
+                          fontWeight: format.bold ? 700 : undefined,
+                          fontStyle: format.italic ? 'italic' : undefined,
+                          textDecoration: format.underline ? 'underline' : undefined,
+                          fontFamily: format.fontName,
+                          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
+                          color: format.textColor,
+                          backgroundColor: format.fillColor,
+                          textAlign: format.align as CSSProperties['textAlign'],
+                          verticalAlign:
+                            format.vertical === 'center'
+                              ? 'middle'
+                              : format.vertical === 'top'
+                                ? 'top'
+                                : 'bottom',
+                          border: format.border === 'thin' ? '1px solid #000' : undefined
+                        }}
+                      >
+                        {cell?.value ?? ''}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
+          <span>{interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rowCount, v1: columnCount })}</span>
+          <Button onClick={() => window.print()}>{interfaceCopy('打印')}</Button>
+          <Button onClick={onClose}>{interfaceCopy('关闭预览')}</Button>
+        </nav>
       </div>
-      <nav className="office-sheet-print-nav" aria-label={interfaceCopy('打印操作')}>
-        <span>{interfaceCopy('{{v0}} 行 × {{v1}} 列', { v0: rowCount, v1: columnCount })}</span>
-        <button type="button" onClick={() => window.print()}>
-          {interfaceCopy('打印')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {interfaceCopy('关闭预览')}
-        </button>
-      </nav>
-    </div>
+    </Modal>
   );
 }

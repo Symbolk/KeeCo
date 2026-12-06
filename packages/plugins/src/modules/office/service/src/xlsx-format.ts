@@ -1106,6 +1106,9 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       if (name && attr(name, 'val')) view['fontName'] = attr(name, 'val');
       const textColor = color(child(font, 'color'));
       if (textColor) view['textColor'] = textColor;
+      const verticalAlign = child(font, 'vertAlign');
+      const vertical = verticalAlign ? attr(verticalAlign, 'val') : undefined;
+      if (vertical === 'superscript' || vertical === 'subscript') view['vertAlign'] = vertical;
     }
     const fill = fills[componentId('fillId', 'applyFill')];
     const pattern = fill ? child(fill, 'patternFill') : undefined;
@@ -7120,6 +7123,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       cell: { type: 'string' },
       styleName: { type: 'string' },
       bold: { type: 'boolean' },
+      vertAlign: { type: 'string', enum: ['superscript', 'subscript', 'baseline'] },
       fontSizePt: { type: 'number' },
       fontName: { type: 'string' },
       textColor: { type: 'string' },

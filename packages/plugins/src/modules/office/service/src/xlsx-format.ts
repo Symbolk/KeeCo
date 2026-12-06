@@ -1071,6 +1071,15 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         .map(styleOf)
         .find((value) => value && known.includes(value));
       if (present) view['border'] = present;
+      const diagonal = child(border, 'diagonal');
+      const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
+      if (drawn) {
+        const up = ['1', 'true'].includes(attr(border, 'diagonalUp') ?? '');
+        const down = ['1', 'true'].includes(attr(border, 'diagonalDown') ?? '');
+        if (up && down) view['diagonalBorder'] = 'both';
+        else if (up) view['diagonalBorder'] = 'up';
+        else if (down) view['diagonalBorder'] = 'down';
+      }
     }
     const numberId = componentId('numFmtId', 'applyNumberFormat');
     if (numberFormats.has(numberId)) view['numberFormat'] = numberFormats.get(numberId);
@@ -6811,6 +6820,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
         type: 'string',
         enum: ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double']
       },
+      diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }
     }
   },

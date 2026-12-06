@@ -6344,11 +6344,19 @@ it('toggles a todo checkbox control on the selected paragraph from the toolbar',
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(first);
   restoreWordRange(first, { start: 0, count: 0 });
   fireEvent.mouseUp(first);
   fireEvent.click(screen.getByRole('button', { name: '更多段落格式' }));
-  fireEvent.click(await screen.findByRole('button', { name: '待办事项' }));
+  const todo = await screen.findByRole('button', { name: '待办事项' });
+  fireEvent.click(todo);
+  expect(screen.getByRole('checkbox', { name: '待办事项' })).toBeTruthy();
+  fireEvent.click(todo);
+  expect(screen.queryByRole('checkbox', { name: '待办事项' })).toBeNull();
+  expect(todo.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(todo);
+  expect(todo.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -6413,7 +6421,7 @@ it('applies an underline colour to the selected text from the toolbar', async ()
   );
 });
 
-it('renders a clickable checkbox on a paragraph that already has one', async () => {
+it('toggles an inline Word checkbox repeatedly before saving', async () => {
   view.result = {
     inspect: {
       kind: 'docx',
@@ -6430,9 +6438,14 @@ it('renders a clickable checkbox on a paragraph that already has one', async () 
   };
   render(<OfficeDocumentEditor documentId="word" name="待办.docx" onClose={() => {}} />);
   const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
   fireEvent.focus(editor);
   const box = await screen.findByRole('checkbox', { name: '待办事项' });
   expect((box as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(box);
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: true })).toBe(box);
+  fireEvent.click(box);
+  expect(screen.getByRole('checkbox', { name: '待办事项', checked: false })).toBe(box);
   fireEvent.click(box);
   fireEvent.click(await screen.findByRole('button', { name: '保存' }));
   await waitFor(() =>

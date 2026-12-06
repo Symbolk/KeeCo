@@ -89,7 +89,8 @@ import {
   TextCursorInput,
   SeparatorHorizontal,
   Square,
-  MoveVertical
+  MoveVertical,
+  Slash
 } from 'lucide-react';
 import {
   useContext,
@@ -5914,6 +5915,33 @@ export function OfficeSheetEditor({
                   disabled={cellLocked || styleLocked}
                 >
                   <Grid2X2 size={16} />
+                  <ChevronDown size={12} />
+                </TextButton>
+              </Dropdown>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  selectable: true,
+                  selectedKeys: [format.diagonalBorder || 'none'],
+                  items: [
+                    { key: 'none', label: interfaceCopy('无对角线') },
+                    { key: 'up', label: interfaceCopy('左上到右下') },
+                    { key: 'down', label: interfaceCopy('右上到左下') },
+                    { key: 'both', label: interfaceCopy('双向对角线') }
+                  ],
+                  onClick: ({ key }) =>
+                    setFormat({ diagonalBorder: key as XlsxCellFormat['diagonalBorder'] })
+                }}
+              >
+                <TextButton
+                  type="text"
+                  size="small"
+                  data-control="cell-diagonal-border"
+                  aria-label={interfaceCopy('单元格对角线')}
+                  title={interfaceCopy('对角线边框')}
+                  disabled={cellLocked || styleLocked}
+                >
+                  <Slash size={16} />
                   <ChevronDown size={12} />
                 </TextButton>
               </Dropdown>

@@ -838,17 +838,16 @@ export function OfficeTextEditor({
   // The Word table cell that directly contains the selected paragraph, if any.
   // Its native fill and vertical anchor are read back from the owning table's
   // cells[] view, keyed by the paragraph's table/row/column.
-  const selectedCell =
+  const selectedTable =
     selectedBlock?.type === 'cell' && selectedBlock.table
-      ? blocks
-          .find((block) => block.blockId === selectedBlock.table && block.type === 'table')
-          ?.cells?.find(
-            (cell) =>
-              cell.row === selectedBlock.row &&
-              cell.column === selectedBlock.column &&
-              !cell.mergedInto
-          )
+      ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
+  const selectedCell = selectedTable?.cells?.find(
+    (cell) =>
+      cell.row === selectedBlock?.row &&
+      cell.column === selectedBlock?.column &&
+      !cell.mergedInto
+  );
   const selectedCellStyle:
     { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
     selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
@@ -1870,6 +1869,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -3384,6 +3389,36 @@ export function OfficeTextEditor({
                 { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
                 { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格对齐')}
+              disabled={formatLocked}
+              value={selectedTable?.align ?? 'left'}
+              onChange={(selectedValue) =>
+                setTableLayout({ align: selectedValue as 'left' | 'center' | 'right' })
+              }
+              options={[
+                { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('居中')}</> },
+                { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格缩进')}
+              disabled={formatLocked}
+              value={String(selectedTable?.indentPt ?? '')}
+              onChange={(selectedValue) => setTableLayout({ indentPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('无缩进')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无缩进')}</> },
+                { value: '18', label: <>{interfaceCopy('缩进 18 磅')}</> },
+                { value: '36', label: <>{interfaceCopy('缩进 36 磅')}</> },
+                { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
               ]}
             />
           </div>

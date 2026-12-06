@@ -1801,6 +1801,16 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
 }
 
+interface SetTableLayoutCommand {
+  type: 'setTableLayout';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points; 0 clears it. */
+  indentPt?: number;
+}
+
 type WordCommand =
   | WordLinkCommand
   | WordImageCommand
@@ -1810,6 +1820,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
+  | SetTableLayoutCommand
   | SetTodoCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
@@ -2135,6 +2146,29 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableLayout') {
+      const align = command['align'];
+      const indentPt = command['indentPt'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'align', 'indentPt'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (align !== undefined && !['left', 'center', 'right'].includes(align as string)) ||
+        (indentPt !== undefined &&
+          (typeof indentPt !== 'number' ||
+            !Number.isFinite(indentPt) ||
+            indentPt < 0 ||
+            indentPt > 3168)) ||
+        (align === undefined && indentPt === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table layout needs blockId plus align (left/center/right) and/or indentPt (0-3168).'
+        );
+      parsed.push(command as unknown as SetTableLayoutCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -4989,7 +5023,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr' | 'tcPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr' | 'tblPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -5801,6 +5835,61 @@ function applyTableCellStyle(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
+/** CT_TblPr child order; `jc` and `tblInd` follow `tblW`. */
+const TBLPR_PROPERTY_ORDER = [
+  'tblStyle',
+  'tblpPr',
+  'tblOverlap',
+  'bidiVisual',
+  'tblStyleRowBandSize',
+  'tblStyleColBandSize',
+  'tblW',
+  'jc',
+  'tblCellSpacing',
+  'tblInd',
+  'tblBorders',
+  'shd',
+  'tblLayout',
+  'tblCellMar',
+  'tblLook'
+];
+
+function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table layout requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [];
+  if (command.align !== undefined)
+    properties.push({ localName: 'jc', values: { val: command.align } });
+  if (command.indentPt !== undefined) {
+    if (command.indentPt === 0) properties.push({ localName: 'tblInd', remove: true });
+    else
+      properties.push({
+        localName: 'tblInd',
+        values: { w: String(Math.round(command.indentPt * 20)), type: 'dxa' }
+      });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
 interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
@@ -6585,6 +6674,7 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'setTableCellStyle',
+        'setTableLayout',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -6952,6 +7042,19 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+          }
+        },
+        setTableLayout: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Align or indent the Word table that contains blockId (a paragraph inside a table). align places the table left, center or right within the page margin (w:tblPr/w:jc); indentPt sets the left indent from the margin in points (0 to 3168, 0 clears it). Supply at least one. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableLayout' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            align: { type: 'string', enum: ['left', 'center', 'right'] },
+            indentPt: { type: 'number', minimum: 0, maximum: 3168 }
           }
         },
         setParagraphStyle: {
@@ -7521,6 +7624,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableCellStyle') {
         documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableLayout') {
+        documentPart = applyTableLayout(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

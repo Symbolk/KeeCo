@@ -38,6 +38,8 @@ export interface XlsxStylePatch {
   textRotation?: number;
   /** Horizontal indent level (alignment@indent), 0–250; 0 clears it. */
   indent?: number;
+  /** Shrink the text to fit the column width instead of wrapping (shrinkToFit). */
+  shrinkToFit?: boolean;
   border?: string;
   numberFormat?: string;
   /** Named cell style already stored in the workbook, such as Header or Total. */
@@ -67,7 +69,7 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     });
   const tests: Record<string, (item: unknown) => boolean> = {
     ...Object.fromEntries(
-      ['bold', 'italic', 'underline', 'strike', 'wrapText'].map((key) => [
+      ['bold', 'italic', 'underline', 'strike', 'wrapText', 'shrinkToFit'].map((key) => [
         key,
         (item: unknown) => typeof item === 'boolean'
       ])
@@ -415,7 +417,8 @@ export class XlsxStyleRegistry {
       patch.vertical !== undefined ||
       patch.textRotation !== undefined ||
       patch.wrapText !== undefined ||
-      patch.indent !== undefined
+      patch.indent !== undefined ||
+      patch.shrinkToFit !== undefined
     ) {
       const owner =
         ['0', 'false'].includes(attr(base.node, 'applyAlignment') ?? '') && parent ? parent : base;
@@ -440,6 +443,7 @@ export class XlsxStyleRegistry {
       if (patch.wrapText !== undefined) values['wrapText'] = patch.wrapText ? '1' : '0';
       // Excel stores the indent only alongside a left/right alignment; 0 clears it.
       if (patch.indent !== undefined) values['indent'] = String(patch.indent);
+      if (patch.shrinkToFit !== undefined) values['shrinkToFit'] = patch.shrinkToFit ? '1' : '0';
       replacements['alignment'] = alignment
         ? edited(definition(owner.source, alignment), values, {})
         : leaf(base.node.prefix, 'alignment', values);

@@ -346,6 +346,29 @@ describe('XLSX native formatting', () => {
     ).toThrow();
   });
 
+  test('toggles a cell shrink-to-fit alignment and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const shrunk = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', shrinkToFit: true }
+    ]);
+    expect(partText(shrunk.document, 'xl/styles.xml')).toContain('shrinkToFit="1"');
+    const cell = (
+      shrunk.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['shrinkToFit']).toBe(true);
+    const restored = engine.apply(shrunk.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', shrinkToFit: false }
+    ]);
+    const restoredCell = (
+      restored.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(restoredCell.format['shrinkToFit']).toBe(false);
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

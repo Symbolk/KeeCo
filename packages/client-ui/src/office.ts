@@ -506,6 +506,8 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** True when facing pages swap the left and right margins (mirror margins). */
+    mirrorMargins?: boolean;
   };
 
   kind?: DocumentFormat;

@@ -993,6 +993,8 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  if (margins && ['1', 'true'].includes(attribute(margins, 'mirrorMargins')))
+    view['mirrorMargins'] = true;
   return view;
 }
 
@@ -1581,6 +1583,8 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Swap the left and right margins on facing pages (pgMar mirrorMargins). */
+    mirrorMargins?: boolean;
   };
 }
 
@@ -2420,7 +2424,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
-              'columns'
+              'columns',
+              'mirrorMargins'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2453,7 +2458,8 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['columns'] !== 'number' ||
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
-            (fields['columns'] as number) > 9))
+            (fields['columns'] as number) > 9)) ||
+        (fields['mirrorMargins'] !== undefined && typeof fields['mirrorMargins'] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4037,7 +4043,8 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const prefix = section?.prefix ?? body.prefix;
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${mirrorAttr}/>`;
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!section)
     return insertAt(
@@ -4091,6 +4098,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  if (layout.mirrorMargins !== undefined && documentPart[section.openEnd - 2] !== 47 && margin) {
+    const mirror = margin.attrs.find((item) => item.ns === WORD && item.localName === 'mirrorMargins');
+    if (layout.mirrorMargins) {
+      if (!mirror) {
+        const offset = insertionOffset(documentPart, margin);
+        patches.push({ start: offset, end: offset, bytes: encode(' w:mirrorMargins="1"') });
+      } else if (mirror.value !== '1') {
+        patches.push({ start: mirror.valueStart, end: mirror.valueEnd, bytes: encode('1') });
+      }
+    } else if (mirror) {
+      // Drop the whole attribute, including the leading whitespace.
+      const start = documentPart.subarray(margin.start, mirror.valueStart).lastIndexOf(0x20);
+      const attributeStart = start >= 0 ? margin.start + start : mirror.valueStart;
+      const attributeEnd = documentPart[mirror.valueEnd] === 0x22 ? mirror.valueEnd + 1 : mirror.valueEnd;
+      patches.push({ start: attributeStart, end: attributeEnd, bytes: encode('') });
     }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -6803,7 +6827,8 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
-                columns: { type: 'integer', minimum: 1, maximum: 9 }
+                columns: { type: 'integer', minimum: 1, maximum: 9 },
+                mirrorMargins: { type: 'boolean' }
               }
             }
           }

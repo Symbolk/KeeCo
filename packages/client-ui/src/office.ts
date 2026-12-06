@@ -152,6 +152,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** Shrink the cell text to fit the column width (tcFitText). */
+    fitText?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

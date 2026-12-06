@@ -971,6 +971,16 @@ export function OfficeSheetTools({
                             ]
                           })
                       }
+                    : undefined,
+                  commands.includes('setPageScale')
+                    ? {
+                        current: sheet.pageScale,
+                        disabled: locked,
+                        onSet: (scale) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
+                          })
+                      }
                     : undefined
                 )
               }

@@ -838,17 +838,20 @@ export function OfficeTextEditor({
   // The Word table cell that directly contains the selected paragraph, if any.
   // Its native fill and vertical anchor are read back from the owning table's
   // cells[] view, keyed by the paragraph's table/row/column.
-  const selectedCell =
+  const selectedTable =
     selectedBlock?.type === 'cell' && selectedBlock.table
-      ? blocks
-          .find((block) => block.blockId === selectedBlock.table && block.type === 'table')
-          ?.cells?.find(
-            (cell) =>
-              cell.row === selectedBlock.row &&
-              cell.column === selectedBlock.column &&
-              !cell.mergedInto
-          )
+      ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
+  const selectedCell =
+    selectedTable && selectedBlock
+      ? selectedTable.cells?.find(
+          (cell) =>
+            cell.row === selectedBlock.row &&
+            cell.column === selectedBlock.column &&
+            !cell.mergedInto
+        )
+      : undefined;
+  const selectedRowStyle = selectedTable?.rowStyles?.find((row) => row.row === selectedBlock?.row);
   const selectedCellStyle:
     { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
     selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
@@ -1870,6 +1873,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setRowStyle = (change: { repeatHeader?: boolean; cantSplit?: boolean }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -3386,6 +3395,32 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+          </div>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('行属性')}</strong>
+            <span>{interfaceCopy('应用于所在行')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('重复标题行')}
+              title={interfaceCopy('跨页时在每页顶部重复此行')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedRowStyle?.repeatHeader)}
+              onClick={() => setRowStyle({ repeatHeader: !selectedRowStyle?.repeatHeader })}
+            >
+              {interfaceCopy('重复标题行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('禁止跨页断行')}
+              title={interfaceCopy('保持整行在同一页，不拆分')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedRowStyle?.cantSplit)}
+              onClick={() => setRowStyle({ cantSplit: !selectedRowStyle?.cantSplit })}
+            >
+              {interfaceCopy('禁止跨页断行')}
+            </TextButton>
           </div>
         </section>
       ) : null}

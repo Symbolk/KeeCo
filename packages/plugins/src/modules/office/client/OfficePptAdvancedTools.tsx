@@ -160,6 +160,7 @@ export function OfficePptAdvancedTools({
   lineSpacingAction,
   verticalAlignAction,
   fillAction,
+  fillTransparencyAction,
   outlineAction,
   effectAction,
   dashAction,
@@ -208,6 +209,7 @@ export function OfficePptAdvancedTools({
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
+  fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
   effectAction?: ReactNode;
   dashAction?: ReactNode;
@@ -339,6 +341,7 @@ export function OfficePptAdvancedTools({
             lineSpacingAction={lineSpacingAction}
             verticalAlignAction={verticalAlignAction}
             fillAction={fillAction}
+            fillTransparencyAction={fillTransparencyAction}
             outlineAction={outlineAction}
             effectAction={effectAction}
             dashAction={dashAction}
@@ -404,6 +407,7 @@ export function OfficePptAdvancedTools({
                 {!toolbarHidden ? (
                   <OfficePptDrawingTools
                     fillAction={fillAction}
+                    fillTransparencyAction={fillTransparencyAction}
                     outlineAction={outlineAction}
                     effectAction={effectAction}
                     dashAction={dashAction}

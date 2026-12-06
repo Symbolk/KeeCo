@@ -123,6 +123,7 @@ export function OfficePptCompactTools({
   lineSpacingAction,
   verticalAlignAction,
   fillAction,
+  fillTransparencyAction,
   outlineAction,
   effectAction,
   dashAction,
@@ -150,6 +151,7 @@ export function OfficePptCompactTools({
   lineSpacingAction?: ReactNode;
   verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
+  fillTransparencyAction?: ReactNode;
   outlineAction?: ReactNode;
   effectAction?: ReactNode;
   dashAction?: ReactNode;
@@ -276,6 +278,7 @@ export function OfficePptCompactTools({
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
           <OfficePptDrawingTools
             fillAction={fillAction}
+            fillTransparencyAction={fillTransparencyAction}
             outlineAction={outlineAction}
             effectAction={effectAction}
             dashAction={dashAction}

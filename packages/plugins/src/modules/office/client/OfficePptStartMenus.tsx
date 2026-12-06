@@ -14,10 +14,11 @@ import {
   AlignStartVertical,
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
-  ArrowDownToLine,
-  ArrowUpToLine,
   ArrowDown,
+  ArrowDownToLine,
   ArrowUp,
+  ArrowUpToLine,
+  Blend,
   Check,
   ChevronDown,
   ChevronRight,
@@ -325,6 +326,7 @@ export function OfficePptParagraphTools({
 
 export function OfficePptDrawingTools({
   fillAction,
+  fillTransparencyAction,
   onOrder,
   orderDisabled = false,
   layersAction,
@@ -338,6 +340,8 @@ export function OfficePptDrawingTools({
   inline = false
 }: {
   fillAction?: ReactNode;
+  /** Solid fill transparency picker; absent keeps 填充透明度 as a roadmap item. */
+  fillTransparencyAction?: ReactNode;
   /** Restack the selected object; absent keeps the arrangement entries as a
    * capability roadmap. */
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
@@ -445,6 +449,13 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('填充颜色')}
             icon={PaintBucket}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {fillTransparencyAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('填充透明度')}
+            icon={Blend}
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}

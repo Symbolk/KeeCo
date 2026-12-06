@@ -365,6 +365,59 @@ export function applySetElementStyle(
       }
     }
   }
+  // A glow is one child of spPr/effectLst; CT_EffectList orders glow before the
+  // shadow children, so a new glow inserts ahead of innerShdw/outerShdw.
+  if (command.glow !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    if (command.glow) {
+      const glowXml = `<a:glow xmlns:a="${NS.drawing}" rad="50800"><a:srgbClr val="4F81BD"><a:alpha val="60000"/></a:srgbClr></a:glow>`;
+      if (effects) {
+        // Replace only the glow node so shadow/softEdge survive.
+        const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+        if (glowNode)
+          mutate((bytes) =>
+            applyBytePatches(bytes, [
+              { start: glowNode.start, end: glowNode.end, bytes: utf8Encode(glowXml) }
+            ])
+          );
+        else
+          mutate((bytes) =>
+            insertBeforeChild(
+              bytes,
+              effects,
+              ['innerShdw', 'outerShdw', 'prstShdw', 'reflection', 'softEdge'],
+              glowXml
+            )
+          );
+      } else {
+        mutate((bytes) =>
+          replaceChild(
+            bytes,
+            properties,
+            ['effectLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${glowXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+      if (glowNode) {
+        const remaining = effects.children.filter(
+          (node): node is XmlElement => node.kind === 'element' && node !== glowNode
+        );
+        // A lone glow collapses the now-empty effectLst; other effects keep it.
+        mutate((bytes) =>
+          remaining.length
+            ? applyBytePatches(bytes, [
+                { start: glowNode.start, end: glowNode.end, bytes: new Uint8Array() }
+              ])
+            : replaceChild(bytes, properties, ['effectLst'], '')
+        );
+      }
+    }
+  }
   // A soft edge is one child of spPr/effectLst. Only the softEdge node is
   // touched so a co-existing shadow or glow survives; radius 0 removes it.
   if (command.softEdgePt !== undefined) {

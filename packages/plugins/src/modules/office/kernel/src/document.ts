@@ -143,6 +143,7 @@ export interface InspectView {
       textColor?: string | undefined;
       lineStartArrow?: boolean | undefined;
       lineEndArrow?: boolean | undefined;
+      glow?: boolean | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -513,6 +514,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           lineStartArrow: element.lineStartArrow,
           lineEndArrow: element.lineEndArrow,
           shadow: element.shadow,
+          glow: element.glow,
           softEdgePt: element.softEdgePt,
           textColor: element.textColor,
           fontSizePt: element.fontSize ? (element.fontSize * 3) / 4 : undefined,
@@ -1957,6 +1959,7 @@ function assertF2(
       )
         return 'fail';
       if (command.shadow !== undefined && Boolean(element.shadow) !== command.shadow) return 'fail';
+      if (command.glow !== undefined && Boolean(element.glow) !== command.glow) return 'fail';
       if (
         command.softEdgePt !== undefined &&
         Math.abs((element.softEdgePt ?? 0) - command.softEdgePt) > 0.011

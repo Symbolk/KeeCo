@@ -336,6 +336,7 @@ export function OfficePptDrawingTools({
   dashAction,
   softEdgeAction,
   lineArrowAction,
+  glowAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -360,6 +361,8 @@ export function OfficePptDrawingTools({
   softEdgeAction?: ReactNode;
   /** Outline start/end arrowhead toggles; absent keeps 箭头 as a roadmap item. */
   lineArrowAction?: ReactNode;
+  /** Shape glow toggle; absent keeps 发光效果 as a roadmap item. */
+  glowAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -442,6 +445,13 @@ export function OfficePptDrawingTools({
       <div className="office-ppt-drawing-grid">
         {inline ? <OfficePendingCommand label={interfaceCopy('组合')} icon={Group} /> : null}
         {effectAction ?? <OfficePendingCommand label={interfaceCopy('效果')} icon={WandSparkles} />}
+        {glowAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('发光效果')}
+            icon={WandSparkles}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
         {softEdgeAction ?? (
           <OfficePendingCommand
             label={interfaceCopy('柔化边缘')}

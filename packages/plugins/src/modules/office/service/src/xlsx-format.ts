@@ -99,6 +99,8 @@ interface ParsedSheet {
   mergedCells: string[];
   frozenRows: number;
   frozenColumns: number;
+  /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
+  pageOrientation?: 'portrait' | 'landscape';
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -137,6 +139,7 @@ type CellEdit =
   | { type: 'moveChart'; sheetId: string; chartId: string; deltaX: number; deltaY: number }
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setDefaultColumnWidth'; sheetId: string; width: number }
+  | { type: 'setPageOrientation'; sheetId: string; orientation: 'portrait' | 'landscape' }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -214,6 +217,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRangeStyle',
         'setColumnWidth',
         'setDefaultColumnWidth',
+        'setPageOrientation',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -578,6 +582,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['width'] > 255
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet default column width is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageOrientation') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'orientation'].includes(key)
+        ) ||
+        (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1201,6 +1215,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   );
   const pane = view ? child(view, 'pane') : undefined;
   const frozen = pane && attr(pane, 'state') === 'frozen';
+  const orientation = attr(child(root, 'pageSetup') ?? root, 'orientation');
+  const pageOrientation =
+    orientation === 'landscape' || orientation === 'portrait' ? orientation : undefined;
   return {
     cells,
     rowCount,
@@ -1212,6 +1229,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     mergedCells,
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
+    ...(pageOrientation ? { pageOrientation } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2035,6 +2053,32 @@ function patchSheetTabColor(source: Uint8Array, color: string | undefined): Uint
   }
   const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
+
+/** Set `<pageSetup orientation="portrait|landscape">`, creating the element in
+ * its worksheet-child position when absent. Paper size, margins and print
+ * options stay as they are. */
+function patchPageOrientation(
+  source: Uint8Array,
+  orientation: 'portrait' | 'landscape'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { orientation }))
+      }
+    ]);
+  const name = root.prefix ? `${root.prefix}:pageSetup` : 'pageSetup';
+  return insertWorksheetChild(source, root, 'pageSetup', `<${name} orientation="${orientation}"/>`);
 }
 
 function insertWorksheetChild(
@@ -6989,6 +7033,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       width: { type: 'number' }
     }
   },
+  setPageOrientation: {
+    type: 'object',
+    required: ['type', 'sheetId', 'orientation'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print orientation to portrait or landscape. It writes pageSetup@orientation and keeps the paper size, margins and other print settings.',
+    properties: {
+      type: { const: 'setPageOrientation' },
+      sheetId: { type: 'string' },
+      orientation: { type: 'string', enum: ['portrait', 'landscape'] }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7185,6 +7241,7 @@ export class XlsxFormatEngine {
         'reorderRangeRows',
         'setColumnWidth',
         'setDefaultColumnWidth',
+        'setPageOrientation',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7392,6 +7449,7 @@ export class XlsxFormatEngine {
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
+          if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -7962,6 +8020,7 @@ export class XlsxFormatEngine {
         command.type === 'setRangeStyle' ||
         command.type === 'setColumnWidth' ||
         command.type === 'setDefaultColumnWidth' ||
+        command.type === 'setPageOrientation' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8152,6 +8211,8 @@ export class XlsxFormatEngine {
         );
       } else if (command.type === 'setDefaultColumnWidth') {
         replacement = patchDefaultColumnWidth(archive.part(entry.part), command.width);
+      } else if (command.type === 'setPageOrientation') {
+        replacement = patchPageOrientation(archive.part(entry.part), command.orientation);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

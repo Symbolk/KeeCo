@@ -987,6 +987,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetNormalZoom')
+                    ? {
+                        current: sheet.zoomScaleNormalView,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetNormalZoom', sheetId: sheet.sheetId, zoomScale }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

@@ -57,6 +57,8 @@ export interface OfficeElement {
   lineStartArrow?: boolean;
   /** Triangular arrowhead at the line's end. */
   lineEndArrow?: boolean;
+  /** Outline transparency in percent; undefined when opaque. */
+  lineTransparency?: number;
   /** True when the shape carries an outer shadow effect. */
   shadow?: boolean;
   /** Whether the shape carries an explicit glow effect. */

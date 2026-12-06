@@ -290,6 +290,9 @@ export interface SetElementStyleCommand {
   /** Add a triangular arrowhead at the line's end; false removes it. Needs a
    * visible line. */
   lineEndArrow?: boolean;
+  /** Outline transparency in percent; 0 opaque, 100 fully transparent. Needs a
+   * visible line. */
+  lineTransparency?: number;
   /** Add a default glow effect; false removes it. Other effects on the shape are
    * preserved. */
   glow?: boolean;
@@ -616,7 +619,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, fillTransparency (0..100 percent; 0 opaque, 100 fully transparent; needs an explicit solid fill), lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), lineStartArrow, lineEndArrow (triangular line arrowheads; need a visible line), glow (true adds a default glow, false removes it), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, fillTransparency (0..100 percent; 0 opaque, 100 fully transparent; needs an explicit solid fill), lineColor (#rrggbb, or "none" to remove the outline), lineWidthPt (0.25..20), lineDash (solid/dash/dot/sysDash/sysDot/sysDashDot/sysDashDotDot/lgDash/lgDashDot/lgDashDotDot), lineStartArrow, lineEndArrow (triangular line arrowheads; need a visible line), lineTransparency (0..100 percent outline opacity; needs a visible line), glow (true adds a default glow, false removes it), textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa, textAnchor (top/center/bottom vertical anchor of the text body), shadow (true adds a default outer shadow, false removes it), softEdgePt (soft-edge blur radius in points; 0 removes it).'
   },
   setTextRangeStyle: {
     edit: true,

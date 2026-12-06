@@ -98,6 +98,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'lineDash',
     'lineStartArrow',
     'lineEndArrow',
+    'lineTransparency',
     'glow',
     'highlightColor',
     'textColor',
@@ -163,6 +164,7 @@ const styleFields = [
   'lineDash',
   'lineStartArrow',
   'lineEndArrow',
+  'lineTransparency',
   'glow',
   'textColor',
   'fontSizePt',
@@ -543,6 +545,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'lgDashDot',
           'lgDashDotDot'
         ].includes(command.lineDash)
+      )
+        invalid();
+      if (
+        command.lineTransparency !== undefined &&
+        (!Number.isFinite(command.lineTransparency) ||
+          command.lineTransparency < 0 ||
+          command.lineTransparency > 100)
       )
         invalid();
       if (

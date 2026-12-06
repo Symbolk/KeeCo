@@ -53,6 +53,12 @@ AI-assisted work is welcome. The READMEs acknowledge Codex and Claude Code as de
 
 欢迎使用 AI 协助开发、实验与文档工作。Codex 和 Claude Code 作为开发协作工具单独致谢；提交者仍负责理解改动、验证行为与确认材料权利，并在有助于评审时说明工具参与和验证情况。
 
+### Agent skills
+
+Add each new project skill only under `.agents/skills/<skill-name>/`. To make it available to Claude Code, add `.claude/skills/<skill-name>` as a relative symlink to `../../.agents/skills/<skill-name>`. Keep one copy of the skill and its supporting files; do not duplicate skill files under `.claude/skills/`.
+
+新项目 skill 只放在 `.agents/skills/<skill-name>/`。如需供 Claude Code 使用，在 `.claude/skills/<skill-name>` 创建指向 `../../.agents/skills/<skill-name>` 的相对符号链接。技能文件及其配套文件只保留一份，不要在 `.claude/skills/` 下重复存放。
+
 ## Branches and pull requests
 
 In the upstream repository, `main` is the preferred integration branch and the default target for pull requests (PRs). `dev` is available for work that maintainers explicitly want to stage before proposing it to `main`; `release` is reserved for release preparation, and `master` holds published code. All changes to `main`, `dev`, `release` and `master`, including version bumps and urgent fixes, must go through a PR. Direct pushes, force pushes and branch deletion are prohibited for all four.

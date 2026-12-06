@@ -1112,9 +1112,11 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
     }
     const fill = fills[componentId('fillId', 'applyFill')];
     const pattern = fill ? child(fill, 'patternFill') : undefined;
-    if (pattern && attr(pattern, 'patternType') === 'solid') {
+    const patternType = pattern ? attr(pattern, 'patternType') : undefined;
+    if (pattern && patternType && patternType !== 'none') {
       const fillColor = color(child(pattern, 'fgColor'));
       if (fillColor) view['fillColor'] = fillColor;
+      if (patternType !== 'solid') view['fillPattern'] = patternType;
     }
     const alignment = child(owner('applyAlignment'), 'alignment');
     if (alignment) {
@@ -7127,6 +7129,28 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       fontName: { type: 'string' },
       textColor: { type: 'string' },
       fillColor: { type: 'string' },
+      fillPattern: {
+        type: 'string',
+        enum: [
+          'solid',
+          'none',
+          'gray125',
+          'gray0625',
+          'lightGray',
+          'mediumGray',
+          'darkGray',
+          'lightUp',
+          'lightDown',
+          'lightHorizontal',
+          'lightVertical',
+          'lightTrellis',
+          'darkUp',
+          'darkDown',
+          'darkHorizontal',
+          'darkVertical',
+          'darkTrellis'
+        ]
+      },
       align: { type: 'string' },
       vertical: { type: 'string' },
       textRotation: { type: 'number' },

@@ -5901,6 +5901,43 @@ export function OfficeSheetEditor({
               </div>
               <Dropdown
                 trigger={['click']}
+                destroyOnHidden
+                menu={{
+                  selectable: true,
+                  selectedKeys: [format.fillPattern ?? 'solid'],
+                  items: [
+                    { key: 'solid', label: interfaceCopy('纯色填充') },
+                    { key: 'gray125', label: interfaceCopy('12.5% 灰') },
+                    { key: 'gray0625', label: interfaceCopy('6.25% 灰') },
+                    { key: 'lightGray', label: interfaceCopy('浅灰') },
+                    { key: 'mediumGray', label: interfaceCopy('中灰') },
+                    { key: 'darkGray', label: interfaceCopy('深灰') },
+                    { key: 'lightUp', label: interfaceCopy('浅斜线上') },
+                    { key: 'lightDown', label: interfaceCopy('浅斜线下') },
+                    { key: 'lightHorizontal', label: interfaceCopy('浅横线') },
+                    { key: 'lightVertical', label: interfaceCopy('浅竖线') },
+                    { key: 'darkUp', label: interfaceCopy('深斜线上') },
+                    { key: 'darkDown', label: interfaceCopy('深斜线下') },
+                    { key: 'darkHorizontal', label: interfaceCopy('深横线') },
+                    { key: 'darkVertical', label: interfaceCopy('深竖线') }
+                  ],
+                  onClick: ({ key }) => setFormat({ fillPattern: key })
+                }}
+              >
+                <TextButton
+                  type="text"
+                  size="small"
+                  data-control="cell-fill-pattern"
+                  aria-label={interfaceCopy('单元格填充图案')}
+                  title={interfaceCopy('填充图案')}
+                  disabled={cellLocked || styleLocked}
+                >
+                  <PaintBucket size={16} />
+                  <ChevronDown size={12} />
+                </TextButton>
+              </Dropdown>
+              <Dropdown
+                trigger={['click']}
                 menu={{
                   selectable: true,
                   selectedKeys: [format.border || 'none'],

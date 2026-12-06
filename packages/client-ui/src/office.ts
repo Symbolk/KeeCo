@@ -437,6 +437,7 @@ export interface XlsxCellFormat {
   fontName?: string;
   textColor?: string;
   fillColor?: string;
+  fillPattern?: string;
   align?: string;
   vertical?: string;
   textRotation?: number;

@@ -141,6 +141,8 @@ export interface InspectView {
       fillColor?: string | undefined;
       fillTransparency?: number | undefined;
       textColor?: string | undefined;
+      lineStartArrow?: boolean | undefined;
+      lineEndArrow?: boolean | undefined;
       fontSizePt?: number | undefined;
       estimatedMaxLines?: number | undefined;
       approximateCJKPerLine?: number | undefined;
@@ -508,6 +510,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           lineColor: element.lineColor,
           lineWidthPt: element.lineWidthPt,
           lineDash: element.lineDash,
+          lineStartArrow: element.lineStartArrow,
+          lineEndArrow: element.lineEndArrow,
           shadow: element.shadow,
           softEdgePt: element.softEdgePt,
           textColor: element.textColor,
@@ -1941,6 +1945,15 @@ function assertF2(
           (command.lineDash === 'solid'
             ? element.lineDash !== undefined
             : element.lineDash !== command.lineDash))
+      )
+        return 'fail';
+      // Arrowheads only attach to a visible line; a lineless shape ignores them.
+      if (
+        element.lineColor !== undefined &&
+        ((command.lineStartArrow !== undefined &&
+          Boolean(element.lineStartArrow) !== command.lineStartArrow) ||
+          (command.lineEndArrow !== undefined &&
+            Boolean(element.lineEndArrow) !== command.lineEndArrow))
       )
         return 'fail';
       if (command.shadow !== undefined && Boolean(element.shadow) !== command.shadow) return 'fail';

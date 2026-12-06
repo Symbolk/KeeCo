@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { Button, InputNumber, Modal } from '@keeco/components/basic';
+import { Button, Checkbox, InputNumber, Modal } from '@keeco/components/basic';
 import type { OfficeSession } from './useOfficeSession';
 import { sheetColumnName } from './officeSheetEditing';
 
@@ -24,6 +24,9 @@ export function OfficeSheetSizeDialog({
 }) {
   useInterfaceLanguage();
   const [value, setValue] = useState<number | null>(kind === 'row' ? 15 : DEFAULT_COLUMN_WIDTH);
+  // When set, a row resize changes the sheet's default height for every row
+  // instead of only the selected ones.
+  const [asDefault, setAsDefault] = useState(false);
   const locked = Boolean(
     disabled || session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -32,12 +35,14 @@ export function OfficeSheetSizeDialog({
     if (locked) return;
     const commands =
       kind === 'row'
-        ? rangeRows(range).map((row) => ({
-            type: 'setRowHeight' as const,
-            sheetId,
-            row,
-            height: value ?? 15
-          }))
+        ? asDefault
+          ? [{ type: 'setDefaultRowHeight' as const, sheetId, height: value ?? 15 }]
+          : rangeRows(range).map((row) => ({
+              type: 'setRowHeight' as const,
+              sheetId,
+              row,
+              height: value ?? 15
+            }))
         : rangeColumns(range).map((column) => ({
             type: 'setColumnWidth' as const,
             sheetId,
@@ -85,6 +90,11 @@ export function OfficeSheetSizeDialog({
             onChange={(next) => setValue(typeof next === 'number' ? next : null)}
           />
         </label>
+        {kind === 'row' ? (
+          <Checkbox checked={asDefault} onChange={(event) => setAsDefault(event.target.checked)}>
+            {interfaceCopy('设为默认行高（影响所有行）')}
+          </Checkbox>
+        ) : null}
         <p className="office-sheet-size-target">
           {interfaceCopy('作用范围 · {{v0}}', { v0: range.address })}
         </p>

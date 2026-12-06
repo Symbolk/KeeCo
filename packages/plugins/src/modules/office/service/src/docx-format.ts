@@ -2535,7 +2535,8 @@ function textCommands(raw: unknown): WordCommand[] {
             'textAlignment',
             'paragraphShading',
             'hangingChars',
-            'mirrorIndents'
+            'mirrorIndents',
+            'border'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
       const allowed = paragraph

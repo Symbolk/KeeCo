@@ -87,6 +87,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
+  setTableCellAnchor: ['elementId', 'row', 'column', 'anchor'],
   setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
   setTableRowHeight: ['elementId', 'row', 'heightEmu'],
   setTableCellFill: ['elementId', 'row', 'column', 'fillColor'],
@@ -491,6 +492,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     if (
       command.type === 'setTableCellFill' &&
       !(command.fillColor === 'none' || hex(command.fillColor))
+    )
+      invalid();
+    if (
+      command.type === 'setTableCellAnchor' &&
+      !['top', 'center', 'bottom'].includes(command.anchor)
     )
       invalid();
     if (command.type === 'setElementStyle') {

@@ -38,6 +38,7 @@ import {
   type SetSlideHiddenCommand,
   type SetSlideBackgroundCommand,
   type SetTableCellCommand,
+  type SetTableCellAnchorCommand,
   type SetTableColumnWidthCommand,
   type SetTableRowHeightCommand,
   type SetTableCellFillCommand,
@@ -1449,6 +1450,63 @@ export function applySetTableCellFill(
   parts.set(
     element.partName,
     applyBytePatches(bytes, [{ start: cell.openEnd, end: cell.openEnd, bytes: utf8Encode(tcPr) }])
+  );
+  return parts;
+}
+/** Set one table cell's vertical text anchor via a:tcPr@anchor. Creates a tcPr
+ * when the cell has none, and expands a self-closing one so the attribute lands
+ * inside it. */
+export function applySetTableCellAnchor(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableCellAnchorCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const cell = tableCell(parts, element, command.row, command.column);
+  const bytes = requirePart(parts, element.partName);
+  const cellProps = directChildren(cell, NS.drawing, 'tcPr')[0];
+  const value = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
+  if (!cellProps) {
+    const tcPr = `<a:tcPr xmlns:a="${NS.drawing}" anchor="${value}"/>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: cell.openEnd, end: cell.openEnd, bytes: utf8Encode(tcPr) }])
+    );
+    return parts;
+  }
+  const existing = cellProps.attrs.find((item) => item.localName === 'anchor' && !item.ns);
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(value) }
+      ])
+    );
+    return parts;
+  }
+  const opening = utf8Decode(bytes.slice(cellProps.start, cellProps.openEnd));
+  if (opening.endsWith('/>')) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        {
+          start: cellProps.start,
+          end: cellProps.end,
+          bytes: utf8Encode(`${opening.slice(0, -2)} anchor="${value}"></${cellProps.rawName}>`)
+        }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [
+      {
+        start: cellProps.openEnd - 1,
+        end: cellProps.openEnd - 1,
+        bytes: utf8Encode(` anchor="${value}"`)
+      }
+    ])
   );
   return parts;
 }

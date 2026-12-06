@@ -420,6 +420,8 @@ export interface XlsxCellFormat {
   /** Double underline; mutually exclusive with underline. */
   doubleUnderline?: boolean;
   strike?: boolean;
+  /** `baseline` clears a super/subscript and is never read back. */
+  vertAlign?: 'superscript' | 'subscript' | 'baseline';
   fontSizePt?: number;
   fontName?: string;
   textColor?: string;

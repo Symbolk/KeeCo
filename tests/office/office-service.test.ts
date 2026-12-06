@@ -452,7 +452,7 @@ describe('16 operations over the Document authority', () => {
     });
     expect(xlsx?.commandSchemas?.insertChart).toMatchObject({
       required: ['type', 'sheetId', 'range'],
-      properties: { chartType: { enum: ['column', 'bar', 'line', 'pie'] } }
+      properties: { chartType: { enum: ['column', 'bar', 'line', 'area', 'pie', 'doughnut'] } }
     });
     expect(caps).not.toHaveProperty('format');
     expect(caps).not.toHaveProperty('themes');

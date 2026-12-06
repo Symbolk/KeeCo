@@ -5047,7 +5047,7 @@ describe('XLSX worksheet structure edits', () => {
     ).toMatchObject({ sheets: [{ mergedCells: [] }] });
   });
 
-  test.each(['column', 'bar', 'line', 'pie'])(
+  test.each(['column', 'bar', 'line', 'area', 'pie', 'doughnut'])(
     'exposes a persisted %s chart preview for E11:F14',
     (chartType) => {
       const engine = new XlsxFormatEngine();
@@ -5074,7 +5074,7 @@ describe('XLSX worksheet structure edits', () => {
       const chart = preview(saved.metadata);
       expect(chart).toMatchObject({ row: 11, column: 7 });
       expect(chart.svg).toContain('<svg');
-      if (chartType !== 'pie') expect(chart.svg).toContain('苹果');
+      if (chartType !== 'pie' && chartType !== 'doughnut') expect(chart.svg).toContain('苹果');
       expect(chart.svg).toMatch(/<(rect|path|polyline) /);
       expect(preview(engine.inspect(saved.document).metadata)).toEqual(chart);
     }

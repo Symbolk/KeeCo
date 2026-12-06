@@ -6014,6 +6014,30 @@ export function OfficeSheetEditor({
             <WrapText size={14} />
           </TextButton>
         }
+        decreaseIndentAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('减少单元格缩进')}
+            title={interfaceCopy('减少缩进')}
+            disabled={cellLocked || styleLocked || (format.indent ?? 0) <= 0}
+            onClick={() => setFormat({ indent: Math.max(0, (format.indent ?? 0) - 1) })}
+          >
+            <IndentDecrease size={14} />
+          </TextButton>
+        }
+        increaseIndentAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('增加单元格缩进')}
+            title={interfaceCopy('增加缩进')}
+            disabled={cellLocked || styleLocked || (format.indent ?? 0) >= 250}
+            onClick={() => setFormat({ indent: Math.min(250, (format.indent ?? 0) + 1) })}
+          >
+            <IndentIncrease size={14} />
+          </TextButton>
+        }
         textRotationAction={
           <Dropdown
             trigger={['click']}

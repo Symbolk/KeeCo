@@ -425,6 +425,8 @@ export interface XlsxCellFormat {
   align?: string;
   vertical?: string;
   textRotation?: number;
+  /** Horizontal indent level (alignment@indent), 0–250. */
+  indent?: number;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;

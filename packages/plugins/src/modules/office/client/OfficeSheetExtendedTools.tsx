@@ -92,6 +92,8 @@ export function OfficeSheetExtendedTools({
   verticalAction,
   wrapAction,
   mergeAction,
+  decreaseIndentAction,
+  increaseIndentAction,
   tableStyleAction,
   numberFormatAction,
   percentAction,
@@ -110,6 +112,8 @@ export function OfficeSheetExtendedTools({
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   mergeAction: ReactNode;
+  decreaseIndentAction?: ReactNode;
+  increaseIndentAction?: ReactNode;
   tableStyleAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
@@ -188,6 +192,8 @@ export function OfficeSheetExtendedTools({
           ))}
         {wrapAction}
         {mergeAction}
+        {decreaseIndentAction}
+        {increaseIndentAction}
       </div>
       <div className="office-sheet-extended-group">
         {numberFormatAction}

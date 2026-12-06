@@ -3524,6 +3524,44 @@ it('steps the decimal places of a numeric cell through the toolbar buttons', asy
   );
 });
 
+it('sets a cell reading order from the toolbar and stages a setCellStyle', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="顺序.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1' } });
+  fireEvent.submit(address.closest('form')!);
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文字阅读顺序' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '从右到左' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', readingOrder: 2 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('increases a cell indent level through the toolbar and stages a setCellStyle', async () => {
   vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
     formatCapabilities: [

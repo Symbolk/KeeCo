@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  showFormulas?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    showFormulas?.onSet
+      ? {
+          key: 'view-show-formulas',
+          label: interfaceCopy(showFormulas.show ? '显示计算结果' : '显示公式'),
+          disabled: showFormulas.disabled,
+          onClick: () => showFormulas.onSet!(!showFormulas.show)
+        }
+      : pending('view-show-formulas', interfaceCopy('显示公式')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

@@ -2126,8 +2126,7 @@ function patchPageOrientation(
   return insertWorksheetChild(source, root, 'pageSetup', `<${name} orientation="${orientation}"/>`);
 }
 
-/** Excel's three margin presets, in inches. The header/footer margins stay at
- *  Excel's 0.3 in every preset. */
+/** Excel's three page margin presets, in inches. */
 const PAGE_MARGIN_PRESETS: Record<
   'normal' | 'narrow' | 'wide',
   { left: string; right: string; top: string; bottom: string }
@@ -2146,7 +2145,7 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
   const margins = directChildren(root, SHEET, 'pageMargins');
   if (margins.length > 1)
     throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
-  const values = { ...PAGE_MARGIN_PRESETS[preset], header: '0.3', footer: '0.3' };
+  const values = PAGE_MARGIN_PRESETS[preset];
   const existing = margins[0];
   if (existing)
     return applyBytePatches(source, [

@@ -48,15 +48,15 @@ test('sets the narrow margins, creating pageMargins when absent', () => {
 test('updates existing margins and keeps header/footer margins', () => {
   const engine = new XlsxFormatEngine();
   const saved = engine.apply(
-    fixture('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'),
+    fixture('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.5" footer="0.4"/>'),
     [{ type: 'setPageMargins', sheetId: 's1', preset: 'wide' }]
   );
   expect(marginsOf(saved.document)).toEqual({ left: 1, right: 1, top: 1, bottom: 1 });
   const zip = parseZip(saved.document);
   const part = zip.entries.find((entry) => entry.name === 'xl/worksheets/sheet1.xml')!;
   const sheet = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
-  expect(sheet).toContain('header="0.3"');
-  expect(sheet).toContain('footer="0.3"');
+  expect(sheet).toContain('header="0.5"');
+  expect(sheet).toContain('footer="0.4"');
 });
 
 test('declares setPageMargins in capabilities', () => {

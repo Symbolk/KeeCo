@@ -346,6 +346,25 @@ describe('XLSX native formatting', () => {
     ).toThrow();
   });
 
+  test('writes and reads a cell reading order, and rejects an out-of-range value', () => {
+    const engine = new XlsxFormatEngine();
+    const ordered = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', readingOrder: 2 }
+    ]);
+    expect(partText(ordered.document, 'xl/styles.xml')).toContain('readingOrder="2"');
+    const cell = (
+      ordered.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['readingOrder']).toBe(2);
+    expect(() =>
+      engine.apply(ordered.document, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', readingOrder: 3 }
+      ])
+    ).toThrow();
+  });
+
   test('toggles a cell shrink-to-fit alignment and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const shrunk = engine.apply(fixture(), [

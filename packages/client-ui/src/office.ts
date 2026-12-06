@@ -97,6 +97,8 @@ export interface OfficeElement {
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
     title?: string;
+    /** True when the chart shows a legend. */
+    showLegend?: boolean;
     categories: string[];
     series: { name: string; values: number[]; color: string }[];
   };

@@ -2,6 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { TextInput } from '@keeco/components/basic/TextFields';
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -10,6 +11,7 @@ import type { OfficeElement } from '@keeco/shared/api/types/office';
 export type OfficeChartDraft = {
   chartType: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
   title?: string;
+  showLegend?: boolean;
   categories: string[];
   series: { name: string; values: number[] }[];
 };
@@ -31,6 +33,7 @@ function fromElement(element?: OfficeElement): OfficeChartDraft {
   return {
     chartType: element.chart.kind,
     title: element.chart.title,
+    showLegend: element.chart.showLegend,
     categories: element.chart.categories,
     series: element.chart.series.map((series) => ({
       name: series.name,
@@ -57,6 +60,7 @@ export function OfficeChartComposer({
   const [open, setOpen] = useState(false);
   const [chartType, setChartType] = useState(initial.chartType);
   const [title, setTitle] = useState(initial.title ?? '');
+  const [showLegend, setShowLegend] = useState(initial.showLegend);
   const [categories, setCategories] = useState(initial.categories.join('，'));
   const [series, setSeries] = useState(
     initial.series.map((item) => ({ name: item.name, values: item.values.join('，') }))
@@ -66,6 +70,7 @@ export function OfficeChartComposer({
   useEffect(() => {
     setChartType(initial.chartType);
     setTitle(initial.title ?? '');
+    setShowLegend(initial.showLegend);
     setCategories(initial.categories.join('，'));
     setSeries(initial.series.map((item) => ({ name: item.name, values: item.values.join('，') })));
     setError('');
@@ -102,6 +107,7 @@ export function OfficeChartComposer({
     onSubmit({
       chartType,
       ...(title.trim() ? { title: title.trim() } : {}),
+      ...(showLegend !== undefined ? { showLegend } : {}),
       categories: nextCategories,
       series: nextSeries
     });
@@ -153,6 +159,15 @@ export function OfficeChartComposer({
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
               />
+            </label>
+            <label className="office-chart-legend-toggle">
+              <ChoiceInput
+                type="checkbox"
+                aria-label={interfaceCopy('显示图例')}
+                checked={showLegend ?? true}
+                onChange={(event) => setShowLegend(event.target.checked)}
+              />
+              {interfaceCopy('显示图例')}
             </label>
           </div>
           <label>

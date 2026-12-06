@@ -41,6 +41,41 @@ it('validates category/value alignment and submits structured native chart data'
   });
 });
 
+it('toggles the chart legend and includes it in the draft', () => {
+  const onSubmit = vi.fn();
+  render(
+    <OfficeChartComposer
+      element={{
+        elementId: 'chart-1',
+        kind: 'chart',
+        name: 'Chart 1',
+        capability: 'editableVerified',
+        text: '',
+        paragraphs: [],
+        chart: {
+          kind: 'column',
+          title: '趋势',
+          showLegend: true,
+          categories: ['Q1', 'Q2'],
+          series: [{ name: '收入', values: [12, 18], color: '#396FC5' }]
+        }
+      }}
+      onSubmit={onSubmit}
+    >
+      <button type="button">编辑数据</button>
+    </OfficeChartComposer>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '编辑数据' }));
+  const composer = screen.getByRole('region', { name: '编辑图表数据' });
+  const legend = within(composer).getByLabelText('显示图例') as HTMLInputElement;
+  expect(legend.checked).toBe(true);
+  fireEvent.click(legend);
+  fireEvent.click(within(composer).getByRole('button', { name: '更新图表' }));
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ showLegend: false, chartType: 'column', categories: ['Q1', 'Q2'] })
+  );
+});
+
 it('opens an existing chart for data editing', () => {
   const onSubmit = vi.fn();
   render(

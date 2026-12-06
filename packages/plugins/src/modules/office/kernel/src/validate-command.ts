@@ -74,6 +74,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'chartType',
     'highlightCategory',
     'title',
+    'showLegend',
     'categories',
     'series',
     'xEmu',
@@ -81,7 +82,15 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cxEmu',
     'cyEmu'
   ],
-  setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
+  setChartData: [
+    'elementId',
+    'chartType',
+    'highlightCategory',
+    'title',
+    'showLegend',
+    'categories',
+    'series'
+  ],
   setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
@@ -207,6 +216,7 @@ const optional = new Set([
   'cells',
   'paragraphId',
   'title',
+  'showLegend',
   'titleElementId',
   'bodyElementId',
   'afterSlideId',
@@ -329,6 +339,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (field === 'requirePlaceholder' || field === 'sharePlaceholder') {
         if (item !== undefined && typeof item !== 'boolean') invalid();
+        continue;
+      }
+      if (field === 'showLegend') {
+        if (typeof item !== 'boolean') invalid('showLegend must be a boolean');
         continue;
       }
       if (
@@ -768,6 +782,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         (typeof command.title !== 'string' || !text(command.title))
       )
         invalid();
+      if (command.showLegend !== undefined && typeof command.showLegend !== 'boolean') invalid();
       if (command.type === 'insertChart') {
         const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
         const present = geometry.some((value) => value !== undefined);

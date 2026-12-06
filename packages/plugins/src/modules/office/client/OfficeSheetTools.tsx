@@ -941,7 +941,19 @@ export function OfficeSheetTools({
                         disabled: hideRowsDisabled
                       }
                     : undefined,
-                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled }
+                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled },
+                  commands.includes('setPageOrientation')
+                    ? {
+                        orientation: sheet.pageOrientation,
+                        disabled: locked,
+                        onSet: (orientation) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageOrientation', sheetId: sheet.sheetId, orientation }
+                            ]
+                          })
+                      }
+                    : undefined
                 )
               }
             ]

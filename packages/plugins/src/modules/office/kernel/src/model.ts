@@ -65,6 +65,8 @@ export interface ElementModel {
   lineDash?: string | undefined;
   /** True when spPr/effectLst carries an outer shadow. */
   shadow?: boolean | undefined;
+  /** Soft-edge blur radius in points; undefined when the shape has no soft edge. */
+  softEdgePt?: number | undefined;
   textColor?: string | undefined;
   fontSize?: number | undefined;
   bold?: boolean | undefined;
@@ -213,6 +215,19 @@ function shadowStyle(shapeProperties: XmlElement | undefined): { shadow?: boolea
   const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
   if (effects && directChildren(effects, NS.drawing, 'outerShdw').length) return { shadow: true };
   return {};
+}
+
+/** Read the soft-edge blur radius in points from spPr/effectLst/softEdge. */
+function softEdgeStyle(shapeProperties: XmlElement | undefined): {
+  softEdgePt?: number | undefined;
+} {
+  const effects = shapeProperties && directChildren(shapeProperties, NS.drawing, 'effectLst')[0];
+  const softEdge = effects && directChildren(effects, NS.drawing, 'softEdge')[0];
+  if (!softEdge) return {};
+  const rad = Number(attr(softEdge, 'rad'));
+  return Number.isFinite(rad) && rad > 0
+    ? { softEdgePt: Math.round((rad / 12700) * 100) / 100 }
+    : {};
 }
 
 function highlightColor(
@@ -529,6 +544,7 @@ export function projectSlide(
       fillColor: solidColor(shapeProperties, scheme),
       ...lineStyle(shapeProperties, scheme),
       ...shadowStyle(shapeProperties),
+      ...softEdgeStyle(shapeProperties),
       textColor: solidColor(runProperties, scheme),
       fontSize: fontSize > 0 && fontSize <= 5334 ? fontSize : undefined,
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,

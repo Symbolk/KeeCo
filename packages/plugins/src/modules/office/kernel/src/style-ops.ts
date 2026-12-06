@@ -323,6 +323,48 @@ export function applySetElementStyle(
       }
     }
   }
+  // A soft edge is one child of spPr/effectLst. Only the softEdge node is
+  // touched so a co-existing shadow or glow survives; radius 0 removes it.
+  if (command.softEdgePt !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    if (command.softEdgePt > 0) {
+      const softEdgeXml = `<a:softEdge xmlns:a="${NS.drawing}" rad="${Math.round(command.softEdgePt * 12700)}"/>`;
+      const existing = effects && directChildren(effects, NS.drawing, 'softEdge')[0];
+      if (existing) {
+        mutate((bytes) => replaceChild(bytes, effects, ['softEdge'], softEdgeXml));
+      } else if (effects) {
+        // softEdge is the last CT_EffectList child (after prstShdw/reflection),
+        // so appending keeps the schema order valid.
+        mutate((bytes) => insertBeforeChild(bytes, effects, [], softEdgeXml));
+      } else {
+        mutate((bytes) =>
+          insertBeforeChild(
+            bytes,
+            properties,
+            ['scene3d', 'sp3d', 'extLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${softEdgeXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const existing = directChildren(effects, NS.drawing, 'softEdge')[0];
+      if (existing) {
+        const remaining = effects.children.some(
+          (node) =>
+            node.kind === 'element' && node.ns === NS.drawing && node.localName !== 'softEdge'
+        );
+        mutate((bytes) =>
+          applyBytePatches(bytes, [
+            remaining
+              ? { start: existing.start, end: existing.end, bytes: utf8Encode('') }
+              : { start: effects.start, end: effects.end, bytes: utf8Encode('') }
+          ])
+        );
+      }
+    }
+  }
   const hasTextStyle = [
     command.textColor,
     command.highlightColor,

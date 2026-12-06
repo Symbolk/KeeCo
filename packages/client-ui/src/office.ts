@@ -266,6 +266,8 @@ export interface DocxBlock {
     keepNext?: boolean;
     keepLines?: boolean;
     widowControl?: boolean;
+    /** Start this paragraph on a new page (pageBreakBefore). */
+    pageBreakBefore?: boolean;
     /** Suppress spacing between paragraphs of the same style. */
     contextualSpacing?: boolean;
     /** Align the paragraph to the document grid. */

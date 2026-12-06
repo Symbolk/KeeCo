@@ -3524,6 +3524,83 @@ it('steps the decimal places of a numeric cell through the toolbar buttons', asy
   );
 });
 
+it('increases a cell indent level through the toolbar and stages a setCellStyle', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="缩进.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1' } });
+  fireEvent.submit(address.closest('form')!);
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  const increase = await screen.findByRole('button', { name: '增加单元格缩进' });
+  expect(screen.getByRole('button', { name: '减少单元格缩进' })).toBeTruthy();
+  fireEvent.click(increase);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', indent: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('toggles cell shrink-to-fit through the toolbar and stages a setCellStyle', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [
+          { sheetId: 's1', name: '数据', rowCount: 1, cells: [{ cell: 'A1', value: '12' }] }
+        ]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="收缩.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  const address = screen.getByRole('textbox', { name: '跳转到单元格' });
+  fireEvent.change(address, { target: { value: 'A1' } });
+  fireEvent.submit(address.closest('form')!);
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  const shrink = await screen.findByRole('button', { name: '收缩以适合' });
+  fireEvent.click(shrink);
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', shrinkToFit: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles cell strikethrough as a live font style and stages a setCellStyle', async () => {
   vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
     formatCapabilities: [

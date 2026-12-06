@@ -73,6 +73,7 @@ import {
   Compass,
   Underline,
   WrapText,
+  Minimize2,
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
@@ -6003,15 +6004,52 @@ export function OfficeSheetEditor({
           </Dropdown>
         }
         wrapAction={
+          <>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('单元格自动换行')}
+              title={interfaceCopy('自动换行')}
+              aria-pressed={Boolean(format.wrapText)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ wrapText: !format.wrapText })}
+            >
+              <WrapText size={14} />
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('收缩以适合')}
+              title={interfaceCopy('收缩文字以适合单元格宽度')}
+              aria-pressed={Boolean(format.shrinkToFit)}
+              disabled={cellLocked || styleLocked}
+              onClick={() => setFormat({ shrinkToFit: !format.shrinkToFit })}
+            >
+              <Minimize2 size={14} />
+            </TextButton>
+          </>
+        }
+        decreaseIndentAction={
           <TextButton
             type="text"
-            aria-label={interfaceCopy('单元格自动换行')}
-            title={interfaceCopy('自动换行')}
-            aria-pressed={Boolean(format.wrapText)}
-            disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ wrapText: !format.wrapText })}
+            size="small"
+            aria-label={interfaceCopy('减少单元格缩进')}
+            title={interfaceCopy('减少缩进')}
+            disabled={cellLocked || styleLocked || (format.indent ?? 0) <= 0}
+            onClick={() => setFormat({ indent: Math.max(0, (format.indent ?? 0) - 1) })}
           >
-            <WrapText size={14} />
+            <IndentDecrease size={14} />
+          </TextButton>
+        }
+        increaseIndentAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('增加单元格缩进')}
+            title={interfaceCopy('增加缩进')}
+            disabled={cellLocked || styleLocked || (format.indent ?? 0) >= 250}
+            onClick={() => setFormat({ indent: Math.min(250, (format.indent ?? 0) + 1) })}
+          >
+            <IndentIncrease size={14} />
           </TextButton>
         }
         textRotationAction={

@@ -74,6 +74,8 @@ export function OfficeSheetTools({
   alignmentAction,
   verticalAction,
   wrapAction,
+  decreaseIndentAction,
+  increaseIndentAction,
   numberFormatAction,
   percentAction,
   thousandsAction,
@@ -105,6 +107,8 @@ export function OfficeSheetTools({
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
+  decreaseIndentAction?: ReactNode;
+  increaseIndentAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
@@ -711,6 +715,8 @@ export function OfficeSheetTools({
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}
+      decreaseIndentAction={decreaseIndentAction}
+      increaseIndentAction={increaseIndentAction}
       tableStyleAction={tableStyleAction}
       numberFormatAction={numberFormatAction}
       textRotationAction={textRotationAction}

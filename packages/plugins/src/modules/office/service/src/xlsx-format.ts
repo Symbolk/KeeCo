@@ -1032,6 +1032,13 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
       }
       const wrap = attr(alignment, 'wrapText');
       if (wrap !== undefined) view['wrapText'] = !['0', 'false'].includes(wrap);
+      const indent = attr(alignment, 'indent');
+      if (indent !== undefined) {
+        const value = Number(indent);
+        if (Number.isInteger(value) && value > 0 && value <= 250) view['indent'] = value;
+      }
+      const shrink = attr(alignment, 'shrinkToFit');
+      if (shrink !== undefined) view['shrinkToFit'] = !['0', 'false'].includes(shrink);
     }
     const border = borders[componentId('borderId', 'applyBorder')];
     if (
@@ -6747,6 +6754,8 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       align: { type: 'string' },
       vertical: { type: 'string' },
       textRotation: { type: 'number' },
+      indent: { type: 'number', minimum: 0, maximum: 250 },
+      shrinkToFit: { type: 'boolean' },
       border: { type: 'string' },
       numberFormat: { type: 'string' }
     }

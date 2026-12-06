@@ -425,6 +425,10 @@ export interface XlsxCellFormat {
   align?: string;
   vertical?: string;
   textRotation?: number;
+  /** Horizontal indent level (alignment@indent), 0–250. */
+  indent?: number;
+  /** Shrink text to fit the column width instead of wrapping (shrinkToFit). */
+  shrinkToFit?: boolean;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;

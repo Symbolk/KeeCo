@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetRuler')
+                    ? {
+                        show: sheet.showRuler,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetRuler', sheetId: sheet.sheetId, show }]
+                          })
+                      }
                     : undefined
                 )
               }

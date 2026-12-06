@@ -1026,7 +1026,11 @@ export function applySetParagraphProps(
     'buAutoNum',
     'buChar'
   ];
+  // Only the properties the command sets are replaced; existing spacing and
+  // bullet children it does not touch are kept in schema order, so a
+  // bulletColor-only change never drops an existing bullet or line spacing.
   const fragments: Array<[string, string]> = [];
+  const drop = new Set<string>();
   if (command.lineSpacingPercent !== undefined) {
     fragments.push([
       'lnSpc',
@@ -1045,6 +1049,14 @@ export function applySetParagraphProps(
       `<a:spcAft xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceAfterPt * 100)}"/></a:spcAft>`
     ]);
   }
+  if (command.bulletColor !== undefined) {
+    if (command.bulletColor === '') drop.add('buClr');
+    else
+      fragments.push([
+        'buClr',
+        `<a:buClr xmlns:a="${NS.drawing}"><a:srgbClr val="${command.bulletColor.slice(1).toUpperCase()}"/></a:buClr>`
+      ]);
+  }
   if (command.bullet === 'char') {
     fragments.push([
       'buChar',
@@ -1055,7 +1067,13 @@ export function applySetParagraphProps(
   } else if (command.bullet === 'none') {
     fragments.push(['buNone', `<a:buNone xmlns:a="${NS.drawing}"/>`]);
   }
-  if (!fragments.length) return;
+  if (!fragments.length && !drop.size) return;
+  // Names this command replaces, so the untouched ones can be carried over.
+  const replaced = new Set<string>(drop);
+  if (command.lineSpacingPercent !== undefined) replaced.add('lnSpc');
+  if (command.spaceBeforePt !== undefined) replaced.add('spcBef');
+  if (command.spaceAfterPt !== undefined) replaced.add('spcAft');
+  if (command.bullet !== undefined) replaced.add('buChar').add('buAutoNum').add('buNone');
   mutate((current) => {
     const node = pPr();
     const existing = node.children.filter(
@@ -1067,6 +1085,7 @@ export function applySetParagraphProps(
     // Keep untouched spacing children; only the commanded ones are replaced.
     const raw = new Map<string, string>();
     for (const child of existing) {
+      if (replaced.has(child.localName)) continue;
       raw.set(child.localName, utf8Decode(current.slice(child.start, child.end)));
     }
     for (const [name, xml] of fragments) raw.set(name, xml);

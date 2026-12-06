@@ -18,6 +18,7 @@ import {
   AlignRight,
   Bold,
   ChartColumn,
+  ChevronDown,
   Copy,
   Eraser,
   ImagePlus,
@@ -183,6 +184,7 @@ type PptParagraphPatch = {
   align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
+  bulletColor?: string;
   indentLevel?: number;
   /** Percent of a single line, 100 = single spacing; matches the kernel command. */
   lineSpacingPercent?: number;
@@ -1583,6 +1585,13 @@ export function OfficePptEditor({
     if (!paragraphFormatTargets.length || !has) return false;
     return has === paragraphFormatTargets.length ? true : 'mixed';
   };
+  const bulletColors = new Set(
+    paragraphFormatTargets
+      .filter((paragraph) => paragraph.bullet === 'char' || paragraph.bullet === 'number')
+      .map((paragraph) => paragraph.bulletColor ?? '')
+  );
+  const bulletColorMixed = bulletColors.size > 1;
+  const currentBulletColor = [...bulletColors][0] || undefined;
   const indentLevels = paragraphFormatTargets.map((paragraph) => paragraph.indentLevel ?? 0);
   // Indent steps act on each paragraph's own level, so the buttons only need
   // to know whether *every* target is already at a bound.
@@ -1607,6 +1616,32 @@ export function OfficePptEditor({
   const currentParagraphSpacing = [...paragraphSpacingValues][0] ?? 0;
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
+  const bulletColorAction = textStyleEnabled ? (
+    <OfficeColorPicker
+      label={interfaceCopy('项目符号颜色')}
+      value={bulletColorMixed ? 'mixed' : currentBulletColor}
+      theme={themePalette}
+      disabled={paragraphDisabled}
+      closeOnPick
+      onChange={(color) => styleParagraphs({ bulletColor: color ?? '' })}
+    >
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('项目符号颜色')}
+        aria-description={bulletColorMixed ? interfaceCopy('混合格式') : undefined}
+        disabled={paragraphDisabled}
+        type="text"
+      >
+        <List
+          size={14}
+          style={{ color: bulletColorMixed ? undefined : currentBulletColor }}
+          aria-hidden
+        />
+        <ChevronDown size={10} aria-hidden />
+      </TextButton>
+    </OfficeColorPicker>
+  ) : undefined;
   // Justify is a paragraph property, not a shape one: setElementStyle's align
   // only accepts left/center/right, so 两端对齐 goes through styleParagraphs.
   const alignmentTargets = paragraphFormatTargets.map(
@@ -2189,6 +2224,7 @@ export function OfficePptEditor({
       >
         <ListOrdered size={14} />
       </TextButton>
+      {bulletColorAction}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"

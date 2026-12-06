@@ -295,6 +295,8 @@ export interface DocxBlock {
     adjustRightInd?: boolean;
     /** Vertical alignment of characters within a line. */
     textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+    /** Outline level (outlineLvl) 0–9; 9 is body text. */
+    outlineLevel?: number;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */

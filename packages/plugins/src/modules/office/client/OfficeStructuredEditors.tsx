@@ -3117,6 +3117,22 @@ export function OfficeTextEditor({
               { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
             ]}
           />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('大纲级别')}
+            disabled={formatLocked}
+            value={selectionStyle.mixed.has('outlineLevel') ? '' : String(format.outlineLevel ?? 9)}
+            onChange={(selectedValue) => setFormat({ outlineLevel: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合大纲级别')}</>, disabled: true },
+              { value: '9', label: <>{interfaceCopy('正文文本')}</> },
+              ...Array.from({ length: 9 }, (_, index) => ({
+                value: String(index),
+                label: <>{interfaceCopy('{{v0}} 级', { v0: index + 1 })}</>
+              }))
+            ]}
+          />
         </div>
         <div
           className="office-word-alignment-buttons"

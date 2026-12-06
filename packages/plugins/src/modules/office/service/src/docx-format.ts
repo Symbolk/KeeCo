@@ -1732,6 +1732,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   adjustRightInd?: boolean;
   /** Vertical alignment of characters within a line (textAlignment). */
   textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+  /** Outline level (outlineLvl) 0–9; 9 means body text and clears the heading. */
+  outlineLevel?: number;
   /** Paragraph background fill as #RRGGBB; 'none' clears it. */
   paragraphShading?: string;
   /** Mirror left/right indents for facing pages (mirrorIndents). */
@@ -2550,6 +2552,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'topLinePunct',
             'adjustRightInd',
             'textAlignment',
+            'outlineLevel',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -2662,6 +2665,10 @@ function textCommands(raw: unknown): WordCommand[] {
             !['auto', 'top', 'center', 'baseline', 'bottom'].includes(
               command['textAlignment'] as string
             )) ||
+          (command['outlineLevel'] !== undefined &&
+            (!Number.isInteger(command['outlineLevel']) ||
+              (command['outlineLevel'] as number) < 0 ||
+              (command['outlineLevel'] as number) > 9)) ||
           (command['paragraphShading'] !== undefined &&
             (typeof command['paragraphShading'] !== 'string' ||
               !/^(#[0-9a-fA-F]{6}|none)$/.test(command['paragraphShading'] as string))) ||
@@ -2696,6 +2703,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'topLinePunct',
             'adjustRightInd',
             'textAlignment',
+            'outlineLevel',
             'paragraphShading',
             'hangingChars',
             'mirrorIndents',
@@ -5332,6 +5340,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     });
   if (command.textAlignment !== undefined)
     properties.push({ localName: 'textAlignment', values: { val: command.textAlignment } });
+  if (command.outlineLevel !== undefined)
+    properties.push({ localName: 'outlineLvl', values: { val: String(command.outlineLevel) } });
   if (command.align !== undefined)
     properties.push({
       localName: 'jc',
@@ -6972,6 +6982,12 @@ export class DocxFormatEngine {
             textAlignment: {
               type: 'string',
               enum: ['auto', 'top', 'center', 'baseline', 'bottom']
+            },
+            outlineLevel: {
+              type: 'integer',
+              minimum: 0,
+              maximum: 9,
+              description: 'Outline level (outlineLvl); 9 is body text.'
             },
             paragraphShading: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             hangingChars: { type: 'number', minimum: 0, maximum: 20 },

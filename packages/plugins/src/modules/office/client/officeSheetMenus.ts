@@ -522,6 +522,12 @@ export function officeSheetViewItems(
     current?: 'normal' | 'narrow' | 'wide';
     onSet?: (preset: 'normal' | 'narrow' | 'wide') => void;
     disabled?: boolean;
+  },
+  print?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    onToggle?: (patch: { gridLines?: boolean; headings?: boolean }) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -632,6 +638,27 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-margins', interfaceCopy('页边距')),
+    print?.onToggle
+      ? {
+          key: 'view-print',
+          label: interfaceCopy('打印选项'),
+          disabled: print.disabled,
+          children: [
+            {
+              key: 'view-print:gridlines',
+              label: (print.gridLines ? '✓ ' : '') + interfaceCopy('打印网格线'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ gridLines: !print.gridLines })
+            },
+            {
+              key: 'view-print:headings',
+              label: (print.headings ? '✓ ' : '') + interfaceCopy('打印行号和列标'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ headings: !print.headings })
+            }
+          ]
+        }
+      : pending('view-print', interfaceCopy('打印选项')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

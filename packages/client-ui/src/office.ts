@@ -81,7 +81,7 @@ export interface OfficeElement {
   /** How the text body fits its frame: none overflows, shrinkText scales down,
    *  resizeShape grows the shape. Absent when the shape sets no fit node. */
   autoFit?: 'none' | 'shrinkText' | 'resizeShape';
-  cells?: { row: number; column: number; text: string; editable: boolean }[];
+  cells?: { row: number; column: number; text: string; editable: boolean; fillColor?: string }[];
   tableGeometry?: { headerRows: number; rowHeights: number[]; columnWidths: number[] };
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';

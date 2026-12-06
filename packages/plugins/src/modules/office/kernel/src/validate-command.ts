@@ -89,6 +89,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setTableCell: ['elementId', 'row', 'column', 'text'],
   setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
   setTableRowHeight: ['elementId', 'row', 'heightEmu'],
+  setTableCellFill: ['elementId', 'row', 'column', 'fillColor'],
   setElementStyle: [
     'elementId',
     'fillColor',
@@ -485,6 +486,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     if (
       command.type === 'setElementOrder' &&
       !['forward', 'backward', 'front', 'back'].includes(command.order)
+    )
+      invalid();
+    if (
+      command.type === 'setTableCellFill' &&
+      !(command.fillColor === 'none' || hex(command.fillColor))
     )
       invalid();
     if (command.type === 'setElementStyle') {

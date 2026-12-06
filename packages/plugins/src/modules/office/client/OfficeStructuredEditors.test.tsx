@@ -3917,6 +3917,39 @@ it('applies a fill pattern and stages a setCellStyle', async () => {
   );
 });
 
+it('applies a cell diagonal border from the toolbar', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 2, cells: [{ cell: 'A1', value: '12' }] }]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="对角线.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '单元格对角线' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '左上到右下' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setCellStyle', sheetId: 's1', cell: 'A1', diagonalBorder: 'up' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('keeps paragraph and selected-text formats in operation order and supports native shortcuts', async () => {
   view.result!.inspect!.blocks = [
     {

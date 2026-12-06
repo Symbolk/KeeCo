@@ -1163,6 +1163,15 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         .map(styleOf)
         .find((value) => value && known.includes(value));
       if (present) view['border'] = present;
+      const diagonal = child(border, 'diagonal');
+      const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
+      if (drawn) {
+        const up = ['1', 'true'].includes(attr(border, 'diagonalUp') ?? '');
+        const down = ['1', 'true'].includes(attr(border, 'diagonalDown') ?? '');
+        if (up && down) view['diagonalBorder'] = 'both';
+        else if (up) view['diagonalBorder'] = 'up';
+        else if (down) view['diagonalBorder'] = 'down';
+      }
     }
       const diagonal = child(border, 'diagonal');
       const direction = attr(border, 'diagonalUp') === '1' && attr(border, 'diagonalDown') === '1' ? 'both' : attr(border, 'diagonalUp') === '1' ? 'up' : attr(border, 'diagonalDown') === '1' ? 'down' : undefined;

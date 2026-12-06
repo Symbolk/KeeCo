@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
+  Frame,
   Group,
   IndentDecrease,
   IndentIncrease,
@@ -340,6 +341,7 @@ export function OfficePptDrawingTools({
   glowAction,
   rotateAction,
   lineTransparencyAction,
+  textInsetAction,
   onAlign,
   alignDisabled = false,
   alignCount = 0,
@@ -370,6 +372,8 @@ export function OfficePptDrawingTools({
   rotateAction?: ReactNode;
   /** Outline transparency picker; absent keeps 线条透明度 as a roadmap item. */
   lineTransparencyAction?: ReactNode;
+  /** Text-body inner margins control; absent keeps 文本边距 as a roadmap item. */
+  textInsetAction?: ReactNode;
   /** Align or distribute the selected objects; absent keeps 对齐 as a roadmap
    * placeholder. Distribution needs three or more objects. */
   onAlign?: (kind: PptAlignKind) => void;
@@ -501,6 +505,13 @@ export function OfficePptDrawingTools({
           <OfficePendingCommand
             label={interfaceCopy('旋转')}
             icon={RotateCw}
+            reason={interfaceCopy('请先选中可编辑形状')}
+          />
+        )}
+        {textInsetAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('文本边距')}
+            icon={Frame}
             reason={interfaceCopy('请先选中可编辑形状')}
           />
         )}

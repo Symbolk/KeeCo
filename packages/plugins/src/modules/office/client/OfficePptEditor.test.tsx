@@ -1771,6 +1771,25 @@ it('sets a shape soft edge from the 柔化边缘 menu', async () => {
   );
 });
 
+it('sets uniform text-body margins from the 文本边距 menu', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '绘图' }));
+  fireEvent.click(await screen.findByRole('button', { name: '文本边距' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '宽' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        textInsets: { left: 182880, right: 182880, top: 182880, bottom: 182880 }
+      })
+    ],
+    undefined
+  );
+});
+
 it('sets the shape fill transparency from the 填充透明度 menu', async () => {
   const filled = elements.map((element) =>
     element.elementId === 'shape-1' ? { ...element, fillColor: '#3366CC' } : element

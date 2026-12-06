@@ -1011,7 +1011,8 @@
 .office-ppt-line-spacing-options,
 .office-ppt-text-anchor,
 .office-ppt-fill-transparency,
-.office-ppt-line-transparency {
+.office-ppt-line-transparency,
+.office-ppt-text-insets {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-2);

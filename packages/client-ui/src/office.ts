@@ -428,6 +428,8 @@ export interface XlsxCellFormat {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Double underline; mutually exclusive with underline. */
+  doubleUnderline?: boolean;
   strike?: boolean;
   fontSizePt?: number;
   fontName?: string;

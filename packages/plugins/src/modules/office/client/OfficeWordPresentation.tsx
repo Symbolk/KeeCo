@@ -2,10 +2,8 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { DocxBlock, OfficeInspectResult } from '@keeco/shared/api/types/office';
 import { officeWordPages } from './OfficeWordTools';
-import { wordFontFamily, wordTextStyle } from './OfficeWordText';
-import { wordParagraphStyle } from './OfficeWordStyle';
-import { OfficeWordContent, type WordImage } from './OfficeWordContent';
-import { OfficeWordTable } from './OfficeWordTable';
+import { OfficeWordPaper } from './OfficeWordPaper';
+import type { WordImage } from './OfficeWordContent';
 import './OfficeWordPresentation.css';
 
 type PageLayout = NonNullable<OfficeInspectResult['pageLayout']>;
@@ -73,75 +71,7 @@ export function OfficeWordPresentation({
   }, [last, onClose]);
 
   const pageBlocks = pages[shown] ?? [];
-  const tables = new Set<string>();
   const pageNumber = shown + 1;
-
-  const paragraph = (block: DocxBlock) => {
-    const format = block.format ?? {};
-    return (
-      <p
-        key={block.blockId}
-        style={{
-          ...wordTextStyle(format),
-          ...wordParagraphStyle(format),
-          fontSize: format.fontSizePt ? `${format.fontSizePt}pt` : undefined,
-          borderBottom: format.border === 'horizontal' ? '1px solid currentColor' : undefined
-        }}
-      >
-        {block.list?.label ? (
-          <span className="office-word-present-list">{block.list.label}</span>
-        ) : null}
-        <OfficeWordContent
-          block={block}
-          renderImage={renderImage ? (image) => renderImage(block.blockId, image) : undefined}
-        />
-        {block.runs?.some((run) => run.note) ? (
-          <span className="office-word-note-refs">
-            {block.runs.map((run, runIndex) =>
-              run.note ? (
-                <sup key={runIndex} className="office-word-note-ref">
-                  {noteNumber[`${run.note.kind}:${run.note.id}`] ?? ''}
-                </sup>
-              ) : null
-            )}
-          </span>
-        ) : null}
-      </p>
-    );
-  };
-
-  const pageNoteEntries = () => {
-    const seen = new Set<string>();
-    return pageBlocks.flatMap((block) =>
-      (block.runs ?? []).flatMap((run) => {
-        if (!run.note) return [];
-        const key = `${run.note.kind}:${run.note.id}`;
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [{ key, number: noteNumber[key], text: noteText[key] ?? '' }];
-      })
-    );
-  };
-  const notesOnPage = pageNoteEntries();
-  const story = (kind: 'header' | 'footer') => {
-    const section = pageStories?.[pageBlocks[0]?.sectionIndex ?? 0]?.[kind];
-    if (!section?.length) return null;
-    return (
-      <div className={`office-word-present-story is-${kind}`}>
-        {section.map((entry, entryIndex) => (
-          <p key={entryIndex} style={{ textAlign: entry.align }}>
-            {entry.runs.map((run, runIndex) =>
-              'field' in run ? (
-                <span key={runIndex}>{pageNumber}</span>
-              ) : (
-                <span key={runIndex}>{run.text}</span>
-              )
-            )}
-          </p>
-        ))}
-      </div>
-    );
-  };
 
   return (
     <div
@@ -159,48 +89,16 @@ export function OfficeWordPresentation({
         );
       }}
     >
-      <article
-        className="office-word-present-paper"
-        style={{
-          width: layout ? `${layout.widthPt}pt` : '595.3pt',
-          minHeight: layout ? `${layout.heightPt}pt` : '841.9pt',
-          paddingTop: `${layout?.marginTopPt ?? 72}pt`,
-          paddingBottom: `${layout?.marginBottomPt ?? 72}pt`,
-          paddingLeft: `${layout?.marginLeftPt ?? 90}pt`,
-          paddingRight: `${layout?.marginRightPt ?? 90}pt`,
-          fontFamily: wordFontFamily({})
-        }}
-      >
-        {story('header')}
-        {pageBlocks.map((block) => {
-          if (block.type === 'paragraph') return paragraph(block);
-          const tableId = block.type === 'table' ? block.blockId : block.table;
-          if (!tableId || tables.has(tableId)) return null;
-          const table = (blocks ?? NO_BLOCKS).find(
-            (item) => item.blockId === tableId && item.type === 'table'
-          );
-          if (table?.parentTable) return null;
-          tables.add(tableId);
-          return (
-            <OfficeWordTable
-              key={tableId}
-              table={table ?? { blockId: tableId, type: 'table' }}
-              blocks={blocks ?? NO_BLOCKS}
-              renderParagraph={paragraph}
-            />
-          );
-        })}
-        {notesOnPage.length ? (
-          <ol className="office-word-present-footnotes" aria-label={interfaceCopy('脚注')}>
-            {notesOnPage.map((entry) => (
-              <li key={entry.key}>
-                <sup>{entry.number}</sup> {entry.text}
-              </li>
-            ))}
-          </ol>
-        ) : null}
-        {story('footer')}
-      </article>
+      <OfficeWordPaper
+        blocks={blocks}
+        pageBlocks={pageBlocks}
+        pageNumber={pageNumber}
+        layout={layout}
+        pageStories={pageStories}
+        noteNumber={noteNumber}
+        noteText={noteText}
+        renderImage={renderImage}
+      />
       <nav className="office-word-present-nav" aria-label={interfaceCopy('演示翻页')}>
         <button type="button" disabled={shown <= 0} onClick={() => setIndex(shown - 1)}>
           {interfaceCopy('上一页')}

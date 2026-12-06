@@ -21,6 +21,7 @@ import {
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordPageStory } from './OfficeWordPageStory';
 import { OfficeWordPresentation } from './OfficeWordPresentation';
+import { OfficeWordPrintPreview } from './OfficeWordPrintPreview';
 import { OfficeWordRuler } from './OfficeWordRuler';
 import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
@@ -84,7 +85,10 @@ import {
   ArrowRight,
   Check,
   X,
-  TextCursorInput
+  TextCursorInput,
+  SeparatorHorizontal,
+  Square,
+  MoveVertical
 } from 'lucide-react';
 import {
   useContext,
@@ -130,12 +134,14 @@ import {
   sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
+  stepDecimalPlaces,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
 } from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetConditionalFormatDialog } from './OfficeSheetConditionalFormatDialog';
+import { OfficeSheetPrintPreview } from './OfficeSheetPrintPreview';
 import { OfficeSheetDataValidationDialog } from './OfficeSheetDataValidationDialog';
 import { OfficeSheetCharts } from './OfficeSheetCharts';
 import { sheetTableCellFormat } from './officeSheetTableStyle';
@@ -147,8 +153,6 @@ import { OfficeWordCompactTools } from './OfficeWordCompactTools';
 import { OfficeWordCompactOverflow } from './OfficeWordCompactOverflow';
 import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
 import { OfficeWordSettingsDialog, type WordSettingsKind } from './OfficeWordSettingsDialog';
-import { OfficeWordStylesPane } from './OfficeWordStylesPane';
-import { OfficeWordTabsDialog, type WordTabStop } from './OfficeWordTabsDialog';
 import {
   OfficeWordListMenu,
   OfficeWordUnderlineMenu,
@@ -159,7 +163,6 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 import { OfficeWordCharacterTools } from './OfficeWordCharacterTools';
 import { OfficeWordLinkDialog, wordLinkSelection, type WordLinkSelection } from './OfficeWordLink';
-import { OfficeWordRubyDialog, type WordRubySelection } from './OfficeWordRubyDialog';
 import { OfficeWordSymbolDialog, type WordSymbolSelection } from './OfficeWordSymbol';
 import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWordBookmark';
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
@@ -393,9 +396,10 @@ export function OfficeTextEditor({
   );
   const formatPanelId = useId();
   const [formatMenuOpen, setFormatMenuOpen] = useState(false);
-  const [stylesPaneOpen, setStylesPaneOpen] = useState(false);
+  // The style pane lists every declared paragraph style; picking one applies it
+  // to the selection, a block's style button jumps to that block.
+  const [stylePaneOpen, setStylePaneOpen] = useState(false);
   const [settingsDialog, setSettingsDialog] = useState<WordSettingsKind>();
-  const [tabsDialog, setTabsDialog] = useState<{ blockId: string; tabs: WordTabStop[] }>();
   const [storyDialog, setStoryDialog] = useState<'header' | 'footer'>();
   const [tocSettingsOpen, setTocSettingsOpen] = useState(false);
   // Whether applying a numbered list continues the previous same-format list
@@ -403,24 +407,26 @@ export function OfficeTextEditor({
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
-  const [rubyDialog, setRubyDialog] = useState<WordRubySelection>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
     blockId: string;
     at?: number;
   }>();
   useEffect(() => setSettingsDialog(undefined), [session.document?.documentId]);
-  useEffect(() => setTabsDialog(undefined), [session.document?.documentId]);
   useEffect(() => setStoryDialog(undefined), [session.document?.documentId]);
   useEffect(() => setCaptionDialog(undefined), [session.document?.documentId]);
   useEffect(() => setTextBoxDialog(undefined), [session.document?.documentId]);
-  useEffect(() => setRubyDialog(undefined), [session.document?.documentId]);
   useEffect(() => setNoteDialog(undefined), [session.document?.documentId]);
   const [recentWordColors, setRecentWordColors] = useState<string[]>([]);
   const [recentWordShading, setRecentWordShading] = useState<string[]>([]);
+  const [recentWordUnderlineColors, setRecentWordUnderlineColors] = useState<string[]>([]);
+  const [recentWordParagraphShading, setRecentWordParagraphShading] = useState<string[]>([]);
+  const [recentWordCellShading, setRecentWordCellShading] = useState<string[]>([]);
   useEffect(() => {
     setRecentWordColors([]);
     setRecentWordShading([]);
+    setRecentWordUnderlineColors([]);
+    setRecentWordParagraphShading([]);
   }, [session.document?.documentId]);
   const formatToggle = useRef<HTMLButtonElement>(null);
   const focusFormatToggle = useRef(false);
@@ -579,6 +585,7 @@ export function OfficeTextEditor({
   // with Esc without touching our menu.
   const [wordFullscreen, setWordFullscreen] = useState(false);
   const [wordPresenting, setWordPresenting] = useState(false);
+  const [wordPrinting, setWordPrinting] = useState(false);
   useEffect(() => {
     const sync = () => setWordFullscreen(document.fullscreenElement === wordPages.current);
     sync();
@@ -823,6 +830,23 @@ export function OfficeTextEditor({
       });
   }, [focusRequest?.id]);
   const selectedBlock = blocks.find((block) => block.blockId === selected);
+  // The Word table cell that directly contains the selected paragraph, if any.
+  // Its native fill and vertical anchor are read back from the owning table's
+  // cells[] view, keyed by the paragraph's table/row/column.
+  const selectedCell =
+    selectedBlock?.type === 'cell' && selectedBlock.table
+      ? blocks
+          .find((block) => block.blockId === selectedBlock.table && block.type === 'table')
+          ?.cells?.find(
+            (cell) =>
+              cell.row === selectedBlock.row &&
+              cell.column === selectedBlock.column &&
+              !cell.mergedInto
+          )
+      : undefined;
+  const selectedCellStyle:
+    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
+    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -912,6 +936,9 @@ export function OfficeTextEditor({
       selectedBlock.textBaseFormat ?? {}
     );
   const format: WordFormat = selectionStyle.format;
+  // A paragraph with direct numbering is a list; its depth is the current level.
+  const listLevel = format.listLevel ?? 0;
+  const isList = format.numberingId !== undefined || format.listLevel !== undefined;
   const formatScope = multiValid
     ? `已选择 ${multiSelection.length} 段 · ${multiSelection.reduce((sum, part) => sum + part.endCharacter - part.startCharacter, 0)} 字`
     : textRange.count
@@ -1322,33 +1349,6 @@ export function OfficeTextEditor({
   const openTextBox = () => {
     if (pageBreakUnavailable || !selectedBlock) return;
     setTextBoxDialog({ afterBlockId: selectedBlock.blockId });
-  };
-  const existingRuby =
-    selectedBlock?.ruby?.find((guide) => guide.start === textRange.start) ??
-    selectedBlock?.ruby?.[0];
-  const rubyUnavailable =
-    locked ||
-    textLocked ||
-    !active ||
-    !session.document ||
-    !selectedBlock ||
-    selectedBlock.type !== 'paragraph' ||
-    Boolean(selectedBlock.table) ||
-    Boolean(selectedBlock.truncated) ||
-    multiSelection.length > 1 ||
-    (!existingRuby && (formatLocked || textRange.count === 0));
-  const openRuby = () => {
-    if (rubyUnavailable || !selectedBlock) return;
-    setRubyDialog({
-      blockId: selectedBlock.blockId,
-      start: existingRuby?.start ?? textRange.start,
-      count: existingRuby ? [...existingRuby.text].length : textRange.count,
-      paragraphText: selectedText,
-      text:
-        existingRuby?.text ??
-        [...selectedText].slice(textRange.start, textRange.start + textRange.count).join(''),
-      existing: Boolean(existingRuby)
-    });
   };
   const tocUnavailable =
     formatLocked || locked || !active || !session.document || !hasHeadings || hasTableOfContents;
@@ -1823,7 +1823,21 @@ export function OfficeTextEditor({
     if (formatLocked) return;
     if (
       Object.keys(change).every((key) =>
-        ['bold', 'italic', 'underline', 'textColor', 'fontSizePt', 'shading'].includes(key)
+        [
+          'bold',
+          'italic',
+          'underline',
+          'textColor',
+          'fontSizePt',
+          'shading',
+          'noProof',
+          'rtl',
+          'webHidden',
+          'caps',
+          'smallCaps',
+          'specVanish',
+          'complexScript'
+        ].includes(key)
       )
     ) {
       setRun(change);
@@ -1840,6 +1854,17 @@ export function OfficeTextEditor({
         type: 'setParagraphStyle',
         blockId: selectedBlock.blockId
       }
+    ]);
+  };
+  // Cell fill and vertical anchor target the table cell that contains the
+  // selected paragraph; they ride on a dedicated command, not paragraph style.
+  const setCellStyle = (change: {
+    background?: string;
+    verticalAlign?: 'top' | 'center' | 'bottom';
+  }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -1862,6 +1887,53 @@ export function OfficeTextEditor({
             ...(restart && index === 0 ? { restart } : {})
           }
         ]);
+  };
+  // Raising or lowering a list paragraph's depth re-emits its direct numbering
+  // at the new level; the marker format comes from the numbering definition the
+  // paragraph already points at, so the same bullet/number style carries over.
+  const listFormats = new Set<string>([
+    'bullet',
+    'decimal',
+    'decimalZero',
+    'lowerLetter',
+    'upperLetter',
+    'lowerRoman',
+    'upperRoman',
+    'chineseCounting',
+    'chineseCountingThousand'
+  ]);
+  const stepListLevel = (delta: 1 | -1) => {
+    if (formatLocked) return;
+    const targets =
+      multiSelection.length > 1
+        ? multiBlocks.map(({ block }) => block)
+        : selectedBlock
+          ? [selectedBlock]
+          : [];
+    const numbering = session.document?.result?.inspect?.numbering ?? [];
+    for (const block of targets) {
+      if (!block || block.editable === false || block.truncated) continue;
+      const current = block.format?.listLevel ?? 0;
+      const next = Math.min(8, Math.max(0, current + delta));
+      if (next === current) continue;
+      const definition = numbering.find((entry) => entry.numId === block.format?.numberingId);
+      const level =
+        definition?.levels.find((entry) => entry.level === next) ??
+        definition?.levels.find((entry) => entry.level === current) ??
+        definition?.levels[0];
+      const format = level?.format;
+      // Only step a list we can re-emit with a known marker format; an unknown
+      // definition is left as it is rather than rewritten as a bullet.
+      if (!format || !listFormats.has(format)) continue;
+      session.stage(`list-level:${block.blockId}`, [
+        {
+          type: 'setParagraphList',
+          blockId: block.blockId,
+          format: format as WordListFormat,
+          level: next
+        }
+      ]);
+    }
   };
   // 待办事项 toggles an inline checkbox control on whole paragraphs. A new box
   // starts unchecked; toggling an existing one only flips its checked state.
@@ -2220,7 +2292,7 @@ export function OfficeTextEditor({
             .toLowerCase()
             .replace(/\s/g, '')}${style.border === 'horizontal' ? ' is-divider' : ''}${
             block.columnBreak ? ' is-column-break' : ''
-          }`}
+          }${style.contextualSpacing ? ' is-contextual-spacing' : ''}`}
           style={{
             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
             borderBottom:
@@ -2429,6 +2501,100 @@ export function OfficeTextEditor({
       >
         <Italic size={14} />
       </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('忽略拼写检查')}
+        title={interfaceCopy('忽略拼写检查')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.noProof)}
+        onClick={() => setFormat({ noProof: !format.noProof })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ✓
+        </span>
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('从右到左文字')}
+        title={interfaceCopy('从右到左文字')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.rtl)}
+        onClick={() => setFormat({ rtl: !format.rtl })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ⟲
+        </span>
+      </TextButton>
+      <TextButton
+        type="text"
+        aria-label={interfaceCopy('网页版隐藏')}
+        title={interfaceCopy('网页版隐藏')}
+        disabled={formatLocked}
+        aria-pressed={Boolean(format.webHidden)}
+        onClick={() => setFormat({ webHidden: !format.webHidden })}
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ㏬
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('全部大写字母')}
+        title={interfaceCopy('全部大写字母 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('caps') ? 'mixed' : Boolean(format.caps)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ caps: !format.caps })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          A
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('小型大写字母')}
+        title={interfaceCopy('小型大写字母 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('smallCaps') ? 'mixed' : Boolean(format.smallCaps)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ smallCaps: !format.smallCaps })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          a
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('大纲视图隐藏')}
+        title={interfaceCopy('大纲视图隐藏 · {{v0}}', { v0: formatScope })}
+        aria-pressed={selectionStyle.mixed.has('specVanish') ? 'mixed' : Boolean(format.specVanish)}
+        disabled={formatLocked}
+        onClick={() => setFormat({ specVanish: !format.specVanish })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ⊘
+        </span>
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('复杂文字')}
+        title={interfaceCopy('复杂文字 · {{v0}}', { v0: formatScope })}
+        aria-pressed={
+          selectionStyle.mixed.has('complexScript') ? 'mixed' : Boolean(format.complexScript)
+        }
+        disabled={formatLocked}
+        onClick={() => setFormat({ complexScript: !format.complexScript })}
+        type="text"
+      >
+        <span className="office-word-flow-glyph" aria-hidden>
+          ع
+        </span>
+      </TextButton>
       <OfficeWordUnderlineMenu
         disabled={Boolean(formatLocked)}
         underlined={selectionStyle.mixed.has('underline') ? 'mixed' : format.underline}
@@ -2468,6 +2634,22 @@ export function OfficeTextEditor({
         }}
       />
       <OfficeWordColorTool
+        kind="paragraph"
+        value={format.paragraphShading}
+        recent={recentWordParagraphShading}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          if (color !== 'none')
+            setRecentWordParagraphShading((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setFormat({ paragraphShading: color });
+        }}
+      />
+      <OfficeWordColorTool
         kind="text"
         value={format.textColor}
         recent={recentWordColors}
@@ -2482,6 +2664,23 @@ export function OfficeTextEditor({
               ].slice(0, 10)
             );
           setFormat({ textColor: color });
+        }}
+      />
+      <OfficeWordColorTool
+        kind="underline"
+        value={format.underlineColor}
+        recent={recentWordUnderlineColors}
+        disabled={Boolean(formatLocked)}
+        onChange={(color) => {
+          // `none` restores the automatic colour; it is not a recent swatch.
+          if (color !== 'none')
+            setRecentWordUnderlineColors((previous) =>
+              [
+                color.toUpperCase(),
+                ...previous.filter((item) => item !== color.toUpperCase())
+              ].slice(0, 10)
+            );
+          setRun({ underlineColor: color });
         }}
       />
       {settingsButton('font')}
@@ -2559,21 +2758,49 @@ export function OfficeTextEditor({
               <ChevronDown size={12} />
             </TextButton>
           </Dropdown>
-          <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
-          <TextButton
-            type="text"
-            aria-label={interfaceCopy('拼音指南')}
-            title={
-              rubyUnavailable
-                ? interfaceCopy('请选择同一文本段内的文字')
-                : interfaceCopy('拼音指南')
-            }
-            disabled={rubyUnavailable}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={openRuby}
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            disabled={formatLocked}
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.positionPt ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('标准位置') },
+                { key: '1', label: interfaceCopy('提升 1 磅') },
+                { key: '2', label: interfaceCopy('提升 2 磅') },
+                { key: '3', label: interfaceCopy('提升 3 磅') },
+                { key: '-1', label: interfaceCopy('降低 1 磅') },
+                { key: '-2', label: interfaceCopy('降低 2 磅') }
+              ],
+              onClick: ({ key }) => {
+                setRun({ positionPt: Number(key) });
+                returnToText();
+              }
+            }}
           >
-            <Languages size={14} aria-hidden />
-          </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符位置')}
+              title={
+                format.positionPt
+                  ? interfaceCopy('字符位置 · {{v0}} 磅', {
+                      v0:
+                        format.positionPt > 0
+                          ? `提升 ${format.positionPt}`
+                          : `降低 ${-format.positionPt}`
+                    })
+                  : interfaceCopy('字符位置')
+              }
+              disabled={Boolean(formatLocked)}
+            >
+              <MoveVertical size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
+          <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
+          <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
         </>
       }
     />
@@ -2622,9 +2849,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('减少缩进')}
-        title={interfaceCopy('减少缩进')}
-        disabled={formatLocked || (format.leftChars ?? 0) <= 0}
-        onClick={() => setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })}
+        title={
+          isList
+            ? interfaceCopy('减少缩进 · 降低列表级别')
+            : interfaceCopy('减少缩进')
+        }
+        disabled={formatLocked || (isList ? listLevel <= 0 : (format.leftChars ?? 0) <= 0)}
+        onClick={() => (isList ? stepListLevel(-1) : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) }))}
         type="text"
       >
         <IndentDecrease size={14} />
@@ -2633,12 +2864,38 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('增加缩进')}
-        title={interfaceCopy('增加缩进')}
-        disabled={formatLocked || (format.leftChars ?? 0) >= 20}
-        onClick={() => setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })}
+        title={
+          isList
+            ? interfaceCopy('增加缩进 · 提高列表级别')
+            : interfaceCopy('增加缩进')
+        }
+        disabled={formatLocked || (isList ? listLevel >= 8 : (format.leftChars ?? 0) >= 20)}
+        onClick={() => (isList ? stepListLevel(1) : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) }))}
         type="text"
       >
         <IndentIncrease size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('减少右缩进')}
+        title={interfaceCopy('减少右缩进')}
+        disabled={formatLocked || (format.rightChars ?? 0) <= 0}
+        onClick={() => setFormat({ rightChars: Math.max(0, (format.rightChars ?? 0) - 1) })}
+        type="text"
+      >
+        <IndentDecrease size={14} style={{ transform: 'scaleX(-1)' }} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('增加右缩进')}
+        title={interfaceCopy('增加右缩进')}
+        disabled={formatLocked || (format.rightChars ?? 0) >= 20}
+        onClick={() => setFormat({ rightChars: Math.min(20, (format.rightChars ?? 0) + 1) })}
+        type="text"
+      >
+        <IndentIncrease size={14} style={{ transform: 'scaleX(-1)' }} />
       </TextButton>
     </>
   );
@@ -2762,6 +3019,27 @@ export function OfficeTextEditor({
           <AntSelect
             size={toolbarView.expanded ? 'small' : undefined}
             variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('段前段后间距')}
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('spaceBeforeLines')
+                ? ''
+                : String(format.spaceBeforeLines || 0)
+            }
+            onChange={(selectedValue) => {
+              const lines = Number(selectedValue);
+              setFormat({ spaceBeforeLines: lines, spaceAfterLines: lines });
+            }}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合间距')}</>, disabled: true },
+              { value: String(0), label: <>{interfaceCopy('无段前段后')}</> },
+              { value: String(0.5), label: <>{interfaceCopy('0.5 行')}</> },
+              { value: String(1), label: <>{interfaceCopy('1 行')}</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
             aria-label={interfaceCopy('首行缩进')}
             disabled={formatLocked}
             value={
@@ -2772,6 +3050,19 @@ export function OfficeTextEditor({
               { value: '', label: <>{interfaceCopy('混合缩进')}</>, disabled: true },
               { value: String(0), label: <>{interfaceCopy('无首行缩进')}</> },
               { value: String(2), label: <>{interfaceCopy('首行缩进 2 字')}</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('悬挂缩进')}
+            disabled={formatLocked}
+            value={selectionStyle.mixed.has('hangingChars') ? '' : String(format.hangingChars || 0)}
+            onChange={(selectedValue) => setFormat({ hangingChars: Number(selectedValue) })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合悬挂')}</>, disabled: true },
+              { value: String(0), label: <>{interfaceCopy('无悬挂缩进')}</> },
+              { value: String(2), label: <>{interfaceCopy('悬挂缩进 2 字')}</> }
             ]}
           />
           <AntSelect
@@ -2788,6 +3079,26 @@ export function OfficeTextEditor({
               { value: 'right', label: <>{interfaceCopy('右对齐')}</> },
               { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> },
               { value: 'distribute', label: <>{interfaceCopy('分散对齐')}</> }
+            ]}
+          />
+          <AntSelect
+            size={toolbarView.expanded ? 'small' : undefined}
+            variant={toolbarView.expanded ? 'borderless' : undefined}
+            aria-label={interfaceCopy('字符垂直对齐')}
+            disabled={formatLocked}
+            value={
+              selectionStyle.mixed.has('textAlignment')
+                ? ''
+                : String(format.textAlignment || 'auto')
+            }
+            onChange={(selectedValue) => setFormat({ textAlignment: selectedValue })}
+            options={[
+              { value: '', label: <>{interfaceCopy('混合')}</>, disabled: true },
+              { value: 'auto', label: <>{interfaceCopy('自动')}</> },
+              { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+              { value: 'center', label: <>{interfaceCopy('居中对齐')}</> },
+              { value: 'baseline', label: <>{interfaceCopy('基线对齐')}</> },
+              { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
             ]}
           />
         </div>
@@ -2817,9 +3128,229 @@ export function OfficeTextEditor({
               <Icon size={14} />
             </TextButton>
           ))}
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('段落边框')}
+            title={interfaceCopy('为段落添加或移除下框线（水平线）')}
+            disabled={formatLocked}
+            aria-pressed={format.border === 'horizontal'}
+            onClick={() =>
+              setFormat({ border: format.border === 'horizontal' ? 'none' : 'horizontal' })
+            }
+          >
+            <SeparatorHorizontal size={14} />
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('段落方框')}
+            title={interfaceCopy('为段落添加或移除四周边框（方框）')}
+            disabled={formatLocked}
+            aria-pressed={format.border === 'box'}
+            onClick={() => setFormat({ border: format.border === 'box' ? 'none' : 'box' })}
+          >
+            <Square size={14} />
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('相同样式间不增加间距')}
+            title={interfaceCopy('相同样式间不增加间距')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.contextualSpacing)}
+            onClick={() => setFormat({ contextualSpacing: !format.contextualSpacing })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ≡
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('对齐文档网格')}
+            title={interfaceCopy('对齐文档网格')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.snapToGrid)}
+            onClick={() => setFormat({ snapToGrid: !format.snapToGrid })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⊞
+            </span>
+          </TextButton>
+          {(
+            [
+              ['autoSpaceDE', '自动调整中文与西文的间距', 'A中'],
+              ['autoSpaceDN', '自动调整中文与数字的间距', '1中'],
+              ['overflowPunct', '允许标点溢出边界', '，'],
+              ['wordWrap', '允许西文单词中间换行', 'Ab']
+            ] as const
+          ).map(([field, label, glyph]) => (
+            <TextButton
+              key={field}
+              type="text"
+              aria-label={label}
+              title={label}
+              disabled={formatLocked}
+              aria-pressed={Boolean(format[field])}
+              onClick={() => setFormat({ [field]: !format[field] })}
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                {glyph}
+              </span>
+            </TextButton>
+          ))}
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('从右到左文字方向')}
+            title={interfaceCopy('从右到左文字方向')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.rightToLeft)}
+            onClick={() => setFormat({ rightToLeft: !format.rightToLeft })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ↵
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('禁止自动断字')}
+            title={interfaceCopy('禁止自动断字')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.suppressAutoHyphens)}
+            onClick={() => setFormat({ suppressAutoHyphens: !format.suppressAutoHyphens })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⁃
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('禁止行号')}
+            title={interfaceCopy('禁止行号')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.suppressLineNumbers)}
+            onClick={() => setFormat({ suppressLineNumbers: !format.suppressLineNumbers })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              №
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('镜像缩进')}
+            title={interfaceCopy('镜像缩进')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.mirrorIndents)}
+            onClick={() => setFormat({ mirrorIndents: !format.mirrorIndents })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇋
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('东亚换行规则')}
+            title={interfaceCopy('东亚换行规则')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.kinsoku)}
+            onClick={() => setFormat({ kinsoku: !format.kinsoku })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              禁
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('顶部标点悬挂')}
+            title={interfaceCopy('顶部标点悬挂')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.topLinePunct)}
+            onClick={() => setFormat({ topLinePunct: !format.topLinePunct })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ˄
+            </span>
+          </TextButton>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('自动调整右缩进')}
+            title={interfaceCopy('自动调整右缩进')}
+            disabled={formatLocked}
+            aria-pressed={Boolean(format.adjustRightInd)}
+            onClick={() => setFormat({ adjustRightInd: !format.adjustRightInd })}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ↦
+            </span>
+          </TextButton>
           {settingsButton('paragraph')}
         </div>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('分页控制')}
+        >
+          {(
+            [
+              ['keepNext', '与下段同页'],
+              ['keepLines', '段中不分页'],
+              ['widowControl', '孤行控制']
+            ] as const
+          ).map(([field, label]) => (
+            <TextButton
+              key={field}
+              type="text"
+              aria-label={label}
+              title={label}
+              disabled={formatLocked}
+              aria-pressed={Boolean(format[field])}
+              onClick={() => setFormat({ [field]: !format[field] })}
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                {field === 'keepNext' ? '⇲' : field === 'keepLines' ? '▤' : '¶'}
+              </span>
+            </TextButton>
+          ))}
+        </div>
       </section>
+      {selectedBlock?.type === 'cell' ? (
+        <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('单元格格式')}</strong>
+            <span>{interfaceCopy('应用于所在单元格')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <OfficeWordColorTool
+              kind="shading"
+              value={selectedCellStyle?.background ? `#${selectedCellStyle.background}` : undefined}
+              recent={recentWordCellShading}
+              disabled={formatLocked}
+              onChange={(color) => {
+                if (color !== 'none')
+                  setRecentWordCellShading((previous) =>
+                    [
+                      color.toUpperCase(),
+                      ...previous.filter((item) => item !== color.toUpperCase())
+                    ].slice(0, 10)
+                  );
+                setCellStyle({ background: color });
+              }}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格垂直对齐')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.verticalAlign ?? 'top'}
+              onChange={(selectedValue) =>
+                setCellStyle({ verticalAlign: selectedValue as 'top' | 'center' | 'bottom' })
+              }
+              options={[
+                { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
+                { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+          </div>
+        </section>
+      ) : null}
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
           {/* The gallery applies the same paragraph styles as the dropdown, so a
@@ -2849,15 +3380,25 @@ export function OfficeTextEditor({
         </div>
         <TextButton
           type="text"
+          size="small"
           aria-label={interfaceCopy('样式窗格')}
-          title={interfaceCopy('样式窗格')}
-          aria-pressed={stylesPaneOpen}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => setStylesPaneOpen(true)}
+          aria-pressed={stylePaneOpen}
+          title={interfaceCopy('显示或隐藏文档中所有段落样式的列表')}
+          disabled={!styleChoices.length}
+          onClick={() => setStylePaneOpen((open) => !open)}
         >
-          <PanelRight size={14} aria-hidden />
+          <PanelRight size={14} />
         </TextButton>
-        <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
+        <TextButton
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('打印')}
+          title={interfaceCopy('打印预览')}
+          aria-haspopup="dialog"
+          onClick={() => setWordPrinting(true)}
+        >
+          <Printer size={14} />
+        </TextButton>
       </section>
       <div className="office-word-format-footer">
         {onReferenceSelection && !multiSelection.length ? (
@@ -3502,6 +4043,11 @@ export function OfficeTextEditor({
         onInsertFootnote={() => openNote('footnote')}
         onInsertEndnote={() => openNote('endnote')}
         onNavigateNote={navigateNote}
+        stylePane={{
+          open: stylePaneOpen,
+          styles: styleChoices,
+          onPick: (id) => setFormat({ style: id })
+        }}
         noteNavigation={{
           footnote: noteIndex.anchors.footnote.length > 0,
           endnote: noteIndex.anchors.endnote.length > 0
@@ -3707,6 +4253,7 @@ export function OfficeTextEditor({
                 mixed={selectionStyle.mixed}
                 disabled={Boolean(formatLocked)}
                 onChange={setFormat}
+                onPrint={() => setWordPrinting(true)}
               />
             </OfficeToolbarPopover>
           ) : undefined
@@ -3941,52 +4488,27 @@ export function OfficeTextEditor({
           onClose={() => setWordPresenting(false)}
         />
       ) : null}
+      {wordPrinting && active ? (
+        <OfficeWordPrintPreview
+          blocks={blocks}
+          layout={session.document?.result?.inspect?.pageLayout}
+          pageStories={session.document?.result?.inspect?.pageStories}
+          noteNumber={noteIndex.number}
+          noteText={noteIndex.text}
+          renderImage={(blockId, image) =>
+            session.document ? (
+              <OfficeWordImage document={session.document} blockId={blockId} image={image} />
+            ) : null
+          }
+          onClose={() => setWordPrinting(false)}
+        />
+      ) : null}
       {settingsDialog && active ? (
         <OfficeWordSettingsDialog
           kind={settingsDialog}
           format={format}
-          session={session}
-          blockId={selectedBlock?.blockId}
-          locked={Boolean(formatLocked)}
-          onOpenTabs={
-            selectedBlock?.type === 'paragraph' && selectedBlock.editable !== false
-              ? () => {
-                  setTabsDialog({
-                    blockId: selectedBlock.blockId,
-                    tabs: format.tabs ?? []
-                  });
-                  setSettingsDialog(undefined);
-                }
-              : undefined
-          }
           onClose={() => {
             setSettingsDialog(undefined);
-            returnToText();
-          }}
-        />
-      ) : null}
-      {stylesPaneOpen ? (
-        <OfficeWordStylesPane
-          open={stylesPaneOpen}
-          styles={styles}
-          activeStyle={
-            selectionStyle.mixed.has('style')
-              ? undefined
-              : (format.style ?? selectedBlock?.style ?? 'Normal')
-          }
-          locked={Boolean(formatLocked) || !selectedBlock}
-          onApply={(styleId) => setFormat({ style: styleId })}
-          onClose={() => setStylesPaneOpen(false)}
-        />
-      ) : null}
-      {tabsDialog && active ? (
-        <OfficeWordTabsDialog
-          session={session}
-          blockId={tabsDialog.blockId}
-          tabs={tabsDialog.tabs}
-          locked={Boolean(formatLocked)}
-          onClose={() => {
-            setTabsDialog(undefined);
             returnToText();
           }}
         />
@@ -4031,16 +4553,6 @@ export function OfficeTextEditor({
           at={noteDialog.at}
           locked={Boolean(formatLocked)}
           onClose={() => setNoteDialog(undefined)}
-        />
-      ) : null}
-      {rubyDialog && active ? (
-        <OfficeWordRubyDialog
-          session={session}
-          selection={rubyDialog}
-          onClose={() => {
-            setRubyDialog(undefined);
-            returnToText();
-          }}
         />
       ) : null}
       {linkDialog && active && linkDialog.documentId === session.document?.documentId ? (
@@ -4293,6 +4805,7 @@ export function OfficeSheetEditor({
   const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
+  const [sheetPrinting, setSheetPrinting] = useState(false);
   /** Find is a local scan of the loaded window, not a document query. */
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
@@ -5257,6 +5770,7 @@ export function OfficeSheetEditor({
           </TextButton>
         }
         findAction={findAction}
+        onPrint={() => setSheetPrinting(true)}
         onDataValidation={
           !cellLocked && xlsxCommands?.includes('setDataValidation')
             ? () => setDataValidationOpen(true)
@@ -5604,6 +6118,38 @@ export function OfficeSheetEditor({
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               0<sup>00</sup>
+            </span>
+          </TextButton>
+        }
+        increaseDecimalAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('增加小数位数')}
+            title={interfaceCopy('增加小数位数')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              .0<sup>0</sup>
+            </span>
+          </TextButton>
+        }
+        decreaseDecimalAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('减少小数位数')}
+            title={interfaceCopy('减少小数位数')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              .0
             </span>
           </TextButton>
         }
@@ -6433,6 +6979,14 @@ export function OfficeSheetEditor({
           session={session}
           disabled={cellLocked || !xlsxCommands?.includes('setConditionalFormat')}
           onClose={() => setConditionalFormatOpen(false)}
+        />
+      ) : null}
+      {sheetPrinting ? (
+        <OfficeSheetPrintPreview
+          sheet={sheetWindow.sheet ?? sheet}
+          cells={cells}
+          cellFormat={cellFormat}
+          onClose={() => setSheetPrinting(false)}
         />
       ) : null}
     </div>

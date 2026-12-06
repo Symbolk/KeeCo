@@ -26,6 +26,7 @@ import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCompactParagraphTools } from './OfficePptCompactParagraphTools';
 import { useOfficePptToolbarWidth } from './OfficePptToolbarLayout';
 import { OfficePptDrawingTools, OfficePptPageSettings } from './OfficePptStartMenus';
+import type { PptAlignKind } from './OfficePptAlign';
 
 export type OfficePptToolbarMode = 'compact' | 'professional';
 
@@ -120,12 +121,27 @@ export function OfficePptCompactTools({
   paragraphActions,
   alignmentActions,
   lineSpacingAction,
+  verticalAlignAction,
   fillAction,
+  fillTransparencyAction,
+  outlineAction,
+  effectAction,
+  dashAction,
+  softEdgeAction,
+  lineArrowAction,
+  glowAction,
+  rotateAction,
+  lineTransparencyAction,
+  textInsetAction,
   slideSize,
   onSlideSize,
   locked = false,
   onOrder,
   orderDisabled,
+  layersAction,
+  onAlign,
+  alignDisabled,
+  alignCount,
   presentDisabled,
   onPresent
 }: {
@@ -138,12 +154,27 @@ export function OfficePptCompactTools({
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
+  verticalAlignAction?: ReactNode;
   fillAction?: ReactNode;
+  fillTransparencyAction?: ReactNode;
+  outlineAction?: ReactNode;
+  effectAction?: ReactNode;
+  dashAction?: ReactNode;
+  softEdgeAction?: ReactNode;
+  lineArrowAction?: ReactNode;
+  glowAction?: ReactNode;
+  rotateAction?: ReactNode;
+  lineTransparencyAction?: ReactNode;
+  textInsetAction?: ReactNode;
   slideSize?: 'standard' | 'widescreen';
   onSlideSize?: (size: 'standard' | 'widescreen') => void;
   locked?: boolean;
   onOrder?: (order: 'forward' | 'backward' | 'front' | 'back') => void;
   orderDisabled?: boolean;
+  layersAction?: ReactNode;
+  onAlign?: (kind: PptAlignKind) => void;
+  alignDisabled?: boolean;
+  alignCount?: number;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
 }) {
@@ -225,6 +256,7 @@ export function OfficePptCompactTools({
           paragraphActions={paragraphActions}
           alignmentActions={alignmentActions}
           lineSpacingAction={lineSpacingAction}
+          verticalAlignAction={verticalAlignAction}
         />
       ) : null}
       <OfficeToolbarPopover
@@ -250,13 +282,28 @@ export function OfficePptCompactTools({
               paragraphActions={paragraphActions}
               alignmentActions={alignmentActions}
               lineSpacingAction={lineSpacingAction}
+              verticalAlignAction={verticalAlignAction}
             />
           ) : null}
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
           <OfficePptDrawingTools
             fillAction={fillAction}
+            fillTransparencyAction={fillTransparencyAction}
+            outlineAction={outlineAction}
+            effectAction={effectAction}
+            dashAction={dashAction}
+            softEdgeAction={softEdgeAction}
+            lineArrowAction={lineArrowAction}
+            glowAction={glowAction}
+            rotateAction={rotateAction}
+            lineTransparencyAction={lineTransparencyAction}
+            textInsetAction={textInsetAction}
             onOrder={onOrder}
             orderDisabled={orderDisabled}
+            layersAction={layersAction}
+            onAlign={onAlign}
+            alignDisabled={alignDisabled}
+            alignCount={alignCount}
             inline
           />
           <OfficePendingCommand label={interfaceCopy('切换')} icon={ArrowRightLeft} />

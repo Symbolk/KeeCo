@@ -35,7 +35,13 @@ import {
   type OfficeChartSeries,
   type SetChartDataCommand,
   type SetNotesCommand,
+  type SetSlideHiddenCommand,
+  type SetSlideBackgroundCommand,
   type SetTableCellCommand,
+  type SetTableCellAnchorCommand,
+  type SetTableColumnWidthCommand,
+  type SetTableRowHeightCommand,
+  type SetTableCellFillCommand,
   type SetTransformCommand
 } from './protocol.js';
 import {
@@ -515,6 +521,102 @@ function replaceParagraphs(
       ])
     );
 }
+/** Hide or show a slide during a show via `p:sld@show`. PowerPoint writes
+ * `show="0"` to hide; any other value (or the attribute's absence) shows it. */
+export function applySetSlideHidden(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideHiddenCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const existing = root.attrs.find((item) => item.localName === 'show' && !item.ns);
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        {
+          start: existing.valueStart,
+          end: existing.valueEnd,
+          bytes: utf8Encode(command.hidden ? '0' : '1')
+        }
+      ])
+    );
+    return parts;
+  }
+  if (!command.hidden) return parts;
+  // No show attribute yet: an absent attribute already means "shown", so only
+  // hiding needs to write it. Insert before the opening tag's closing `>`,
+  // expanding a self-closing `<p:sld/>` so the attribute stays inside it.
+  const opening = utf8Decode(data.slice(root.start, root.openEnd));
+  if (opening.endsWith('/>')) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        {
+          start: root.start,
+          end: root.end,
+          bytes: utf8Encode(`${opening.slice(0, -2)} show="0"></${root.rawName}>`)
+        }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: root.openEnd - 1, end: root.openEnd - 1, bytes: utf8Encode(' show="0"') }
+    ])
+  );
+  return parts;
+}
+/** Override one slide's background via `p:sld/p:cSld/p:bg`. "inherit" removes
+ * the override so the layout/master background shows again. */
+export function applySetSlideBackground(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetSlideBackgroundCommand
+): PartMap {
+  const target = slide(model, command.slideId);
+  const data = requirePart(parts, target.partName);
+  const root = parseXml(data);
+  const cSld = directChildren(root, NS.presentation, 'cSld')[0];
+  if (!cSld) throw new OfficeError('unsupportedFeature', 'Slide has no cSld container.');
+  const existing = directChildren(cSld, NS.presentation, 'bg')[0];
+  if (command.color === 'inherit') {
+    if (!existing) return parts;
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const fill =
+    command.color === 'transparent'
+      ? '<a:noFill/>'
+      : `<a:solidFill><a:srgbClr val="${command.color.slice(1).toUpperCase()}"/></a:solidFill>`;
+  const fragment = `<p:bg xmlns:p="${NS.presentation}" xmlns:a="${NS.drawing}"><p:bgPr>${fill}<a:effectLst/></p:bgPr></p:bg>`;
+  if (existing) {
+    parts.set(
+      target.partName,
+      applyBytePatches(data, [
+        { start: existing.start, end: existing.end, bytes: utf8Encode(fragment) }
+      ])
+    );
+    return parts;
+  }
+  // No background yet: p:bg is the first child of cSld, ahead of spTree.
+  parts.set(
+    target.partName,
+    applyBytePatches(data, [
+      { start: cSld.openEnd, end: cSld.openEnd, bytes: utf8Encode(fragment) }
+    ])
+  );
+  return parts;
+}
 export function applySetNotes(
   parts: PartMap,
   model: DocumentModel,
@@ -782,7 +884,8 @@ function chartXml(
   categories: string[],
   series: OfficeChartSeries[],
   style = 10,
-  highlightCategory?: string
+  highlightCategory?: string,
+  showLegend?: boolean
 ): Uint8Array {
   const body = chartSeriesXml(categories, series, kind, highlightCategory);
   const axis =
@@ -809,10 +912,12 @@ function chartXml(
   const titleXml = title
     ? `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="zh-CN" sz="1800" b="1"><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:rPr><a:t>${esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
     : '';
-  const legend =
-    series.length > 1 || kind === 'pie' || kind === 'doughnut'
-      ? '<c:legend><c:legendPos val="b"/><c:layout/><c:overlay val="0"/></c:legend>'
-      : '';
+  // An explicit showLegend wins; otherwise multi-series and pie/doughnut charts
+  // get a legend by default.
+  const legendVisible = showLegend ?? (series.length > 1 || kind === 'pie' || kind === 'doughnut');
+  const legend = legendVisible
+    ? '<c:legend><c:legendPos val="b"/><c:layout/><c:overlay val="0"/></c:legend>'
+    : '';
   return utf8Encode(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="${NS.chart}" xmlns:a="${NS.drawing}" xmlns:r="${NS.relationships}"><c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/><c:style val="${style}"/><c:chart>${titleXml}<c:autoTitleDeleted val="${title ? 0 : 1}"/><c:plotArea><c:layout/>${plot}${axes}<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>${legend}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/><c:showDLblsOverMax val="0"/></c:chart><c:spPr><a:solidFill><a:schemeClr val="lt2"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill><a:schemeClr val="dk1"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr><c:printSettings><c:headerFooter/><c:pageMargins b="0.75" l="0.7" r="0.7" t="0.75" header="0.3" footer="0.3"/><c:pageSetup/></c:printSettings></c:chartSpace>`
   );
@@ -910,7 +1015,8 @@ export function applyInsertChart(
       command.categories,
       command.series,
       packagedChartStyle(parts),
-      command.highlightCategory
+      command.highlightCategory,
+      command.showLegend
     )
   );
   contentType(parts, part, 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml');
@@ -992,7 +1098,8 @@ export function applySetChartData(
       command.categories,
       command.series,
       packagedChartStyle(parts),
-      command.highlightCategory ?? retained
+      command.highlightCategory ?? retained,
+      command.showLegend
     )
   );
   if (templateSource) {
@@ -1045,22 +1152,54 @@ export function applySetTransform(
   ];
   const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
   if (table) pairs.push(...tableSizeAttributes(table, command.cxEmu, command.cyEmu));
-  parts.set(
-    element.partName,
-    applyBytePatches(
-      requirePart(parts, element.partName),
-      pairs.map(([node, name, value]) => {
-        const attribute = node.attrs.find((item) => item.localName === name);
-        if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
-        return {
-          start: attribute.valueStart,
-          end: attribute.valueEnd,
-          bytes: utf8Encode(String(value))
-        };
-      })
-    )
+  let bytes = applyBytePatches(
+    requirePart(parts, element.partName),
+    pairs.map(([node, name, value]) => {
+      const attribute = node.attrs.find((item) => item.localName === name);
+      if (!attribute) throw new OfficeError('unsupportedFeature', 'Incomplete transform.');
+      return {
+        start: attribute.valueStart,
+        end: attribute.valueEnd,
+        bytes: utf8Encode(String(value))
+      };
+    })
   );
+  // Rotation and flips live on xfrm@rot/@flipH/@flipV; only the requested
+  // orientation attribute is written so the others stay as stored. rot="0" and
+  // flip="0" are the OOXML no-op values, used to clear.
+  const orientation = new Map<string, string>();
+  if (command.rotationDeg !== undefined)
+    orientation.set('rot', String(Math.round(command.rotationDeg * 60000)));
+  if (command.flipH !== undefined) orientation.set('flipH', command.flipH ? '1' : '0');
+  if (command.flipV !== undefined) orientation.set('flipV', command.flipV ? '1' : '0');
+  if (orientation.size) bytes = patchXfrmOrientation(bytes, xfrm!, orientation);
+  parts.set(element.partName, bytes);
   return parts;
+}
+
+/** Add or replace xfrm orientation attributes (rot/flipH/flipV) while leaving
+ * the element's other attributes untouched. */
+function patchXfrmOrientation(
+  bytes: Uint8Array,
+  xfrm: XmlElement,
+  values: Map<string, string>
+): Uint8Array {
+  const opening = utf8Decode(bytes.slice(xfrm.start, xfrm.openEnd));
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [name, value] of values) {
+    const attribute = xfrm.attrs.find((item) => item.localName === name);
+    if (attribute)
+      patches.push({
+        start: attribute.valueStart,
+        end: attribute.valueEnd,
+        bytes: utf8Encode(value)
+      });
+    else {
+      const at = xfrm.openEnd - (opening.endsWith('/>') ? 2 : 1);
+      patches.push({ start: at, end: at, bytes: utf8Encode(` ${name}="${value}"`) });
+    }
+  }
+  return applyBytePatches(bytes, patches);
 }
 export function tableCell(
   parts: PartMap,
@@ -1102,6 +1241,123 @@ export function tableCell(
   }
   return cell;
 }
+/** Resize a grid column and keep tc widths on that column in step, so the
+ * table stays a single reflowing grid (premixed PowerPoint/WPS files store
+ * explicit tcW, which would otherwise hold the old width). */
+export function applySetTableColumnWidth(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableColumnWidthCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const table = elementsByNs(nativeElement(parts, element), NS.drawing, 'tbl')[0];
+  const grid = table && directChildren(table, NS.drawing, 'tblGrid')[0];
+  if (!table || !grid)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const columns = directChildren(grid, NS.drawing, 'gridCol');
+  const target = columns[command.column];
+  if (!target)
+    throw new OfficeError(
+      'targetMissing',
+      'Table column is outside the existing table. Column is zero-based; inspect this table before editing.',
+      { elementId: element.elementId, column: command.column, columnCount: columns.length }
+    );
+  const bytes = requirePart(parts, element.partName);
+  const width = String(command.widthEmu);
+  const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+  const rewriteWidth = (node: XmlElement) => {
+    const attrValue = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === 'w'
+    );
+    if (attrValue)
+      patches.push({
+        start: attrValue.valueStart,
+        end: attrValue.valueEnd,
+        bytes: utf8Encode(width)
+      });
+  };
+  rewriteWidth(target);
+  directChildren(table, NS.drawing, 'tr').forEach((row) => {
+    const cell = directChildren(row, NS.drawing, 'tc')[command.column];
+    const cellProps = cell && directChildren(cell, NS.drawing, 'tcPr')[0];
+    const cellWidth = cellProps && directChildren(cellProps, NS.drawing, 'tcW')[0];
+    if (cellWidth) rewriteWidth(cellWidth);
+  });
+  // Apply right-most-first so earlier offsets stay valid.
+  patches.sort((a, b) => b.start - a.start);
+  parts.set(element.partName, applyBytePatches(bytes, patches));
+  return parts;
+}
+
+/** Resize one table row and grow/shrink the frame height by the delta, so the
+ * table stays the size of its rows rather than clipping or overrunning. */
+export function applySetTableRowHeight(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableRowHeightCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  if (element.kind !== 'graphicFrame')
+    throw new OfficeError('targetMissing', 'Target is not a table.');
+  const frame = nativeElement(parts, element);
+  const table = elementsByNs(frame, NS.drawing, 'tbl')[0];
+  if (!table)
+    throw new OfficeError('targetMissing', 'Target is not a table.', {
+      elementId: element.elementId
+    });
+  const rows = directChildren(table, NS.drawing, 'tr');
+  const row = rows[command.row];
+  if (!row)
+    throw new OfficeError(
+      'targetMissing',
+      'Table row is outside the existing table. Row is zero-based; inspect this table before editing.',
+      { elementId: element.elementId, row: command.row, rowCount: rows.length }
+    );
+  const previous = Number(attr(row, 'h'));
+  const delta = command.heightEmu - previous;
+  const xfrm = directChildren(frame, NS.presentation, 'xfrm')[0];
+  const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
+  const frameHeight = element.cyEmu + delta;
+  if (
+    !ext ||
+    !Number.isSafeInteger(previous) ||
+    previous <= 0 ||
+    !Number.isSafeInteger(frameHeight) ||
+    frameHeight <= 0 ||
+    frameHeight > 2147483647
+  )
+    throw new OfficeError('unsupportedFeature', 'Invalid table row or frame height.');
+  const bytes = requirePart(parts, element.partName);
+  const height = (node: XmlElement, value: string) => {
+    const attrValue = node.attrs.find(
+      (item) => !item.rawName.includes(':') && item.localName === 'h'
+    );
+    if (attrValue !== undefined)
+      return {
+        start: attrValue.valueStart,
+        end: attrValue.valueEnd,
+        bytes: utf8Encode(value)
+      };
+    return undefined;
+  };
+  const frameCy = ext.attrs.find((item) => !item.rawName.includes(':') && item.localName === 'cy');
+  const patches = [height(row, String(command.heightEmu))].filter((patch) => patch !== undefined);
+  if (frameCy)
+    patches.push({
+      start: frameCy.valueStart,
+      end: frameCy.valueEnd,
+      bytes: utf8Encode(String(frameHeight))
+    });
+  if (!patches.length) throw new OfficeError('unsupportedFeature', 'Missing native row height.');
+  patches.sort((a, b) => b.start - a.start);
+  parts.set(element.partName, applyBytePatches(bytes, patches));
+  return parts;
+}
+
 export function applySetTableCell(
   parts: PartMap,
   model: DocumentModel,
@@ -1128,6 +1384,133 @@ export function applySetTableCell(
     element.partName,
     applyBytePatches(bytes, [
       { start: par.start, end: pars.at(-1)!.end, bytes: utf8Encode(replacement) }
+    ])
+  );
+  return parts;
+}
+
+/** Fill one table cell via a:tcPr/a:solidFill. 'none' removes the explicit cell
+ * fill so the table style's banding/header fill applies again. The fill is the
+ * first child of tcPr in schema order, ahead of the border and text properties. */
+export function applySetTableCellFill(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableCellFillCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const cell = tableCell(parts, element, command.row, command.column);
+  const bytes = requirePart(parts, element.partName);
+  const cellProps = directChildren(cell, NS.drawing, 'tcPr')[0];
+  const fillNode = cellProps && directChildren(cellProps, NS.drawing, 'solidFill')[0];
+  if (command.fillColor === 'none') {
+    if (!fillNode) return parts;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: fillNode.start, end: fillNode.end, bytes: new Uint8Array() }
+      ])
+    );
+    return parts;
+  }
+  const fragment = `<a:solidFill xmlns:a="${NS.drawing}"><a:srgbClr val="${command.fillColor.slice(1).toUpperCase()}"/></a:solidFill>`;
+  if (fillNode) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: fillNode.start, end: fillNode.end, bytes: utf8Encode(fragment) }
+      ])
+    );
+    return parts;
+  }
+  if (cellProps) {
+    // solidFill precedes borders (lnL/lnR/lnT/lnB) in CT_TableCellProperties.
+    const border = ['lnL', 'lnR', 'lnT', 'lnB'].reduce<XmlElement | undefined>(
+      (found, name) => found ?? directChildren(cellProps, NS.drawing, name)[0],
+      undefined
+    );
+    if (cellProps.openEnd === cellProps.end) {
+      // Self-closing <a:tcPr/>: expand it so the fill lands inside.
+      const opening = utf8Decode(bytes.slice(cellProps.start, cellProps.openEnd));
+      parts.set(
+        element.partName,
+        applyBytePatches(bytes, [
+          {
+            start: cellProps.start,
+            end: cellProps.end,
+            bytes: utf8Encode(`${opening.slice(0, -2)}>${fragment}</${cellProps.rawName}>`)
+          }
+        ])
+      );
+      return parts;
+    }
+    const offset = border ? border.start : cellProps.closeStart;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: offset, end: offset, bytes: utf8Encode(fragment) }])
+    );
+    return parts;
+  }
+  // No tcPr yet: insert one with the fill at the head of the cell.
+  const tcPr = `<a:tcPr xmlns:a="${NS.drawing}">${fragment}</a:tcPr>`;
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [{ start: cell.openEnd, end: cell.openEnd, bytes: utf8Encode(tcPr) }])
+  );
+  return parts;
+}
+/** Set one table cell's vertical text anchor via a:tcPr@anchor. Creates a tcPr
+ * when the cell has none, and expands a self-closing one so the attribute lands
+ * inside it. */
+export function applySetTableCellAnchor(
+  parts: PartMap,
+  model: DocumentModel,
+  command: SetTableCellAnchorCommand
+): PartMap {
+  const { element } = findElement(model, command.elementId);
+  const cell = tableCell(parts, element, command.row, command.column);
+  const bytes = requirePart(parts, element.partName);
+  const cellProps = directChildren(cell, NS.drawing, 'tcPr')[0];
+  const value = { top: 't', center: 'ctr', bottom: 'b' }[command.anchor];
+  if (!cellProps) {
+    const tcPr = `<a:tcPr xmlns:a="${NS.drawing}" anchor="${value}"/>`;
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [{ start: cell.openEnd, end: cell.openEnd, bytes: utf8Encode(tcPr) }])
+    );
+    return parts;
+  }
+  const existing = cellProps.attrs.find((item) => item.localName === 'anchor' && !item.ns);
+  if (existing) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        { start: existing.valueStart, end: existing.valueEnd, bytes: utf8Encode(value) }
+      ])
+    );
+    return parts;
+  }
+  const opening = utf8Decode(bytes.slice(cellProps.start, cellProps.openEnd));
+  if (opening.endsWith('/>')) {
+    parts.set(
+      element.partName,
+      applyBytePatches(bytes, [
+        {
+          start: cellProps.start,
+          end: cellProps.end,
+          bytes: utf8Encode(`${opening.slice(0, -2)} anchor="${value}"></${cellProps.rawName}>`)
+        }
+      ])
+    );
+    return parts;
+  }
+  parts.set(
+    element.partName,
+    applyBytePatches(bytes, [
+      {
+        start: cellProps.openEnd - 1,
+        end: cellProps.openEnd - 1,
+        bytes: utf8Encode(` anchor="${value}"`)
+      }
     ])
   );
   return parts;

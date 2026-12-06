@@ -74,6 +74,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'chartType',
     'highlightCategory',
     'title',
+    'showLegend',
     'categories',
     'series',
     'xEmu',
@@ -81,15 +82,35 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'cxEmu',
     'cyEmu'
   ],
-  setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
-  setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  setChartData: [
+    'elementId',
+    'chartType',
+    'highlightCategory',
+    'title',
+    'showLegend',
+    'categories',
+    'series'
+  ],
+  setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'rotationDeg', 'flipH', 'flipV'],
   duplicateElement: ['elementId', 'clientRef', 'name', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
   insertTableRow: ['elementId', 'row', 'sourceRow'],
   deleteTableRow: ['elementId', 'row'],
   setTableCell: ['elementId', 'row', 'column', 'text'],
+  setTableCellAnchor: ['elementId', 'row', 'column', 'anchor'],
+  setTableColumnWidth: ['elementId', 'column', 'widthEmu'],
+  setTableRowHeight: ['elementId', 'row', 'heightEmu'],
+  setTableCellFill: ['elementId', 'row', 'column', 'fillColor'],
   setElementStyle: [
     'elementId',
     'fillColor',
+    'fillTransparency',
+    'lineColor',
+    'lineWidthPt',
+    'lineDash',
+    'lineStartArrow',
+    'lineEndArrow',
+    'lineTransparency',
+    'glow',
     'highlightColor',
     'textColor',
     'fontSizePt',
@@ -101,7 +122,12 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'strike',
     'align',
     'fontLatin',
-    'fontEa'
+    'fontEa',
+    'textAnchor',
+    'shadow',
+    'softEdgePt',
+    'textInsets',
+    'autoFit'
   ],
   setParagraphProps: [
     'elementId',
@@ -112,7 +138,9 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'spaceAfterPt',
     'indentLevel',
     'bullet',
-    'bulletChar'
+    'bulletChar',
+    'bulletColor',
+    'bulletNumberType'
   ],
   insertTable: [
     'sharePlaceholder',
@@ -135,6 +163,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
   setMasterBackground: ['color'],
   setSlideSize: ['size'],
+  setSlideHidden: ['slideId', 'hidden'],
+  setSlideBackground: ['slideId', 'color'],
   setBrandMark: ['assetId'],
   setSlideLayout: ['slideId', 'layout'],
   rearrangeTheme: ['theme', 'variant'],
@@ -145,6 +175,14 @@ const styleFields = [
   'characterSpacingPt',
   'baseline',
   'fillColor',
+  'fillTransparency',
+  'lineColor',
+  'lineWidthPt',
+  'lineDash',
+  'lineStartArrow',
+  'lineEndArrow',
+  'lineTransparency',
+  'glow',
   'textColor',
   'fontSizePt',
   'bold',
@@ -153,7 +191,12 @@ const styleFields = [
   'strike',
   'align',
   'fontLatin',
-  'fontEa'
+  'fontEa',
+  'textAnchor',
+  'shadow',
+  'softEdgePt',
+  'textInsets',
+  'autoFit'
 ];
 const paragraphFields = [
   'align',
@@ -162,7 +205,9 @@ const paragraphFields = [
   'spaceAfterPt',
   'indentLevel',
   'bullet',
-  'bulletChar'
+  'bulletChar',
+  'bulletColor',
+  'bulletNumberType'
 ];
 const optional = new Set([
   'picture',
@@ -171,6 +216,7 @@ const optional = new Set([
   'cells',
   'paragraphId',
   'title',
+  'showLegend',
   'titleElementId',
   'bodyElementId',
   'afterSlideId',
@@ -189,6 +235,9 @@ const optional = new Set([
   'minorEa',
   'stylePolicy',
   'allowOverflow',
+  'rotationDeg',
+  'flipH',
+  'flipV',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -292,6 +341,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (item !== undefined && typeof item !== 'boolean') invalid();
         continue;
       }
+      if (field === 'showLegend') {
+        if (typeof item !== 'boolean') invalid('showLegend must be a boolean');
+        continue;
+      }
       if (
         ['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series', 'cells'].includes(
           field
@@ -304,8 +357,14 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (styleFields.includes(field)) continue;
       if (paragraphFields.includes(field)) continue;
+      // setTransform orientation fields are typed and range-checked below.
+      if (field === 'rotationDeg' || field === 'flipH' || field === 'flipV') continue;
       // Boolean opt-out; the literal-true requirement is checked above.
       if (field === 'allowOverflow') continue;
+      if (field === 'hidden') {
+        if (typeof item !== 'boolean') invalid('hidden must be a boolean');
+        continue;
+      }
       if (
         [
           'xEmu',
@@ -317,7 +376,9 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'column',
           'offset',
           'rows',
-          'columns'
+          'columns',
+          'widthEmu',
+          'heightEmu'
         ].includes(field)
       ) {
         if (
@@ -431,7 +492,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
     }
     if (
-      command.type === 'setMasterBackground' &&
+      (command.type === 'setMasterBackground' || command.type === 'setSlideBackground') &&
       !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
     )
       invalid();
@@ -444,6 +505,16 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     if (
       command.type === 'setElementOrder' &&
       !['forward', 'backward', 'front', 'back'].includes(command.order)
+    )
+      invalid();
+    if (
+      command.type === 'setTableCellFill' &&
+      !(command.fillColor === 'none' || hex(command.fillColor))
+    )
+      invalid();
+    if (
+      command.type === 'setTableCellAnchor' &&
+      !['top', 'center', 'bottom'].includes(command.anchor)
     )
       invalid();
     if (command.type === 'setElementStyle') {
@@ -480,17 +551,76 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           invalid();
       }
       if (
+        command.lineColor !== undefined &&
+        // 'none' removes the line; otherwise a #rrggbb colour.
+        command.lineColor !== 'none' &&
+        (typeof command.lineColor !== 'string' || !/^#[a-f0-9]{6}$/i.test(command.lineColor))
+      )
+        invalid();
+      if (
+        command.fillTransparency !== undefined &&
+        (!Number.isFinite(command.fillTransparency) ||
+          command.fillTransparency < 0 ||
+          command.fillTransparency > 100)
+      )
+        invalid();
+      if (
+        command.lineWidthPt !== undefined &&
+        (!Number.isFinite(command.lineWidthPt) ||
+          command.lineWidthPt < 0.25 ||
+          command.lineWidthPt > 20)
+      )
+        invalid();
+      if (
+        command.lineDash !== undefined &&
+        ![
+          'solid',
+          'dash',
+          'dot',
+          'sysDash',
+          'sysDot',
+          'sysDashDot',
+          'sysDashDotDot',
+          'lgDash',
+          'lgDashDot',
+          'lgDashDotDot'
+        ].includes(command.lineDash)
+      )
+        invalid();
+      if (
+        command.lineTransparency !== undefined &&
+        (!Number.isFinite(command.lineTransparency) ||
+          command.lineTransparency < 0 ||
+          command.lineTransparency > 100)
+      )
+        invalid();
+      if (
         command.fontSizePt !== undefined &&
         (!Number.isFinite(command.fontSizePt) || command.fontSizePt < 1 || command.fontSizePt > 400)
       )
         invalid();
       if (
-        ['bold', 'italic', 'underline', 'strike'].some(
+        ['bold', 'italic', 'underline', 'strike', 'shadow', 'lineStartArrow', 'lineEndArrow', 'glow'].some(
           (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
         )
       )
         invalid();
       if (command.align !== undefined && !['left', 'center', 'right'].includes(command.align))
+        invalid();
+      if (
+        command.textAnchor !== undefined &&
+        !['top', 'center', 'bottom'].includes(command.textAnchor)
+      )
+        invalid();
+      if (
+        command.softEdgePt !== undefined &&
+        (!Number.isFinite(command.softEdgePt) || command.softEdgePt < 0 || command.softEdgePt > 100)
+      )
+        invalid();
+      if (
+        command.autoFit !== undefined &&
+        !['none', 'shrinkText', 'resizeShape'].includes(command.autoFit)
+      )
         invalid();
       for (const key of ['fontLatin', 'fontEa']) {
         const value = command[key];
@@ -503,12 +633,31 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         )
           invalid();
       }
+      if (command.textInsets !== undefined) {
+        const insets = command.textInsets as Record<string, unknown>;
+        const sides = ['left', 'right', 'top', 'bottom'];
+        if (
+          typeof insets !== 'object' ||
+          insets === null ||
+          Object.keys(insets).some((key) => !sides.includes(key)) ||
+          !sides.some((key) => insets[key] !== undefined)
+        )
+          invalid();
+        for (const key of sides) {
+          const value = insets[key];
+          if (
+            value !== undefined &&
+            (!integer(value) || (value as number) < 0 || (value as number) > 914400)
+          )
+            invalid();
+        }
+      }
     }
     if (command.type === 'setParagraphProps') {
       if (!paragraphFields.some((key) => command[key] !== undefined)) invalid();
       if (
         command.align !== undefined &&
-        !['left', 'center', 'right', 'justify'].includes(command.align)
+        !['left', 'center', 'right', 'justify', 'distribute'].includes(command.align)
       )
         invalid();
       for (const key of ['lineSpacingPercent']) {
@@ -538,6 +687,24 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if ((command.bullet === 'char') !== (command.bulletChar !== undefined)) invalid();
+      if (
+        command.bulletColor !== undefined &&
+        command.bulletColor !== '' &&
+        (typeof command.bulletColor !== 'string' || !/^#[a-f0-9]{6}$/i.test(command.bulletColor))
+      )
+        invalid();
+      if (
+        command.bulletNumberType !== undefined &&
+        ![
+          'arabicPeriod',
+          'alphaLcPeriod',
+          'alphaUcPeriod',
+          'romanLcPeriod',
+          'romanUcPeriod'
+        ].includes(command.bulletNumberType)
+      )
+        invalid();
+      if (command.bulletNumberType !== undefined && command.bullet !== 'number') invalid();
     }
     if (command.type === 'insertTable') {
       validateTableCells(command.cells, command.rows, command.columns);
@@ -549,6 +716,21 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (present && (!geometry.every(integer) || command.cxEmu! <= 0 || command.cyEmu! <= 0))
         invalid();
     }
+    if (command.type === 'setTransform') {
+      if (
+        command.rotationDeg !== undefined &&
+        (!finite(command.rotationDeg) || command.rotationDeg < -360 || command.rotationDeg > 360)
+      )
+        invalid();
+      if (
+        ['flipH', 'flipV'].some(
+          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
+        )
+      )
+        invalid();
+    }
+    if (command.type === 'setTableColumnWidth' && command.widthEmu <= 0) invalid();
+    if (command.type === 'setTableRowHeight' && command.heightEmu <= 0) invalid();
     if (command.type === 'insertImage') {
       const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
       if (
@@ -600,6 +782,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         (typeof command.title !== 'string' || !text(command.title))
       )
         invalid();
+      if (command.showLegend !== undefined && typeof command.showLegend !== 'boolean') invalid();
       if (command.type === 'insertChart') {
         const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
         const present = geometry.some((value) => value !== undefined);

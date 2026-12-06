@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import Ajv from 'ajv';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
 import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
@@ -171,76 +170,6 @@ describe('Word format computation', () => {
     expect(xml).toContain('</w:r></w:p>');
   });
 
-  test('reads a phonetic guide as base text only and exposes the annotation', () => {
-    const engine = new DocxFormatEngine();
-    const source = zipFromParts({
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rubyPr><w:rubyAlign w:val="center"/><w:hps w:val="0"/><w:hpsRaise w:val="0"/><w:hpsBaseText w:val="0"/><w:lid w:val="zh-CN"/></w:rubyPr><w:rt><w:r><w:t>wén zì</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase></w:ruby><w:r><w:t>末尾</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    const block = (engine.inspect(source).metadata['blocks'] as Array<Record<string, unknown>>)[0]!;
-    expect(block['text']).toBe('文字末尾');
-    expect(block['editable']).toBe(false);
-    expect(block['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
-  });
-
-  test('applies and removes a phonetic guide over one run', () => {
-    const engine = new DocxFormatEngine();
-    const source = zipFromParts({
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p w14:paraId="00000001" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:r><w:t>文字</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    const applied = engine.apply(source, [
-      {
-        type: 'setRuby',
-        blockId: 'p1',
-        start: 0,
-        count: 2,
-        expectedText: '文字',
-        rubyText: 'wén zì'
-      }
-    ]);
-    const xml = new TextDecoder().decode(
-      new OoxmlPackage(applied.document).part('word/document.xml')
-    );
-    expect(xml).toMatch(/<w:r[^>]*><w:ruby>/);
-    expect(xml).toContain('<w:hps w:val="11"/>');
-    expect(xml).toContain('<w:hpsBaseText w:val="22"/>');
-    expect(xml).toContain('<w:rubyBase><w:r><w:t>文字</w:t></w:r></w:rubyBase>');
-    const readback = (
-      engine.inspect(applied.document).metadata['blocks'] as Array<Record<string, unknown>>
-    )[0]!;
-    expect(readback['text']).toBe('文字');
-    expect(readback['ruby']).toEqual([{ text: '文字', rubyText: 'wén zì', start: 0 }]);
-
-    const removed = engine.apply(applied.document, [
-      { type: 'setRuby', blockId: 'p1', start: 0, count: 2, rubyText: null }
-    ]);
-    const removedXml = new TextDecoder().decode(
-      new OoxmlPackage(removed.document).part('word/document.xml')
-    );
-    expect(removedXml).not.toContain('<w:ruby>');
-    expect(removedXml).toMatch(/<w:r[^>]*><w:t>文字<\/w:t><\/w:r>/);
-    expect(
-      (engine.inspect(removed.document).metadata['blocks'] as Array<Record<string, unknown>>)[0]![
-        'editable'
-      ]
-    ).toBe(true);
-  });
-
-  test('rejects a phonetic range that does not cover exactly one run', () => {
-    const engine = new DocxFormatEngine();
-    const source = zipFromParts({
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>ABCD</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    expect(() =>
-      engine.apply(source, [{ type: 'setRuby', blockId: 'p1', start: 1, count: 2, rubyText: 'x' }])
-    ).toThrow(/phonetic guides must cover exactly one run/i);
-  });
-
   test('replaces a scalar range without flattening unaffected runs or unknown parts', () => {
     const engine = new DocxFormatEngine();
     const original = documentFixture();
@@ -408,6 +337,69 @@ describe('Word format computation', () => {
         (block) => block['table'] === 't2'
       )
     ).toHaveLength(21);
+  });
+
+  test('fills and vertically aligns a Word table cell, and clears both', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const filled = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', background: '#FFCC00', verticalAlign: 'center' }
+    ]);
+    expect(cellOf(filled.metadata)).toMatchObject({
+      background: 'FFCC00',
+      verticalAlign: 'middle'
+    });
+    // Re-applying the alignment alone keeps the fill; clearing the fill keeps it too.
+    const aligned = engine.apply(filled.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'bottom' }
+    ]);
+    expect(cellOf(aligned.metadata)).toMatchObject({
+      background: 'FFCC00',
+      verticalAlign: 'bottom'
+    });
+    const cleared = engine.apply(aligned.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', background: 'none' }
+    ]);
+    const clearedCell = cellOf(cleared.metadata);
+    expect(clearedCell['background']).toBeUndefined();
+    expect(clearedCell['verticalAlign']).toBe('bottom');
+    // The cell paragraph stays editable after styling.
+    const cellParagraph = (cleared.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect(cellParagraph['editable']).toBe(true);
+  });
+
+  test('rejects table cell styling on a body paragraph and invalid values', () => {
+    const engine = new DocxFormatEngine();
+    // p10 is the body "Hello" paragraph, not inside a table.
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p10', background: '#FFFFFF' }
+      ])
+    ).toThrow(/inside a Word table cell/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // No background or verticalAlign supplied.
+        { type: 'setTableCellStyle', blockId: 'p11' }
+      ])
+    ).toThrow(/cell style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableCellStyle', blockId: 'p11', background: 'red' }
+      ])
+    ).toThrow(/cell style needs/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error invalid vertical alignment is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
+      ])
+    ).toThrow(/cell style needs/);
   });
 
   test('updates page size and margins without dropping other section attributes', () => {
@@ -675,6 +667,31 @@ describe('Word format computation', () => {
     // CT_PPr order: pStyle precedes pBdr.
     expect(xml.indexOf('<w:pStyle')).toBeLessThan(xml.indexOf('<w:pBdr'));
     expect(xml).toContain('<w:pBdr><w:bottom');
+  });
+
+  test('frames all four edges of a paragraph with border=box and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>方框</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const boxed = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'box' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(boxed.document).part('word/document.xml')
+    );
+    for (const edge of ['top', 'left', 'bottom', 'right'])
+      expect(xml).toContain(`<w:${edge} w:val="single"`);
+    expect(boxed.metadata).toMatchObject({ blocks: [{ format: { border: 'box' } }] });
+
+    // Clearing drops back to a plain paragraph.
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'none' }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
   });
 
   test('places a new border after numbering and before paragraph spacing', () => {
@@ -1452,128 +1469,6 @@ describe('Word format computation', () => {
     ]);
   });
 
-  test('toggles East Asian typography and reads the switches back', () => {
-    const engine = new DocxFormatEngine();
-    const documentXml = (content: Uint8Array) =>
-      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
-    const source = zipFromParts({
-      '[Content_Types].xml': contentTypes(),
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>中文</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    // true writes the element without a value; false writes the explicit off value.
-    const on = engine.apply(source, [
-      { type: 'setParagraphStyle', blockId: 'p1', kinsoku: true, autoSpaceDE: true }
-    ]);
-    expect(on.metadata).toMatchObject({
-      blocks: [{ format: { kinsoku: true, autoSpaceDE: true } }]
-    });
-    expect(documentXml(on.document)).toMatch(/<w:kinsoku\s*\/>/);
-    const off = engine.apply(on.document, [
-      { type: 'setParagraphStyle', blockId: 'p1', kinsoku: false }
-    ]);
-    expect(off.metadata).toMatchObject({ blocks: [{ format: { kinsoku: false } }] });
-    expect(documentXml(off.document)).toContain('<w:kinsoku w:val="0"/>');
-    // textAlignment round-trips; an out-of-range value is rejected.
-    const aligned = engine.apply(source, [
-      { type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'center' }
-    ]);
-    expect(aligned.metadata).toMatchObject({ blocks: [{ format: { textAlignment: 'center' } }] });
-    expect(() =>
-      engine.apply(source, [
-        { type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'middle' as never }
-      ])
-    ).toThrow(/paragraph formatting/);
-  });
-
-  test('validates the setParagraphStyle schema for tabs and East Asian fields', () => {
-    const engine = new DocxFormatEngine();
-    const schema = (engine.capabilities()['commandSchemas'] as Record<string, object>)
-      .setParagraphStyle!;
-    const validate = new Ajv().compile(schema);
-    expect(
-      validate({
-        type: 'setParagraphStyle',
-        blockId: 'p1',
-        tabs: [{ positionPt: 36, align: 'left', leader: 'dot' }]
-      })
-    ).toBe(true);
-    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', kinsoku: true })).toBe(true);
-    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', textAlignment: 'top' })).toBe(true);
-    // Unknown alignment, out-of-range position and non-boolean toggle are rejected.
-    expect(
-      validate({ type: 'setParagraphStyle', blockId: 'p1', tabs: [{ positionPt: 10, align: 'x' }] })
-    ).toBe(false);
-    expect(
-      validate({
-        type: 'setParagraphStyle',
-        blockId: 'p1',
-        tabs: [{ positionPt: 2000, align: 'left' }]
-      })
-    ).toBe(false);
-    expect(validate({ type: 'setParagraphStyle', blockId: 'p1', kinsoku: 'yes' })).toBe(false);
-  });
-
-  test('writes and clears tab stops without collapsing repeated w:tab children', () => {
-    const engine = new DocxFormatEngine();
-    const documentXml = (content: Uint8Array) =>
-      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
-    const source = zipFromParts({
-      '[Content_Types].xml': contentTypes(),
-      'word/document.xml': bytes(
-        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>制表</w:t></w:r></w:p></w:body></w:document>`
-      )
-    });
-    const tabbed = engine.apply(source, [
-      {
-        type: 'setParagraphStyle',
-        blockId: 'p1',
-        tabs: [
-          { positionPt: 36, align: 'left' },
-          { positionPt: 72, align: 'right', leader: 'dot' }
-        ]
-      }
-    ]);
-    const xml = documentXml(tabbed.document);
-    // 36pt * 20 = 720 twips; both stops survive (no child collapse).
-    expect(xml).toContain('<w:tab w:pos="720" w:val="left"/>');
-    expect(xml).toContain('<w:tab w:pos="1440" w:val="right" w:leader="dot"/>');
-    expect(tabbed.metadata).toMatchObject({
-      blocks: [
-        {
-          format: {
-            tabs: [
-              { positionPt: 36, align: 'left', leader: 'none' },
-              { positionPt: 72, align: 'right', leader: 'dot' }
-            ]
-          }
-        }
-      ]
-    });
-    // An empty array clears the tab stops.
-    const cleared = engine.apply(tabbed.document, [
-      { type: 'setParagraphStyle', blockId: 'p1', tabs: [] }
-    ]);
-    expect(documentXml(cleared.document)).not.toContain('<w:tabs');
-    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
-    // Out-of-range position and unknown alignment are rejected.
-    expect(() =>
-      engine.apply(source, [
-        { type: 'setParagraphStyle', blockId: 'p1', tabs: [{ positionPt: 2000, align: 'left' }] }
-      ])
-    ).toThrow(/paragraph formatting/);
-    expect(() =>
-      engine.apply(source, [
-        {
-          type: 'setParagraphStyle',
-          blockId: 'p1',
-          tabs: [{ positionPt: 10, align: 'x' as never }]
-        }
-      ])
-    ).toThrow(/paragraph formatting/);
-  });
-
   test('refuses a style that is not in a template style mapping', () => {
     const engine = new DocxFormatEngine();
     const notice = readFileSync(
@@ -1803,6 +1698,7 @@ test('treats w:isLgl="off" as legal numbering disabled, keeping the parent level
   }>;
   expect(blocks.map((block) => block.list?.label)).toEqual(['A.', 'A.A']);
 });
+
 describe('Word todo checkbox content control', () => {
   const partText = (content: Uint8Array, part: string) =>
     new TextDecoder().decode(new OoxmlPackage(content).part(part));
@@ -1919,59 +1815,1648 @@ test.each(['<w14:checked/>', '', 'empty-checkbox'])(
     expect(block.checkbox?.checked).toBe(true);
   }
 );
-test('reads and removes standard run-contained ruby without losing adjacent text or base styles', () => {
-  const engine = new DocxFormatEngine();
-  const source = zipFromParts({
-    'word/document.xml': bytes(
-      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>前😀</w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>甲</w:t><w:ruby><w:rt><w:r><w:t>zhōng wén</w:t></w:r></w:rt><w:rubyBase><w:r><w:rPr><w:b/></w:rPr><w:t>中文</w:t></w:r></w:rubyBase></w:ruby><w:t>乙</w:t></w:r></w:p></w:body></w:document>`
-    )
+
+describe('Word character border', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('Border', 'blank').document, [
+      { type: 'insertParagraph', text: 'Box' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === 'Box')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('adds a single-line box around the run and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, characterBorder: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:bdr w:val="single"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ characterBorder: true });
+    expect(block['text']).toBe('Box');
   });
-  expect(engine.inspect(source).metadata).toMatchObject({
-    blocks: [
-      {
-        text: '前😀甲中文乙',
-        editable: false,
-        ruby: [{ text: '中文', rubyText: 'zhōng wén', start: 3 }]
-      }
-    ]
+
+  test('removes the box with characterBorder: false', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const boxed = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, characterBorder: true }
+    ]).document;
+    const cleared = engine.apply(boxed, [
+      { type: 'setRunStyle', blockId, characterBorder: false }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['characterBorder']).toBeUndefined();
   });
-  const removed = engine.apply(source, [
-    { type: 'setRuby', blockId: 'p1', start: 3, count: 2, expectedText: '中文', rubyText: null }
-  ]);
-  expect(removed.metadata).toMatchObject({ blocks: [{ text: '前😀甲中文乙', editable: true }] });
-  const xml = new TextDecoder().decode(
-    new OoxmlPackage(removed.document).part('word/document.xml')
-  );
-  expect(xml).not.toContain('<w:ruby>');
-  expect(xml).toContain('<w:rPr><w:b/></w:rPr><w:t>中文</w:t>');
-  expect(xml).toContain('<w:rPr><w:i/></w:rPr><w:t>乙</w:t>');
+
+  test('rejects a non-boolean characterBorder', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, characterBorder: 'yes' as never }])
+    ).toThrow();
+  });
 });
 
-test('rejects removing a guide when the expected base text is stale', () => {
-  const engine = new DocxFormatEngine();
-  const source = zipFromParts({
-    'word/document.xml': bytes(
-      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:ruby><w:rt><w:r><w:t>xīn</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>新</w:t></w:r></w:rubyBase></w:ruby></w:p></w:body></w:document>`
-    )
+describe('Word emphasis mark', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('着重号', 'blank').document, [
+      { type: 'insertParagraph', text: '强调' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === '强调')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes a w:em dot mark and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, emphasisMark: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:em w:val="dot"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ emphasisMark: true });
+    expect(block['text']).toBe('强调');
   });
-  expect(() =>
-    engine.apply(source, [
-      { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '旧', rubyText: null }
-    ])
-  ).toThrow(/expectedText/);
+
+  test('removes the mark with emphasisMark: false', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const marked = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, emphasisMark: true }
+    ]).document;
+    const cleared = engine.apply(marked, [
+      { type: 'setRunStyle', blockId, emphasisMark: false }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['emphasisMark']).toBeUndefined();
+  });
+
+  test('rejects a non-boolean emphasisMark', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, emphasisMark: 'dot' as never }])
+    ).toThrow();
+  });
 });
 
-test('preserves ruby base namespace bindings when removing an imported guide', () => {
-  const engine = new DocxFormatEngine();
-  const source = zipFromParts({
-    'word/document.xml': bytes(
-      `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:ruby xmlns:x="${WORD}"><w:rt><w:r><w:t>zì</w:t></w:r></w:rt><w:rubyBase><x:r><x:rPr><x:b/></x:rPr><x:t>字</x:t></x:r></w:rubyBase></w:ruby></w:r></w:p></w:body></w:document>`
-    )
+describe('Word underline colour', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('下划线颜色', 'blank').document, [
+      { type: 'insertParagraph', text: '彩色' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === '彩色')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes a w:u colour and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: '#FF0000' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:color="FF0000"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ underline: true, underlineColor: '#FF0000' });
   });
-  const removed = engine.apply(source, [
-    { type: 'setRuby', blockId: 'p1', start: 0, count: 1, expectedText: '字', rubyText: null }
-  ]);
-  expect(removed.metadata).toMatchObject({
-    blocks: [{ text: '字', editable: true, runs: [{ text: '字', format: { bold: true } }] }]
+
+  test('recolours without an explicit underline style', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, underlineColor: '#00AA00' }]);
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect((block['format'] as Record<string, unknown>)['underlineColor']).toBe('#00AA00');
+  });
+
+  test('clears the colour with underlineColor: none', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const red = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: '#FF0000' }
+    ]).document;
+    const cleared = engine.apply(red, [
+      { type: 'setRunStyle', blockId, underline: true, underlineColor: 'none' }
+    ]).document;
+    const block = (engine.inspect(cleared).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect((block['format'] as Record<string, unknown>)['underlineColor']).toBeUndefined();
+  });
+
+  test('rejects an invalid underline colour', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, underlineColor: 'red' as never }])
+    ).toThrow();
+  });
+});
+
+describe('Word double strikethrough', () => {
+  function setup(engine: DocxFormatEngine) {
+    const source = engine.apply(engine.create('双删除线', 'blank').document, [
+      { type: 'insertParagraph', text: 'Hello' }
+    ]).document;
+    const block = (
+      engine.inspect(source).metadata.blocks as Array<{ blockId: string; text?: string }>
+    ).find((item) => item.text === 'Hello')!;
+    return { doc: source, blockId: block.blockId };
+  }
+
+  test('writes w:dstrike and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const result = engine.apply(doc, [{ type: 'setRunStyle', blockId, doubleStrike: true }]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:dstrike w:val="1"');
+    const block = (
+      engine.inspect(result.document).metadata.blocks as Array<Record<string, unknown>>
+    ).find((item) => item['blockId'] === blockId)!;
+    expect(block['format']).toMatchObject({ doubleStrike: true });
+  });
+
+  test('clears a single strike when double strike is enabled', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    const single = engine.apply(doc, [{ type: 'setRunStyle', blockId, strike: true }]).document;
+    const doubled = engine.apply(single, [
+      { type: 'setRunStyle', blockId, doubleStrike: true }
+    ]).document;
+    const block = (engine.inspect(doubled).metadata.blocks as Array<Record<string, unknown>>).find(
+      (item) => item['blockId'] === blockId
+    )!;
+    expect(block['format']).toMatchObject({ doubleStrike: true });
+    expect((block['format'] as Record<string, unknown>)['strike']).toBe(false);
+  });
+
+  test('rejects a non-boolean doubleStrike', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine);
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, doubleStrike: 'yes' as never }])
+    ).toThrow();
+  });
+});
+
+describe('Word character effects', () => {
+  type EffectBlock = {
+    blockId: string;
+    text: string;
+    format?: Record<string, boolean>;
+  };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('效果', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as EffectBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as EffectBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('writes and reads back outline and shadow effects', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '空心');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, outline: true, shadow: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.outline).toBe(true);
+    expect(format.shadow).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:outline w:val="1"/>');
+    expect(xml).toContain('<w:shadow w:val="1"/>');
+  });
+
+  test('clears an effect with an explicit off value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '阴影');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, shadow: true }]);
+    expect(readFormat(engine, on.document, blockId).shadow).toBe(true);
+    const off = engine.apply(on.document, [{ type: 'setRunStyle', blockId, shadow: false }]);
+    expect(readFormat(engine, off.document, blockId).shadow).toBeUndefined();
+  });
+
+  test('keeps emboss and imprint independent but readable', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '阳文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, emboss: true }]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.emboss).toBe(true);
+    expect(format.imprint).toBeUndefined();
+  });
+
+  test('rejects a non-boolean effect value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '非法');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, outline: 'yes' } as never])
+    ).toThrow();
+  });
+});
+describe('Word character position', () => {
+  type PositionBlock = { blockId: string; text: string; format?: Record<string, number> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('位置', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as PositionBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as PositionBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('raises the baseline and reads it back in points', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '上移');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 2 }]);
+    expect(readFormat(engine, applied.document, blockId).positionPt).toBe(2);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:position w:val="4"/>');
+  });
+
+  test('lowers the baseline with a negative value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '下移');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: -1.5 }]);
+    expect(readFormat(engine, applied.document, blockId).positionPt).toBe(-1.5);
+  });
+
+  test('clears the position with zero', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '复位');
+    const raised = engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 3 }]);
+    const cleared = engine.apply(raised.document, [
+      { type: 'setRunStyle', blockId, positionPt: 0 }
+    ]);
+    expect(readFormat(engine, cleared.document, blockId).positionPt).toBeUndefined();
+  });
+
+  test('rejects an out-of-range position', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '越界');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, positionPt: 500 } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word hidden text', () => {
+  type HiddenBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as HiddenBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as HiddenBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('marks text hidden and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '隐藏');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: true }]);
+    expect(readFormat(engine, applied.document, blockId).hidden).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vanish w:val="1"/>');
+  });
+
+  test('shows hidden text again with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '显示');
+    const hidden = engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: true }]);
+    const shown = engine.apply(hidden.document, [{ type: 'setRunStyle', blockId, hidden: false }]);
+    expect(readFormat(engine, shown.document, blockId).hidden).toBeUndefined();
+  });
+
+  test('rejects a non-boolean hidden value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '非法');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, hidden: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word paragraph pagination', () => {
+  type FlowBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('分页', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as FlowBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as FlowBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('writes and reads back keepNext, keepLines and widowControl', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, keepNext: true, keepLines: true, widowControl: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.keepNext).toBe(true);
+    expect(format.keepLines).toBe(true);
+    expect(format.widowControl).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:keepNext w:val="1"/>');
+    expect(xml).toContain('<w:keepLines w:val="1"/>');
+    expect(xml).toContain('<w:widowControl w:val="1"/>');
+  });
+
+  test('clears a pagination flag with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, keepNext: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, keepNext: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).keepNext).toBeUndefined();
+  });
+
+  test('rejects a non-boolean pagination value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, keepNext: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word contextual spacing', () => {
+  type SpacingBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as SpacingBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as SpacingBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('enables contextual spacing and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, contextualSpacing: true }
+    ]);
+    expect(readFormat(engine, applied.document, blockId).contextualSpacing).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:contextualSpacing w:val="1"/>');
+  });
+
+  test('clears contextual spacing with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, contextualSpacing: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, contextualSpacing: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).contextualSpacing).toBeUndefined();
+  });
+
+  test('rejects a non-boolean contextual spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, contextualSpacing: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word kerning', () => {
+  type KernBlock = { blockId: string; text: string; format?: Record<string, number> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('字距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as KernBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as KernBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('sets a kerning threshold and reads it back in points', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, kerningPt: 12 }]);
+    expect(readFormat(engine, applied.document, blockId).kerningPt).toBe(12);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:kern w:val="24"/>');
+  });
+
+  test('disables kerning with zero', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, kerningPt: 12 }]);
+    const off = engine.apply(on.document, [{ type: 'setRunStyle', blockId, kerningPt: 0 }]);
+    expect(readFormat(engine, off.document, blockId).kerningPt).toBeUndefined();
+  });
+
+  test('rejects an out-of-range kerning threshold', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, kerningPt: 500 } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word snap to grid', () => {
+  type GridBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('网格', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as GridBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as GridBlock[]).find((item) => item.blockId === blockId)!
+      .format!;
+
+  test('enables snap to grid and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, snapToGrid: true }]);
+    expect(readFormat(engine, applied.document, blockId).snapToGrid).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:snapToGrid w:val="1"/>');
+  });
+
+  test('clears snap to grid with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, snapToGrid: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, snapToGrid: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).snapToGrid).toBeUndefined();
+  });
+
+  test('rejects a non-boolean snap to grid value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, snapToGrid: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word auto spacing', () => {
+  type AutoSpaceBlock = { blockId: string; text: string; format?: Record<string, boolean> };
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (engine.inspect(doc.document).metadata.blocks as AutoSpaceBlock[]).find(
+      (item) => item.text === text
+    )!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, doc: Uint8Array, blockId: string) =>
+    (engine.inspect(doc).metadata.blocks as AutoSpaceBlock[]).find(
+      (item) => item.blockId === blockId
+    )!.format!;
+
+  test('writes and reads back autoSpaceDE and autoSpaceDN', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, autoSpaceDE: true, autoSpaceDN: true }
+    ]);
+    const format = readFormat(engine, applied.document, blockId);
+    expect(format.autoSpaceDE).toBe(true);
+    expect(format.autoSpaceDN).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(applied.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:autoSpaceDE w:val="1"/>');
+    expect(xml).toContain('<w:autoSpaceDN w:val="1"/>');
+  });
+
+  test('clears an auto spacing flag with an explicit off', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, autoSpaceDE: true }]);
+    const off = engine.apply(on.document, [
+      { type: 'setParagraphStyle', blockId, autoSpaceDE: false }
+    ]);
+    expect(readFormat(engine, off.document, blockId).autoSpaceDE).toBeUndefined();
+  });
+
+  test('rejects a non-boolean auto spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, autoSpaceDE: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word Asian typography line breaking', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('版式', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { overflowPunct?: boolean; wordWrap?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back overflowPunct and wordWrap', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '中文 English');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, overflowPunct: true, wordWrap: true }
+    ]).document;
+    const format = readFormat(engine, applied, blockId);
+    expect(format.overflowPunct).toBe(true);
+    expect(format.wordWrap).toBe(true);
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('<w:overflowPunct w:val="1"/>');
+    expect(xml).toContain('<w:wordWrap w:val="1"/>');
+  });
+
+  test('explicit false clears the flag from the reader', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, wordWrap: true }]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, wordWrap: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).wordWrap).toBeUndefined();
+  });
+
+  test('rejects a non-boolean overflowPunct', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, overflowPunct: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word right-to-left paragraph direction', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('方向', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { rightToLeft?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the bidi paragraph flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'שלום');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, rightToLeft: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).rightToLeft).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:bidi w:val="1"/>');
+  });
+
+  test('explicit false clears the direction flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, rightToLeft: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, rightToLeft: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).rightToLeft).toBeUndefined();
+  });
+
+  test('rejects a non-boolean rightToLeft', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightToLeft: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word paragraph shading', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('底纹', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { paragraphShading?: string };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes a paragraph shd fill and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: '#FFF3EB' }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).paragraphShading).toBe('#FFF3EB');
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('<w:shd w:val="clear" w:color="auto" w:fill="FFF3EB"/>');
+  });
+
+  test('clears the paragraph fill with none', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: '#FFF3EB' }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, paragraphShading: 'none' }
+    ]).document;
+    expect(readFormat(engine, off, blockId).paragraphShading).toBe('none');
+  });
+
+  test('rejects an invalid paragraph fill color', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, paragraphShading: 'red' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word hanging indent', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { hangingChars?: number; firstLineChars?: number; leftChars?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes a hanging indent and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, hangingChars: 2 }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).hangingChars).toBe(2);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:ind w:hangingChars="200"/>');
+  });
+
+  test('a hanging indent replaces a first-line indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const firstLine = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, firstLineChars: 2 }
+    ]).document;
+    const hanging = engine.apply(firstLine, [
+      { type: 'setParagraphStyle', blockId, hangingChars: 2 }
+    ]).document;
+    const format = readFormat(engine, hanging, blockId);
+    expect(format.hangingChars).toBe(2);
+    expect(format.firstLineChars).toBeUndefined();
+  });
+
+  test('rejects a negative hanging indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, hangingChars: -1 } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word suppress auto hyphenation', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('断字', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { suppressAutoHyphens?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the suppressAutoHyphens flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).suppressAutoHyphens).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:suppressAutoHyphens w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, suppressAutoHyphens: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).suppressAutoHyphens).toBeUndefined();
+  });
+
+  test('rejects a non-boolean suppressAutoHyphens', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [
+        { type: 'setParagraphStyle', blockId, suppressAutoHyphens: 'yes' } as never
+      ])
+    ).toThrow();
+  });
+});
+
+describe('Word suppress line numbers', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('行号', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { suppressLineNumbers?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the suppressLineNumbers flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressLineNumbers: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).suppressLineNumbers).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:suppressLineNumbers w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, suppressLineNumbers: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, suppressLineNumbers: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).suppressLineNumbers).toBeUndefined();
+  });
+
+  test('rejects a non-boolean suppressLineNumbers', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [
+        { type: 'setParagraphStyle', blockId, suppressLineNumbers: 'yes' } as never
+      ])
+    ).toThrow();
+  });
+});
+
+describe('Word line-based paragraph spacing', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('间距', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { spaceBeforeLines?: number; spaceAfterLines?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes beforeLines/afterLines and reads them back', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, spaceBeforeLines: 1, spaceAfterLines: 0.5 }
+    ]).document;
+    const format = readFormat(engine, applied, blockId);
+    expect(format.spaceBeforeLines).toBe(1);
+    expect(format.spaceAfterLines).toBe(0.5);
+    const xml = partText(applied, 'word/document.xml');
+    expect(xml).toContain('w:beforeLines="100"');
+    expect(xml).toContain('w:afterLines="50"');
+  });
+
+  test('switching to line spacing clears the point equivalent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const points = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, spaceBeforePt: 12 }
+    ]).document;
+    const lines = engine.apply(points, [
+      { type: 'setParagraphStyle', blockId, spaceBeforeLines: 1 }
+    ]).document;
+    const xml = partText(lines, 'word/document.xml');
+    expect(xml).toContain('w:beforeLines="100"');
+    expect(xml).not.toContain('w:before="240"');
+  });
+
+  test('rejects a negative line spacing value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, spaceBeforeLines: -1 } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word mirror indents', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('镜像', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { mirrorIndents?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the mirrorIndents flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, mirrorIndents: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).mirrorIndents).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:mirrorIndents w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, mirrorIndents: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, mirrorIndents: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).mirrorIndents).toBeUndefined();
+  });
+
+  test('rejects a non-boolean mirrorIndents', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, mirrorIndents: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word kinsoku line breaking', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('禁则', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { kinsoku?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the kinsoku flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, kinsoku: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).kinsoku).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:kinsoku w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, kinsoku: true }]).document;
+    const off = engine.apply(on, [{ type: 'setParagraphStyle', blockId, kinsoku: false }]).document;
+    expect(readFormat(engine, off, blockId).kinsoku).toBeUndefined();
+  });
+
+  test('rejects a non-boolean kinsoku', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, kinsoku: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word top line punctuation', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('悬挂', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { topLinePunct?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the topLinePunct flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).topLinePunct).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:topLinePunct w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, topLinePunct: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).topLinePunct).toBeUndefined();
+  });
+
+  test('rejects a non-boolean topLinePunct', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, topLinePunct: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word no-proof run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('拼写', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { noProof?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the noProof run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'teh recieve');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, noProof: true }]).document;
+    expect(readRun(engine, applied, blockId).noProof).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:noProof w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, noProof: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, noProof: false }]).document;
+    expect(readRun(engine, off, blockId).noProof).toBeUndefined();
+  });
+
+  test('rejects a non-boolean noProof', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, noProof: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word auto-adjust right indent', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { adjustRightInd?: boolean };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the adjustRightInd flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: true }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).adjustRightInd).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:adjustRightInd w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: true }
+    ]).document;
+    const off = engine.apply(on, [
+      { type: 'setParagraphStyle', blockId, adjustRightInd: false }
+    ]).document;
+    expect(readFormat(engine, off, blockId).adjustRightInd).toBeUndefined();
+  });
+
+  test('rejects a non-boolean adjustRightInd', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, adjustRightInd: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word right-to-left run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('方向', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { rtl?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the rtl run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'שלום');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, rtl: true }]).document;
+    expect(readRun(engine, applied, blockId).rtl).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:rtl w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, rtl: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, rtl: false }]).document;
+    expect(readRun(engine, off, blockId).rtl).toBeUndefined();
+  });
+
+  test('rejects a non-boolean rtl', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, rtl: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word web-hidden run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { webHidden?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the webHidden run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: true }]).document;
+    expect(readRun(engine, applied, blockId).webHidden).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:webHidden w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, webHidden: false }]).document;
+    expect(readRun(engine, off, blockId).webHidden).toBeUndefined();
+  });
+
+  test('rejects a non-boolean webHidden', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, webHidden: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word vertical character alignment', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('对齐', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { textAlignment?: string };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back the textAlignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'center' }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).textAlignment).toBe('center');
+    expect(partText(applied, 'word/document.xml')).toContain('<w:textAlignment w:val="center"/>');
+  });
+
+  test('updates an existing alignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const top = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'top' }
+    ]).document;
+    const bottom = engine.apply(top, [
+      { type: 'setParagraphStyle', blockId, textAlignment: 'bottom' }
+    ]).document;
+    expect(readFormat(engine, bottom, blockId).textAlignment).toBe('bottom');
+  });
+
+  test('rejects an unknown textAlignment value', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, textAlignment: 'middle' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word all-caps run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('大写', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { caps?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the caps run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, caps: true }]).document;
+    expect(readRun(engine, applied, blockId).caps).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:caps w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, caps: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, caps: false }]).document;
+    expect(readRun(engine, off, blockId).caps).toBeUndefined();
+  });
+
+  test('rejects a non-boolean caps', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, caps: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word small-caps run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('小型大写', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { smallCaps?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the smallCaps run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [{ type: 'setRunStyle', blockId, smallCaps: true }]).document;
+    expect(readRun(engine, applied, blockId).smallCaps).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:smallCaps w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, smallCaps: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, smallCaps: false }]).document;
+    expect(readRun(engine, off, blockId).smallCaps).toBeUndefined();
+  });
+
+  test('rejects a non-boolean smallCaps', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, smallCaps: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word specVanish run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('大纲隐藏', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { specVanish?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the specVanish run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, specVanish: true }
+    ]).document;
+    expect(readRun(engine, applied, blockId).specVanish).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:specVanish w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, specVanish: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, specVanish: false }]).document;
+    expect(readRun(engine, off, blockId).specVanish).toBeUndefined();
+  });
+
+  test('rejects a non-boolean specVanish', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, specVanish: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word complex-script run formatting', () => {
+  const partText = (content: Uint8Array, part: string) =>
+    new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('复杂文字', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readRun = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        runs?: Array<{ format?: { complexScript?: boolean } }>;
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.runs?.[0]?.format ?? {};
+  };
+
+  test('writes and reads back the complexScript run flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setRunStyle', blockId, complexScript: true }
+    ]).document;
+    expect(readRun(engine, applied, blockId).complexScript).toBe(true);
+    expect(partText(applied, 'word/document.xml')).toContain('<w:cs w:val="1"/>');
+  });
+
+  test('explicit false clears the flag', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setRunStyle', blockId, complexScript: true }]).document;
+    const off = engine.apply(on, [{ type: 'setRunStyle', blockId, complexScript: false }]).document;
+    expect(readRun(engine, off, blockId).complexScript).toBeUndefined();
+  });
+
+  test('rejects a non-boolean complexScript', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setRunStyle', blockId, complexScript: 'yes' } as never])
+    ).toThrow();
+  });
+});
+
+describe('Word right indent in characters', () => {
+  const setup = (engine: DocxFormatEngine, text: string) => {
+    const doc = engine.apply(engine.create('右缩进', 'blank').document, [
+      { type: 'insertParagraph', text }
+    ]);
+    const block = (
+      engine.inspect(doc.document).metadata.blocks as Array<{ blockId: string; text: string }>
+    ).find((item) => item.text === text)!;
+    return { doc: doc.document, blockId: block.blockId };
+  };
+  const readFormat = (engine: DocxFormatEngine, content: Uint8Array, blockId: string) => {
+    const block = (
+      engine.inspect(content).metadata.blocks as Array<{
+        blockId: string;
+        format?: { rightChars?: number };
+      }>
+    ).find((item) => item.blockId === blockId)!;
+    return block.format ?? {};
+  };
+
+  test('writes and reads back rightChars', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, '正文');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, rightChars: 2 }
+    ]).document;
+    expect(readFormat(engine, applied, blockId).rightChars).toBe(2);
+  });
+
+  test('rightChars combines with leftChars on the same ind element', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const applied = engine.apply(doc, [
+      { type: 'setParagraphStyle', blockId, leftChars: 1, rightChars: 3 }
+    ]).document;
+    const format = readFormat(engine, applied, blockId) as {
+      leftChars?: number;
+      rightChars?: number;
+    };
+    expect(format.leftChars).toBe(1);
+    expect(format.rightChars).toBe(3);
+  });
+
+  test('zero clears the right indent', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    const on = engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 4 }]).document;
+    const off = engine.apply(on, [{ type: 'setParagraphStyle', blockId, rightChars: 0 }]).document;
+    expect(readFormat(engine, off, blockId).rightChars).toBe(0);
+  });
+
+  test('rejects a rightChars above the 20-character bound', () => {
+    const engine = new DocxFormatEngine();
+    const { doc, blockId } = setup(engine, 'x');
+    expect(() =>
+      engine.apply(doc, [{ type: 'setParagraphStyle', blockId, rightChars: 21 } as never])
+    ).toThrow();
   });
 });

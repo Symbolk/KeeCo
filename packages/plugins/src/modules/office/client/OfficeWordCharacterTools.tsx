@@ -1,6 +1,15 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, Dropdown } from '@keeco/components/basic';
-import { Highlighter, Strikethrough, Subscript, Superscript, ChevronDown } from 'lucide-react';
+import {
+  Highlighter,
+  Strikethrough,
+  Subscript,
+  Superscript,
+  ChevronDown,
+  Square,
+  Sparkles,
+  EyeOff
+} from 'lucide-react';
 import { WORD_HIGHLIGHT_COLORS, type WordFormatChange } from './OfficeWordStyle';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import type { ReactNode } from 'react';
@@ -60,6 +69,16 @@ const colorLabels: Record<string, string> = {
   }
 };
 
+/** Word character effects toggled from one menu. Emboss and imprint are
+ *  mutually exclusive, so picking one clears the other. */
+const TEXT_EFFECTS = ['outline', 'shadow', 'emboss', 'imprint'] as const;
+const TEXT_EFFECT_LABELS: Record<(typeof TEXT_EFFECTS)[number], string> = {
+  outline: '空心字',
+  shadow: '阴影字',
+  emboss: '阳文',
+  imprint: '阴文'
+};
+
 /** Character controls share the same native range command as bold and underline. */
 export function OfficeWordCharacterTools({
   format,
@@ -89,6 +108,30 @@ export function OfficeWordCharacterTools({
       </Button>
       <Button
         type="text"
+        aria-label={interfaceCopy('着重号')}
+        title={interfaceCopy('着重号')}
+        disabled={disabled}
+        aria-pressed={mixed.has('emphasisMark') ? 'mixed' : Boolean(format.emphasisMark)}
+        onClick={() => onChange({ emphasisMark: !format.emphasisMark })}
+      >
+        <span aria-hidden className="office-word-emphasis-glyph">
+          文
+        </span>
+      </Button>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('双删除线')}
+        title={interfaceCopy('双删除线')}
+        disabled={disabled}
+        aria-pressed={mixed.has('doubleStrike') ? 'mixed' : Boolean(format.doubleStrike)}
+        onClick={() => onChange({ doubleStrike: !format.doubleStrike })}
+      >
+        <span aria-hidden className="office-word-double-strike-glyph">
+          S
+        </span>
+      </Button>
+      <Button
+        type="text"
         aria-label={interfaceCopy('下标')}
         title={interfaceCopy('下标')}
         disabled={disabled}
@@ -115,7 +158,63 @@ export function OfficeWordCharacterTools({
       >
         <Superscript size={14} />
       </Button>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('字符边框')}
+        title={interfaceCopy('字符边框')}
+        disabled={disabled}
+        aria-pressed={mixed.has('characterBorder') ? 'mixed' : Boolean(format.characterBorder)}
+        onClick={() => onChange({ characterBorder: !format.characterBorder })}
+      >
+        <Square size={14} />
+      </Button>
       {beforeHighlight}
+      <Button
+        type="text"
+        aria-label={interfaceCopy('字符间距调整')}
+        title={interfaceCopy('字符间距调整')}
+        disabled={disabled}
+        aria-pressed={mixed.has('kerningPt') ? 'mixed' : Boolean(format.kerningPt)}
+        onClick={() => onChange({ kerningPt: format.kerningPt ? 0 : 12 })}
+      >
+        <span aria-hidden className="office-word-kerning-glyph">
+          AV
+        </span>
+      </Button>
+      <Dropdown
+        trigger={['click']}
+        destroyOnHidden
+        disabled={disabled}
+        menu={{
+          selectable: true,
+          selectedKeys: TEXT_EFFECTS.filter((key) => Boolean(format[key])),
+          items: TEXT_EFFECTS.map((key) => ({
+            key,
+            label: interfaceCopy(TEXT_EFFECT_LABELS[key])
+          })),
+          onClick: ({ key }) => {
+            const field = key as (typeof TEXT_EFFECTS)[number];
+            const next = !format[field];
+            const change: WordFormatChange = {};
+            change[field] = next;
+            // Emboss and imprint read as a raised vs engraved pair; one excludes
+            // the other, matching Word's own effect radio group.
+            if (next && field === 'emboss') change.imprint = false;
+            if (next && field === 'imprint') change.emboss = false;
+            onChange(change);
+          }
+        }}
+      >
+        <Button
+          type="text"
+          aria-label={interfaceCopy('文字效果')}
+          title={interfaceCopy('文字效果')}
+          disabled={disabled}
+        >
+          <Sparkles size={14} />
+          <ChevronDown size={10} />
+        </Button>
+      </Dropdown>
       <Dropdown
         trigger={['click']}
         destroyOnHidden
@@ -151,6 +250,16 @@ export function OfficeWordCharacterTools({
           <ChevronDown size={10} />
         </Button>
       </Dropdown>
+      <Button
+        type="text"
+        aria-label={interfaceCopy('隐藏文字')}
+        title={interfaceCopy('隐藏文字')}
+        disabled={disabled}
+        aria-pressed={mixed.has('hidden') ? 'mixed' : Boolean(format.hidden)}
+        onClick={() => onChange({ hidden: !format.hidden })}
+      >
+        <EyeOff size={14} />
+      </Button>
     </>
   );
 }

@@ -47,10 +47,42 @@ const escape = (text: string) =>
     .replaceAll('"', '&quot;');
 const drawing = (name: string, body: string) =>
   `<a:${name} xmlns:a="${NS.drawing}">${body}</a:${name}>`;
-const fill = (color: string) =>
+/** OOXML alpha runs 0..100000 (100% opaque); transparency percent inverts it. */
+const fillAlpha = (transparency: number) =>
+  transparency <= 0 ? '' : `<a:alpha val="${Math.round((100 - transparency) * 1000)}"/>`;
+const fill = (color: string, transparency = 0) =>
   color === 'transparent'
     ? `<a:noFill xmlns:a="${NS.drawing}"/>`
-    : drawing('solidFill', `<a:srgbClr val="${color.slice(1).toUpperCase()}"/>`);
+    : drawing(
+        'solidFill',
+        `<a:srgbClr val="${color.slice(1).toUpperCase()}">${fillAlpha(transparency)}</a:srgbClr>`
+      );
+/** An spPr/ln outline element; 'none' writes noFill (no visible line).
+ * prstDash follows the fill in CT_LineProperties ("solid" is the default and
+ * needs no node). Arrowheads render as medium triangular headEnd/tailEnd. */
+const outline = (
+  color: string,
+  widthPt?: number,
+  dash?: string,
+  startArrow = false,
+  endArrow = false,
+  transparency = 0
+) => {
+  if (color === 'none') return `<a:ln xmlns:a="${NS.drawing}"><a:noFill/></a:ln>`;
+  const dashXml = dash && dash !== 'solid' ? `<a:prstDash val="${dash}"/>` : '';
+  const arrows =
+    (startArrow ? '<a:headEnd type="triangle" w="med" len="med"/>' : '') +
+    (endArrow ? '<a:tailEnd type="triangle" w="med" len="med"/>' : '');
+  return `<a:ln xmlns:a="${NS.drawing}"${widthPt ? ` w="${Math.round(widthPt * 12700)}"` : ''}>${fill(color, transparency).replace(/ xmlns:a="[^"]*"/g, '')}${dashXml}${arrows}</a:ln>`;
+};
+
+/** Read an explicit rgb colour from an element carrying a solidFill; theme
+ * scheme colours return undefined (not round-trippable without the theme). */
+function solidFillHex(element: XmlElement): string | undefined {
+  const srgb = elementsByNs(element, NS.drawing, 'srgbClr')[0];
+  const hex = srgb && attr(srgb, 'val');
+  return hex && /^[a-f0-9]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : undefined;
+}
 
 /** Only the requested XML property is rewritten; unrelated style children,
  * runs, extension nodes and package parts remain intact. */
@@ -210,17 +242,268 @@ export function applySetElementStyle(
   const shape = () => nativeElement(parts, element);
   const mutate = (fn: (bytes: Uint8Array) => Uint8Array) =>
     parts.set(element.partName, fn(parts.get(element.partName)!));
-  if (command.fillColor !== undefined) {
+  if (command.fillColor !== undefined || command.fillTransparency !== undefined) {
     const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
     if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    if (command.fillColor !== undefined) {
+      mutate((bytes) =>
+        replaceChild(
+          bytes,
+          properties,
+          ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'],
+          fill(command.fillColor!, command.fillTransparency)
+        )
+      );
+    } else {
+      // Transparency alone rewrites the existing solid fill's alpha; a theme,
+      // gradient or transparent fill has no explicit rgb to attenuate.
+      const solid = directChildren(properties, NS.drawing, 'solidFill')[0];
+      const existingColor = solid && solidFillHex(solid);
+      if (existingColor) {
+        mutate((bytes) =>
+          replaceChild(
+            bytes,
+            properties,
+            ['solidFill'],
+            fill(existingColor, command.fillTransparency)
+          )
+        );
+      }
+    }
+  }
+  // Vertical anchor is a body-level property (`a:bodyPr@anchor`), independent of
+  // run styling; set it before the text-style early return so it applies alone.
+  if (command.textAnchor !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
     mutate((bytes) =>
-      replaceChild(
-        bytes,
-        properties,
-        ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'],
-        fill(command.fillColor!)
-      )
+      patchAttributes(bytes, bodyPr, {
+        anchor: { top: 't', center: 'ctr', bottom: 'b' }[command.textAnchor!]
+      })
     );
+  }
+  // Text inner margins are bodyPr lIns/tIns/rIns/bIns, each an EMU attribute.
+  if (command.textInsets !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    const values: Record<string, string> = {};
+    if (command.textInsets.left !== undefined) values.lIns = String(command.textInsets.left);
+    if (command.textInsets.top !== undefined) values.tIns = String(command.textInsets.top);
+    if (command.textInsets.right !== undefined) values.rIns = String(command.textInsets.right);
+    if (command.textInsets.bottom !== undefined) values.bIns = String(command.textInsets.bottom);
+    if (Object.keys(values).length) mutate((bytes) => patchAttributes(bytes, bodyPr, values));
+  }
+  // Auto-fit is a body-level child of bodyPr (noAutofit/normAutofit/spAutoFit);
+  // setting it replaces whichever fit node exists, like textAnchor above.
+  if (command.autoFit !== undefined) {
+    const body = directChildren(shape(), NS.presentation, 'txBody')[0];
+    const bodyPr = body && directChildren(body, NS.drawing, 'bodyPr')[0];
+    if (!body || !bodyPr)
+      throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+    const fitNode =
+      command.autoFit === 'shrinkText'
+        ? '<a:normAutofit xmlns:a="' + NS.drawing + '"/>'
+        : command.autoFit === 'resizeShape'
+          ? '<a:spAutoFit xmlns:a="' + NS.drawing + '"/>'
+          : '<a:noAutofit xmlns:a="' + NS.drawing + '"/>';
+    mutate((bytes) =>
+      replaceChild(bytes, bodyPr, ['noAutofit', 'normAutofit', 'spAutoFit'], fitNode)
+    );
+  }
+  if (
+    command.lineColor !== undefined ||
+    command.lineWidthPt !== undefined ||
+    command.lineDash !== undefined ||
+    command.lineStartArrow !== undefined ||
+    command.lineEndArrow !== undefined ||
+    command.lineTransparency !== undefined
+  ) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const existing = directChildren(properties, NS.drawing, 'ln')[0];
+    const existingVisible =
+      existing &&
+      !directChildren(existing, NS.drawing, 'noFill').length &&
+      directChildren(existing, NS.drawing, 'solidFill').length;
+    // Each of colour/width/dash keeps the other two when not supplied, so a
+    // bare dash or width change never silently drops the current outline. A
+    // line that is absent or noFill has no colour to keep, so width/dash alone
+    // is ignored (there is no visible line to restyle).
+    const color = command.lineColor ?? (existingVisible ? solidFillHex(existing!) : undefined);
+    if (color) {
+      const existingWidth = existing && Number(attr(existing, 'w'));
+      const widthPt =
+        command.lineWidthPt ??
+        (Number.isFinite(existingWidth) && existingWidth! > 0 ? existingWidth! / 12700 : undefined);
+      const existingDash = existing && directChildren(existing, NS.drawing, 'prstDash')[0];
+      const dash = command.lineDash ?? (existingDash ? attr(existingDash, 'val') : undefined);
+      // Arrow changes keep whichever end this command does not address.
+      const startArrow =
+        command.lineStartArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'headEnd').length);
+      const endArrow =
+        command.lineEndArrow ??
+        Boolean(existing && directChildren(existing, NS.drawing, 'tailEnd').length);
+      // A transparency-only change keeps the existing alpha unless overridden.
+      const solid = existing && directChildren(existing, NS.drawing, 'solidFill')[0];
+      const srgb = solid && directChildren(solid, NS.drawing, 'srgbClr')[0];
+      const existingAlpha = srgb && directChildren(srgb, NS.drawing, 'alpha')[0];
+      const alphaValue = existingAlpha && Number(attr(existingAlpha, 'val'));
+      const existingTransparency =
+        alphaValue && alphaValue < 100000 ? Math.round((100 - alphaValue / 1000) * 100) / 100 : 0;
+      const transparency = command.lineTransparency ?? existingTransparency;
+      mutate((bytes) =>
+        replaceChild(
+          bytes,
+          properties,
+          ['ln'],
+          outline(color, widthPt, dash, startArrow, endArrow, transparency)
+        )
+      );
+    }
+  }
+  // A shadow is one child of spPr/effectLst. Toggling it only touches the
+  // outerShdw node so a co-existing glow or soft edge survives.
+  if (command.shadow !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    const shadowXml = `<a:outerShdw xmlns:a="${NS.drawing}" blurRad="63500" dist="38100" dir="2700000" algn="tl"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw>`;
+    if (command.shadow) {
+      const existing = effects && directChildren(effects, NS.drawing, 'outerShdw')[0];
+      if (existing) {
+        mutate((bytes) => replaceChild(bytes, effects, ['outerShdw'], shadowXml));
+      } else if (effects) {
+        mutate((bytes) =>
+          insertBeforeChild(bytes, effects, ['prstShdw', 'reflection', 'softEdge'], shadowXml)
+        );
+      } else {
+        mutate((bytes) =>
+          insertBeforeChild(
+            bytes,
+            properties,
+            ['scene3d', 'sp3d', 'extLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${shadowXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const existing = directChildren(effects, NS.drawing, 'outerShdw')[0];
+      if (existing) {
+        const remaining = effects.children.some(
+          (node) =>
+            node.kind === 'element' &&
+            node.ns === NS.drawing &&
+            !['outerShdw'].includes(node.localName)
+        );
+        mutate((bytes) =>
+          applyBytePatches(bytes, [
+            remaining
+              ? { start: existing.start, end: existing.end, bytes: utf8Encode('') }
+              : { start: effects.start, end: effects.end, bytes: utf8Encode('') }
+          ])
+        );
+      }
+    }
+  }
+  // A glow is one child of spPr/effectLst; CT_EffectList orders glow before the
+  // shadow children, so a new glow inserts ahead of innerShdw/outerShdw.
+  if (command.glow !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    if (command.glow) {
+      const glowXml = `<a:glow xmlns:a="${NS.drawing}" rad="50800"><a:srgbClr val="4F81BD"><a:alpha val="60000"/></a:srgbClr></a:glow>`;
+      if (effects) {
+        // Replace only the glow node so shadow/softEdge survive.
+        const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+        if (glowNode)
+          mutate((bytes) =>
+            applyBytePatches(bytes, [
+              { start: glowNode.start, end: glowNode.end, bytes: utf8Encode(glowXml) }
+            ])
+          );
+        else
+          mutate((bytes) =>
+            insertBeforeChild(
+              bytes,
+              effects,
+              ['innerShdw', 'outerShdw', 'prstShdw', 'reflection', 'softEdge'],
+              glowXml
+            )
+          );
+      } else {
+        mutate((bytes) =>
+          replaceChild(
+            bytes,
+            properties,
+            ['effectLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${glowXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const glowNode = directChildren(effects, NS.drawing, 'glow')[0];
+      if (glowNode) {
+        const remaining = effects.children.filter(
+          (node): node is XmlElement => node.kind === 'element' && node !== glowNode
+        );
+        // A lone glow collapses the now-empty effectLst; other effects keep it.
+        mutate((bytes) =>
+          remaining.length
+            ? applyBytePatches(bytes, [
+                { start: glowNode.start, end: glowNode.end, bytes: new Uint8Array() }
+              ])
+            : replaceChild(bytes, properties, ['effectLst'], '')
+        );
+      }
+    }
+  }
+  // A soft edge is one child of spPr/effectLst. Only the softEdge node is
+  // touched so a co-existing shadow or glow survives; radius 0 removes it.
+  if (command.softEdgePt !== undefined) {
+    const properties = directChildren(shape(), NS.presentation, 'spPr')[0];
+    if (!properties) throw new OfficeError('unsupportedFeature', 'Shape properties are missing.');
+    const effects = directChildren(properties, NS.drawing, 'effectLst')[0];
+    if (command.softEdgePt > 0) {
+      const softEdgeXml = `<a:softEdge xmlns:a="${NS.drawing}" rad="${Math.round(command.softEdgePt * 12700)}"/>`;
+      const existing = effects && directChildren(effects, NS.drawing, 'softEdge')[0];
+      if (existing) {
+        mutate((bytes) => replaceChild(bytes, effects, ['softEdge'], softEdgeXml));
+      } else if (effects) {
+        // softEdge is the last CT_EffectList child (after prstShdw/reflection),
+        // so appending keeps the schema order valid.
+        mutate((bytes) => insertBeforeChild(bytes, effects, [], softEdgeXml));
+      } else {
+        mutate((bytes) =>
+          insertBeforeChild(
+            bytes,
+            properties,
+            ['scene3d', 'sp3d', 'extLst'],
+            `<a:effectLst xmlns:a="${NS.drawing}">${softEdgeXml}</a:effectLst>`
+          )
+        );
+      }
+    } else if (effects) {
+      const existing = directChildren(effects, NS.drawing, 'softEdge')[0];
+      if (existing) {
+        const remaining = effects.children.some(
+          (node) =>
+            node.kind === 'element' && node.ns === NS.drawing && node.localName !== 'softEdge'
+        );
+        mutate((bytes) =>
+          applyBytePatches(bytes, [
+            remaining
+              ? { start: existing.start, end: existing.end, bytes: utf8Encode('') }
+              : { start: effects.start, end: effects.end, bytes: utf8Encode('') }
+          ])
+        );
+      }
+    }
   }
   const hasTextStyle = [
     command.textColor,
@@ -718,7 +1001,13 @@ export function applySetParagraphProps(
   const pPr = () => directChildren(paragraph(), NS.drawing, 'pPr')[0]!;
   const attrValues: Record<string, string> = {};
   if (command.align !== undefined)
-    attrValues.algn = { left: 'l', center: 'ctr', right: 'r', justify: 'just' }[command.align];
+    attrValues.algn = {
+      left: 'l',
+      center: 'ctr',
+      right: 'r',
+      justify: 'just',
+      distribute: 'dist'
+    }[command.align];
   if (command.indentLevel !== undefined) attrValues.lvl = String(command.indentLevel);
   if (Object.keys(attrValues).length)
     mutate((current) => patchAttributes(current, pPr(), attrValues));
@@ -737,30 +1026,55 @@ export function applySetParagraphProps(
     'buAutoNum',
     'buChar'
   ];
-  const fragmentParts: string[] = [];
+  // Only the properties the command sets are replaced; existing spacing and
+  // bullet children it does not touch are kept in schema order, so a
+  // bulletColor-only change never drops an existing bullet or line spacing.
+  const fragments: Array<[string, string]> = [];
+  const drop = new Set<string>();
   if (command.lineSpacingPercent !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'lnSpc',
       `<a:lnSpc xmlns:a="${NS.drawing}"><a:spcPct val="${Math.round(command.lineSpacingPercent * 1000)}"/></a:lnSpc>`
-    );
+    ]);
   }
   if (command.spaceBeforePt !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'spcBef',
       `<a:spcBef xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceBeforePt * 100)}"/></a:spcBef>`
-    );
+    ]);
   }
   if (command.spaceAfterPt !== undefined) {
-    fragmentParts.push(
+    fragments.push([
+      'spcAft',
       `<a:spcAft xmlns:a="${NS.drawing}"><a:spcPts val="${Math.round(command.spaceAfterPt * 100)}"/></a:spcAft>`
-    );
+    ]);
+  }
+  if (command.bulletColor !== undefined) {
+    if (command.bulletColor === '') drop.add('buClr');
+    else
+      fragments.push([
+        'buClr',
+        `<a:buClr xmlns:a="${NS.drawing}"><a:srgbClr val="${command.bulletColor.slice(1).toUpperCase()}"/></a:buClr>`
+      ]);
   }
   if (command.bullet === 'char') {
-    fragmentParts.push(`<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`);
+    fragments.push([
+      'buChar',
+      `<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`
+    ]);
   } else if (command.bullet === 'number') {
-    fragmentParts.push(`<a:buAutoNum xmlns:a="${NS.drawing}" type="arabicPeriod"/>`);
+    const type = command.bulletNumberType ?? 'arabicPeriod';
+    fragments.push(['buAutoNum', `<a:buAutoNum xmlns:a="${NS.drawing}" type="${type}"/>`]);
   } else if (command.bullet === 'none') {
-    fragmentParts.push(`<a:buNone xmlns:a="${NS.drawing}"/>`);
+    fragments.push(['buNone', `<a:buNone xmlns:a="${NS.drawing}"/>`]);
   }
-  if (!fragmentParts.length) return;
+  if (!fragments.length && !drop.size) return;
+  // Names this command replaces, so the untouched ones can be carried over.
+  const replaced = new Set<string>(drop);
+  if (command.lineSpacingPercent !== undefined) replaced.add('lnSpc');
+  if (command.spaceBeforePt !== undefined) replaced.add('spcBef');
+  if (command.spaceAfterPt !== undefined) replaced.add('spcAft');
+  if (command.bullet !== undefined) replaced.add('buChar').add('buAutoNum').add('buNone');
   mutate((current) => {
     const node = pPr();
     const existing = node.children.filter(
@@ -769,6 +1083,17 @@ export function applySetParagraphProps(
         child.ns === NS.drawing &&
         spacingNames.includes(child.localName)
     );
+    // Keep untouched spacing children; only the commanded ones are replaced.
+    const raw = new Map<string, string>();
+    for (const child of existing) {
+      if (replaced.has(child.localName)) continue;
+      raw.set(child.localName, utf8Decode(current.slice(child.start, child.end)));
+    }
+    for (const [name, xml] of fragments) raw.set(name, xml);
+    const fragment = spacingNames
+      .filter((name) => raw.has(name))
+      .map((name) => raw.get(name)!)
+      .join('');
     const removed = existing.length
       ? applyBytePatches(
           current,
@@ -779,7 +1104,6 @@ export function applySetParagraphProps(
           }))
         )
       : current;
-    const fragment = fragmentParts.join('');
     // A self-closing <a:pPr/> has openEnd === end and no inner content, so
     // inserting child nodes at openEnd would land them outside the element.
     // Expand it to <a:pPr>...</a:pPr> first; bullet children require it.

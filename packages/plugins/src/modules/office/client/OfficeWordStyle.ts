@@ -64,9 +64,26 @@ function underlinePattern(
 function underlineDecorationLines(format: TextFormat, underline: UnderlineStyle | undefined) {
   const lines = [
     underline && underline !== 'dotDash' && underline !== 'dotDotDash' ? 'underline' : '',
-    format.strike ? 'line-through' : ''
+    // Double strikethrough is drawn with a custom two-line pattern (below), so
+    // only the single strike uses the native line-through decoration.
+    format.doubleStrike ? '' : format.strike ? 'line-through' : ''
   ].filter(Boolean);
   return lines.length ? lines.join(' ') : 'none';
+}
+
+/** Two parallel line-through rules, centred on the text, standing in for the
+ *  single CSS `line-through` when `w:dstrike` is set. */
+function doubleStrikePattern(): Pick<
+  CSSProperties,
+  'backgroundImage' | 'backgroundPosition' | 'backgroundRepeat' | 'backgroundSize'
+> {
+  return {
+    backgroundImage:
+      'linear-gradient(to bottom, transparent calc(50% - 2px), currentColor calc(50% - 2px), currentColor calc(50% - 1px), transparent calc(50% - 1px), transparent calc(50% + 1px), currentColor calc(50% + 1px), currentColor calc(50% + 2px), transparent calc(50% + 2px))',
+    backgroundRepeat: 'no-repeat',
+    backgroundSize: '100% 100%',
+    backgroundPosition: '0 0'
+  };
 }
 export type WordFormatChange = TextFormat & {
   start?: number;
@@ -77,16 +94,31 @@ const CHARACTER_FIELDS = [
   'bold',
   'italic',
   'underline',
+  'underlineColor',
   'strike',
+  'doubleStrike',
   'highlight',
   'shading',
+  'characterBorder',
+  'emphasisMark',
   'verticalAlign',
   'fontSizePt',
   'fontEa',
   'fontLatin',
   'textColor',
   'characterScale',
-  'charSpacingPt'
+  'charSpacingPt',
+  'outline',
+  'shadow',
+  'emboss',
+  'imprint',
+  'positionPt',
+  'hidden',
+  'kerningPt',
+  'caps',
+  'smallCaps',
+  'specVanish',
+  'complexScript'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -124,15 +156,41 @@ export function wordFontFamily(format: TextFormat): string {
 /** A stored zero is an explicit paragraph setting, not a request for UI defaults. */
 export function wordParagraphStyle(format: TextFormat): CSSProperties {
   return {
+    direction: format.rightToLeft ? 'rtl' : undefined,
+    backgroundColor:
+      format.paragraphShading && format.paragraphShading !== 'none'
+        ? format.paragraphShading
+        : undefined,
     textAlign: format.align === 'distribute' ? 'justify' : format.align,
     textAlignLast: format.align === 'distribute' ? 'justify' : undefined,
     textJustify: format.align === 'distribute' ? 'inter-character' : undefined,
     lineHeight:
       format.lineSpacingPercent === undefined ? undefined : format.lineSpacingPercent / 100,
-    textIndent: format.firstLineChars === undefined ? undefined : `${format.firstLineChars}em`,
-    paddingLeft: format.leftChars === undefined ? undefined : `${format.leftChars}em`,
-    marginTop: format.spaceBeforePt === undefined ? undefined : `${format.spaceBeforePt}pt`,
-    marginBottom: format.spaceAfterPt === undefined ? undefined : `${format.spaceAfterPt}pt`
+    textIndent:
+      format.hangingChars !== undefined
+        ? `-${format.hangingChars}em`
+        : format.firstLineChars === undefined
+          ? undefined
+          : `${format.firstLineChars}em`,
+    paddingLeft:
+      format.leftChars !== undefined
+        ? `${format.leftChars}em`
+        : format.hangingChars !== undefined
+          ? `${format.hangingChars}em`
+          : undefined,
+    paddingRight: format.rightChars === undefined ? undefined : `${format.rightChars}em`,
+    marginTop:
+      format.spaceBeforeLines !== undefined
+        ? `${format.spaceBeforeLines}em`
+        : format.spaceBeforePt === undefined
+          ? undefined
+          : `${format.spaceBeforePt}pt`,
+    marginBottom:
+      format.spaceAfterLines !== undefined
+        ? `${format.spaceAfterLines}em`
+        : format.spaceAfterPt === undefined
+          ? undefined
+          : `${format.spaceAfterPt}pt`
   };
 }
 export const WORD_HIGHLIGHT_COLORS: Record<string, string> = {
@@ -175,6 +233,8 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
         ? underlineCssStyle(underline)
         : undefined,
     textDecorationThickness: underline === 'thick' ? '0.12em' : undefined,
+    // A coloured underline paints the decoration without recolouring the text.
+    textDecorationColor: format.underlineColor,
     textUnderlineOffset: underline ? '3px' : undefined,
     verticalAlign:
       format.verticalAlign === 'superscript'
@@ -185,6 +245,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // Character shading wins over highlight: it is an explicit fill the user
     // picked from the shading palette, while highlight is the named palette.
     ...(underline === 'dotDash' || underline === 'dotDotDash' ? underlinePattern(underline) : {}),
+    ...(format.doubleStrike ? doubleStrikePattern() : {}),
     backgroundColor:
       format.shading && format.shading !== 'none'
         ? format.shading
@@ -194,6 +255,45 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
     // `none` clears the explicit color so the run inherits the paragraph color.
     color: format.textColor === 'none' ? undefined : format.textColor,
     letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
+    // Character border draws a box around each run; the document stores only
+    // the presence, so a single 1px solid line in the text colour stands in.
+    outline: format.characterBorder ? '1px solid currentColor' : undefined,
+    outlineOffset: format.characterBorder ? '1px' : undefined,
+    // 着重号 draws a dot under each character; CSS text-emphasis is the closest
+    // native equivalent and does not disturb the text baseline.
+    textEmphasis: format.emphasisMark ? 'dot' : undefined,
+    // Word character effects. Hollow text keeps its stroke in the current color
+    // while the fill goes transparent; emboss/imprint approximate the raised
+    // and engraved look with a light/dark shadow pair.
+    ...(format.outline
+      ? {
+          WebkitTextFillColor: 'transparent',
+          WebkitTextStrokeWidth: '1px',
+          WebkitTextStrokeColor: 'currentColor'
+        }
+      : {}),
+    textShadow: format.imprint
+      ? '1px 1px 0 white, -1px -1px 0 gray'
+      : format.emboss
+        ? '-1px -1px 0 white, 1px 1px 0 gray'
+        : format.shadow
+          ? '1px 1px 1px gray'
+          : undefined,
+    // A raised/lowered baseline is a vertical shift; positive raises the run.
+    ...(format.positionPt ? { position: 'relative' as const, top: `${-format.positionPt}pt` } : {}),
+    // Hidden text stays editable: dim it and mark it dotted instead of removing
+    // it, so the author can still find and unhide it in the editor.
+    ...(format.hidden
+      ? {
+          opacity: 0.5,
+          textDecorationLine: 'underline',
+          textDecorationStyle: 'dotted' as const
+        }
+      : {}),
+    // Pair kerning is on when a threshold is set; the browser applies it for us.
+    fontKerning: format.kerningPt && format.kerningPt > 0 ? 'normal' : undefined,
+    textTransform: format.caps ? 'uppercase' : undefined,
+    fontVariant: format.smallCaps ? 'small-caps' : undefined,
     fontFamily: wordFontFamily(format)
   };
 }

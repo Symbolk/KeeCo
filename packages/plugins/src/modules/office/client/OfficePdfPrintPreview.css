@@ -1,0 +1,80 @@
+.office-pdf-print {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+  overflow: auto;
+  background: var(--keeco-color-media-backdrop);
+  color: var(--keeco-color-on-media);
+  outline: none;
+}
+.office-pdf-print-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.office-pdf-print-page {
+  margin: 0;
+  break-after: page;
+  break-inside: avoid;
+}
+.office-pdf-print-page:last-child {
+  break-after: auto;
+}
+.office-pdf-print-page canvas {
+  display: block;
+  max-width: min(720px, 100%);
+  height: auto;
+  background: var(--keeco-color-bg-container);
+  box-shadow: var(--keeco-shadow-card);
+}
+.office-pdf-print-page figcaption {
+  margin-top: 6px;
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
+.office-pdf-print-nav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--keeco-color-bg-elevated);
+  box-shadow: var(--keeco-shadow-modal);
+  color: var(--keeco-color-text-body);
+}
+
+/* Printing shows only the page flow: the preview chrome and every other part
+   of the app are hidden so the browser paginates the document alone. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .office-pdf-print,
+  .office-pdf-print * {
+    visibility: visible;
+  }
+  .office-pdf-print {
+    position: static;
+    padding: 0;
+    background: none;
+    color: var(--keeco-color-text-body);
+  }
+  .office-pdf-print-nav {
+    display: none;
+  }
+  .office-pdf-print-pages {
+    gap: 0;
+  }
+  .office-pdf-print-page canvas {
+    box-shadow: none;
+    max-width: 100%;
+  }
+}

@@ -52,6 +52,7 @@ import {
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
   officeSheetRowsHidden,
+  sheetPageMarginPreset,
   SHEET_TABLE_STYLES,
   sheetResizeDisabled,
   type SheetChartType,
@@ -951,6 +952,16 @@ export function OfficeSheetTools({
                             commands: [
                               { type: 'setPageOrientation', sheetId: sheet.sheetId, orientation }
                             ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageMargins')
+                    ? {
+                        current: sheet.pageMargins ? sheetPageMarginPreset(sheet.pageMargins) : undefined,
+                        disabled: locked,
+                        onSet: (preset) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageMargins', sheetId: sheet.sheetId, preset }]
                           })
                       }
                     : undefined

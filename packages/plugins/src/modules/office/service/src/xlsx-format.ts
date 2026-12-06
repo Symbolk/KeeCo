@@ -101,6 +101,8 @@ interface ParsedSheet {
   frozenColumns: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
+  pageMargins?: { left: number; right: number; top: number; bottom: number };
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -140,6 +142,11 @@ type CellEdit =
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setDefaultColumnWidth'; sheetId: string; width: number }
   | { type: 'setPageOrientation'; sheetId: string; orientation: 'portrait' | 'landscape' }
+  | {
+      type: 'setPageMargins';
+      sheetId: string;
+      preset: 'normal' | 'narrow' | 'wide';
+    }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -218,6 +225,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPageMargins',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -592,6 +600,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageMargins') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'preset'].includes(key)) ||
+        !['normal', 'narrow', 'wide'].includes(String(command['preset']))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page margins are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1239,6 +1255,13 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const orientation = attr(child(root, 'pageSetup') ?? root, 'orientation');
   const pageOrientation =
     orientation === 'landscape' || orientation === 'portrait' ? orientation : undefined;
+  const marginNode = child(root, 'pageMargins');
+  const margin = (key: string) => Number(attr(marginNode ?? root, key));
+  const margins = ['left', 'right', 'top', 'bottom'].map(margin);
+  const pageMargins =
+    marginNode && margins.every((value) => Number.isFinite(value))
+      ? { left: margins[0]!, right: margins[1]!, top: margins[2]!, bottom: margins[3]! }
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1251,6 +1274,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(pageOrientation ? { pageOrientation } : {}),
+    ...(pageMargins ? { pageMargins } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2100,6 +2124,39 @@ function patchPageOrientation(
     ]);
   const name = root.prefix ? `${root.prefix}:pageSetup` : 'pageSetup';
   return insertWorksheetChild(source, root, 'pageSetup', `<${name} orientation="${orientation}"/>`);
+}
+
+/** Excel's three margin presets, in inches. The header/footer margins stay at
+ *  Excel's 0.3 in every preset. */
+const PAGE_MARGIN_PRESETS: Record<
+  'normal' | 'narrow' | 'wide',
+  { left: string; right: string; top: string; bottom: string }
+> = {
+  normal: { left: '0.7', right: '0.7', top: '0.75', bottom: '0.75' },
+  narrow: { left: '0.25', right: '0.25', top: '0.75', bottom: '0.75' },
+  wide: { left: '1', right: '1', top: '1', bottom: '1' }
+};
+
+/** Set `<pageMargins>` to one of Excel's presets, creating the element in its
+ * worksheet-child position when absent. Paper size and orientation stay. */
+function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wide'): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const margins = directChildren(root, SHEET, 'pageMargins');
+  if (margins.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page margins.');
+  const values = { ...PAGE_MARGIN_PRESETS[preset], header: '0.3', footer: '0.3' };
+  const existing = margins[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, values))
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'pageMargins', childMarkup(root.prefix, 'pageMargins', values));
 }
 
 function insertWorksheetChild(
@@ -7052,6 +7109,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       orientation: { type: 'string', enum: ['portrait', 'landscape'] }
     }
   },
+  setPageMargins: {
+    type: 'object',
+    required: ['type', 'sheetId', 'preset'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print margins to an Excel preset: normal (0.7in left/right, 0.75in top/bottom), narrow (0.25in sides) or wide (1in all sides). It writes pageMargins and keeps the paper size and orientation.',
+    properties: {
+      type: { const: 'setPageMargins' },
+      sheetId: { type: 'string' },
+      preset: { type: 'string', enum: ['normal', 'narrow', 'wide'] }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7249,6 +7318,7 @@ export class XlsxFormatEngine {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPageMargins',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7457,6 +7527,7 @@ export class XlsxFormatEngine {
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
+          if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8028,6 +8099,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnWidth' ||
         command.type === 'setDefaultColumnWidth' ||
         command.type === 'setPageOrientation' ||
+        command.type === 'setPageMargins' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8220,6 +8292,8 @@ export class XlsxFormatEngine {
         replacement = patchDefaultColumnWidth(archive.part(entry.part), command.width);
       } else if (command.type === 'setPageOrientation') {
         replacement = patchPageOrientation(archive.part(entry.part), command.orientation);
+      } else if (command.type === 'setPageMargins') {
+        replacement = patchPageMargins(archive.part(entry.part), command.preset);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

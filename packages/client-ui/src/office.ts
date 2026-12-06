@@ -383,6 +383,9 @@ export interface XlsxSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Fit-to-page dimensions in pages; absent when the sheet keeps its manual
+   * scale. width/height are page counts, 0 meaning automatic. */
+  pageFit?: { width: number; height: number };
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

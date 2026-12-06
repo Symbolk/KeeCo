@@ -987,6 +987,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetRightToLeft')
+                    ? {
+                        value: sheet.rightToLeft,
+                        disabled: locked,
+                        onSet: (rightToLeft) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetRightToLeft', sheetId: sheet.sheetId, rightToLeft }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

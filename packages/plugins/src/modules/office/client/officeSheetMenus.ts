@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  rightToLeft?: {
+    value?: boolean;
+    onSet?: (rightToLeft: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    rightToLeft?.onSet
+      ? {
+          key: 'view-right-to-left',
+          label: interfaceCopy(rightToLeft.value ? '从左到右' : '从右到左'),
+          disabled: rightToLeft.disabled,
+          onClick: () => rightToLeft.onSet!(!rightToLeft.value)
+        }
+      : pending('view-right-to-left', interfaceCopy('从右到左')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

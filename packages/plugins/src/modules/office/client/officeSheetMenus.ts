@@ -528,6 +528,11 @@ export function officeSheetViewItems(
     headings?: boolean;
     onToggle?: (patch: { gridLines?: boolean; headings?: boolean }) => void;
     disabled?: boolean;
+  },
+  scale?: {
+    current?: number;
+    onSet?: (scale: number) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -659,6 +664,19 @@ export function officeSheetViewItems(
           ]
         }
       : pending('view-print', interfaceCopy('打印选项')),
+    scale?.onSet
+      ? {
+          key: 'view-scale',
+          label: interfaceCopy('打印缩放'),
+          disabled: scale.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-scale:${value}`,
+            label: ((scale.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: scale.disabled,
+            onClick: () => scale.onSet!(value)
+          }))
+        }
+      : pending('view-scale', interfaceCopy('打印缩放')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

@@ -376,6 +376,8 @@ export interface XlsxSheet {
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** Print flags from printOptions; each is absent when the file does not set it. */
   printOptions?: { gridLines?: boolean; headings?: boolean };
+  /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
+  pageScale?: number;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

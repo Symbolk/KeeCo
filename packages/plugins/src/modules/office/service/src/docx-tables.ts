@@ -15,6 +15,7 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  hideMark?: boolean;
 }
 export interface WordTableView {
   blockId: string;
@@ -93,6 +94,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const hideMark = props && child(props, 'hideMark');
+      if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
+        cell.hideMark = true;
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

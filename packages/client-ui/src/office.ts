@@ -152,6 +152,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** The cell's end-of-cell mark is hidden (hideMark). */
+    hideMark?: boolean;
   }[];
   truncated?: boolean;
   editable?: boolean;

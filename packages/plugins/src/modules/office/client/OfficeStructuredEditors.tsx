@@ -850,8 +850,12 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
-    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        hideMark?: boolean;
+      }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1866,6 +1870,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    hideMark?: boolean;
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3386,6 +3391,17 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('隐藏单元格末尾标记')}
+              aria-pressed={selectedCellStyle?.hideMark === true}
+              title={interfaceCopy('隐藏单元格末尾标记')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ hideMark: !selectedCellStyle?.hideMark })}
+            >
+              <Pilcrow size={14} />
+            </TextButton>
           </div>
         </section>
       ) : null}

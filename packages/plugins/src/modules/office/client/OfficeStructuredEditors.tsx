@@ -850,7 +850,12 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; cellMarginPt?: number }
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        cellMarginPt?: number;
+        textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+      }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
@@ -1867,6 +1872,7 @@ export function OfficeTextEditor({
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
     cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3400,6 +3406,21 @@ export function OfficeTextEditor({
                 { value: '2', label: <>{interfaceCopy('2 磅')}</> },
                 { value: '5', label: <>{interfaceCopy('5 磅')}</> },
                 { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格文字方向')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.textDirection ?? 'lrTb'}
+              onChange={(selectedValue) =>
+                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
+              }
+              options={[
+                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
+                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
+                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
               ]}
             />
           </div>

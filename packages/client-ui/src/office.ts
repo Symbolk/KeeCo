@@ -153,6 +153,7 @@ export interface DocxBlock {
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
     cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   }[];
   truncated?: boolean;
   editable?: boolean;

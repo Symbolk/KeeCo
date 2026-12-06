@@ -96,6 +96,8 @@ export function OfficeSheetExtendedTools({
   numberFormatAction,
   percentAction,
   thousandsAction,
+  increaseDecimalAction,
+  decreaseDecimalAction,
   textRotationAction,
   cellStyleAction
 }: {
@@ -112,6 +114,8 @@ export function OfficeSheetExtendedTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  increaseDecimalAction?: ReactNode;
+  decreaseDecimalAction?: ReactNode;
   textRotationAction?: ReactNode;
   cellStyleAction?: ReactNode;
 }) {
@@ -205,6 +209,8 @@ export function OfficeSheetExtendedTools({
             </span>
           </Tooltip>
         )}
+        {increaseDecimalAction}
+        {decreaseDecimalAction}
       </div>
     </div>
   );

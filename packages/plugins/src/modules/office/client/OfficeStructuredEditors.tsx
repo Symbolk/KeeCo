@@ -134,6 +134,7 @@ import {
   sheetNumberFormat,
   sheetNumberFormatOptions,
   sheetReplaceValues,
+  stepDecimalPlaces,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
@@ -6059,6 +6060,38 @@ export function OfficeSheetEditor({
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               0<sup>00</sup>
+            </span>
+          </TextButton>
+        }
+        increaseDecimalAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('增加小数位数')}
+            title={interfaceCopy('增加小数位数')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              .0<sup>0</sup>
+            </span>
+          </TextButton>
+        }
+        decreaseDecimalAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('减少小数位数')}
+            title={interfaceCopy('减少小数位数')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              .0
             </span>
           </TextButton>
         }

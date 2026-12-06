@@ -107,6 +107,9 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** On-screen gridline visibility from sheetView@showGridLines; absent means
+   *  the sheet shows gridlines. */
+  showGridLines?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +161,7 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetGridlines'; sheetId: string; show: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +243,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetGridlines',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -644,6 +649,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetGridlines') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet gridline visibility is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1325,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const gridFlag = view ? attr(view, 'showGridLines') : undefined;
+  const showGridLines =
+    gridFlag === undefined ? undefined : !['0', 'false'].includes(gridFlag);
   return {
     cells,
     rowCount,
@@ -1327,6 +1343,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(showGridLines !== undefined ? { showGridLines } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2281,6 +2298,49 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView showGridLines="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes and selections are preserved. */
+function patchSheetGridlines(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showGridLines: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showGridLines: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: new TextEncoder().encode(markup) }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7330,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetGridlines: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show or hide the sheet gridlines on screen by writing sheetView@showGridLines. This is the view setting, distinct from printOptions@gridLines which controls printing.',
+    properties: {
+      type: { const: 'setSheetGridlines' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7542,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetGridlines',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7754,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.showGridLines !== undefined) view['showGridLines'] = parsed.showGridLines;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8453,6 +8527,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetGridlines') {
+        replacement = patchSheetGridlines(archive.part(entry.part), command.show);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

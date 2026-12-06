@@ -1660,6 +1660,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '表格底纹' }));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -1667,7 +1668,8 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
+          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' }
         ]
       }),
       expect.any(String)

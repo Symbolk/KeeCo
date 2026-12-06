@@ -533,6 +533,11 @@ export function officeSheetViewItems(
     current?: number;
     onSet?: (scale: number) => void;
     disabled?: boolean;
+  },
+  whitespace?: {
+    hide?: boolean;
+    onSet?: (hide: boolean) => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -677,6 +682,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    whitespace?.onSet
+      ? {
+          key: 'view-whitespace',
+          label: interfaceCopy(whitespace.hide ? '显示页边空白' : '隐藏页边空白'),
+          disabled: whitespace.disabled,
+          onClick: () => whitespace.onSet!(!whitespace.hide)
+        }
+      : pending('view-whitespace', interfaceCopy('页边空白')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

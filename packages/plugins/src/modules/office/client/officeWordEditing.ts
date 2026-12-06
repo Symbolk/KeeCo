@@ -107,7 +107,8 @@ export function wordDraftBlock(
     'autoSpaceDE',
     'autoSpaceDN',
     'textAlignment',
-    'outlineLevel'
+    'outlineLevel',
+    'pageBreakBefore'
   ] as const)
     if (block.format?.[key] !== undefined) Object.assign(format, { [key]: block.format[key] });
   const replace = (before: string, after: string, offset: number) => {
@@ -223,6 +224,9 @@ export function wordDraftBlock(
     runs,
     format,
     ...(format.outlineLevel !== undefined ? { outlineLevel: format.outlineLevel } : {}),
+    ...(format.pageBreakBefore !== undefined
+      ? { pageBreakBefore: Boolean(format.pageBreakBefore) }
+      : {}),
     ...(segments ? { textSegments: segments } : {}),
     ...(checkbox ? { checkbox } : {})
   };

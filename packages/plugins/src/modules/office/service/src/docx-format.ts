@@ -547,6 +547,7 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
     ['widowControl', 'widowControl'],
+    ['pageBreakBefore', 'pageBreakBefore'],
     ['autoSpaceDE', 'autoSpaceDE'],
     ['autoSpaceDN', 'autoSpaceDN'],
     ['overflowPunct', 'overflowPunct'],
@@ -1697,6 +1698,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   keepNext?: boolean;
   keepLines?: boolean;
   widowControl?: boolean;
+  /** Start this paragraph on a new page (pageBreakBefore). */
+  pageBreakBefore?: boolean;
   /** Suppress spacing between paragraphs of the same style. */
   contextualSpacing?: boolean;
   /** Align the paragraph to the document grid. */
@@ -2539,6 +2542,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -2638,6 +2642,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -2690,6 +2695,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'keepNext',
             'keepLines',
             'widowControl',
+            'pageBreakBefore',
             'contextualSpacing',
             'snapToGrid',
             'autoSpaceDE',
@@ -5210,6 +5216,7 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     ['keepNext', 'keepNext'],
     ['keepLines', 'keepLines'],
     ['widowControl', 'widowControl'],
+    ['pageBreakBefore', 'pageBreakBefore'],
     ['autoSpaceDE', 'autoSpaceDE'],
     ['autoSpaceDN', 'autoSpaceDN']
   ] as const) {
@@ -6967,6 +6974,7 @@ export class DocxFormatEngine {
             keepNext: { type: 'boolean' },
             keepLines: { type: 'boolean' },
             widowControl: { type: 'boolean' },
+            pageBreakBefore: { type: 'boolean' },
             contextualSpacing: { type: 'boolean' },
             snapToGrid: { type: 'boolean' },
             autoSpaceDE: { type: 'boolean' },

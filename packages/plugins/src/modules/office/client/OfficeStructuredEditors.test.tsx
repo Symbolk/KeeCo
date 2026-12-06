@@ -6775,6 +6775,23 @@ it('toggles paragraph pagination flags from the toolbar', async () => {
   );
 });
 
+it('toggles page-break-before on the selected paragraph from the toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="段前分页.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '段前分页'));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', pageBreakBefore: true }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles contextual spacing on the selected paragraph from the toolbar', async () => {
   render(<OfficeDocumentEditor documentId="word" name="间距.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));

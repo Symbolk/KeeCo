@@ -138,6 +138,7 @@ type CellEdit =
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
+  | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
   | { type: 'setRowOutline'; sheetId: string; row: string; level: number }
   | { type: 'setColumnOutline'; sheetId: string; column: string; level: number }
@@ -214,6 +215,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
+        'setDefaultRowHeight',
         'setRowOutline',
         'setColumnOutline',
         'mergeCells',
@@ -597,6 +599,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['height'] > 409
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet row height is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setDefaultRowHeight') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'height'].includes(key)) ||
+        typeof command['height'] !== 'number' ||
+        !Number.isFinite(command['height']) ||
+        command['height'] < 0 ||
+        command['height'] > 409
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet default row height is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowOutline' || command['type'] === 'setColumnOutline') {
@@ -1071,6 +1084,15 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         .map(styleOf)
         .find((value) => value && known.includes(value));
       if (present) view['border'] = present;
+      const diagonal = child(border, 'diagonal');
+      const drawn = diagonal && attr(diagonal, 'style') && attr(diagonal, 'style') !== 'none';
+      if (drawn) {
+        const up = ['1', 'true'].includes(attr(border, 'diagonalUp') ?? '');
+        const down = ['1', 'true'].includes(attr(border, 'diagonalDown') ?? '');
+        if (up && down) view['diagonalBorder'] = 'both';
+        else if (up) view['diagonalBorder'] = 'up';
+        else if (down) view['diagonalBorder'] = 'down';
+      }
     }
     const numberId = componentId('numFmtId', 'applyNumberFormat');
     if (numberFormats.has(numberId)) view['numberFormat'] = numberFormats.get(numberId);
@@ -1883,6 +1905,32 @@ function patchOutlineSummary(
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
   return applyBytePatches(source, [
     { start: offset, end: offset, bytes: encode(`<${name} ${attrName}="${level}"/>`) }
+  ]);
+}
+
+/** Set the worksheet's default row height on `<sheetFormatPr>`, creating the
+ *  element before `<cols>/<sheetData>` when it is absent. */
+function patchDefaultRowHeight(source: Uint8Array, height: number): Uint8Array {
+  const root = parseXml(source);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const defaults = child(root, 'sheetFormatPr');
+  if (defaults)
+    return applyBytePatches(source, [
+      {
+        start: defaults.start,
+        end: defaults.openEnd,
+        bytes: encode(openMarkup(defaults, { defaultRowHeight: String(height) }))
+      }
+    ]);
+  const data = child(root, 'sheetData');
+  if (!data)
+    throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  // sheetFormatPr precedes cols and sheetData in the worksheet child order.
+  const cols = child(root, 'cols');
+  const offset = cols?.start ?? data.start;
+  const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
+  return applyBytePatches(source, [
+    { start: offset, end: offset, bytes: encode(`<${name} defaultRowHeight="${height}"/>`) }
   ]);
 }
 
@@ -6811,6 +6859,7 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
         type: 'string',
         enum: ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double']
       },
+      diagonalBorder: { type: 'string', enum: ['up', 'down', 'both', 'none'] },
       numberFormat: { type: 'string' }
     }
   },
@@ -7107,6 +7156,7 @@ export class XlsxFormatEngine {
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
+        'setDefaultRowHeight',
         'setRowOutline',
         'setColumnOutline',
         'mergeCells',
@@ -7882,6 +7932,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
+        command.type === 'setDefaultRowHeight' ||
         command.type === 'setRowOutline' ||
         command.type === 'setColumnOutline' ||
         command.type === 'setDataValidation' ||
@@ -8092,6 +8143,8 @@ export class XlsxFormatEngine {
             'Sparse worksheet exceeds the safe edit range.'
           );
         replacement = patchRowHeight(archive.part(entry.part), command.row, command.height);
+      } else if (command.type === 'setDefaultRowHeight') {
+        replacement = patchDefaultRowHeight(archive.part(entry.part), command.height);
       } else if (command.type === 'setRowOutline') {
         replacement = patchOutlineSummary(
           patchRowOutline(archive.part(entry.part), rowBounds(command.row)!, command.level),

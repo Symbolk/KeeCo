@@ -447,6 +447,8 @@ export interface XlsxCellFormat {
   locked?: boolean;
   formulaHidden?: boolean;
   border?: string;
+  /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
+  diagonalBorder?: 'up' | 'down' | 'both';
   numberFormat?: string;
   numberFormatId?: number;
   /** Named cell style already stored in the workbook, such as Header or Total. */

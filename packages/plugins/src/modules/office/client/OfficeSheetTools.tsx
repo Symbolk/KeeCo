@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetViewMode')
+                    ? {
+                        current: sheet.viewMode,
+                        disabled: locked,
+                        onSet: (mode) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetViewMode', sheetId: sheet.sheetId, mode }]
+                          })
+                      }
                     : undefined
                 )
               }

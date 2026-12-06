@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetZoomToFit')
+                    ? {
+                        fit: sheet.zoomToFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoomToFit', sheetId: sheet.sheetId, fit }]
+                          })
+                      }
                     : undefined
                 )
               }

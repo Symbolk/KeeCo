@@ -7090,6 +7090,23 @@ it('sets vertical character alignment from the paragraph toolbar', async () => {
   );
 });
 
+it('sets a paragraph outline level from the paragraph toolbar', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="大纲.docx" onClose={() => {}} />);
+  fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
+  await chooseWordToolbar('专业工具栏');
+  await selectOption(await wordFormatControl('combobox', '大纲级别'), '2 级');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setParagraphStyle', blockId: 'p1', outlineLevel: 1 }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('toggles all-caps run formatting from the toolbar', async () => {
   render(<OfficeDocumentEditor documentId="word" name="大写.docx" onClose={() => {}} />);
   const first = await screen.findByRole('textbox', { name: '编辑第 1 段' });

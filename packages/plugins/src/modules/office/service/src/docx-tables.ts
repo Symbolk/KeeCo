@@ -15,6 +15,8 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
+  widthPt?: number;
 }
 export interface WordTableView {
   blockId: string;
@@ -93,6 +95,11 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const cellWidth = props && child(props, 'tcW');
+      if (cellWidth && attr(cellWidth, 'type', WORD) === 'dxa') {
+        const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
+        if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
+      }
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

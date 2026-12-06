@@ -152,6 +152,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */
+    widthPt?: number;
   }[];
   truncated?: boolean;
   editable?: boolean;

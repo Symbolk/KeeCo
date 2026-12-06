@@ -141,6 +141,7 @@ export function OfficeSheetTools({
   const [resize, setResize] = useState<'row' | 'column'>();
   const [splitError, setSplitError] = useState('');
   const [sortHasHeader, setSortHasHeader] = useState(true);
+  const [chartShowValues, setChartShowValues] = useState(false);
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -459,12 +460,18 @@ export function OfficeSheetTools({
     selected.top === selected.bottom ||
     selected.left === selected.right
   );
-  const insertChart = (chartType: SheetChartType) => {
+  const insertChart = (chartType: SheetChartType, showValues = false) => {
     const radial = chartType === 'pie' || chartType === 'doughnut';
     if (chartDisabled || !selected || (radial && selected.right - selected.left !== 1)) return;
     void session.run('transact', {
       commands: [
-        { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }
+        {
+          type: 'insertChart',
+          sheetId: sheet.sheetId,
+          range: selected.address,
+          chartType,
+          ...(showValues ? { showValues: true } : {})
+        }
       ]
     });
   };
@@ -777,7 +784,10 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart
+                  chartDisabled ? undefined : insertChart,
+                  chartDisabled
+                    ? undefined
+                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
                 )
               },
               {
@@ -952,6 +962,11 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
+          chartOptions={
+            chartDisabled
+              ? undefined
+              : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
+          }
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1098,10 +1113,12 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart
+  insertChart,
+  chartOptions
 }: {
   range: string;
-  insertChart?: (chartType: SheetChartType) => void;
+  insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
+  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1113,7 +1130,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart),
+        items: officeSheetInsertItems(range, true, insertChart, chartOptions),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

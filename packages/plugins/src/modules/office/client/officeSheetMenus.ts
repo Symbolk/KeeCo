@@ -46,38 +46,54 @@ const radialChart = (type: SheetChartType) => type === 'pie' || type === 'doughn
 export function officeSheetInsertItems(
   range: string,
   quick = false,
-  insertChart?: (chartType: SheetChartType) => void
+  insertChart?: (chartType: SheetChartType, showValues: boolean) => void,
+  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void }
 ): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
   const columns = selected ? selected.right - selected.left + 1 : 1;
+  const showValues = chartOptions?.showValues ?? false;
   const chartItem = insertChart
     ? {
         key: 'insert-chart',
         label: interfaceCopy('图表'),
         disabled: !selected || rows < 2 || columns < 2,
-        children: chartTypes.map(([type, label]) => ({
-          key: `insert-chart:${type}`,
-          label: interfaceCopy(label),
-          disabled:
-            !selected ||
-            selected.bottom <= selected.top ||
-            selected.right <= selected.left ||
-            (radialChart(type) && selected.right - selected.left !== 1),
-          title:
-            radialChart(type) && selected && selected.right - selected.left !== 1
-              ? interfaceCopy('{{v0}}需要一列分类和一列数值', { v0: label })
-              : undefined,
-          onClick: () => {
-            if (
-              selected &&
-              selected.bottom > selected.top &&
-              selected.right > selected.left &&
-              (!radialChart(type) || selected.right - selected.left === 1)
-            )
-              insertChart(type);
-          }
-        }))
+        children: [
+          ...(chartOptions
+            ? [
+                {
+                  key: 'insert-chart:labels',
+                  type: 'checkbox' as const,
+                  checked: showValues,
+                  label: interfaceCopy('显示数据标签'),
+                  onClick: () => chartOptions.onToggleShowValues(!showValues)
+                },
+                { key: 'insert-chart:divider', type: 'divider' as const }
+              ]
+            : []),
+          ...chartTypes.map(([type, label]) => ({
+            key: `insert-chart:${type}`,
+            label: interfaceCopy(label),
+            disabled:
+              !selected ||
+              selected.bottom <= selected.top ||
+              selected.right <= selected.left ||
+              (radialChart(type) && selected.right - selected.left !== 1),
+            title:
+              radialChart(type) && selected && selected.right - selected.left !== 1
+                ? interfaceCopy('{{v0}}需要一列分类和一列数值', { v0: label })
+                : undefined,
+            onClick: () => {
+              if (
+                selected &&
+                selected.bottom > selected.top &&
+                selected.right > selected.left &&
+                (!radialChart(type) || selected.right - selected.left === 1)
+              )
+                insertChart(type, showValues);
+            }
+          }))
+        ]
       }
     : pending('insert-chart', interfaceCopy('图表'));
   const rowItems = {

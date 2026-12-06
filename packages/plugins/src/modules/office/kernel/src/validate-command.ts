@@ -115,7 +115,8 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'textAnchor',
     'shadow',
     'softEdgePt',
-    'textInsets'
+    'textInsets',
+    'autoFit'
   ],
   setParagraphProps: [
     'elementId',
@@ -180,7 +181,8 @@ const styleFields = [
   'textAnchor',
   'shadow',
   'softEdgePt',
-  'textInsets'
+  'textInsets',
+  'autoFit'
 ];
 const paragraphFields = [
   'align',
@@ -582,6 +584,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (
         command.softEdgePt !== undefined &&
         (!Number.isFinite(command.softEdgePt) || command.softEdgePt < 0 || command.softEdgePt > 100)
+      )
+        invalid();
+      if (
+        command.autoFit !== undefined &&
+        !['none', 'shrinkText', 'resizeShape'].includes(command.autoFit)
       )
         invalid();
       for (const key of ['fontLatin', 'fontEa']) {

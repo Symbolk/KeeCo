@@ -3325,11 +3325,12 @@ export function OfficeTextEditor({
         >
           {(
             [
-              ['keepNext', '与下段同页'],
-              ['keepLines', '段中不分页'],
-              ['widowControl', '孤行控制']
+              ['keepNext', '与下段同页', '⇲'],
+              ['keepLines', '段中不分页', '▤'],
+              ['widowControl', '孤行控制', '¶'],
+              ['pageBreakBefore', '段前分页', '⇞']
             ] as const
-          ).map(([field, label]) => (
+          ).map(([field, label, glyph]) => (
             <TextButton
               key={field}
               type="text"
@@ -3340,7 +3341,7 @@ export function OfficeTextEditor({
               onClick={() => setFormat({ [field]: !format[field] })}
             >
               <span className="office-word-flow-glyph" aria-hidden>
-                {field === 'keepNext' ? '⇲' : field === 'keepLines' ? '▤' : '¶'}
+                {glyph}
               </span>
             </TextButton>
           ))}

@@ -987,6 +987,16 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setSheetZoom')
+                    ? {
+                        current: sheet.zoomScale,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoom', sheetId: sheet.sheetId, zoomScale }]
+                          })
+                      }
                     : undefined
                 )
               }

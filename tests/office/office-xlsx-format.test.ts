@@ -405,6 +405,27 @@ describe('XLSX native formatting', () => {
     expect(cell.format['formulaHidden']).toBe(true);
   });
 
+  test('applies a double underline and reads it back distinctly from a single one', () => {
+    const engine = new XlsxFormatEngine();
+    const doubled = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', doubleUnderline: true }
+    ]);
+    expect(partText(doubled.document, 'xl/styles.xml')).toContain('val="double"');
+    const readCell = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(readCell(doubled.document).format['doubleUnderline']).toBe(true);
+    expect(readCell(doubled.document).format['underline']).toBeUndefined();
+    const single = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', underline: true }
+    ]);
+    expect(readCell(single.document).format['underline']).toBe(true);
+    expect(readCell(single.document).format['doubleUnderline']).toBeUndefined();
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

@@ -3711,6 +3711,51 @@ it('toggles cell strikethrough as a live font style and stages a setCellStyle', 
   );
 });
 
+it('toggles a cell double underline as a live font style and stages a setCellStyle', async () => {
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [
+      { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setCellFormula'] }
+    ]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  view = {
+    ...view,
+    format: 'xlsx',
+    result: {
+      inspect: {
+        kind: 'xlsx',
+        sheets: [{ sheetId: 's1', name: '数据', rowCount: 2, cells: [{ cell: 'A1', value: '12' }] }]
+      }
+    }
+  };
+  render(<OfficeDocumentEditor documentId="word" name="双下划线.xlsx" onClose={() => {}} />);
+  await screen.findByRole('button', { name: '单元格加粗' });
+  fireEvent.click(screen.getByRole('button', { name: '更多单元格字体格式' }));
+  const double = await screen.findByRole('button', { name: '单元格双下划线' });
+  fireEvent.click(double);
+  expect(double.getAttribute('aria-pressed')).toBe('true');
+  expect(
+    screen.getByRole('button', { name: '单元格下划线' }).getAttribute('aria-pressed')
+  ).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          {
+            type: 'setCellStyle',
+            sheetId: 's1',
+            cell: 'A1',
+            doubleUnderline: true,
+            underline: false
+          }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('keeps paragraph and selected-text formats in operation order and supports native shortcuts', async () => {
   view.result!.inspect!.blocks = [
     {

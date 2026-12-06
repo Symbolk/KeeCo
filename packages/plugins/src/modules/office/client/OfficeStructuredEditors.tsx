@@ -5797,6 +5797,7 @@ export function OfficeSheetEditor({
                 bold: false,
                 italic: false,
                 underline: false,
+                doubleUnderline: false,
                 strike: false,
                 wrapText: false,
                 fontSizePt: 11,

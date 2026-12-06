@@ -669,6 +669,31 @@ describe('Word format computation', () => {
     expect(xml).toContain('<w:pBdr><w:bottom');
   });
 
+  test('frames all four edges of a paragraph with border=box and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      '[Content_Types].xml': contentTypes(),
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>方框</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const boxed = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'box' }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(boxed.document).part('word/document.xml')
+    );
+    for (const edge of ['top', 'left', 'bottom', 'right'])
+      expect(xml).toContain(`<w:${edge} w:val="single"`);
+    expect(boxed.metadata).toMatchObject({ blocks: [{ format: { border: 'box' } }] });
+
+    // Clearing drops back to a plain paragraph.
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setParagraphStyle', blockId: 'p1', border: 'none' }
+    ]);
+    expect(cleared.metadata).toMatchObject({ blocks: [{ format: {} }] });
+  });
+
   test('places a new border after numbering and before paragraph spacing', () => {
     const engine = new DocxFormatEngine();
     const numbering = '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>';

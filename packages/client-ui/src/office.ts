@@ -250,8 +250,9 @@ export interface DocxBlock {
     /** Paragraph spacing measured in lines (beforeLines/afterLines). */
     spaceBeforeLines?: number;
     spaceAfterLines?: number;
-    /** A paragraph bottom border, i.e. the Word "horizontal line". */
-    border?: 'horizontal';
+    /** A paragraph border: 'horizontal' is the Word "horizontal line" (bottom
+     *  only), 'box' frames all four edges. */
+    border?: 'horizontal' | 'box';
     /** Word character effects: hollow, shadowed, raised and engraved. */
     outline?: boolean;
     shadow?: boolean;

@@ -372,6 +372,8 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
+  pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */

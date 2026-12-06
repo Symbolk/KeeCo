@@ -1173,9 +1173,6 @@ function styleViews(archive: OoxmlPackage): Array<Record<string, unknown>> {
         else if (down) view['diagonalBorder'] = 'down';
       }
     }
-      const diagonal = child(border, 'diagonal');
-      const direction = attr(border, 'diagonalUp') === '1' && attr(border, 'diagonalDown') === '1' ? 'both' : attr(border, 'diagonalUp') === '1' ? 'up' : attr(border, 'diagonalDown') === '1' ? 'down' : undefined;
-      if (direction && diagonal) view['diagonalBorder'] = direction;
     const numberId = componentId('numFmtId', 'applyNumberFormat');
     if (numberFormats.has(numberId)) view['numberFormat'] = numberFormats.get(numberId);
     else view['numberFormatId'] = numberId;

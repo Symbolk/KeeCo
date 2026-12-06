@@ -197,6 +197,7 @@ export interface InspectView {
         bullet?: 'none' | 'char' | 'number' | undefined;
         bulletChar?: string | undefined;
         bulletColor?: string | undefined;
+        bulletNumberType?: string | undefined;
       }>;
       tableGeometry?:
         | {
@@ -602,7 +603,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
             ...(paragraph.indentLevel !== undefined ? { indentLevel: paragraph.indentLevel } : {}),
             ...(paragraph.bullet ? { bullet: paragraph.bullet } : {}),
             ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {}),
-            ...(paragraph.bulletColor ? { bulletColor: paragraph.bulletColor } : {})
+            ...(paragraph.bulletColor ? { bulletColor: paragraph.bulletColor } : {}),
+            ...(paragraph.bulletNumberType ? { bulletNumberType: paragraph.bulletNumberType } : {})
           })),
           cells,
           tableGeometry: table?.geometry,
@@ -2284,8 +2286,15 @@ function assertF2(
         const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
         if (!buChar || attr(buChar, 'char') !== command.bulletChar) return 'fail';
       }
-      if (command.bullet === 'number' && !directChildren(pPr, NS.drawing, 'buAutoNum').length)
-        return 'fail';
+      if (command.bullet === 'number') {
+        const auto = directChildren(pPr, NS.drawing, 'buAutoNum')[0];
+        if (!auto) return 'fail';
+        if (
+          command.bulletNumberType !== undefined &&
+          (attr(auto, 'type') ?? 'arabicPeriod') !== command.bulletNumberType
+        )
+          return 'fail';
+      }
       if (command.bulletColor !== undefined) {
         const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
         const srgb = buClr && directChildren(buClr, NS.drawing, 'srgbClr')[0];

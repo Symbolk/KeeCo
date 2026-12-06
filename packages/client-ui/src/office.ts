@@ -18,6 +18,8 @@ export interface OfficeElement {
     bulletChar?: string;
     /** Bullet glyph colour (#rrggbb) when explicitly set. */
     bulletColor?: string;
+    /** Number style for number bullets (arabicPeriod/alphaLcPeriod/…). */
+    bulletNumberType?: string;
     runs?: {
       startScalar: number;
       endScalar: number;

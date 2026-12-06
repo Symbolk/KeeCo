@@ -40,6 +40,7 @@ export interface Paragraph {
   bullet?: 'none' | 'char' | 'number' | undefined;
   bulletChar?: string | undefined;
   bulletColor?: string | undefined;
+  bulletNumberType?: string | undefined;
 }
 
 export interface ElementModel {
@@ -351,14 +352,26 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
 function paragraphBullet(
   pPr: XmlElement,
   scheme?: Record<string, string>
-): { kind: 'none' | 'char' | 'number'; char?: string; color?: string } | undefined {
+): {
+  kind: 'none' | 'char' | 'number';
+  char?: string;
+  color?: string;
+  numberType?: string;
+} | undefined {
   if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
   // buClr is a colour container holding srgbClr/schemeClr directly (no
   // solidFill wrapper), so it cannot reuse solidColor.
   const buClr = directChildren(pPr, NS.drawing, 'buClr')[0];
   const color = buClrColor(buClr, scheme);
-  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0])
-    return color ? { kind: 'number', color } : { kind: 'number' };
+  const auto = directChildren(pPr, NS.drawing, 'buAutoNum')[0];
+  if (auto) {
+    const numberType = attr(auto, 'type');
+    return {
+      kind: 'number',
+      ...(color ? { color } : {}),
+      ...(numberType ? { numberType } : {})
+    };
+  }
   const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
   if (buChar) {
     const char = attr(buChar, 'char');
@@ -484,7 +497,10 @@ function paragraphsFrom(
         : {}),
       ...(bullet ? { bullet: bullet.kind } : {}),
       ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {}),
-      ...(bullet?.color ? { bulletColor: bullet.color } : {})
+      ...(bullet?.color ? { bulletColor: bullet.color } : {}),
+      ...(bullet?.kind === 'number' && bullet.numberType
+        ? { bulletNumberType: bullet.numberType }
+        : {})
     });
   });
   return paragraphs;

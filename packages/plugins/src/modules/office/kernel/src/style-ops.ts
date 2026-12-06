@@ -1063,7 +1063,8 @@ export function applySetParagraphProps(
       `<a:buChar xmlns:a="${NS.drawing}" char="${escape(command.bulletChar!)}"/>`
     ]);
   } else if (command.bullet === 'number') {
-    fragments.push(['buAutoNum', `<a:buAutoNum xmlns:a="${NS.drawing}" type="arabicPeriod"/>`]);
+    const type = command.bulletNumberType ?? 'arabicPeriod';
+    fragments.push(['buAutoNum', `<a:buAutoNum xmlns:a="${NS.drawing}" type="${type}"/>`]);
   } else if (command.bullet === 'none') {
     fragments.push(['buNone', `<a:buNone xmlns:a="${NS.drawing}"/>`]);
   }

@@ -158,6 +158,7 @@ export interface DocxBlock {
   hasHyperlinks?: boolean;
   /** Bookmark anchors in this paragraph, in document order. */
   bookmarks?: { name: string; start: number; end: number }[];
+  ruby?: { start: number; text: string; rubyText: string }[];
   /** An inline checkbox content control (待办事项) on this paragraph; its state
    *  lives in the native control, not in the paragraph text or runs. */
   checkbox?: { checked: boolean };
@@ -240,6 +241,7 @@ export interface DocxBlock {
     hangingChars?: number;
     /** Right indent in characters; absent when the paragraph uses its default. */
     rightChars?: number;
+    tabs?: { positionPt: number; align: string; leader?: string }[];
     charSpacingPt?: number;
     /** Raised (positive) or lowered (negative) baseline offset in points. */
     positionPt?: number;

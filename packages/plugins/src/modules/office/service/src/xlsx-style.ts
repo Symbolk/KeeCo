@@ -41,6 +41,9 @@ export interface XlsxStylePatch {
   /** Shrink the text to fit the column width instead of wrapping (shrinkToFit). */
   shrinkToFit?: boolean;
   border?: string;
+  /** Diagonal cell rule: 'up', 'down' or 'both' draw a thin diagonal line;
+   *  'none' clears it. */
+  diagonalBorder?: 'up' | 'down' | 'both' | 'none';
   numberFormat?: string;
   /** Named cell style already stored in the workbook, such as Header or Total. */
   styleName?: string;
@@ -90,6 +93,8 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
       ((item >= 0 && item <= 180) || item === 255),
     indent: (item) => typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 250,
     border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
+    diagonalBorder: (item) =>
+      typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
   };
@@ -410,6 +415,26 @@ export class XlsxStyleRegistry {
         ])
       );
       attributes['borderId'] = String(this.add('borders', edited(border, {}, changes)));
+      attributes['applyBorder'] = '1';
+    }
+    if (patch.diagonalBorder !== undefined) {
+      const border = component('borders', 'borderId', 'applyBorder');
+      const up = patch.diagonalBorder === 'up' || patch.diagonalBorder === 'both';
+      const down = patch.diagonalBorder === 'down' || patch.diagonalBorder === 'both';
+      // diagonalUp/diagonalDown are attributes on <border>; the <diagonal>
+      // child carries the line style. Clear both flags for 'none'.
+      const diagonal =
+        patch.diagonalBorder === 'none'
+          ? leaf(border.node.prefix, 'diagonal')
+          : `<${name(border.node.prefix, 'diagonal')} style="thin">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, 'diagonal')}>`;
+      attributes['borderId'] = String(
+        this.add(
+          'borders',
+          edited(border, { diagonalUp: up ? '1' : '0', diagonalDown: down ? '1' : '0' }, {
+            diagonal
+          })
+        )
+      );
       attributes['applyBorder'] = '1';
     }
     if (

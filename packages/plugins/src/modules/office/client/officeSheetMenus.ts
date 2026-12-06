@@ -391,6 +391,21 @@ export function officeSheetSizeItems(
   ];
 }
 
+/** Map stored margins back to the preset the menu shows as active, or
+ *  undefined when they match none of the three (a custom set). */
+export function sheetPageMarginPreset(
+  margins: { left: number; right: number; top: number; bottom: number }
+): 'normal' | 'narrow' | 'wide' | undefined {
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.001;
+  if (near(margins.left, 0.7) && near(margins.right, 0.7) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+    return 'normal';
+  if (near(margins.left, 0.25) && near(margins.right, 0.25) && near(margins.top, 0.75) && near(margins.bottom, 0.75))
+    return 'narrow';
+  if (near(margins.left, 1) && near(margins.right, 1) && near(margins.top, 1) && near(margins.bottom, 1))
+    return 'wide';
+  return undefined;
+}
+
 export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: number): Items {
   return [25, 50, 75, 100, 125, 150, 200, 300, 400].map((value) => ({
     key: `view-zoom:${value}`,
@@ -502,6 +517,11 @@ export function officeSheetViewItems(
     orientation?: 'portrait' | 'landscape';
     onSet?: (orientation: 'portrait' | 'landscape') => void;
     disabled?: boolean;
+  },
+  margins?: {
+    current?: 'normal' | 'narrow' | 'wide';
+    onSet?: (preset: 'normal' | 'narrow' | 'wide') => void;
+    disabled?: boolean;
   }
 ): Items {
   const gridlines = grid?.gridlines;
@@ -593,6 +613,25 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-orientation', interfaceCopy('打印方向')),
+    margins?.onSet
+      ? {
+          key: 'view-margins',
+          label: interfaceCopy('页边距'),
+          disabled: margins.disabled,
+          children: (
+            [
+              ['normal', '常规'],
+              ['narrow', '窄'],
+              ['wide', '宽']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-margins:${value}`,
+            label: (margins.current === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: margins.disabled,
+            onClick: () => margins.onSet!(value)
+          }))
+        }
+      : pending('view-margins', interfaceCopy('页边距')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

@@ -497,7 +497,12 @@ export function officeSheetViewItems(
     disabled?: boolean;
     onShowAll?: () => void;
   },
-  filter?: { enabled: boolean; onToggle: () => void; disabled?: boolean }
+  filter?: { enabled: boolean; onToggle: () => void; disabled?: boolean },
+  page?: {
+    orientation?: 'portrait' | 'landscape';
+    onSet?: (orientation: 'portrait' | 'landscape') => void;
+    disabled?: boolean;
+  }
 ): Items {
   const gridlines = grid?.gridlines;
   const onToggleGridlines = grid?.onToggleGridlines;
@@ -570,6 +575,24 @@ export function officeSheetViewItems(
       label: interfaceCopy('显示比例'),
       children: officeSheetZoomItems(zoom?.onZoom, zoom?.current)
     },
+    page?.onSet
+      ? {
+          key: 'view-orientation',
+          label: interfaceCopy('打印方向'),
+          disabled: page.disabled,
+          children: (
+            [
+              ['portrait', '纵向'],
+              ['landscape', '横向']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-orientation:${value}`,
+            label: (page.orientation === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: page.disabled,
+            onClick: () => page.onSet!(value)
+          }))
+        }
+      : pending('view-orientation', interfaceCopy('打印方向')),
     {
       key: 'view-theme',
       label: interfaceCopy('深色模式'),

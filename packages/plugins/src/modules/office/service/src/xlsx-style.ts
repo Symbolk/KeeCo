@@ -142,7 +142,8 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     border: (item) =>
       typeof item === 'string' &&
       ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double'].includes(item),
-    diagonalBorder: (item) => typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
+    diagonalBorder: (item) =>
+      typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
   };

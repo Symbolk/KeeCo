@@ -24,8 +24,7 @@ export function OfficeSheetSizeDialog({
 }) {
   useInterfaceLanguage();
   const [value, setValue] = useState<number | null>(kind === 'row' ? 15 : DEFAULT_COLUMN_WIDTH);
-  // When set, a row resize changes the sheet's default height for every row
-  // instead of only the selected ones.
+  // When set, a resize changes the sheet's default size for every row or column.
   const [asDefault, setAsDefault] = useState(false);
   const locked = Boolean(
     disabled || session.busy || session.conflict || session.uncertain || session.awaitingRefresh
@@ -43,12 +42,14 @@ export function OfficeSheetSizeDialog({
               row,
               height: value ?? 15
             }))
-        : rangeColumns(range).map((column) => ({
-            type: 'setColumnWidth' as const,
-            sheetId,
-            column,
-            width: value ?? DEFAULT_COLUMN_WIDTH
-          }));
+        : asDefault
+          ? [{ type: 'setDefaultColumnWidth' as const, sheetId, width: value ?? DEFAULT_COLUMN_WIDTH }]
+          : rangeColumns(range).map((column) => ({
+              type: 'setColumnWidth' as const,
+              sheetId,
+              column,
+              width: value ?? DEFAULT_COLUMN_WIDTH
+            }));
     if (!commands.length) return;
     void session.run('transact', { commands });
     onClose();
@@ -93,6 +94,10 @@ export function OfficeSheetSizeDialog({
         {kind === 'row' ? (
           <Checkbox checked={asDefault} onChange={(event) => setAsDefault(event.target.checked)}>
             {interfaceCopy('设为默认行高（影响所有行）')}
+          </Checkbox>
+        ) : kind === 'column' ? (
+          <Checkbox checked={asDefault} onChange={(event) => setAsDefault(event.target.checked)}>
+            {interfaceCopy('设为默认列宽（影响所有列）')}
           </Checkbox>
         ) : null}
         <p className="office-sheet-size-target">

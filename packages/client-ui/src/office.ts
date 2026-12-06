@@ -396,6 +396,7 @@ export interface XlsxSheet {
   deleteReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
+  defaultColumnWidth?: number;
   defaultRowHeight?: number;
   hiddenColumns?: string[];
   /** One-based row numbers hidden within the loaded window — rows the workbook

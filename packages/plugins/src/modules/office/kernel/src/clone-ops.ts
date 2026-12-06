@@ -1,7 +1,12 @@
 import { utf8Encode } from './bytes.js';
 import { findElement, type DocumentModel } from './model.js';
 import { nativeElement, type PartMap } from './package-ops.js';
-import { OfficeError, type DuplicateElementCommand, type TableRowCommand } from './protocol.js';
+import {
+  OfficeError,
+  type DuplicateElementCommand,
+  type TableColumnCommand,
+  type TableRowCommand
+} from './protocol.js';
 import { tableSizeAttributes } from './theme-slide.js';
 import {
   applyBytePatches,
@@ -157,4 +162,78 @@ export function applyTableRow(parts: PartMap, model: DocumentModel, cmd: TableRo
     change = { start: row.end, end: row.end, bytes: copied(bytes, source, patches) };
   }
   parts.set(element.partName, applyBytePatches(bytes, [changeAttribute(ext, 'cy', next), change]));
+}
+
+export function applyTableColumn(parts: PartMap, model: DocumentModel, cmd: TableColumnCommand) {
+  const { element } = findElement(model, cmd.elementId);
+  const shape = nativeElement(parts, element);
+  const table = elementsByNs(shape, NS.drawing, 'tbl')[0];
+  if (element.parentId || !table)
+    throw new OfficeError('unsupportedFeature', 'An ungrouped native table is required.');
+  // A horizontal merge can span columns on either side of the selected column.
+  if (
+    elementsByNs(table, NS.drawing, 'tc').some(
+      (cell) =>
+        ['hMerge', 'vMerge'].some((k) => ['1', 'true'].includes(attr(cell, k) ?? '')) ||
+        ['rowSpan', 'gridSpan'].some((k) => Number(attr(cell, k) ?? 1) !== 1)
+    )
+  )
+    throw new OfficeError('unsupportedFeature', 'Merged table columns are preserve-only.');
+  const grid = directChildren(table, NS.drawing, 'tblGrid')[0];
+  const columns = grid ? directChildren(grid, NS.drawing, 'gridCol') : [];
+  const target = columns[cmd.column];
+  if (!grid || !target)
+    throw new OfficeError('targetMissing', 'Table column is outside the inspected table.');
+  const inserting = cmd.type === 'insertTableColumn';
+  if (!inserting && columns.length === 1)
+    throw new OfficeError('operationInvalid', 'A table must retain one column.');
+  const sourceColumn = inserting ? (cmd.sourceColumn ?? cmd.column) : cmd.column;
+  const sourceGrid = columns[sourceColumn];
+  if (!sourceGrid)
+    throw new OfficeError('targetMissing', 'Source column is outside the inspected table.');
+  const w = Number(attr(sourceGrid, 'w'));
+  const next = element.cxEmu + (inserting ? w : -w);
+  if (
+    !Number.isSafeInteger(w) ||
+    w <= 0 ||
+    !Number.isSafeInteger(next) ||
+    next <= 0 ||
+    next > 2147483647
+  )
+    throw new OfficeError('unsupportedFeature', 'Invalid table column or frame width.');
+  const xfrm = directChildren(shape, NS.presentation, 'xfrm')[0];
+  const ext = xfrm && directChildren(xfrm, NS.drawing, 'ext')[0];
+  const bytes = parts.get(element.partName)!;
+  const patches: Patch[] = [changeAttribute(ext, 'cx', next)];
+  // Every row gains or loses its cell at the same column index, so the grid
+  // stays rectangular. Insertions clone each row's own source cell to keep its
+  // per-row styling, then clear its text.
+  const clearText = (cell: XmlElement): Patch[] =>
+    elementsByNs(cell, NS.drawing, 't')
+      .filter((text) => text.closeStart >= text.openEnd)
+      .map((text) => ({ start: text.openEnd, end: text.closeStart, bytes: empty }));
+  for (const row of directChildren(table, NS.drawing, 'tr')) {
+    const cells = directChildren(row, NS.drawing, 'tc');
+    const cell = cells[cmd.column];
+    if (!cell)
+      throw new OfficeError('targetMissing', 'Table row is missing the target column cell.');
+    if (inserting) {
+      const source = cells[sourceColumn];
+      if (!source)
+        throw new OfficeError('targetMissing', 'Source column cell is outside the inspected row.');
+      patches.push({
+        start: cell.end,
+        end: cell.end,
+        bytes: copied(bytes, source, clearText(source))
+      });
+    } else {
+      patches.push({ start: cell.start, end: cell.end, bytes: empty });
+    }
+  }
+  if (inserting) {
+    patches.push({ start: target.end, end: target.end, bytes: copied(bytes, sourceGrid, []) });
+  } else {
+    patches.push({ start: target.start, end: target.end, bytes: empty });
+  }
+  parts.set(element.partName, applyBytePatches(bytes, patches));
 }

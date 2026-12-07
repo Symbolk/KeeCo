@@ -597,7 +597,15 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
           ...(['dot', 'hyphen', 'underscore'].includes(leader) ? { leader } : {})
         };
       })
-      .filter((stop): stop is { posPt: number; align: string; leader?: string } => stop !== undefined)
+      .filter(
+        (
+          stop
+        ): stop is {
+          posPt: number;
+          align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+          leader?: 'dot' | 'hyphen' | 'underscore';
+        } => stop !== undefined
+      )
       .slice(0, 64);
     if (stops.length) format['tabStops'] = stops;
   }

@@ -987,6 +987,18 @@ export function OfficeSheetTools({
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
                           })
                       }
+                    : undefined,
+                  commands.includes('setPageBlackAndWhite')
+                    ? {
+                        blackAndWhite: sheet.printBlackAndWhite,
+                        disabled: locked,
+                        onToggle: (blackAndWhite) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageBlackAndWhite', sheetId: sheet.sheetId, blackAndWhite }
+                            ]
+                          })
+                      }
                     : undefined
                 )
               }

@@ -107,6 +107,9 @@ interface ParsedSheet {
   printOptions?: { gridLines?: boolean; headings?: boolean };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True when pageSetup@blackAndWhite prints the sheet in black and white;
+   * absent keeps the default colour printing. */
+  printBlackAndWhite?: boolean;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -158,6 +161,7 @@ type CellEdit =
       headings?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -239,6 +243,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageBlackAndWhite',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -644,6 +649,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageBlackAndWhite') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'blackAndWhite'].includes(key)
+        ) ||
+        typeof command['blackAndWhite'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet black-and-white flag is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1312,6 +1327,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const blackFlag = attr(child(root, 'pageSetup') ?? root, 'blackAndWhite');
+  const printBlackAndWhite =
+    blackFlag === undefined ? undefined : ['1', 'true'].includes(blackFlag);
   return {
     cells,
     rowCount,
@@ -1327,6 +1345,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2281,6 +2300,33 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<pageSetup blackAndWhite="0|1">`, creating the element in its
+ * worksheet-child position when absent. Other pageSetup attributes stay. */
+function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const flag = blackAndWhite ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { blackAndWhite: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { blackAndWhite: flag })
+  );
 }
 
 function insertWorksheetChild(
@@ -7270,6 +7316,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPageBlackAndWhite: {
+    type: 'object',
+    required: ['type', 'sheetId', 'blackAndWhite'],
+    additionalProperties: false,
+    description:
+      'Print the sheet in black and white when blackAndWhite is true. It writes pageSetup@blackAndWhite and keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPageBlackAndWhite' },
+      sheetId: { type: 'string' },
+      blackAndWhite: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -7470,6 +7528,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageBlackAndWhite',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7681,6 +7740,8 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.printBlackAndWhite !== undefined)
+            view['printBlackAndWhite'] = parsed.printBlackAndWhite;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8255,6 +8316,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setPageBlackAndWhite' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8453,6 +8515,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPageBlackAndWhite') {
+        replacement = patchPageBlackAndWhite(archive.part(entry.part), command.blackAndWhite);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

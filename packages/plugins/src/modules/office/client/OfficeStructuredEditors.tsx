@@ -856,6 +856,7 @@ export function OfficeTextEditor({
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
         cellMarginPt?: number;
+        textDirection?: 'lrTb' | 'tbRl' | 'btLr';
         border?: 'box';
       }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
@@ -1874,6 +1875,7 @@ export function OfficeTextEditor({
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
     cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     border?: 'box' | 'none';
     horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
@@ -3452,6 +3454,21 @@ export function OfficeTextEditor({
                 { value: '2', label: <>{interfaceCopy('2 磅')}</> },
                 { value: '5', label: <>{interfaceCopy('5 磅')}</> },
                 { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格文字方向')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.textDirection ?? 'lrTb'}
+              onChange={(selectedValue) =>
+                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
+              }
+              options={[
+                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
+                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
+                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
               ]}
             />
             <AntSelect

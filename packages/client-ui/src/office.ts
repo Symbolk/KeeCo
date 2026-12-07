@@ -153,6 +153,7 @@ export interface DocxBlock {
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
     cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     /** The cell has its own border on every edge. */
     border?: 'box';
   }[];

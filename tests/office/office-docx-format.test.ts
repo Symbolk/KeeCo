@@ -402,6 +402,34 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('aligns a Word table cell horizontally through its paragraph', () => {
+    const engine = new DocxFormatEngine();
+    const centered = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'center' }
+    ]);
+    const cell = (centered.metadata['blocks'] as Array<Record<string, unknown>>).find(
+      (block) => block['blockId'] === 'p11'
+    )!;
+    expect((cell['format'] as Record<string, unknown>)['align']).toBe('center');
+    expect(cell['editable']).toBe(true);
+    const right = engine.apply(centered.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'right' }
+    ]);
+    expect(
+      (
+        (right.metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 'p11'
+        )!['format'] as Record<string, unknown>
+      )['align']
+    ).toBe('right');
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error invalid horizontal alignment is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', horizontalAlign: 'justify' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('updates page size and margins without dropping other section attributes', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
@@ -455,6 +483,33 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('centres the section body vertically and restores top', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const centered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'center' } }
+    ]);
+    expect(centered.metadata).toMatchObject({ pageLayout: { pageVerticalAlign: 'center' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(centered.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vAlign w:val="center"/>');
+    const top = engine.apply(centered.document, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'top' } }
+    ]);
+    expect(
+      (top.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageVerticalAlign']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(top.document).part('word/document.xml'))
+    ).not.toContain('<w:vAlign');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'middle' as 'center' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
@@ -464,6 +519,38 @@ describe('Word format computation', () => {
       { type: 'setPageLayout', pageLayout: { pageSize: 'Letter' } }
     ]);
     expect(result.metadata).toMatchObject({ pageLayout: { pageSize: 'Letter', widthPt: 612 } });
+  });
+
+  test('sets, updates and clears the document page background', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(engine.inspect(source).metadata['documentBackground']).toBeUndefined();
+    const set = engine.apply(source, [{ type: 'setDocumentBackground', color: '#E2EFDA' }]);
+    expect(set.metadata).toMatchObject({ documentBackground: '#E2EFDA' });
+    const xml = new TextDecoder().decode(new OoxmlPackage(set.document).part('word/document.xml'));
+    expect(xml).toContain('<w:background w:color="E2EFDA"/>');
+    const updated = engine.apply(set.document, [
+      { type: 'setDocumentBackground', color: '#DDEBF7' }
+    ]);
+    expect(updated.metadata).toMatchObject({ documentBackground: '#DDEBF7' });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(updated.document).part('word/document.xml'))
+    ).toContain('w:color="DDEBF7"');
+    const cleared = engine.apply(updated.document, [
+      { type: 'setDocumentBackground', color: 'none' }
+    ]);
+    expect(cleared.metadata['documentBackground']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:background');
+  });
+
+  test('rejects an invalid document background colour', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(() => engine.apply(source, [{ type: 'setDocumentBackground', color: 'red' }])).toThrow(
+      /background/
+    );
   });
 
   test('reports paragraph spacing and alignment alongside inherited style properties', () => {

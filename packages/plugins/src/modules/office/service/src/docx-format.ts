@@ -1801,6 +1801,8 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
   /** Hide the cell's end-of-cell mark (hideMark), e.g. for a merged banner row. */
   hideMark?: boolean;
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
 }
 
 type WordCommand =
@@ -2122,9 +2124,18 @@ function textCommands(raw: unknown): WordCommand[] {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
       const hideMark = command['hideMark'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'hideMark'].includes(key)
+          (key) =>
+            ![
+              'type',
+              'blockId',
+              'background',
+              'verticalAlign',
+              'hideMark',
+              'horizontalAlign'
+            ].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2132,11 +2143,16 @@ function textCommands(raw: unknown): WordCommand[] {
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
         (hideMark !== undefined && typeof hideMark !== 'boolean') ||
-        (background === undefined && verticalAlign === undefined && hideMark === undefined)
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined &&
+          verticalAlign === undefined &&
+          hideMark === undefined &&
+          horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or hideMark.'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), hideMark and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5808,6 +5824,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6956,13 +6987,14 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill, vertically align or hide the end mark of the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align, hide the end mark of or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
-            hideMark: { type: 'boolean' }
+            hideMark: { type: 'boolean' },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {

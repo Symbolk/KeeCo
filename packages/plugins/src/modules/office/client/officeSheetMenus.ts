@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  blackWhite?: {
+    blackAndWhite?: boolean;
+    onToggle?: (blackAndWhite: boolean) => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -853,6 +858,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    blackWhite?.onToggle
+      ? {
+          key: 'view-black-white',
+          label: (blackWhite.blackAndWhite ? '✓ ' : '') + interfaceCopy('黑白打印'),
+          disabled: blackWhite.disabled,
+          onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
+        }
+      : pending('view-black-white', interfaceCopy('黑白打印')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

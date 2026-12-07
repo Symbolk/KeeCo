@@ -1002,6 +1002,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageBlackAndWhite')
+                    ? {
+                        blackAndWhite: sheet.printBlackAndWhite,
+                        disabled: locked,
+                        onToggle: (blackAndWhite) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageBlackAndWhite',
+                                sheetId: sheet.sheetId,
+                                blackAndWhite
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,

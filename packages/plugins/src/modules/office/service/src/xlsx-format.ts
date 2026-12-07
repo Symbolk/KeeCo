@@ -114,6 +114,9 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True when pageSetup@blackAndWhite prints the sheet in black and white;
+   * absent keeps the default colour printing. */
+  printBlackAndWhite?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -220,6 +223,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -356,6 +360,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageBlackAndWhite',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -814,6 +819,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageBlackAndWhite') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'blackAndWhite'].includes(key)) ||
+        typeof command['blackAndWhite'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet black-and-white flag is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageBreakZoom') {
@@ -1687,6 +1700,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const blackFlag = attr(child(root, 'pageSetup') ?? root, 'blackAndWhite');
+  const printBlackAndWhite =
+    blackFlag === undefined ? undefined : ['1', 'true'].includes(blackFlag);
   const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
   const pageBreakZoom =
     Number.isInteger(pageBreakZoomValue) && pageBreakZoomValue >= 10 && pageBreakZoomValue <= 400
@@ -1801,6 +1817,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
     ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
@@ -2888,6 +2905,33 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<pageSetup blackAndWhite="0|1">`, creating the element in its
+ * worksheet-child position when absent. Other pageSetup attributes stay. */
+function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const flag = blackAndWhite ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { blackAndWhite: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { blackAndWhite: flag })
+  );
 }
 
 /** Set `<sheetView zoomScalePageLayoutView="N">` (10–400 percent), creating the
@@ -9086,6 +9130,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPageBlackAndWhite: {
+    type: 'object',
+    required: ['type', 'sheetId', 'blackAndWhite'],
+    additionalProperties: false,
+    description:
+      'Print the sheet in black and white when blackAndWhite is true. It writes pageSetup@blackAndWhite and keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPageBlackAndWhite' },
+      sheetId: { type: 'string' },
+      blackAndWhite: { type: 'boolean' }
+    }
+  },
   setSheetPageBreakZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoom'],
@@ -9539,6 +9595,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageBlackAndWhite',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -9775,6 +9832,8 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.printBlackAndWhite !== undefined)
+            view['printBlackAndWhite'] = parsed.printBlackAndWhite;
           if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
             view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
@@ -10376,6 +10435,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setPageBlackAndWhite' ||
         command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
@@ -10613,6 +10673,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPageBlackAndWhite') {
+        replacement = patchPageBlackAndWhite(archive.part(entry.part), command.blackAndWhite);
       } else if (command.type === 'setSheetPageBreakZoom') {
         replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setSheetPageLayoutZoom') {

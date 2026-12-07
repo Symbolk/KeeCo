@@ -15,6 +15,10 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  cellMarginPt?: number;
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+  /** True when the cell has its own direct borders on every edge. */
+  border?: 'box';
 }
 export interface WordTableView {
   blockId: string;
@@ -111,6 +115,22 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const margins = props && child(props, 'tcMar');
+      const topMargin = margins ? child(margins, 'top') : undefined;
+      const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
+      if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
+      const direction = value(props && child(props, 'textDirection'));
+      if (['lrTb', 'tbRl', 'btLr'].includes(direction))
+        cell.textDirection = direction as 'lrTb' | 'tbRl' | 'btLr';
+      const borders = props && child(props, 'tcBorders');
+      if (
+        borders &&
+        ['top', 'left', 'bottom', 'right'].every((edge) => {
+          const node = child(borders, edge);
+          return node && !['nil', 'none'].includes(value(node));
+        })
+      )
+        cell.border = 'box';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

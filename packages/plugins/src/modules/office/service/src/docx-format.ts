@@ -1036,6 +1036,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  const gridNode = child(section, 'docGrid');
+  const linePitch = Number(attribute(gridNode ?? section, 'linePitch'));
+  if (gridNode && Number.isFinite(linePitch) && linePitch > 0) view['lineGridPt'] = linePitch / 20;
   const columnSpace = Number(attribute(columnsNode ?? section, 'space'));
   if (columnsNode && Number.isFinite(columnSpace) && columnSpace >= 0)
     view['columnSpacePt'] = columnSpace / 20;
@@ -1666,6 +1669,8 @@ interface PageLayoutCommand {
     gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Line grid pitch in points (docGrid@linePitch); 0 removes the grid. */
+    lineGridPt?: number;
     /** Space between text columns in points (w:cols/@w:space). */
     columnSpacePt?: number;
     /** PAGE field number format for the section. */
@@ -2592,6 +2597,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'footerDistancePt',
               'gutterPt',
               'columns',
+              'lineGridPt',
               'columnSpacePt',
               'pageNumberFormat',
               'pageNumberStart',
@@ -2639,6 +2645,11 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['lineGridPt'] !== undefined &&
+          (typeof fields['lineGridPt'] !== 'number' ||
+            !Number.isFinite(fields['lineGridPt']) ||
+            (fields['lineGridPt'] as number) < 0 ||
+            (fields['lineGridPt'] as number) > 1584)) ||
         (fields['columnSpacePt'] !== undefined &&
           (typeof fields['columnSpacePt'] !== 'number' ||
             !Number.isFinite(fields['columnSpacePt']) ||
@@ -4389,6 +4400,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  // docGrid follows cols in CT_SectPr. lineGridPt 0 removes the grid; a
+  // positive pitch writes a line grid of that spacing.
+  if (layout.lineGridPt !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const grid = child(section, 'docGrid');
+    if (layout.lineGridPt === 0) {
+      if (grid) patches.push({ start: grid.start, end: grid.end, bytes: encode('') });
+    } else {
+      const pitch = String(Math.round(layout.lineGridPt * 20));
+      if (grid) patches.push(...pageAttributePatches(documentPart, grid, { linePitch: pitch }));
+      else
+        patches.push({
+          start: section.closeStart,
+          end: section.closeStart,
+          bytes: encode(`<${name('docGrid')} w:type="lines" w:linePitch="${pitch}"/>`)
+        });
     }
   }
   if (layout.lineNumbers !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -7200,7 +7228,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), header/footer distances, gutter, columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins, headerDistancePt and footerDistancePt must be 0–288 pt and margins must leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
+            'Update section page size, orientation, margins (points), header/footer distances, gutter, columns, line grid, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins, headerDistancePt and footerDistancePt must be 0–288 pt and margins must leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). lineGridPt sets the document line grid pitch in points (0 removes the grid). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -7238,6 +7266,7 @@ export class DocxFormatEngine {
                 footerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
                 gutterPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
+                lineGridPt: { type: 'number', minimum: 0, maximum: 1584 },
                 columnSpacePt: { type: 'number', minimum: 0, maximum: 3168 },
                 pageNumberFormat: {
                   type: 'string',

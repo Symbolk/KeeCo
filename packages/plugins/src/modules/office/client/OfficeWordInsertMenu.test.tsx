@@ -192,6 +192,7 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '页面设置',
     '页面颜色',
     '分栏',
+    '行网格',
     '栏间距',
     '装订线',
     '行号',
@@ -204,6 +205,23 @@ it('puts outline under Page and limits compact Reference to the observed five co
   ]);
   fireEvent.click(outline);
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+});
+
+it('dispatches the line grid choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /行网格/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '24 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }]
+  });
 });
 
 it('dispatches the header distance choice through setPageLayout', async () => {

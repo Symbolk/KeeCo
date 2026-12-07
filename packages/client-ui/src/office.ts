@@ -538,6 +538,8 @@ export interface OfficeInspectResult {
     gutterPt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
+    lineGridPt?: number;
     /** Gap between text columns in points (w:cols/@w:space). */
     columnSpacePt?: number;
     /** PAGE field number format for the section. */

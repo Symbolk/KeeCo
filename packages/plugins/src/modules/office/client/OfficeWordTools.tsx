@@ -487,6 +487,24 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'line-grid',
+            label: interfaceCopy('行网格'),
+            icon: List,
+            disabled: locked,
+            children: [
+              {
+                key: 'line-grid:0',
+                label: (layout?.lineGridPt === undefined ? '✓ ' : '') + interfaceCopy('无网格')
+              },
+              ...[18, 24, 28.35].map((value) => ({
+                key: 'line-grid:' + value,
+                label:
+                  (layout?.lineGridPt === value ? '✓ ' : '') +
+                  interfaceCopy('{{v0}} 磅', { v0: value })
+              }))
+            ]
+          },
+          {
             key: 'header-footer-distance',
             label: interfaceCopy('距边界'),
             icon: PanelTop,
@@ -806,36 +824,41 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'header-footer-distance'
-            ? value === 'header'
-              ? { headerDistancePt: Number(amount) }
-              : { footerDistancePt: Number(amount) }
-            : kind === 'column-space'
-              ? { columnSpacePt: Number(value) }
-              : kind === 'gutter'
-                ? { gutterPt: Number(value) }
-                : kind === 'page-number-format'
-                  ? { pageNumberFormat: value }
-                  : kind === 'line-numbers'
-                    ? value === 'off'
-                      ? { lineNumbers: false }
-                      : { lineNumbers: true, lineNumberRestart: value as 'newPage' | 'continuous' }
-                    : kind === 'page-border'
-                      ? { pageBorder: value as 'box' | 'none' }
-                      : kind === 'vertical-align'
-                        ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
-                        : kind === 'size'
-                          ? { pageSize: value }
-                          : kind === 'orientation'
-                            ? { orientation: value }
-                            : kind === 'margin'
-                              ? {
-                                  marginTopPt: Number(value),
-                                  marginBottomPt: Number(value),
-                                  marginLeftPt: value === '72' ? 90 : Number(value),
-                                  marginRightPt: value === '72' ? 90 : Number(value)
-                                }
-                              : undefined;
+          : kind === 'line-grid'
+            ? { lineGridPt: Number(value) }
+            : kind === 'header-footer-distance'
+              ? value === 'header'
+                ? { headerDistancePt: Number(amount) }
+                : { footerDistancePt: Number(amount) }
+              : kind === 'column-space'
+                ? { columnSpacePt: Number(value) }
+                : kind === 'gutter'
+                  ? { gutterPt: Number(value) }
+                  : kind === 'page-number-format'
+                    ? { pageNumberFormat: value }
+                    : kind === 'line-numbers'
+                      ? value === 'off'
+                        ? { lineNumbers: false }
+                        : {
+                            lineNumbers: true,
+                            lineNumberRestart: value as 'newPage' | 'continuous'
+                          }
+                      : kind === 'page-border'
+                        ? { pageBorder: value as 'box' | 'none' }
+                        : kind === 'vertical-align'
+                          ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
+                          : kind === 'size'
+                            ? { pageSize: value }
+                            : kind === 'orientation'
+                              ? { orientation: value }
+                              : kind === 'margin'
+                                ? {
+                                    marginTopPt: Number(value),
+                                    marginBottomPt: Number(value),
+                                    marginLeftPt: value === '72' ? 90 : Number(value),
+                                    marginRightPt: value === '72' ? 90 : Number(value)
+                                  }
+                                : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -919,6 +942,24 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'line-grid',
+          label: interfaceCopy('行网格'),
+          icon: List,
+          disabled: locked,
+          children: [
+            {
+              key: 'line-grid:0',
+              label: (layout?.lineGridPt === undefined ? '✓ ' : '') + interfaceCopy('无网格')
+            },
+            ...[18, 24, 28.35].map((value) => ({
+              key: 'line-grid:' + value,
+              label:
+                (layout?.lineGridPt === value ? '✓ ' : '') +
+                interfaceCopy('{{v0}} 磅', { v0: value })
+            }))
+          ]
         },
         {
           key: 'column-space',

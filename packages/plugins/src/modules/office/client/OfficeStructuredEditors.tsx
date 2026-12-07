@@ -173,6 +173,7 @@ import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWo
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordTabStopsDialog } from './OfficeWordTabStopsDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -411,6 +412,7 @@ export function OfficeTextEditor({
   // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
@@ -850,8 +852,8 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
-    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; border?: 'box' }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1866,6 +1868,8 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    border?: 'box' | 'none';
+    horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -2854,13 +2858,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('减少缩进')}
-        title={
-          isList
-            ? interfaceCopy('减少缩进 · 降低列表级别')
-            : interfaceCopy('减少缩进')
-        }
+        title={isList ? interfaceCopy('减少缩进 · 降低列表级别') : interfaceCopy('减少缩进')}
         disabled={formatLocked || (isList ? listLevel <= 0 : (format.leftChars ?? 0) <= 0)}
-        onClick={() => (isList ? stepListLevel(-1) : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) }))}
+        onClick={() =>
+          isList
+            ? stepListLevel(-1)
+            : setFormat({ leftChars: Math.max(0, (format.leftChars ?? 0) - 1) })
+        }
         type="text"
       >
         <IndentDecrease size={14} />
@@ -2869,13 +2873,13 @@ export function OfficeTextEditor({
         autoInsertSpace={false}
         htmlType="button"
         aria-label={interfaceCopy('增加缩进')}
-        title={
-          isList
-            ? interfaceCopy('增加缩进 · 提高列表级别')
-            : interfaceCopy('增加缩进')
-        }
+        title={isList ? interfaceCopy('增加缩进 · 提高列表级别') : interfaceCopy('增加缩进')}
         disabled={formatLocked || (isList ? listLevel >= 8 : (format.leftChars ?? 0) >= 20)}
-        onClick={() => (isList ? stepListLevel(1) : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) }))}
+        onClick={() =>
+          isList
+            ? stepListLevel(1)
+            : setFormat({ leftChars: Math.min(20, (format.leftChars ?? 0) + 1) })
+        }
         type="text"
       >
         <IndentIncrease size={14} />
@@ -3022,7 +3026,8 @@ export function OfficeTextEditor({
                   lineSpacingRule: rule,
                   lineSpacingPercent: undefined
                 });
-              else setFormat({ lineSpacingPercent: Number(selectedValue), lineSpacingPt: undefined });
+              else
+                setFormat({ lineSpacingPercent: Number(selectedValue), lineSpacingPt: undefined });
             }}
             options={[
               { value: '', label: <>{interfaceCopy('混合行距')}</>, disabled: true },
@@ -3347,6 +3352,20 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
+        <div className="office-word-alignment-buttons" role="group" aria-label={interfaceCopy('制表位')}>
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('制表位')}
+            title={interfaceCopy('设置段落制表位')}
+            aria-pressed={Boolean(format.tabStops?.length)}
+            disabled={formatLocked}
+            onClick={() => setTabStopsOpen(true)}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇥
+            </span>
+          </TextButton>
+        </div>
       </section>
       {selectedBlock?.type === 'cell' ? (
         <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
@@ -3384,6 +3403,38 @@ export function OfficeTextEditor({
                 { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
                 { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格边框')}
+              title={interfaceCopy('为单元格四周加边框')}
+              aria-pressed={selectedCellStyle?.border === 'box'}
+              disabled={formatLocked}
+              onClick={() =>
+                setCellStyle({ border: selectedCellStyle?.border === 'box' ? 'none' : 'box' })
+              }
+            >
+              <Square size={14} />
+            </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格水平对齐')}
+              disabled={formatLocked}
+              value={
+                ['left', 'center', 'right'].includes(String(format.align))
+                  ? String(format.align)
+                  : 'left'
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({ horizontalAlign: selectedValue as 'left' | 'center' | 'right' })
+              }
+              options={[
+                { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('居中')}</> },
+                { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
               ]}
             />
           </div>
@@ -4573,6 +4624,15 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {tabStopsOpen && active && selectedBlock ? (
+        <OfficeWordTabStopsDialog
+          session={session}
+          blockId={selectedBlock.blockId}
+          current={format.tabStops ?? []}
+          locked={Boolean(formatLocked)}
+          onClose={() => setTabStopsOpen(false)}
         />
       ) : null}
       {textBoxDialog && active ? (
@@ -6331,9 +6391,7 @@ export function OfficeSheetEditor({
             aria-label={interfaceCopy('增加小数位数')}
             title={interfaceCopy('增加小数位数')}
             disabled={cellLocked || styleLocked}
-            onClick={() =>
-              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })
-            }
+            onClick={() => setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), 1) })}
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               .0<sup>0</sup>
@@ -6347,9 +6405,7 @@ export function OfficeSheetEditor({
             aria-label={interfaceCopy('减少小数位数')}
             title={interfaceCopy('减少小数位数')}
             disabled={cellLocked || styleLocked}
-            onClick={() =>
-              setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })
-            }
+            onClick={() => setFormat({ numberFormat: stepDecimalPlaces(String(numberFormat), -1) })}
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               .0

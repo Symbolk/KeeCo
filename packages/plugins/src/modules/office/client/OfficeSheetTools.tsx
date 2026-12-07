@@ -955,6 +955,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPaperSize')
+                    ? {
+                        current: sheet.paperSize,
+                        disabled: locked,
+                        onSet: (paperSize) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPaperSize', sheetId: sheet.sheetId, paperSize }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPageMargins')
                     ? {
                         current: sheet.pageMargins
@@ -971,6 +981,8 @@ export function OfficeSheetTools({
                     ? {
                         gridLines: sheet.printOptions?.gridLines,
                         headings: sheet.printOptions?.headings,
+                        horizontalCentered: sheet.printOptions?.horizontalCentered,
+                        verticalCentered: sheet.printOptions?.verticalCentered,
                         disabled: locked,
                         onToggle: (patch) =>
                           void session.run('transact', {
@@ -1012,6 +1024,56 @@ export function OfficeSheetTools({
                             })
                         };
                       })()
+                    : undefined,
+                  commands.includes('setPrintHeaderFooter')
+                    ? {
+                        current: sheet.printHeaderFooter,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintHeaderFooter', sheetId: sheet.sheetId, ...change }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintTitles')
+                    ? {
+                        rows: sheet.printTitles?.rows,
+                        columns: sheet.printTitles?.columns,
+                        disabled: locked,
+                        onSet: (titles) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintTitles',
+                                sheetId: sheet.sheetId,
+                                ...titles
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintArea')
+                    ? {
+                        current: sheet.printArea,
+                        selection: selected?.address,
+                        disabled: locked,
+                        onSet: (printAreaRange) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintArea',
+                                sheetId: sheet.sheetId,
+                                range: printAreaRange
+                              }
+                            ]
+                          }),
+                        onClear: () =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }]
+                          })
+                      }
                     : undefined
                 )
               }

@@ -487,6 +487,18 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'column-space',
+            label: interfaceCopy('栏间距'),
+            icon: Columns3,
+            disabled: locked,
+            children: [18, 36, 72].map((value) => ({
+              key: 'column-space:' + value,
+              label:
+                (layout?.columnSpacePt === value ? '✓ ' : '') +
+                interfaceCopy('{{v0}} 磅', { v0: value })
+            }))
+          },
+          {
             key: 'line-numbers',
             label: (layout?.lineNumbers ? '✓ ' : '') + interfaceCopy('行号'),
             icon: ListOrdered,
@@ -776,30 +788,32 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'gutter'
-            ? { gutterPt: Number(value) }
-            : kind === 'page-number-format'
-              ? { pageNumberFormat: value }
-              : kind === 'line-numbers'
-                ? value === 'off'
-                  ? { lineNumbers: false }
-                  : { lineNumbers: true, lineNumberRestart: value as 'newPage' | 'continuous' }
-                : kind === 'page-border'
-                  ? { pageBorder: value as 'box' | 'none' }
-                  : kind === 'vertical-align'
-                    ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
-                    : kind === 'size'
-                      ? { pageSize: value }
-                      : kind === 'orientation'
-                        ? { orientation: value }
-                        : kind === 'margin'
-                          ? {
-                              marginTopPt: Number(value),
-                              marginBottomPt: Number(value),
-                              marginLeftPt: value === '72' ? 90 : Number(value),
-                              marginRightPt: value === '72' ? 90 : Number(value)
-                            }
-                          : undefined;
+          : kind === 'column-space'
+            ? { columnSpacePt: Number(value) }
+            : kind === 'gutter'
+              ? { gutterPt: Number(value) }
+              : kind === 'page-number-format'
+                ? { pageNumberFormat: value }
+                : kind === 'line-numbers'
+                  ? value === 'off'
+                    ? { lineNumbers: false }
+                    : { lineNumbers: true, lineNumberRestart: value as 'newPage' | 'continuous' }
+                  : kind === 'page-border'
+                    ? { pageBorder: value as 'box' | 'none' }
+                    : kind === 'vertical-align'
+                      ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
+                      : kind === 'size'
+                        ? { pageSize: value }
+                        : kind === 'orientation'
+                          ? { orientation: value }
+                          : kind === 'margin'
+                            ? {
+                                marginTopPt: Number(value),
+                                marginBottomPt: Number(value),
+                                marginLeftPt: value === '72' ? 90 : Number(value),
+                                marginRightPt: value === '72' ? 90 : Number(value)
+                              }
+                            : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -882,6 +896,18 @@ export function OfficeWordTools({
               (value === 1
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
+          }))
+        },
+        {
+          key: 'column-space',
+          label: interfaceCopy('栏间距'),
+          icon: Columns3,
+          disabled: locked,
+          children: [18, 36, 72].map((value) => ({
+            key: 'column-space:' + value,
+            label:
+              (layout?.columnSpacePt === value ? '✓ ' : '') +
+              interfaceCopy('{{v0}} 磅', { v0: value })
           }))
         },
         {

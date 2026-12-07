@@ -1034,6 +1034,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  const columnSpace = Number(attribute(columnsNode ?? section, 'space'));
+  if (columnsNode && Number.isFinite(columnSpace) && columnSpace >= 0)
+    view['columnSpacePt'] = columnSpace / 20;
   // `w:pgNumType` sets the page-number format and the first number for the
   // section's PAGE fields.
   const pageNumberType = child(section, 'pgNumType');
@@ -1657,6 +1660,8 @@ interface PageLayoutCommand {
     gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Space between text columns in points (w:cols/@w:space). */
+    columnSpacePt?: number;
     /** PAGE field number format for the section. */
     pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
     /** First page number for the section (1–32767). */
@@ -2579,6 +2584,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginRightPt',
               'gutterPt',
               'columns',
+              'columnSpacePt',
               'pageNumberFormat',
               'pageNumberStart',
               'lineNumbers',
@@ -2618,6 +2624,11 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['columnSpacePt'] !== undefined &&
+          (typeof fields['columnSpacePt'] !== 'number' ||
+            !Number.isFinite(fields['columnSpacePt']) ||
+            (fields['columnSpacePt'] as number) < 0 ||
+            (fields['columnSpacePt'] as number) > 3168)) ||
         (fields['gutterPt'] !== undefined &&
           (typeof fields['gutterPt'] !== 'number' ||
             !Number.isFinite(fields['gutterPt']) ||
@@ -4256,12 +4267,16 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       ? `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`
       : '';
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const colsXml =
+    layout.columns !== undefined || layout.columnSpacePt !== undefined
+      ? `<${name('cols')}${layout.columns !== undefined ? ` w:num="${layout.columns}"` : ''}${layout.columnSpacePt !== undefined ? ` w:space="${Math.round(layout.columnSpacePt * 20)}"` : ''}/>`
+      : '';
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4274,7 +4289,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4325,16 +4340,23 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(borderXml) });
     }
   }
-  if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
+  if (
+    (layout.columns !== undefined || layout.columnSpacePt !== undefined) &&
+    documentPart[section.openEnd - 2] !== 47
+  ) {
     const cols = child(section, 'cols');
     if (!cols)
       patches.push({
         start: section.closeStart,
         end: section.closeStart,
-        bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
+        bytes: encode(colsXml)
       });
     else {
-      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+      const values: Record<string, string> = {};
+      if (layout.columns !== undefined) values['num'] = String(layout.columns);
+      if (layout.columnSpacePt !== undefined)
+        values['space'] = String(Math.round(layout.columnSpacePt * 20));
+      patches.push(...pageAttributePatches(documentPart, cols, values));
       // CT_Cols: `num` counts the columns while each `w:col` pins one column's
       // width. A themed section ships a single `w:col` sized to the whole text
       // width; raising `num` to 2 would leave column 1 taking all of it and
@@ -4342,7 +4364,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       // nothing. Drop the explicit widths whenever they no longer match the
       // requested count and let Word divide the text width evenly.
       const widths = directChildren(cols, WORD, 'col');
-      if (widths.length !== layout.columns)
+      if (layout.columns !== undefined && widths.length !== layout.columns)
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
@@ -7157,7 +7179,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), gutter, columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
+            'Update section page size, orientation, margins (points), gutter, columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -7193,6 +7215,7 @@ export class DocxFormatEngine {
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
                 gutterPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
+                columnSpacePt: { type: 'number', minimum: 0, maximum: 3168 },
                 pageNumberFormat: {
                   type: 'string',
                   enum: ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter']

@@ -1030,6 +1030,14 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  // A page border is `w:pgBorders` with a rule on all four edges; a single edge
+  // is unusual enough that only the framed page is reported.
+  const pageBorders = child(section, 'pgBorders');
+  const framed = (edge: string): boolean => {
+    const node = pageBorders ? child(pageBorders, edge) : undefined;
+    return Boolean(node) && !['nil', 'none'].includes(attribute(node!, 'val'));
+  };
+  if (pageBorders && ['top', 'left', 'bottom', 'right'].every(framed)) view['pageBorder'] = 'box';
   // `w:vAlign` centres the section's body text vertically on the page.
   const sectionVAlign = child(section, 'vAlign');
   const vAlignValue = sectionVAlign ? attribute(sectionVAlign, 'val') : '';
@@ -1623,6 +1631,8 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Frame the whole page with a box border, or 'none' to remove it. */
+    pageBorder?: 'box' | 'none';
     /** Vertical placement of the section's body text on the page. */
     pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
@@ -2534,6 +2544,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginLeftPt',
               'marginRightPt',
               'columns',
+              'pageBorder',
               'pageVerticalAlign'
             ].includes(key)
         ) ||
@@ -2568,6 +2579,9 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['pageBorder'] !== undefined &&
+          fields['pageBorder'] !== 'box' &&
+          fields['pageBorder'] !== 'none') ||
         (fields['pageVerticalAlign'] !== undefined &&
           !['top', 'center', 'both', 'bottom'].includes(fields['pageVerticalAlign'] as string))
       )
@@ -4157,6 +4171,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const borderXml =
+    layout.pageBorder === 'box'
+      ? `<${name('pgBorders')} w:offsetFrom="page">${['top', 'left', 'bottom', 'right']
+          .map((edge) => `<${name(edge)} w:val="single" w:sz="4" w:space="24" w:color="auto"/>`)
+          .join('')}</${name('pgBorders')}>`
+      : '';
   const vAlignXml =
     layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
       ? `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`
@@ -4167,7 +4187,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4180,7 +4200,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4191,6 +4211,22 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (layout.pageBorder !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const borders = directChildren(section, WORD, 'pgBorders');
+    if (borders.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple page borders.');
+    const current = borders[0];
+    if (layout.pageBorder === 'none') {
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else if (current) {
+      // Rewrite every edge to a single rule in case one was cleared.
+      patches.push({ start: current.start, end: current.end, bytes: encode(borderXml) });
+    } else {
+      // CT_SectPr: pgBorders follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(borderXml) });
     }
   }
   if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -7010,7 +7046,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), columns and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
+            'Update section page size, orientation, margins (points), columns, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -7045,6 +7081,7 @@ export class DocxFormatEngine {
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
+                pageBorder: { type: 'string', enum: ['box', 'none'] },
                 pageVerticalAlign: {
                   type: 'string',
                   enum: ['top', 'center', 'both', 'bottom']

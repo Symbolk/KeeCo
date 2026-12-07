@@ -1002,6 +1002,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetHeaders')
+                    ? {
+                        show: sheet.showRowColHeaders,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetHeaders', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setShowZeros')
                     ? {
                         show: sheet.showZeros,

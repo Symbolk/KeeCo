@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  sheetHeaders?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
   showZeros?: {
     show?: boolean;
     onSet?: (show: boolean) => void;
@@ -798,6 +803,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    sheetHeaders?.onSet
+      ? {
+          key: 'view-sheet-headers',
+          label: interfaceCopy((sheetHeaders.show ?? true) ? '隐藏行列标题' : '显示行列标题'),
+          disabled: sheetHeaders.disabled,
+          onClick: () => sheetHeaders.onSet!(!(sheetHeaders.show ?? true))
+        }
+      : pending('view-sheet-headers', interfaceCopy('行列标题')),
     showZeros?.onSet
       ? {
           key: 'view-show-zeros',

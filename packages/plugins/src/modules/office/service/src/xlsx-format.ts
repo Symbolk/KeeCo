@@ -1483,7 +1483,8 @@ function printTitleViews(archive: OoxmlPackage): Map<number, { rows?: string; co
       const match = /!\$?([0-9]+):\$?([0-9]+)$/.exec(part);
       const columnMatch = /!\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(part);
       if (match) titles.rows = `${match[1]}:${match[2]}`;
-      else if (columnMatch) titles.columns = `${columnMatch[1].toUpperCase()}:${columnMatch[2].toUpperCase()}`;
+      else if (columnMatch)
+        titles.columns = `${columnMatch[1]!.toUpperCase()}:${columnMatch[2]!.toUpperCase()}`;
     }
     if (titles.rows || titles.columns) result.set(index, titles);
   }
@@ -8543,7 +8544,10 @@ export class XlsxFormatEngine {
             archive.part('xl/workbook.xml'),
             catalog.findIndex((item) => item.id === entry.id),
             entry.name,
-            { rows: command.rows, columns: command.columns }
+            {
+              ...(command.rows !== undefined ? { rows: command.rows } : {}),
+              ...(command.columns !== undefined ? { columns: command.columns } : {})
+            }
           )
         });
         continue;

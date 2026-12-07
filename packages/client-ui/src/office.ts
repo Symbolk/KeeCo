@@ -524,6 +524,10 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** True when the section numbers every line. */
+    lineNumbers?: boolean;
+    /** Where line numbering restarts when lineNumbers is on. */
+    lineNumberRestart?: 'newPage' | 'newSection' | 'continuous';
     /** 'box' when the section frames every page edge; absent otherwise. */
     pageBorder?: 'box';
     /** Vertical placement of the section's body text on the page. */

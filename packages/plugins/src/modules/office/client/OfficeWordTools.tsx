@@ -12,6 +12,7 @@ import {
   File,
   RectangleHorizontal,
   Hash,
+  ListOrdered,
   PanelTop,
   Square,
   Palette,
@@ -453,6 +454,30 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'line-numbers',
+            label: (layout?.lineNumbers ? '✓ ' : '') + interfaceCopy('行号'),
+            icon: ListOrdered,
+            disabled: locked,
+            children: [
+              {
+                key: 'line-numbers:off',
+                label: (layout?.lineNumbers ? '' : '✓ ') + interfaceCopy('无行号')
+              },
+              {
+                key: 'line-numbers:newPage',
+                label:
+                  (layout?.lineNumbers && layout.lineNumberRestart === 'newPage' ? '✓ ' : '') +
+                  interfaceCopy('每页重新编号')
+              },
+              {
+                key: 'line-numbers:continuous',
+                label:
+                  (layout?.lineNumbers && layout.lineNumberRestart === 'continuous' ? '✓ ' : '') +
+                  interfaceCopy('连续编号')
+              }
+            ]
+          },
+          {
             key: 'page-border',
             label: interfaceCopy('页面边框'),
             icon: Square,
@@ -718,22 +743,26 @@ export function OfficeWordTools({
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
-          : kind === 'page-border'
-            ? { pageBorder: value as 'box' | 'none' }
-            : kind === 'vertical-align'
-              ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
-              : kind === 'size'
-                ? { pageSize: value }
-                : kind === 'orientation'
-                  ? { orientation: value }
-                  : kind === 'margin'
-                    ? {
-                        marginTopPt: Number(value),
-                        marginBottomPt: Number(value),
-                        marginLeftPt: value === '72' ? 90 : Number(value),
-                        marginRightPt: value === '72' ? 90 : Number(value)
-                      }
-                    : undefined;
+          : kind === 'line-numbers'
+            ? value === 'off'
+              ? { lineNumbers: false }
+              : { lineNumbers: true, lineNumberRestart: value as 'newPage' | 'continuous' }
+            : kind === 'page-border'
+              ? { pageBorder: value as 'box' | 'none' }
+              : kind === 'vertical-align'
+                ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
+                : kind === 'size'
+                  ? { pageSize: value }
+                  : kind === 'orientation'
+                    ? { orientation: value }
+                    : kind === 'margin'
+                      ? {
+                          marginTopPt: Number(value),
+                          marginBottomPt: Number(value),
+                          marginLeftPt: value === '72' ? 90 : Number(value),
+                          marginRightPt: value === '72' ? 90 : Number(value)
+                        }
+                      : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -817,6 +846,30 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'line-numbers',
+          label: (layout?.lineNumbers ? '✓ ' : '') + interfaceCopy('行号'),
+          icon: ListOrdered,
+          disabled: locked,
+          children: [
+            {
+              key: 'line-numbers:off',
+              label: (layout?.lineNumbers ? '' : '✓ ') + interfaceCopy('无行号')
+            },
+            {
+              key: 'line-numbers:newPage',
+              label:
+                (layout?.lineNumbers && layout.lineNumberRestart === 'newPage' ? '✓ ' : '') +
+                interfaceCopy('每页重新编号')
+            },
+            {
+              key: 'line-numbers:continuous',
+              label:
+                (layout?.lineNumbers && layout.lineNumberRestart === 'continuous' ? '✓ ' : '') +
+                interfaceCopy('连续编号')
+            }
+          ]
         },
         {
           key: 'page-border',

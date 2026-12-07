@@ -569,6 +569,11 @@ export function officeSheetViewItems(
     onToggle?: (blackAndWhite: boolean) => void;
     disabled?: boolean;
   },
+  draft?: {
+    draft?: boolean;
+    onToggle?: (draft: boolean) => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -866,6 +871,14 @@ export function officeSheetViewItems(
           onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
         }
       : pending('view-black-white', interfaceCopy('黑白打印')),
+    draft?.onToggle
+      ? {
+          key: 'view-draft',
+          label: (draft.draft ? '✓ ' : '') + interfaceCopy('草稿质量'),
+          disabled: draft.disabled,
+          onClick: () => draft.onToggle!(!draft.draft)
+        }
+      : pending('view-draft', interfaceCopy('草稿质量')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

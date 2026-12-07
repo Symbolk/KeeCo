@@ -120,7 +120,14 @@ export function OfficeWordTable({
                   style={{
                     background: cell.background ? `#${cell.background}` : undefined,
                     verticalAlign: cell.verticalAlign,
-                    whiteSpace: cell.noWrap ? 'nowrap' : undefined
+                    whiteSpace: cell.noWrap ? 'nowrap' : undefined,
+                    padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined,
+                    writingMode:
+                      cell.textDirection === 'tbRl'
+                        ? 'vertical-rl'
+                        : cell.textDirection === 'btLr'
+                          ? 'vertical-lr'
+                          : undefined
                   }}
                 >
                   {(grouped.get(cell) ?? []).map((item) => {

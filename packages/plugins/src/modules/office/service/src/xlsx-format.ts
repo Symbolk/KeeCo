@@ -101,15 +101,40 @@ interface ParsedSheet {
   frozenColumns: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
+  /** Paper size name from pageSetup@paperSize; absent keeps the default. */
+  paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** printOptions flags; each is absent when the file does not set it. */
-  printOptions?: { gridLines?: boolean; headings?: boolean };
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
   /** First printed page number from pageSetup@firstPageNumber when
    *  useFirstPageNumber is set; absent keeps page numbering from 1. */
   firstPageNumber?: number;
+  /** Print page order from pageSetup@pageOrder; absent keeps Excel's default of
+   *  down-then-over. */
+  pageOrder?: 'downThenOver' | 'overThenDown';
+  /** Fit-to-page dimensions from pageSetup@fitToWidth/@fitToHeight with
+   *  pageSetUpPr@fitToPage. width/height are page counts, 0 meaning automatic. */
+  pageFit?: { width: number; height: number };
+  /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
+  columnPageBreaks?: number[];
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
+  /** Printed odd-page header/footer text from headerFooter; absent when unset. */
+  printHeaderFooter?: { header?: string; footer?: string };
+  /** Repeat rows/columns on each printed page, from the workbook
+   *  `_xlnm.Print_Titles`; absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
+  /** Print area range (e.g. A1:D20) from the workbook `_xlnm.Print_Area`; absent
+   *  means the sheet prints in full. */
+  printArea?: string;
   autoFilter?: string;
   filterColumns?: FilterColumn[];
   /** Worksheet tab color as #RRGGBB, read from sheetPr/tabColor. */
@@ -149,6 +174,7 @@ type CellEdit =
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setDefaultColumnWidth'; sheetId: string; width: number }
   | { type: 'setPageOrientation'; sheetId: string; orientation: 'portrait' | 'landscape' }
+  | { type: 'setPaperSize'; sheetId: string; paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal' }
   | {
       type: 'setPageMargins';
       sheetId: string;
@@ -159,9 +185,37 @@ type CellEdit =
       sheetId: string;
       gridLines?: boolean;
       headings?: boolean;
+      horizontalCentered?: boolean;
+      verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setFirstPageNumber'; sheetId: string; firstPageNumber?: number }
+  | { type: 'setPageOrder'; sheetId: string; order: 'downThenOver' | 'overThenDown' }
+  | { type: 'setPageFit'; sheetId: string; width: number; height: number }
+  | {
+      type: 'setColumnPageBreak';
+      sheetId: string;
+      /** Columns whose page breaks toggle; each 1–16,384. */
+      columns: number[];
+      /** True inserts a manual page break left of each column; false removes it. */
+      enabled: boolean;
+    }
+  | {
+      type: 'setRowPageBreak';
+      sheetId: string;
+      /** Rows whose page breaks toggle; each 1–1,048,576. */
+      rows: number[];
+      /** True inserts a manual page break above each row; false removes it. */
+      enabled: boolean;
+    }
+  | {
+      type: 'setPrintHeaderFooter';
+      sheetId: string;
+      /** Odd-page header text; empty clears it. */
+      header?: string;
+      /** Odd-page footer text; empty clears it. */
+      footer?: string;
+    }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
@@ -171,6 +225,15 @@ type CellEdit =
   | { type: 'mergeCells'; sheetId: string; range: string }
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
+  | { type: 'setPrintArea'; sheetId: string; range: string }
+  | {
+      type: 'setPrintTitles';
+      sheetId: string;
+      /** Repeat rows on every printed page, e.g. "1:2"; empty clears them. */
+      rows?: string;
+      /** Repeat columns on every printed page, e.g. "A:B"; empty clears them. */
+      columns?: string;
+    }
   | {
       type: 'setDataValidation';
       sheetId: string;
@@ -240,10 +303,16 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPaperSize',
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
         'setFirstPageNumber',
+        'setPageOrder',
+        'setPageFit',
+        'setColumnPageBreak',
+        'setRowPageBreak',
+        'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -253,6 +322,8 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setPrintTitles',
+        'setPrintArea',
         'setDataValidation',
         'setConditionalFormat',
         'setTable',
@@ -483,10 +554,33 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet frozen panes are invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setPrintTitles') {
+      const rows = command['rows'];
+      const columns = command['columns'];
+      const rowRange = (value: unknown): boolean =>
+        value === undefined ||
+        value === '' ||
+        /^[1-9][0-9]{0,6}:[1-9][0-9]{0,6}$/.test(value as string);
+      const columnRange = (value: unknown): boolean =>
+        value === undefined ||
+        value === '' ||
+        /^[A-Za-z]{1,3}:[A-Za-z]{1,3}$/.test(value as string);
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'rows', 'columns'].includes(key)) ||
+        (rows !== undefined && typeof rows !== 'string') ||
+        (columns !== undefined && typeof columns !== 'string') ||
+        !rowRange(rows) ||
+        !columnRange(columns) ||
+        (rows === undefined && columns === undefined)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print titles are invalid.');
+      return command as CellEdit;
+    }
     if (
       command['type'] === 'mergeCells' ||
       command['type'] === 'unmergeCells' ||
       command['type'] === 'setAutoFilter' ||
+      command['type'] === 'setPrintArea' ||
       command['type'] === 'setDataValidation' ||
       command['type'] === 'setConditionalFormat' ||
       command['type'] === 'reorderRangeRows' ||
@@ -540,12 +634,13 @@ function parseCellEdits(raw: unknown): CellEdit[] {
                   !item.includes(',')
               ))
           )) ||
-        !bounds
+        (!bounds && !(command['type'] === 'setPrintArea' && command['range'] === ''))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet range is invalid.');
       if (command['type'] === 'reorderRangeRows') {
         const rows = command['sourceRows'];
         if (
+          !bounds ||
           !Array.isArray(rows) ||
           rows.length !== bounds.bottom - bounds.top + 1 ||
           rows.some((row) => !Number.isInteger(row) || row < bounds.top || row > bounds.bottom) ||
@@ -559,6 +654,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (command['type'] === 'setRangeValues') {
         const values = command['values'];
         if (
+          !bounds ||
           !Array.isArray(values) ||
           values.length !== bounds.bottom - bounds.top + 1 ||
           (command['parseFormulas'] !== undefined &&
@@ -582,8 +678,10 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         )
           throw new OfficeError('operationInvalid', 'Spreadsheet range values are invalid.');
       }
-      rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
-      assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      if (bounds) {
+        rangeCells += (bounds.right - bounds.left + 1) * (bounds.bottom - bounds.top + 1);
+        assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
+      }
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnWidth') {
@@ -612,12 +710,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
     }
     if (command['type'] === 'setPageOrientation') {
       if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'orientation'].includes(key)
-        ) ||
+        Object.keys(command).some((key) => !['type', 'sheetId', 'orientation'].includes(key)) ||
         (command['orientation'] !== 'portrait' && command['orientation'] !== 'landscape')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet page orientation is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPaperSize') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'paperSize'].includes(key)) ||
+        !['A4', 'A3', 'A5', 'Letter', 'Legal'].includes(command['paperSize'] as string)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet paper size is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageMargins') {
@@ -629,13 +733,11 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintOptions') {
+      const flags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
       if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'gridLines', 'headings'].includes(key)
-        ) ||
-        (command['gridLines'] === undefined && command['headings'] === undefined) ||
-        (command['gridLines'] !== undefined && typeof command['gridLines'] !== 'boolean') ||
-        (command['headings'] !== undefined && typeof command['headings'] !== 'boolean')
+        Object.keys(command).some((key) => !['type', 'sheetId', ...flags].includes(key)) ||
+        flags.every((flag) => command[flag] === undefined) ||
+        flags.some((flag) => command[flag] !== undefined && typeof command[flag] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
       return command as CellEdit;
@@ -654,13 +756,80 @@ function parseCellEdits(raw: unknown): CellEdit[] {
     if (command['type'] === 'setFirstPageNumber') {
       const value = command['firstPageNumber'];
       if (
-        Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'firstPageNumber'].includes(key)
-        ) ||
+        Object.keys(command).some((key) => !['type', 'sheetId', 'firstPageNumber'].includes(key)) ||
         (value !== undefined &&
           (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 9999))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet first page number is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageOrder') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'order'].includes(key)) ||
+        (command['order'] !== 'downThenOver' && command['order'] !== 'overThenDown')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageFit') {
+      const width = command['width'];
+      const height = command['height'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'width', 'height'].includes(key)) ||
+        typeof width !== 'number' ||
+        !Number.isInteger(width) ||
+        width < 0 ||
+        width > 99 ||
+        typeof height !== 'number' ||
+        !Number.isInteger(height) ||
+        height < 0 ||
+        height > 99 ||
+        (width === 0 && height === 0)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet fit-to-page values are invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setColumnPageBreak') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'columns', 'enabled'].includes(key)
+        ) ||
+        !Array.isArray(command['columns']) ||
+        command['columns'].length === 0 ||
+        command['columns'].some(
+          (column) =>
+            !Number.isInteger(column) || (column as number) < 1 || (column as number) > 16_384
+        ) ||
+        typeof command['enabled'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet column page break is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setRowPageBreak') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'rows', 'enabled'].includes(key)) ||
+        !Array.isArray(command['rows']) ||
+        command['rows'].length === 0 ||
+        command['rows'].some(
+          (row) => !Number.isInteger(row) || (row as number) < 1 || (row as number) > 1_048_576
+        ) ||
+        typeof command['enabled'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet row page break is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPrintHeaderFooter') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'header', 'footer'].includes(key)
+        ) ||
+        (command['header'] === undefined && command['footer'] === undefined) ||
+        (command['header'] !== undefined &&
+          (typeof command['header'] !== 'string' || command['header'].length > 255)) ||
+        (command['footer'] !== undefined &&
+          (typeof command['footer'] !== 'string' || command['footer'].length > 255))
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print header/footer is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1308,6 +1477,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const orientation = attr(child(root, 'pageSetup') ?? root, 'orientation');
   const pageOrientation =
     orientation === 'landscape' || orientation === 'portrait' ? orientation : undefined;
+  const paperCode = attr(child(root, 'pageSetup') ?? root, 'paperSize');
+  const paperSize = paperCode ? PAPER_SIZE_CODES[paperCode] : undefined;
   const marginNode = child(root, 'pageMargins');
   const margin = (key: string) => Number(attr(marginNode ?? root, key));
   const margins = ['left', 'right', 'top', 'bottom'].map(margin);
@@ -1320,12 +1491,12 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     const value = printNode ? attr(printNode, key) : undefined;
     return value === undefined ? undefined : ['1', 'true'].includes(value);
   };
+  const printFlags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
   const printOptions =
-    printNode && (flag('gridLines') !== undefined || flag('headings') !== undefined)
-      ? {
-          ...(flag('gridLines') !== undefined ? { gridLines: flag('gridLines')! } : {}),
-          ...(flag('headings') !== undefined ? { headings: flag('headings')! } : {})
-        }
+    printNode && printFlags.some((key) => flag(key) !== undefined)
+      ? Object.fromEntries(
+          printFlags.filter((key) => flag(key) !== undefined).map((key) => [key, flag(key)!])
+        )
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
@@ -1339,6 +1510,48 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     firstNumber >= 1
       ? firstNumber
       : undefined;
+  const order = attr(child(root, 'pageSetup') ?? root, 'pageOrder');
+  const pageOrder = order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
+  const setupProperties = sheetPr ? child(sheetPr, 'pageSetUpPr') : undefined;
+  const fitToPage = setupProperties ? attr(setupProperties, 'fitToPage') : undefined;
+  const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
+  const fitHeight = Number(attr(child(root, 'pageSetup') ?? root, 'fitToHeight'));
+  const pageFit =
+    ['1', 'true'].includes(fitToPage ?? '') &&
+    Number.isInteger(fitWidth) &&
+    fitWidth >= 0 &&
+    Number.isInteger(fitHeight) &&
+    fitHeight >= 0
+      ? { width: fitWidth, height: fitHeight }
+      : undefined;
+  const colBreaksNode = child(root, 'colBreaks');
+  const columnPageBreaks = colBreaksNode
+    ? [
+        ...new Set(
+          directChildren(colBreaksNode, SHEET, 'brk')
+            .map((brk) => Number(attr(brk, 'id')))
+            .filter((id) => Number.isInteger(id) && id > 0 && id <= 16_384)
+        )
+      ].sort((a, b) => a - b)
+    : [];
+  const rowBreaksNode = child(root, 'rowBreaks');
+  const rowPageBreaks = rowBreaksNode
+    ? directChildren(rowBreaksNode, SHEET, 'brk')
+        .map((brk) => Number(attr(brk, 'id')))
+        .filter((id) => Number.isInteger(id) && id > 0 && id <= 1_048_576)
+        .sort((a, b) => a - b)
+    : [];
+  const uniqueRowBreaks = [...new Set(rowPageBreaks)];
+  const headerFooterNode = child(root, 'headerFooter');
+  const headerText = headerFooterNode ? child(headerFooterNode, 'oddHeader') : undefined;
+  const footerText = headerFooterNode ? child(headerFooterNode, 'oddFooter') : undefined;
+  const printHeaderFooter =
+    headerText || footerText
+      ? {
+          ...(headerText ? { header: text(headerText) } : {}),
+          ...(footerText ? { footer: text(footerText) } : {})
+        }
+      : undefined;
   return {
     cells,
     rowCount,
@@ -1351,10 +1564,16 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     frozenRows: frozen ? Number(attr(pane!, 'ySplit') ?? 0) : 0,
     frozenColumns: frozen ? Number(attr(pane!, 'xSplit') ?? 0) : 0,
     ...(pageOrientation ? { pageOrientation } : {}),
+    ...(paperSize ? { paperSize } : {}),
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
     ...(firstPageNumber ? { firstPageNumber } : {}),
+    ...(pageOrder ? { pageOrder } : {}),
+    ...(pageFit ? { pageFit } : {}),
+    ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
+    ...(uniqueRowBreaks.length ? { rowPageBreaks: uniqueRowBreaks } : {}),
+    ...(printHeaderFooter ? { printHeaderFooter } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -1463,6 +1682,55 @@ function definedNameViews(archive: OoxmlPackage): { name: string; refersTo: stri
     }))
     .filter((item) => item.name !== '' && item.name !== '_xlnm._FilterDatabase')
     .slice(0, 40);
+}
+
+/** Print titles keyed by sheet index (localSheetId). The workbook
+ *  `_xlnm.Print_Titles` value lists repeated rows (`'Data'!$1:$2`) and/or
+ *  columns (`'Data'!$A:$B`); expose them as the sheet view's row/column ranges. */
+function printTitleViews(archive: OoxmlPackage): Map<number, { rows?: string; columns?: string }> {
+  const result = new Map<number, { rows?: string; columns?: string }>();
+  const names = child(parseXml(archive.part('xl/workbook.xml')), 'definedNames');
+  if (!names) return result;
+  for (const element of directChildren(names, SHEET, 'definedName')) {
+    if (attr(element, 'name') !== '_xlnm.Print_Titles') continue;
+    const index = Number(attr(element, 'localSheetId'));
+    if (!Number.isInteger(index) || index < 0) continue;
+    const titles: { rows?: string; columns?: string } = {};
+    for (const part of text(element).trim().split(',')) {
+      const match = /!\$?([0-9]+):\$?([0-9]+)$/.exec(part);
+      const columnMatch = /!\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(part);
+      if (match) titles.rows = `${match[1]}:${match[2]}`;
+      else if (columnMatch)
+        titles.columns = `${columnMatch[1]!.toUpperCase()}:${columnMatch[2]!.toUpperCase()}`;
+    }
+    if (titles.rows || titles.columns) result.set(index, titles);
+  }
+  return result;
+}
+
+/** Print areas keyed by sheet index (localSheetId). The workbook `_xlnm.Print_Area`
+ *  name stores `'Sheet1'!$A$1:$D$20`; the range portion is what a sheet view
+ *  exposes. Only ranges on the sheet that owns the name are read. */
+function printAreaViews(archive: OoxmlPackage): Map<number, string> {
+  const result = new Map<number, string>();
+  const names = child(parseXml(archive.part('xl/workbook.xml')), 'definedNames');
+  if (!names) return result;
+  for (const element of directChildren(names, SHEET, 'definedName')) {
+    if (attr(element, 'name') !== '_xlnm.Print_Area') continue;
+    const index = Number(attr(element, 'localSheetId'));
+    if (!Number.isInteger(index) || index < 0) continue;
+    const match = /!(\$?[A-Za-z]{1,3}\$?[0-9]+):(\$?[A-Za-z]{1,3}\$?[0-9]+)$/.exec(
+      text(element).trim()
+    );
+    if (!match) continue;
+    const bounds = rangeBounds(`${match[1]}:${match[2]}`.replaceAll('$', ''));
+    if (!bounds) continue;
+    result.set(
+      index,
+      `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`
+    );
+  }
+  return result;
 }
 
 function workbookSafety(archive: OoxmlPackage): {
@@ -2060,8 +2328,7 @@ function patchDefaultRowHeight(source: Uint8Array, height: number): Uint8Array {
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data)
-    throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -2085,8 +2352,7 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
       }
     ]);
   const data = child(root, 'sheetData');
-  if (!data)
-    throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
   const cols = child(root, 'cols');
   const offset = cols?.start ?? data.start;
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
@@ -2206,6 +2472,52 @@ function patchPageOrientation(
   return insertWorksheetChild(source, root, 'pageSetup', `<${name} orientation="${orientation}"/>`);
 }
 
+/** OOXML pageSetup@paperSize codes for the named sizes KeeCo offers. */
+const PAPER_SIZE_CODES: Record<string, 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'> = {
+  '9': 'A4',
+  '8': 'A3',
+  '11': 'A5',
+  '1': 'Letter',
+  '5': 'Legal'
+};
+const PAPER_SIZE_TO_CODE: Record<'A4' | 'A3' | 'A5' | 'Letter' | 'Legal', string> = {
+  A4: '9',
+  A3: '8',
+  A5: '11',
+  Letter: '1',
+  Legal: '5'
+};
+
+/** Set `<pageSetup paperSize="N">`, creating the element in its worksheet-child
+ * position when absent. Orientation, scale, margins and print options stay. */
+function patchPaperSize(
+  source: Uint8Array,
+  paperSize: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal'
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const value = PAPER_SIZE_TO_CODE[paperSize];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { paperSize: value }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { paperSize: value })
+  );
+}
+
 /** Excel's three page margin presets, in inches. */
 const PAGE_MARGIN_PRESETS: Record<
   'normal' | 'narrow' | 'wide',
@@ -2235,14 +2547,25 @@ function patchPageMargins(source: Uint8Array, preset: 'normal' | 'narrow' | 'wid
         bytes: new TextEncoder().encode(openMarkup(existing, values))
       }
     ]);
-  return insertWorksheetChild(source, root, 'pageMargins', childMarkup(root.prefix, 'pageMargins', values));
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageMargins',
+    childMarkup(root.prefix, 'pageMargins', values)
+  );
 }
 
-/** Toggle `<printOptions gridLines/headings>`, creating the element in its
- * worksheet-child position when absent. Each flag is an explicit 0/1. */
+/** Toggle `<printOptions>` flags (gridLines, headings, horizontalCentered,
+ *  verticalCentered), creating the element in its worksheet-child position when
+ *  absent. Each flag is an explicit 0/1. */
 function patchPrintOptions(
   source: Uint8Array,
-  options: { gridLines?: boolean; headings?: boolean }
+  options: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  }
 ): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'worksheet')
@@ -2253,6 +2576,10 @@ function patchPrintOptions(
   const values: Record<string, string> = {};
   if (options.gridLines !== undefined) values['gridLines'] = options.gridLines ? '1' : '0';
   if (options.headings !== undefined) values['headings'] = options.headings ? '1' : '0';
+  if (options.horizontalCentered !== undefined)
+    values['horizontalCentered'] = options.horizontalCentered ? '1' : '0';
+  if (options.verticalCentered !== undefined)
+    values['verticalCentered'] = options.verticalCentered ? '1' : '0';
   const existing = nodes[0];
   if (existing)
     return applyBytePatches(source, [
@@ -2262,7 +2589,12 @@ function patchPrintOptions(
         bytes: new TextEncoder().encode(openMarkup(existing, values))
       }
     ]);
-  return insertWorksheetChild(source, root, 'printOptions', childMarkup(root.prefix, 'printOptions', values));
+  return insertWorksheetChild(
+    source,
+    root,
+    'printOptions',
+    childMarkup(root.prefix, 'printOptions', values)
+  );
 }
 
 /** Set `<pageSetup scale="N">` (10–400 percent), creating the element in its
@@ -2351,6 +2683,299 @@ function patchFirstPageNumber(source: Uint8Array, value: number | undefined): Ui
   );
 }
 
+/** Set `<pageSetup pageOrder="downThenOver|overThenDown">`, creating the element
+ * in its worksheet-child position when absent. Paper size, orientation, scale
+ * and margins stay. */
+function patchPageOrder(source: Uint8Array, order: 'downThenOver' | 'overThenDown'): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { pageOrder: order }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { pageOrder: order })
+  );
+}
+
+/** Enable fit-to-page by writing `<pageSetup fitToWidth fitToHeight>` and
+ * `<sheetPr><pageSetUpPr fitToPage="1"/>`, creating either in its worksheet-child
+ * position when absent. Excel ignores the manual scale while fit-to-page is on,
+ * so `scale` is dropped from pageSetup. */
+function patchPageFit(source: Uint8Array, width: number, height: number): Uint8Array {
+  let updated = source;
+  const root = parseXml(updated);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const fitAttributes = { fitToWidth: String(width), fitToHeight: String(height) };
+  if (existing) {
+    const attributes = new Map(existing.attrs.map((item) => [item.rawName, item.value]));
+    attributes.delete('scale');
+    attributes.set('fitToWidth', String(width));
+    attributes.set('fitToHeight', String(height));
+    const rendered = [...attributes]
+      .map(([name, value]) => ` ${name}="${xmlAttribute(value)}"`)
+      .join('');
+    const opening = `<${existing.rawName}${rendered}${existing.end === existing.openEnd ? '/>' : '>'}`;
+    updated = applyBytePatches(updated, [
+      { start: existing.start, end: existing.openEnd, bytes: new TextEncoder().encode(opening) }
+    ]);
+  } else {
+    updated = insertWorksheetChild(
+      updated,
+      root,
+      'pageSetup',
+      childMarkup(root.prefix, 'pageSetup', fitAttributes)
+    );
+  }
+
+  const fitRoot = parseXml(updated);
+  const sheetProperties = child(fitRoot, 'sheetPr');
+  const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
+  if (setupProperties) {
+    return applyBytePatches(updated, [
+      {
+        start: setupProperties.start,
+        end: setupProperties.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '1' }))
+      }
+    ]);
+  }
+  const markup = childMarkup(fitRoot.prefix, 'pageSetUpPr', { fitToPage: '1' });
+  if (sheetProperties) {
+    if (sheetProperties.end === sheetProperties.openEnd)
+      return applyBytePatches(updated, [
+        {
+          start: sheetProperties.start,
+          end: sheetProperties.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(sheetProperties, {}).slice(0, -2)}>${markup}</${sheetProperties.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(updated, [
+      {
+        start: sheetProperties.openEnd,
+        end: sheetProperties.openEnd,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  }
+  const name = fitRoot.prefix ? `${fitRoot.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
+
+/** Toggle manual column page breaks in `<colBreaks>`. Each break is a `<brk>`
+ * whose `id` is the column it sits left of; `max` carries the last row. */
+function patchColumnPageBreak(source: Uint8Array, columns: number[], enabled: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'colBreaks');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple column break sets.');
+  const name = (local: string): string => (root.prefix ? `${root.prefix}:${local}` : local);
+  const existing = nodes[0];
+  const current = new Map<number, XmlElement>();
+  if (existing)
+    for (const brk of directChildren(existing, SHEET, 'brk')) {
+      const id = Number(attr(brk, 'id'));
+      if (Number.isInteger(id) && id > 0) current.set(id, brk);
+    }
+  const target = new Set(columns);
+  if (!enabled) {
+    if (!existing) return source;
+    const remaining = [...current.keys()].filter((id) => !target.has(id));
+    if (!remaining.length)
+      // An empty colBreaks element would be malformed; drop the whole set.
+      return applyBytePatches(source, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ]);
+    const patches = [...target]
+      .map((column) => current.get(column))
+      .filter((brk): brk is XmlElement => brk !== undefined)
+      .map((brk) => ({ start: brk.start, end: brk.end, bytes: new Uint8Array() }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const lastRow = Math.max(
+    0,
+    ...(existing
+      ? directChildren(existing, SHEET, 'brk').map((brk) => Number(attr(brk, 'max')) || 0)
+      : [])
+  );
+  if (existing) {
+    const patches = [...target]
+      .filter((column) => !current.has(column))
+      .map((column) => ({
+        start: existing.closeStart,
+        end: existing.closeStart,
+        bytes: new TextEncoder().encode(
+          `<${name('brk')} id="${column}" max="${lastRow || 1_048_576}" man="1"/>`
+        )
+      }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const body = [...target]
+    .sort((a, b) => a - b)
+    .map((column) => `<${name('brk')} id="${column}" max="1048576" man="1"/>`)
+    .join('');
+  return insertWorksheetChild(
+    source,
+    root,
+    'colBreaks',
+    `<${name('colBreaks')}>${body}</${name('colBreaks')}>`
+  );
+}
+
+/** Toggle manual row page breaks in `<rowBreaks>`. Each break is a `<brk>`
+ * whose `id` is the row it sits above; `max` carries the last column break. */
+function patchRowPageBreak(source: Uint8Array, rows: number[], enabled: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'rowBreaks');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple row break sets.');
+  const name = (local: string): string => (root.prefix ? `${root.prefix}:${local}` : local);
+  const existing = nodes[0];
+  const current = new Map<number, XmlElement>();
+  if (existing)
+    for (const brk of directChildren(existing, SHEET, 'brk')) {
+      const id = Number(attr(brk, 'id'));
+      if (Number.isInteger(id) && id > 0) current.set(id, brk);
+    }
+  const target = new Set(rows);
+  if (!enabled) {
+    if (!existing) return source;
+    const remaining = [...current.keys()].filter((id) => !target.has(id));
+    if (!remaining.length)
+      // An empty rowBreaks element would be malformed; drop the whole set.
+      return applyBytePatches(source, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ]);
+    const patches = [...target]
+      .map((row) => current.get(row))
+      .filter((brk): brk is XmlElement => brk !== undefined)
+      .map((brk) => ({ start: brk.start, end: brk.end, bytes: new Uint8Array() }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const lastColumn = Math.max(
+    0,
+    ...(existing
+      ? directChildren(existing, SHEET, 'brk').map((brk) => Number(attr(brk, 'max')) || 0)
+      : [])
+  );
+  if (existing) {
+    const patches = [...target]
+      .filter((row) => !current.has(row))
+      .map((row) => ({
+        start: existing.closeStart,
+        end: existing.closeStart,
+        bytes: new TextEncoder().encode(
+          `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`
+        )
+      }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const body = [...target]
+    .sort((a, b) => a - b)
+    .map((row) => `<${name('brk')} id="${row}" max="16383" man="1"/>`)
+    .join('');
+  return insertWorksheetChild(
+    source,
+    root,
+    'rowBreaks',
+    `<${name('rowBreaks')}>${body}</${name('rowBreaks')}>`
+  );
+}
+
+/** Set the worksheet's odd-page print header/footer, creating `<headerFooter>`
+ * in its worksheet-child position when absent. Empty text removes that edge. */
+function patchPrintHeaderFooter(
+  source: Uint8Array,
+  change: { header?: string; footer?: string }
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const element = (prefix: string, local: string, value: string): string => {
+    const name = prefix ? `${prefix}:${local}` : local;
+    return `<${name}>${escapeXmlText(value)}</${name}>`;
+  };
+  const existing = nodes[0];
+  if (existing) {
+    const headerNode = child(existing, 'oddHeader');
+    const footerNode = child(existing, 'oddFooter');
+    // A self-closing `<headerFooter/>` cannot hold children; rebuild it whole.
+    if (existing.end === existing.openEnd) {
+      const header = change.header ?? '';
+      const footer = change.footer ?? '';
+      const body =
+        (header !== '' || change.header !== undefined
+          ? element(root.prefix, 'oddHeader', header)
+          : '') + (footer !== '' ? element(root.prefix, 'oddFooter', footer) : '');
+      return applyBytePatches(source, [
+        {
+          start: existing.start,
+          end: existing.openEnd,
+          bytes: new TextEncoder().encode(`<${existing.rawName}>${body}</${existing.rawName}>`)
+        }
+      ]);
+    }
+    const patches: { start: number; end: number; bytes: Uint8Array }[] = [];
+    const replaceChild = (
+      node: XmlElement | undefined,
+      local: string,
+      value: string | undefined
+    ) => {
+      if (value === undefined) return;
+      if (node)
+        patches.push(
+          value === ''
+            ? { start: node.start, end: node.end, bytes: new Uint8Array() }
+            : {
+                start: node.start,
+                end: node.end,
+                bytes: new TextEncoder().encode(element(root.prefix, local, value))
+              }
+        );
+      else if (value !== '')
+        patches.push({
+          start: existing.closeStart,
+          end: existing.closeStart,
+          bytes: new TextEncoder().encode(element(root.prefix, local, value))
+        });
+    };
+    replaceChild(headerNode, 'oddHeader', change.header);
+    replaceChild(footerNode, 'oddFooter', change.footer);
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const inner =
+    (change.header !== undefined ? element(root.prefix, 'oddHeader', change.header) : '') +
+    (change.footer !== undefined ? element(root.prefix, 'oddFooter', change.footer) : '');
+  if (!inner) return source;
+  const name = root.prefix ? `${root.prefix}:headerFooter` : 'headerFooter';
+  return insertWorksheetChild(source, root, 'headerFooter', `<${name}>${inner}</${name}>`);
+}
 function insertWorksheetChild(
   source: Uint8Array,
   root: XmlElement,
@@ -5343,6 +5968,179 @@ function patchFilterName(
   );
 }
 
+/** Set or replace the workbook `_xlnm.Print_Titles` for one sheet. The value
+ *  repeats rows (`'Data'!$1:$2`) and/or columns (`'Data'!$A:$B`) on every
+ *  printed page; both empty removes the name so no titles repeat. */
+function patchPrintTitles(
+  source: Uint8Array,
+  index: number,
+  sheetName: string,
+  titles: { rows?: string; columns?: string }
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const groups = directChildren(root, SHEET, 'definedNames');
+  if (groups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  const group = groups[0];
+  const names = group ? directChildren(group, SHEET, 'definedName') : [];
+  if (
+    group &&
+    group.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'definedName'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Workbook defined-name group has unsupported content.'
+    );
+  const matching = names.filter(
+    (name) =>
+      attr(name, 'name') === '_xlnm.Print_Titles' && attr(name, 'localSheetId') === String(index)
+  );
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate print titles.');
+  const existing = matching[0];
+  if (
+    existing &&
+    existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
+  )
+    throw new OfficeError('operationUnsupported', 'Print titles have unsupported content.');
+  const quoted = `'${sheetName.replaceAll("'", "''")}'`;
+  const parts: string[] = [];
+  if (titles.rows) parts.push(`${quoted}!$${titles.rows.replace(':', ':$')}`);
+  if (titles.columns) parts.push(`${quoted}!$${titles.columns.replace(':', ':$')}`);
+  if (!parts.length) {
+    if (!existing || !group) return source;
+    if (names.length === 1)
+      return applyBytePatches(source, [
+        { start: group.start, end: group.end, bytes: new Uint8Array() }
+      ]);
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const value = parts.join(',');
+  const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
+  const name = prefix ? `${prefix}:definedName` : 'definedName';
+  const markup = `<${name} name="_xlnm.Print_Titles" localSheetId="${index}">${escapeXmlText(value)}</${name}>`;
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  if (existing)
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  if (group && group.end === group.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: group.start,
+        end: group.end,
+        bytes: encode(`${openMarkup(group, {}).slice(0, -2)}>${markup}</${group.rawName}>`)
+      }
+    ]);
+  if (group)
+    return applyBytePatches(source, [
+      { start: group.closeStart, end: group.closeStart, bytes: encode(markup) }
+    ]);
+  const container = prefix ? `${prefix}:definedNames` : 'definedNames';
+  return insertWorkbookChild(
+    source,
+    root,
+    'definedNames',
+    `<${container}>${markup}</${container}>`
+  );
+}
+
+/** Set or replace the workbook `_xlnm.Print_Area` for one sheet. Print areas
+ *  are workbook-global defined names keyed by sheet name (`'Sheet1'!$A$1:$D$20`);
+ *  a per-sheet localSheetId keeps two sheets' areas independent. Passing a null
+ *  range removes the area so the sheet prints in full. */
+function patchPrintArea(
+  source: Uint8Array,
+  index: number,
+  sheetName: string,
+  range: RangeBounds | null
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const groups = directChildren(root, SHEET, 'definedNames');
+  if (groups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  const group = groups[0];
+  const names = group ? directChildren(group, SHEET, 'definedName') : [];
+  if (
+    group &&
+    group.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'definedName'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Workbook defined-name group has unsupported content.'
+    );
+  const matching = names.filter(
+    (name) =>
+      attr(name, 'name') === '_xlnm.Print_Area' && attr(name, 'localSheetId') === String(index)
+  );
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate print areas.');
+  const existing = matching[0];
+  if (
+    existing &&
+    existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
+  )
+    throw new OfficeError('operationUnsupported', 'Print area has unsupported content.');
+  if (!range) {
+    if (!existing || !group) return source;
+    if (names.length === 1)
+      return applyBytePatches(source, [
+        { start: group.start, end: group.end, bytes: new Uint8Array() }
+      ]);
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const absolute = (row: number, column: number): string => {
+    const cell = cellName(row, column);
+    return `$${cell.slice(0, -String(row).length)}$${row}`;
+  };
+  const start = absolute(range.top, range.left);
+  const end = absolute(range.bottom, range.right);
+  const value = `'${sheetName.replaceAll("'", "''")}'!${start}:${end}`;
+  const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
+  const name = prefix ? `${prefix}:definedName` : 'definedName';
+  const markup = `<${name} name="_xlnm.Print_Area" localSheetId="${index}">${escapeXmlText(value)}</${name}>`;
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  if (existing)
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  if (group && group.end === group.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: group.start,
+        end: group.end,
+        bytes: encode(`${openMarkup(group, {}).slice(0, -2)}>${markup}</${group.rawName}>`)
+      }
+    ]);
+  if (group)
+    return applyBytePatches(source, [
+      { start: group.closeStart, end: group.closeStart, bytes: encode(markup) }
+    ]);
+  const container = prefix ? `${prefix}:definedNames` : 'definedNames';
+  return insertWorkbookChild(
+    source,
+    root,
+    'definedNames',
+    `<${container}>${markup}</${container}>`
+  );
+}
+
 function requestWorkbookRecalculation(source: Uint8Array): Uint8Array {
   const root = parseXml(source);
   if (root.ns !== SHEET || root.localName !== 'workbook')
@@ -7234,6 +8032,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       parseFormulas: { type: 'boolean' }
     }
   },
+  setPrintArea: {
+    type: 'object',
+    required: ['type', 'sheetId', 'range'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print area to a range (e.g. A1:D20). Writes the workbook _xlnm.Print_Area defined name for this sheet, keeping other sheets’ areas.',
+    properties: {
+      type: { const: 'setPrintArea' },
+      sheetId: { type: 'string' },
+      range: { type: 'string' }
+    }
+  },
   setDataValidation: {
     type: 'object',
     required: ['type', 'sheetId', 'range', 'kind'],
@@ -7301,6 +8111,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       orientation: { type: 'string', enum: ['portrait', 'landscape'] }
     }
   },
+  setPaperSize: {
+    type: 'object',
+    required: ['type', 'sheetId', 'paperSize'],
+    additionalProperties: false,
+    description:
+      'Set the sheet print paper size to A4, A3, A5, Letter or Legal. It writes pageSetup@paperSize (the OOXML paper code) and keeps orientation, scale, margins and print options.',
+    properties: {
+      type: { const: 'setPaperSize' },
+      sheetId: { type: 'string' },
+      paperSize: { type: 'string', enum: ['A4', 'A3', 'A5', 'Letter', 'Legal'] }
+    }
+  },
   setPageMargins: {
     type: 'object',
     required: ['type', 'sheetId', 'preset'],
@@ -7318,12 +8140,27 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId'],
     additionalProperties: false,
     description:
-      'Toggle whether the sheet prints its grid lines (gridLines) and row/column headings (headings). Pass at least one boolean; each writes printOptions@gridLines/headings.',
+      'Toggle printOptions flags: grid lines (gridLines), row/column headings (headings), and centering the printed area horizontally (horizontalCentered) or vertically (verticalCentered). Pass at least one boolean; each writes its printOptions attribute.',
     properties: {
       type: { const: 'setPrintOptions' },
       sheetId: { type: 'string' },
       gridLines: { type: 'boolean' },
-      headings: { type: 'boolean' }
+      headings: { type: 'boolean' },
+      horizontalCentered: { type: 'boolean' },
+      verticalCentered: { type: 'boolean' }
+    }
+  },
+  setPrintTitles: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Repeat rows (rows, e.g. "1:2") and/or columns (columns, e.g. "A:B") on every printed page. Writes the workbook _xlnm.Print_Titles defined name for this sheet; pass an empty string to clear a title.',
+    properties: {
+      type: { const: 'setPrintTitles' },
+      sheetId: { type: 'string' },
+      rows: { type: 'string' },
+      columns: { type: 'string' }
     }
   },
   setPageScale: {
@@ -7348,6 +8185,78 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       type: { const: 'setFirstPageNumber' },
       sheetId: { type: 'string' },
       firstPageNumber: { type: 'integer', minimum: 1, maximum: 9999 }
+    }
+  },
+  setPageOrder: {
+    type: 'object',
+    required: ['type', 'sheetId', 'order'],
+    additionalProperties: false,
+    description:
+      'Choose how multi-page output is ordered: downThenOver prints down each column of pages then across, overThenDown prints across each row then down. Writes pageSetup@pageOrder.',
+    properties: {
+      type: { const: 'setPageOrder' },
+      sheetId: { type: 'string' },
+      order: { type: 'string', enum: ['downThenOver', 'overThenDown'] }
+    }
+  },
+  setPageFit: {
+    type: 'object',
+    required: ['type', 'sheetId', 'width', 'height'],
+    additionalProperties: false,
+    description:
+      'Scale the sheet to fit a number of pages: width pages wide and height pages tall, 0 meaning automatic. Writes pageSetup@fitToWidth/fitToHeight and turns on pageSetUpPr@fitToPage, replacing any manual print scale. At least one of width or height must be positive.',
+    properties: {
+      type: { const: 'setPageFit' },
+      sheetId: { type: 'string' },
+      width: { type: 'integer', minimum: 0, maximum: 99 },
+      height: { type: 'integer', minimum: 0, maximum: 99 }
+    }
+  },
+  setColumnPageBreak: {
+    type: 'object',
+    required: ['type', 'sheetId', 'columns', 'enabled'],
+    additionalProperties: false,
+    description:
+      'Insert or remove manual column page breaks. columns are the 1-based columns each break sits left of; enabled:true writes a manual brk in colBreaks for each, enabled:false removes them. It keeps any existing breaks not listed.',
+    properties: {
+      type: { const: 'setColumnPageBreak' },
+      sheetId: { type: 'string' },
+      columns: {
+        type: 'array',
+        items: { type: 'integer', minimum: 1, maximum: 16384 },
+        minItems: 1
+      },
+      enabled: { type: 'boolean' }
+    }
+  },
+  setRowPageBreak: {
+    type: 'object',
+    required: ['type', 'sheetId', 'rows', 'enabled'],
+    additionalProperties: false,
+    description:
+      'Insert or remove manual row page breaks. rows are the 1-based rows each break sits above; enabled:true writes a manual brk in rowBreaks for each, enabled:false removes them. It keeps any existing breaks not listed.',
+    properties: {
+      type: { const: 'setRowPageBreak' },
+      sheetId: { type: 'string' },
+      rows: {
+        type: 'array',
+        items: { type: 'integer', minimum: 1, maximum: 1048576 },
+        minItems: 1
+      },
+      enabled: { type: 'boolean' }
+    }
+  },
+  setPrintHeaderFooter: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Set the sheet odd-page print header and/or footer text (each ≤255 chars). It writes headerFooter/oddHeader and headerFooter/oddFooter; an empty string clears that edge. Pass at least one of header or footer.',
+    properties: {
+      type: { const: 'setPrintHeaderFooter' },
+      sheetId: { type: 'string' },
+      header: { type: 'string', maxLength: 255 },
+      footer: { type: 'string', maxLength: 255 }
     }
   },
   setColumnHidden: {
@@ -7547,10 +8456,16 @@ export class XlsxFormatEngine {
         'setColumnWidth',
         'setDefaultColumnWidth',
         'setPageOrientation',
+        'setPaperSize',
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
         'setFirstPageNumber',
+        'setPageOrder',
+        'setPageFit',
+        'setColumnPageBreak',
+        'setRowPageBreak',
+        'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
         'setRowHeight',
@@ -7560,6 +8475,8 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setPrintTitles',
+        'setPrintArea',
         'setDataValidation',
         'setConditionalFormat',
         'setTable',
@@ -7600,7 +8517,9 @@ export class XlsxFormatEngine {
     const sheets: Record<string, unknown>[] = [];
     let rows = 0;
     let protectedWorkbook = safety.protected;
-    for (const entry of catalog) {
+    const printTitles = printTitleViews(archive);
+    const printAreas = printAreaViews(archive);
+    for (const [sheetIndex, entry] of catalog.entries()) {
       const parsed = sheetData(archive, entry, strings);
       rows += parsed.rowCount;
       protectedWorkbook ||= parsed.protected;
@@ -7759,10 +8678,20 @@ export class XlsxFormatEngine {
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           if (parsed.pageOrientation) view['pageOrientation'] = parsed.pageOrientation;
+          if (parsed.paperSize) view['paperSize'] = parsed.paperSize;
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
           if (parsed.firstPageNumber) view['firstPageNumber'] = parsed.firstPageNumber;
+          if (parsed.pageOrder) view['pageOrder'] = parsed.pageOrder;
+          if (parsed.pageFit) view['pageFit'] = parsed.pageFit;
+          if (parsed.columnPageBreaks?.length) view['columnPageBreaks'] = parsed.columnPageBreaks;
+          if (parsed.rowPageBreaks?.length) view['rowPageBreaks'] = parsed.rowPageBreaks;
+          if (parsed.printHeaderFooter) view['printHeaderFooter'] = parsed.printHeaderFooter;
+          const titles = printTitles.get(sheetIndex);
+          if (titles) view['printTitles'] = titles;
+          const printArea = printAreas.get(sheetIndex);
+          if (printArea) view['printArea'] = printArea;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
           if (parsed.tabColor) view['tabColor'] = parsed.tabColor;
           if (parsed.tabColored) view['tabColored'] = true;
@@ -8334,9 +9263,13 @@ export class XlsxFormatEngine {
         command.type === 'setColumnWidth' ||
         command.type === 'setDefaultColumnWidth' ||
         command.type === 'setPageOrientation' ||
+        command.type === 'setPaperSize' ||
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setColumnPageBreak' ||
+        command.type === 'setRowPageBreak' ||
+        command.type === 'setPrintHeaderFooter' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -8464,6 +9397,30 @@ export class XlsxFormatEngine {
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
         continue;
+      } else if (command.type === 'setPrintTitles') {
+        updated = archive.replaceParts({
+          'xl/workbook.xml': patchPrintTitles(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            {
+              ...(command.rows !== undefined ? { rows: command.rows } : {}),
+              ...(command.columns !== undefined ? { columns: command.columns } : {})
+            }
+          )
+        });
+        continue;
+      } else if (command.type === 'setPrintArea') {
+        const bounds = rangeBounds(command.range);
+        updated = archive.replaceParts({
+          'xl/workbook.xml': patchPrintArea(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            bounds
+          )
+        });
+        continue;
       } else if (command.type === 'setDataValidation') {
         const bounds = rangeBounds(command.range)!;
         updated = archive.replaceParts({
@@ -8529,6 +9486,8 @@ export class XlsxFormatEngine {
         replacement = patchDefaultColumnWidth(archive.part(entry.part), command.width);
       } else if (command.type === 'setPageOrientation') {
         replacement = patchPageOrientation(archive.part(entry.part), command.orientation);
+      } else if (command.type === 'setPaperSize') {
+        replacement = patchPaperSize(archive.part(entry.part), command.paperSize);
       } else if (command.type === 'setPageMargins') {
         replacement = patchPageMargins(archive.part(entry.part), command.preset);
       } else if (command.type === 'setPrintOptions') {
@@ -8537,6 +9496,20 @@ export class XlsxFormatEngine {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
       } else if (command.type === 'setFirstPageNumber') {
         replacement = patchFirstPageNumber(archive.part(entry.part), command.firstPageNumber);
+      } else if (command.type === 'setPageOrder') {
+        replacement = patchPageOrder(archive.part(entry.part), command.order);
+      } else if (command.type === 'setPageFit') {
+        replacement = patchPageFit(archive.part(entry.part), command.width, command.height);
+      } else if (command.type === 'setColumnPageBreak') {
+        replacement = patchColumnPageBreak(
+          archive.part(entry.part),
+          command.columns,
+          command.enabled
+        );
+      } else if (command.type === 'setRowPageBreak') {
+        replacement = patchRowPageBreak(archive.part(entry.part), command.rows, command.enabled);
+      } else if (command.type === 'setPrintHeaderFooter') {
+        replacement = patchPrintHeaderFooter(archive.part(entry.part), command);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

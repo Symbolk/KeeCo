@@ -1887,6 +1887,12 @@ export function OfficeTextEditor({
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
+  const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
   const setRowStyle = (change: { repeatHeader?: boolean; cantSplit?: boolean }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3478,6 +3484,36 @@ export function OfficeTextEditor({
                 { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
                 { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
                 { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格对齐')}
+              disabled={formatLocked}
+              value={selectedTable?.align ?? 'left'}
+              onChange={(selectedValue) =>
+                setTableLayout({ align: selectedValue as 'left' | 'center' | 'right' })
+              }
+              options={[
+                { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
+                { value: 'center', label: <>{interfaceCopy('居中')}</> },
+                { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('表格缩进')}
+              disabled={formatLocked}
+              value={String(selectedTable?.indentPt ?? '')}
+              onChange={(selectedValue) => setTableLayout({ indentPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('无缩进')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无缩进')}</> },
+                { value: '18', label: <>{interfaceCopy('缩进 18 磅')}</> },
+                { value: '36', label: <>{interfaceCopy('缩进 36 磅')}</> },
+                { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
               ]}
             />
             <AntSelect

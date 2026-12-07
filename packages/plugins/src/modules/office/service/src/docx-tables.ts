@@ -30,6 +30,10 @@ export interface WordTableView {
   widthPt?: number;
   parentTable?: string;
   layoutWarnings?: string[];
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
+  indentPt?: number;
   /** Per-row page behaviour, only for rows that set one. */
   rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
 }
@@ -70,6 +74,12 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
   if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
     view.widthPt = widthPt;
+  const align = value(props && child(props, 'jc'));
+  if (['left', 'center', 'right'].includes(align))
+    view.align = align as 'left' | 'center' | 'right';
+  const indent = props && child(props, 'tblInd');
+  const indentTwips = indent ? Number(attr(indent, 'w', WORD)) : NaN;
+  if (Number.isFinite(indentTwips) && indentTwips > 0) view.indentPt = indentTwips / 20;
   const sources: Array<{ source: XmlElement; cell: WordCellView }> = [];
   let active = new Map<string, WordCellView>();
   const warnings = new Set<string>();

@@ -398,6 +398,9 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
+   *  absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
   /** Print area range, e.g. A1:D20, from the workbook _xlnm.Print_Area; absent
    *  means the sheet prints in full. */
   printArea?: string;

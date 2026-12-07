@@ -564,6 +564,12 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  printTitles?: {
+    rows?: string;
+    columns?: string;
+    onSet?: (titles: { rows?: string; columns?: string }) => void;
+    disabled?: boolean;
+  },
   printArea?: {
     current?: string;
     onSet?: (range: string) => void;
@@ -723,8 +729,7 @@ export function officeSheetViewItems(
               key: 'view-print:hcenter',
               label: (print.horizontalCentered ? '✓ ' : '') + interfaceCopy('水平居中'),
               disabled: print.disabled,
-              onClick: () =>
-                print.onToggle!({ horizontalCentered: !print.horizontalCentered })
+              onClick: () => print.onToggle!({ horizontalCentered: !print.horizontalCentered })
             },
             {
               key: 'view-print:vcenter',
@@ -748,6 +753,33 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    printTitles?.onSet
+      ? {
+          key: 'view-print-titles',
+          label: interfaceCopy('打印标题'),
+          disabled: printTitles.disabled,
+          children: [
+            {
+              key: 'view-print-titles:rows',
+              label: (printTitles.rows ? '✓ ' : '') + interfaceCopy('重复首行'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: '1:1', columns: printTitles.columns })
+            },
+            {
+              key: 'view-print-titles:columns',
+              label: (printTitles.columns ? '✓ ' : '') + interfaceCopy('重复首列'),
+              disabled: printTitles.disabled,
+              onClick: () => printTitles.onSet!({ rows: printTitles.rows, columns: 'A:A' })
+            },
+            {
+              key: 'view-print-titles:clear',
+              label: interfaceCopy('取消打印标题'),
+              disabled: printTitles.disabled || (!printTitles.rows && !printTitles.columns),
+              onClick: () => printTitles.onSet!({ rows: '', columns: '' })
+            }
+          ]
+        }
+      : pending('view-print-titles', interfaceCopy('打印标题')),
     printArea?.onSet
       ? {
           key: 'view-print-area',

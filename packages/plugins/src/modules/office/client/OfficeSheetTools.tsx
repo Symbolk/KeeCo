@@ -1002,6 +1002,23 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPrintTitles')
+                    ? {
+                        rows: sheet.printTitles?.rows,
+                        columns: sheet.printTitles?.columns,
+                        disabled: locked,
+                        onSet: (titles) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintTitles',
+                                sheetId: sheet.sheetId,
+                                ...titles
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintArea')
                     ? {
                         current: sheet.printArea,
@@ -1019,9 +1036,7 @@ export function OfficeSheetTools({
                           }),
                         onClear: () =>
                           void session.run('transact', {
-                            commands: [
-                              { type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }
-                            ]
+                            commands: [{ type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }]
                           })
                       }
                     : undefined

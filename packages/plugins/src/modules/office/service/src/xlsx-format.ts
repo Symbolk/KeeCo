@@ -114,6 +114,9 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Repeat rows/columns on each printed page, from the workbook
+   *  `_xlnm.Print_Titles`; absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
   /** Print area range (e.g. A1:D20) from the workbook `_xlnm.Print_Area`; absent
    *  means the sheet prints in full. */
   printArea?: string;
@@ -181,6 +184,14 @@ type CellEdit =
   | { type: 'unmergeCells'; sheetId: string; range: string }
   | { type: 'setAutoFilter'; sheetId: string; range: string; enabled: boolean }
   | { type: 'setPrintArea'; sheetId: string; range: string }
+  | {
+      type: 'setPrintTitles';
+      sheetId: string;
+      /** Repeat rows on every printed page, e.g. "1:2"; empty clears them. */
+      rows?: string;
+      /** Repeat columns on every printed page, e.g. "A:B"; empty clears them. */
+      columns?: string;
+    }
   | {
       type: 'setDataValidation';
       sheetId: string;
@@ -263,6 +274,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
         'setConditionalFormat',
@@ -494,6 +506,28 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         throw new OfficeError('operationInvalid', 'Spreadsheet frozen panes are invalid.');
       return command as CellEdit;
     }
+    if (command['type'] === 'setPrintTitles') {
+      const rows = command['rows'];
+      const columns = command['columns'];
+      const rowRange = (value: unknown): boolean =>
+        value === undefined ||
+        value === '' ||
+        /^[1-9][0-9]{0,6}:[1-9][0-9]{0,6}$/.test(value as string);
+      const columnRange = (value: unknown): boolean =>
+        value === undefined ||
+        value === '' ||
+        /^[A-Za-z]{1,3}:[A-Za-z]{1,3}$/.test(value as string);
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'rows', 'columns'].includes(key)) ||
+        (rows !== undefined && typeof rows !== 'string') ||
+        (columns !== undefined && typeof columns !== 'string') ||
+        !rowRange(rows) ||
+        !columnRange(columns) ||
+        (rows === undefined && columns === undefined)
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print titles are invalid.');
+      return command as CellEdit;
+    }
     if (
       command['type'] === 'mergeCells' ||
       command['type'] === 'unmergeCells' ||
@@ -655,9 +689,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', ...flags].includes(key)) ||
         flags.every((flag) => command[flag] === undefined) ||
-        flags.some(
-          (flag) => command[flag] !== undefined && typeof command[flag] !== 'boolean'
-        )
+        flags.some((flag) => command[flag] !== undefined && typeof command[flag] !== 'boolean')
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print options are invalid.');
       return command as CellEdit;
@@ -1336,9 +1368,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const printOptions =
     printNode && printFlags.some((key) => flag(key) !== undefined)
       ? Object.fromEntries(
-          printFlags
-            .filter((key) => flag(key) !== undefined)
-            .map((key) => [key, flag(key)!])
+          printFlags.filter((key) => flag(key) !== undefined).map((key) => [key, flag(key)!])
         )
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
@@ -1469,6 +1499,30 @@ function definedNameViews(archive: OoxmlPackage): { name: string; refersTo: stri
     .slice(0, 40);
 }
 
+/** Print titles keyed by sheet index (localSheetId). The workbook
+ *  `_xlnm.Print_Titles` value lists repeated rows (`'Data'!$1:$2`) and/or
+ *  columns (`'Data'!$A:$B`); expose them as the sheet view's row/column ranges. */
+function printTitleViews(archive: OoxmlPackage): Map<number, { rows?: string; columns?: string }> {
+  const result = new Map<number, { rows?: string; columns?: string }>();
+  const names = child(parseXml(archive.part('xl/workbook.xml')), 'definedNames');
+  if (!names) return result;
+  for (const element of directChildren(names, SHEET, 'definedName')) {
+    if (attr(element, 'name') !== '_xlnm.Print_Titles') continue;
+    const index = Number(attr(element, 'localSheetId'));
+    if (!Number.isInteger(index) || index < 0) continue;
+    const titles: { rows?: string; columns?: string } = {};
+    for (const part of text(element).trim().split(',')) {
+      const match = /!\$?([0-9]+):\$?([0-9]+)$/.exec(part);
+      const columnMatch = /!\$?([A-Za-z]{1,3}):\$?([A-Za-z]{1,3})$/.exec(part);
+      if (match) titles.rows = `${match[1]}:${match[2]}`;
+      else if (columnMatch)
+        titles.columns = `${columnMatch[1]!.toUpperCase()}:${columnMatch[2]!.toUpperCase()}`;
+    }
+    if (titles.rows || titles.columns) result.set(index, titles);
+  }
+  return result;
+}
+
 /** Print areas keyed by sheet index (localSheetId). The workbook `_xlnm.Print_Area`
  *  name stores `'Sheet1'!$A$1:$D$20`; the range portion is what a sheet view
  *  exposes. Only ranges on the sheet that owns the name are read. */
@@ -1486,7 +1540,10 @@ function printAreaViews(archive: OoxmlPackage): Map<number, string> {
     if (!match) continue;
     const bounds = rangeBounds(`${match[1]}:${match[2]}`.replaceAll('$', ''));
     if (!bounds) continue;
-    result.set(index, `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`);
+    result.set(
+      index,
+      `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`
+    );
   }
   return result;
 }
@@ -5393,6 +5450,91 @@ function patchFilterName(
   );
 }
 
+/** Set or replace the workbook `_xlnm.Print_Titles` for one sheet. The value
+ *  repeats rows (`'Data'!$1:$2`) and/or columns (`'Data'!$A:$B`) on every
+ *  printed page; both empty removes the name so no titles repeat. */
+function patchPrintTitles(
+  source: Uint8Array,
+  index: number,
+  sheetName: string,
+  titles: { rows?: string; columns?: string }
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'workbook')
+    throw new OfficeError('packageInvalid', 'Workbook root is invalid.');
+  const groups = directChildren(root, SHEET, 'definedNames');
+  if (groups.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has multiple defined-name groups.');
+  const group = groups[0];
+  const names = group ? directChildren(group, SHEET, 'definedName') : [];
+  if (
+    group &&
+    group.children.some((node) =>
+      node.kind === 'element'
+        ? node.ns !== SHEET || node.localName !== 'definedName'
+        : node.kind !== 'text' || node.text.trim() !== ''
+    )
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Workbook defined-name group has unsupported content.'
+    );
+  const matching = names.filter(
+    (name) =>
+      attr(name, 'name') === '_xlnm.Print_Titles' && attr(name, 'localSheetId') === String(index)
+  );
+  if (matching.length > 1)
+    throw new OfficeError('packageInvalid', 'Workbook has duplicate print titles.');
+  const existing = matching[0];
+  if (
+    existing &&
+    existing.children.some((node) => node.kind === 'element' || node.kind === 'other')
+  )
+    throw new OfficeError('operationUnsupported', 'Print titles have unsupported content.');
+  const quoted = `'${sheetName.replaceAll("'", "''")}'`;
+  const parts: string[] = [];
+  if (titles.rows) parts.push(`${quoted}!$${titles.rows.replace(':', ':$')}`);
+  if (titles.columns) parts.push(`${quoted}!$${titles.columns.replace(':', ':$')}`);
+  if (!parts.length) {
+    if (!existing || !group) return source;
+    if (names.length === 1)
+      return applyBytePatches(source, [
+        { start: group.start, end: group.end, bytes: new Uint8Array() }
+      ]);
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const value = parts.join(',');
+  const prefix = existing?.prefix ?? group?.prefix ?? root.prefix;
+  const name = prefix ? `${prefix}:definedName` : 'definedName';
+  const markup = `<${name} name="_xlnm.Print_Titles" localSheetId="${index}">${escapeXmlText(value)}</${name}>`;
+  const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+  if (existing)
+    return applyBytePatches(source, [
+      { start: existing.start, end: existing.end, bytes: encode(markup) }
+    ]);
+  if (group && group.end === group.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: group.start,
+        end: group.end,
+        bytes: encode(`${openMarkup(group, {}).slice(0, -2)}>${markup}</${group.rawName}>`)
+      }
+    ]);
+  if (group)
+    return applyBytePatches(source, [
+      { start: group.closeStart, end: group.closeStart, bytes: encode(markup) }
+    ]);
+  const container = prefix ? `${prefix}:definedNames` : 'definedNames';
+  return insertWorkbookChild(
+    source,
+    root,
+    'definedNames',
+    `<${container}>${markup}</${container}>`
+  );
+}
+
 /** Set or replace the workbook `_xlnm.Print_Area` for one sheet. Print areas
  *  are workbook-global defined names keyed by sheet name (`'Sheet1'!$A$1:$D$20`);
  *  a per-sheet localSheetId keeps two sheets' areas independent. Passing a null
@@ -7490,6 +7632,19 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       verticalCentered: { type: 'boolean' }
     }
   },
+  setPrintTitles: {
+    type: 'object',
+    required: ['type', 'sheetId'],
+    additionalProperties: false,
+    description:
+      'Repeat rows (rows, e.g. "1:2") and/or columns (columns, e.g. "A:B") on every printed page. Writes the workbook _xlnm.Print_Titles defined name for this sheet; pass an empty string to clear a title.',
+    properties: {
+      type: { const: 'setPrintTitles' },
+      sheetId: { type: 'string' },
+      rows: { type: 'string' },
+      columns: { type: 'string' }
+    }
+  },
   setPageScale: {
     type: 'object',
     required: ['type', 'sheetId', 'scale'],
@@ -7712,6 +7867,7 @@ export class XlsxFormatEngine {
         'mergeCells',
         'unmergeCells',
         'setAutoFilter',
+        'setPrintTitles',
         'setPrintArea',
         'setDataValidation',
         'setConditionalFormat',
@@ -7753,6 +7909,7 @@ export class XlsxFormatEngine {
     const sheets: Record<string, unknown>[] = [];
     let rows = 0;
     let protectedWorkbook = safety.protected;
+    const printTitles = printTitleViews(archive);
     const printAreas = printAreaViews(archive);
     for (const [sheetIndex, entry] of catalog.entries()) {
       const parsed = sheetData(archive, entry, strings);
@@ -7917,6 +8074,8 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          const titles = printTitles.get(sheetIndex);
+          if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
           if (printArea) view['printArea'] = printArea;
           if (parsed.autoFilter) view['autoFilter'] = parsed.autoFilter;
@@ -8620,6 +8779,19 @@ export class XlsxFormatEngine {
           command.enabled
         );
         updated = archive.replaceParts({ [entry.part]: sheet, 'xl/workbook.xml': workbook });
+        continue;
+      } else if (command.type === 'setPrintTitles') {
+        updated = archive.replaceParts({
+          'xl/workbook.xml': patchPrintTitles(
+            archive.part('xl/workbook.xml'),
+            catalog.findIndex((item) => item.id === entry.id),
+            entry.name,
+            {
+              ...(command.rows !== undefined ? { rows: command.rows } : {}),
+              ...(command.columns !== undefined ? { columns: command.columns } : {})
+            }
+          )
+        });
         continue;
       } else if (command.type === 'setPrintArea') {
         const bounds = rangeBounds(command.range);

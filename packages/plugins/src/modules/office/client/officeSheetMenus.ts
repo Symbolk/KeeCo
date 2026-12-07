@@ -669,6 +669,11 @@ export function officeSheetViewItems(
     onSet?: (change: { header?: string; footer?: string }) => void;
     disabled?: boolean;
   },
+  headerAlign?: {
+    alignWithMargins?: boolean;
+    onToggle?: (alignWithMargins: boolean) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -1114,6 +1119,14 @@ export function officeSheetViewItems(
           ]
         }
       : pending('view-header-footer', interfaceCopy('页眉页脚')),
+    headerAlign?.onToggle
+      ? {
+          key: 'view-header-align',
+          label: (headerAlign.alignWithMargins ? '✓ ' : '') + interfaceCopy('页眉页脚对齐页边距'),
+          disabled: headerAlign.disabled,
+          onClick: () => headerAlign.onToggle!(!headerAlign.alignWithMargins)
+        }
+      : pending('view-header-align', interfaceCopy('页眉页脚对齐页边距')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

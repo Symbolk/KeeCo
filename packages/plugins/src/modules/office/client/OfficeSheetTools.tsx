@@ -1002,6 +1002,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetRightToLeft')
+                    ? {
+                        value: sheet.rightToLeft,
+                        disabled: locked,
+                        onSet: (rightToLeft) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetRightToLeft', sheetId: sheet.sheetId, rightToLeft }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setShowFormulas')
                     ? {
                         show: sheet.showFormulas,

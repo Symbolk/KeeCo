@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True to lay the sheet out right-to-left; absent keeps left-to-right. */
+  rightToLeft?: boolean;
   /** True to display formulas instead of their results; absent shows results. */
   showFormulas?: boolean;
   /** Whether the row/column headers show on screen (sheetView@showRowColHeaders);
@@ -201,6 +203,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetRightToLeft'; sheetId: string; rightToLeft: boolean }
   | { type: 'setShowFormulas'; sheetId: string; show: boolean }
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
   | { type: 'setShowZeros'; sheetId: string; show: boolean }
@@ -324,6 +327,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
@@ -773,6 +777,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetRightToLeft') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'rightToLeft'].includes(key)) ||
+        typeof command['rightToLeft'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet right-to-left layout is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setShowFormulas') {
@@ -1565,6 +1577,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const rtlFlag = view ? attr(view, 'rightToLeft') : undefined;
+  const rightToLeft = rtlFlag === undefined ? undefined : ['1', 'true'].includes(rtlFlag);
   const formulasFlag = view ? attr(view, 'showFormulas') : undefined;
   const showFormulas =
     formulasFlag === undefined ? undefined : ['1', 'true'].includes(formulasFlag);
@@ -1645,6 +1659,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(rightToLeft !== undefined ? { rightToLeft } : {}),
     ...(showFormulas !== undefined ? { showFormulas } : {}),
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
     ...(showZeros !== undefined ? { showZeros } : {}),
@@ -2723,6 +2738,52 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView rightToLeft="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchSheetRightToLeft(source: Uint8Array, rightToLeft: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = rightToLeft ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { rightToLeft: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', rightToLeft: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView showFormulas="0|1">`, creating the sheetViews group and a
@@ -8492,6 +8553,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetRightToLeft: {
+    type: 'object',
+    required: ['type', 'sheetId', 'rightToLeft'],
+    additionalProperties: false,
+    description:
+      'Lay a sheet out right-to-left (sheetView@rightToLeft), so column A sits at the right. rightToLeft=false restores the left-to-right default.',
+    properties: {
+      type: { const: 'setSheetRightToLeft' },
+      sheetId: { type: 'string' },
+      rightToLeft: { type: 'boolean' }
+    }
+  },
   setShowFormulas: {
     type: 'object',
     required: ['type', 'sheetId', 'show'],
@@ -8837,6 +8910,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
@@ -9064,6 +9138,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.rightToLeft !== undefined) view['rightToLeft'] = parsed.rightToLeft;
           if (parsed.showFormulas !== undefined) view['showFormulas'] = parsed.showFormulas;
           if (parsed.showRowColHeaders !== undefined)
             view['showRowColHeaders'] = parsed.showRowColHeaders;
@@ -9655,6 +9730,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetRightToLeft' ||
         command.type === 'setShowFormulas' ||
         command.type === 'setColumnPageBreak' ||
         command.type === 'setRowPageBreak' ||
@@ -9883,6 +9959,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetRightToLeft') {
+        replacement = patchSheetRightToLeft(archive.part(entry.part), command.rightToLeft);
       } else if (command.type === 'setShowFormulas') {
         replacement = patchShowFormulas(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetHeaders') {

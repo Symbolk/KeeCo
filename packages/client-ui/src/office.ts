@@ -411,6 +411,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Whether the sheet lays out right-to-left; absent keeps left-to-right. */
+  rightToLeft?: boolean;
   /** Whether the sheet shows formulas instead of their results; absent shows results. */
   showFormulas?: boolean;
   /** Whether the row/column headers show on screen; absent shows them. */

@@ -380,7 +380,12 @@ export interface XlsxSheet {
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** Print flags from printOptions; each is absent when the file does not set it. */
-  printOptions?: { gridLines?: boolean; headings?: boolean };
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
@@ -509,7 +514,11 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;

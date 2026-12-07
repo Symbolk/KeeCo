@@ -3192,6 +3192,17 @@ export function OfficeTextEditor({
           >
             <Square size={14} />
           </TextButton>
+          <OfficeWordColorTool
+            kind="border"
+            value={format.borderColor}
+            disabled={formatLocked || !format.border}
+            onChange={(color) =>
+              setFormat({
+                border: format.border === 'box' ? 'box' : 'horizontal',
+                borderColor: color === 'none' ? undefined : color
+              })
+            }
+          />
           <TextButton
             type="text"
             aria-label={interfaceCopy('相同样式间不增加间距')}

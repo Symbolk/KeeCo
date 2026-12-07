@@ -2498,6 +2498,32 @@ it('frames a paragraph on all four edges through the 段落方框 button', async
   );
 });
 
+it('recolours a paragraph border through the 边框颜色 tool', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="边框色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '段落方框'));
+  fireEvent.click(await wordFormatControl('button', '边框颜色 更多选项'));
+  const palette = await screen.findByRole('listbox', { name: '边框颜色标准色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#C00000' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setParagraphStyle', blockId: 'p1', border: 'box' },
+          { type: 'setParagraphStyle', blockId: 'p1', border: 'box', borderColor: '#C00000' }
+        ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('raises a list paragraph one level through 增加缩进 and re-emits its numbering', async () => {
   view = {
     ...view,

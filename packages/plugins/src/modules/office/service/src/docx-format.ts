@@ -542,6 +542,12 @@ function paragraphFormat(properties: XmlElement | undefined): Record<string, unk
   };
   if (border && ['top', 'left', 'bottom', 'right'].every(ruled)) format['border'] = 'box';
   else if (ruled('bottom')) format['border'] = 'horizontal';
+  if (format['border']) {
+    const bottom = child(border!, 'bottom');
+    const color = bottom ? attribute(bottom, 'color') : '';
+    if (/^[0-9a-f]{6}$/i.test(color) && color.toLowerCase() !== 'auto')
+      format['borderColor'] = `#${color.toUpperCase()}`;
+  }
   // Pagination flags are on/off elements; an explicit off is the default.
   for (const [key, name] of [
     ['keepNext', 'keepNext'],
@@ -1820,6 +1826,8 @@ interface ParagraphStyleCommand extends RunStyleFields {
   /** Paragraph border: 'horizontal' draws a bottom rule, 'box' frames all four
    *  edges, 'none' clears it. */
   border?: 'horizontal' | 'box' | 'none';
+  /** Paragraph border colour as #RRGGBB; applies when border draws a rule. */
+  borderColor?: string;
   /** Allow CJK punctuation to hang past the right margin (overflowPunct) and
    *  allow Latin words to break mid-word when no better line break exists
    *  (wordWrap). */
@@ -2786,6 +2794,7 @@ function textCommands(raw: unknown): WordCommand[] {
             'hangingChars',
             'mirrorIndents',
             'border',
+            'borderColor',
             'tabStops'
           ]
         : ['start', 'count', 'fontLatin', 'fontEa'];
@@ -2881,6 +2890,11 @@ function textCommands(raw: unknown): WordCommand[] {
               (command['hangingChars'] as number) > 20)) ||
           (command['border'] !== undefined &&
             !['horizontal', 'box', 'none'].includes(command['border'] as string)) ||
+          (command['borderColor'] !== undefined &&
+            !(
+              typeof command['borderColor'] === 'string' &&
+              /^#[0-9a-fA-F]{6}$/.test(command['borderColor'])
+            )) ||
           ['overflowPunct', 'wordWrap', 'rightToLeft'].some(
             (field) => command[field] !== undefined && typeof command[field] !== 'boolean'
           ) ||
@@ -5542,8 +5556,16 @@ function runStyleProperties(
 /** A paragraph border element. `horizontal` draws the Word horizontal line as a
  *  single bottom border and `none` clears that bottom border; both leave any
  *  other edges untouched. `box` frames all four edges with a single rule. */
-function paragraphBorderProperty(border: 'horizontal' | 'box' | 'none'): WordProperty {
-  const rule = { val: 'single', sz: '6', space: '1', color: 'auto' };
+function paragraphBorderProperty(
+  border: 'horizontal' | 'box' | 'none',
+  color?: string
+): WordProperty {
+  const rule = {
+    val: 'single',
+    sz: '6',
+    space: '1',
+    color: color ? color.replace(/^#/, '').toUpperCase() : 'auto'
+  };
   const cleared = { val: 'none', sz: '0', space: '0', color: 'auto' };
   if (border === 'box')
     return {
@@ -5589,7 +5611,8 @@ function paragraphStyleProperties(command: ParagraphStyleCommand): WordProperty[
     });
   if (command.snapToGrid !== undefined)
     properties.push({ localName: 'snapToGrid', values: { val: command.snapToGrid ? '1' : '0' } });
-  if (command.border !== undefined) properties.push(paragraphBorderProperty(command.border));
+  if (command.border !== undefined)
+    properties.push(paragraphBorderProperty(command.border, command.borderColor));
   for (const [key, name] of [
     ['overflowPunct', 'overflowPunct'],
     ['wordWrap', 'wordWrap']
@@ -7489,6 +7512,12 @@ export class DocxFormatEngine {
               enum: ['horizontal', 'box', 'none'],
               description:
                 'Paragraph border: horizontal draws a Word horizontal line (bottom only), box frames all four edges, none clears the bottom border.'
+            },
+            borderColor: {
+              type: 'string',
+              pattern: '^#[0-9a-fA-F]{6}$',
+              description:
+                'Paragraph border colour as #RRGGBB. Applies when border also draws a rule.'
             },
             tabStops: {
               type: 'array',

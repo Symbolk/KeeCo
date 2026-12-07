@@ -114,6 +114,9 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Print page order from pageSetup@pageOrder; absent keeps Excel's default of
+   *  down-then-over. */
+  pageOrder?: 'downThenOver' | 'overThenDown';
   /** Fit-to-page dimensions from pageSetup@fitToWidth/@fitToHeight with
    *  pageSetUpPr@fitToPage. width/height are page counts, 0 meaning automatic. */
   pageFit?: { width: number; height: number };
@@ -183,6 +186,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setPageOrder'; sheetId: string; order: 'downThenOver' | 'overThenDown' }
   | { type: 'setPageFit'; sheetId: string; width: number; height: number }
   | {
       type: 'setColumnPageBreak';
@@ -299,6 +303,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageOrder',
         'setPageFit',
         'setColumnPageBreak',
         'setRowPageBreak',
@@ -741,6 +746,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageOrder') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'order'].includes(key)) ||
+        (command['order'] !== 'downThenOver' && command['order'] !== 'overThenDown')
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page order is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageFit') {
@@ -1472,6 +1485,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const order = attr(child(root, 'pageSetup') ?? root, 'pageOrder');
+  const pageOrder = order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
   const setupProperties = sheetPr ? child(sheetPr, 'pageSetUpPr') : undefined;
   const fitToPage = setupProperties ? attr(setupProperties, 'fitToPage') : undefined;
   const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
@@ -1528,6 +1543,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(pageOrder ? { pageOrder } : {}),
     ...(pageFit ? { pageFit } : {}),
     ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
     ...(uniqueRowBreaks.length ? { rowPageBreaks: uniqueRowBreaks } : {}),
@@ -2599,6 +2615,33 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<pageSetup pageOrder="downThenOver|overThenDown">`, creating the element
+ * in its worksheet-child position when absent. Paper size, orientation, scale
+ * and margins stay. */
+function patchPageOrder(source: Uint8Array, order: 'downThenOver' | 'overThenDown'): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { pageOrder: order }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { pageOrder: order })
+  );
 }
 
 /** Enable fit-to-page by writing `<pageSetup fitToWidth fitToHeight>` and
@@ -8066,6 +8109,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setPageOrder: {
+    type: 'object',
+    required: ['type', 'sheetId', 'order'],
+    additionalProperties: false,
+    description:
+      'Choose how multi-page output is ordered: downThenOver prints down each column of pages then across, overThenDown prints across each row then down. Writes pageSetup@pageOrder.',
+    properties: {
+      type: { const: 'setPageOrder' },
+      sheetId: { type: 'string' },
+      order: { type: 'string', enum: ['downThenOver', 'overThenDown'] }
+    }
+  },
   setPageFit: {
     type: 'object',
     required: ['type', 'sheetId', 'width', 'height'],
@@ -8327,6 +8382,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setPageOrder',
         'setPageFit',
         'setColumnPageBreak',
         'setRowPageBreak',
@@ -8547,6 +8603,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.pageOrder) view['pageOrder'] = parsed.pageOrder;
           if (parsed.pageFit) view['pageFit'] = parsed.pageFit;
           if (parsed.columnPageBreaks?.length) view['columnPageBreaks'] = parsed.columnPageBreaks;
           if (parsed.rowPageBreaks?.length) view['rowPageBreaks'] = parsed.rowPageBreaks;
@@ -9357,6 +9414,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setPageOrder') {
+        replacement = patchPageOrder(archive.part(entry.part), command.order);
       } else if (command.type === 'setPageFit') {
         replacement = patchPageFit(archive.part(entry.part), command.width, command.height);
       } else if (command.type === 'setColumnPageBreak') {

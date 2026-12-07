@@ -430,6 +430,30 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('boxes a Word table cell and clears the border again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const boxed = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'box' }
+    ]);
+    expect(cellOf(boxed.metadata)['border']).toBe('box');
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'none' }
+    ]);
+    expect(cellOf(cleared.metadata)['border']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown border value is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('aligns a Word table cell horizontally through its paragraph', () => {
     const engine = new DocxFormatEngine();
     const centered = engine.apply(documentFixture(), [
@@ -490,6 +514,38 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and clears paragraph tab stops', () => {
+    const engine = new DocxFormatEngine();
+    const formatOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 'p10'
+      )!['format'] as Record<string, unknown>;
+    const set = engine.apply(documentFixture(), [
+      {
+        type: 'setParagraphStyle',
+        blockId: 'p10',
+        tabStops: [
+          { posPt: 36, align: 'left' },
+          { posPt: 144, align: 'decimal', leader: 'dot' }
+        ]
+      }
+    ]);
+    expect(formatOf(set.metadata)['tabStops']).toEqual([
+      { posPt: 36, align: 'left' },
+      { posPt: 144, align: 'decimal', leader: 'dot' }
+    ]);
+    const cleared = engine.apply(set.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', tabStops: [] }
+    ]);
+    expect(formatOf(cleared.metadata)['tabStops']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown tab alignment is rejected at runtime
+        { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test('sets and restores the section text columns', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
@@ -511,6 +567,223 @@ describe('Word format computation', () => {
     ).toThrow(/page layout/);
   });
 
+  test('sets and clears the document line grid', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 24 } }
+    ]);
+    expect(result.metadata).toMatchObject({ pageLayout: { lineGridPt: 24 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:docGrid w:type="lines" w:linePitch="480"/>');
+    const updated = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 18 } }
+    ]);
+    expect(updated.metadata).toMatchObject({ pageLayout: { lineGridPt: 18 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(updated.document).part('word/document.xml'))
+    ).toContain('w:linePitch="360"');
+    const cleared = engine.apply(updated.document, [
+      { type: 'setPageLayout', pageLayout: { lineGridPt: 0 } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: { lineGridPt?: number } }).pageLayout.lineGridPt
+    ).toBeUndefined();
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { lineGridPt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('sets header and footer distances without touching the margins', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { headerDistancePt: 36, footerDistancePt: 54 } }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:header="720"');
+    expect(xml).toContain('w:footer="1080"');
+    // A later margin-only edit keeps the distances in place.
+    const marginEdit = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { marginTopPt: 60 } }
+    ]);
+    expect(marginEdit.metadata).toMatchObject({
+      pageLayout: { marginTopPt: 60, headerDistancePt: 36, footerDistancePt: 54 }
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { headerDistancePt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('sets and clears the space between text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { columns: 2, columnSpacePt: 36 } }
+    ]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 36 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    expect(xml).toContain('w:space="720"');
+    // Space-only edits keep the existing column count.
+    const spaced = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columnSpacePt: 18 } }
+    ]);
+    expect(spaced.metadata).toMatchObject({ pageLayout: { columns: 2, columnSpacePt: 18 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(spaced.document).part('word/document.xml'))
+    ).toContain('w:space="360"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columnSpacePt: -1 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('adds a binding gutter to the page margins and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const guttered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 36 } }
+    ]);
+    expect(guttered.metadata).toMatchObject({ pageLayout: { gutterPt: 36 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(guttered.document).part('word/document.xml'))
+    ).toContain('w:gutter="720"');
+    // A later margin-only edit keeps the gutter the file already stores.
+    const margins = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { marginLeftPt: 108 } }
+    ]);
+    expect(margins.metadata).toMatchObject({ pageLayout: { gutterPt: 36, marginLeftPt: 108 } });
+    const cleared = engine.apply(guttered.document, [
+      { type: 'setPageLayout', pageLayout: { gutterPt: 0 } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['gutterPt']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).toContain('w:gutter="0"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { gutterPt: 500 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('sets the section page-number format and start', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [
+      {
+        type: 'setPageLayout',
+        pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+      }
+    ]);
+    expect(result.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'upperRoman', pageNumberStart: 5 }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgNumType w:fmt="upperRoman" w:start="5"/>');
+    const updated = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { pageNumberFormat: 'decimal' } }
+    ]);
+    expect(updated.metadata).toMatchObject({
+      pageLayout: { pageNumberFormat: 'decimal', pageNumberStart: 5 }
+    });
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageNumberStart: 0 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('turns section line numbering on with a restart rule and off again', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' } }
+    ]);
+    expect(on.metadata).toMatchObject({
+      pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' }
+    });
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    expect(xml).toContain('<w:lnNumType w:countBy="1" w:restart="continuous"');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: false } }
+    ]);
+    expect(
+      (off.metadata as { pageLayout: Record<string, unknown> }).pageLayout['lineNumbers']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:lnNumType');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { lineNumberRestart: 'weekly' as 'continuous' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
+  test('frames the page with a box border and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const framed = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'box' } }
+    ]);
+    expect(framed.metadata).toMatchObject({ pageLayout: { pageBorder: 'box' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(framed.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgBorders w:offsetFrom="page">');
+    expect(xml).toContain('<w:top w:val="single"');
+    expect(xml).toContain('<w:right w:val="single"');
+    const cleared = engine.apply(framed.document, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'none' } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageBorder']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:pgBorders');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageBorder: 'dashed' } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('centres the section body vertically and restores top', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const centered = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'center' } }
+    ]);
+    expect(centered.metadata).toMatchObject({ pageLayout: { pageVerticalAlign: 'center' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(centered.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:vAlign w:val="center"/>');
+    const top = engine.apply(centered.document, [
+      { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'top' } }
+    ]);
+    expect(
+      (top.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageVerticalAlign']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(top.document).part('word/document.xml'))
+    ).not.toContain('<w:vAlign');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { pageVerticalAlign: 'middle' as 'center' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({
@@ -520,6 +793,38 @@ describe('Word format computation', () => {
       { type: 'setPageLayout', pageLayout: { pageSize: 'Letter' } }
     ]);
     expect(result.metadata).toMatchObject({ pageLayout: { pageSize: 'Letter', widthPt: 612 } });
+  });
+
+  test('sets, updates and clears the document page background', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(engine.inspect(source).metadata['documentBackground']).toBeUndefined();
+    const set = engine.apply(source, [{ type: 'setDocumentBackground', color: '#E2EFDA' }]);
+    expect(set.metadata).toMatchObject({ documentBackground: '#E2EFDA' });
+    const xml = new TextDecoder().decode(new OoxmlPackage(set.document).part('word/document.xml'));
+    expect(xml).toContain('<w:background w:color="E2EFDA"/>');
+    const updated = engine.apply(set.document, [
+      { type: 'setDocumentBackground', color: '#DDEBF7' }
+    ]);
+    expect(updated.metadata).toMatchObject({ documentBackground: '#DDEBF7' });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(updated.document).part('word/document.xml'))
+    ).toContain('w:color="DDEBF7"');
+    const cleared = engine.apply(updated.document, [
+      { type: 'setDocumentBackground', color: 'none' }
+    ]);
+    expect(cleared.metadata['documentBackground']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:background');
+  });
+
+  test('rejects an invalid document background colour', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    expect(() => engine.apply(source, [{ type: 'setDocumentBackground', color: 'red' }])).toThrow(
+      /background/
+    );
   });
 
   test('reports paragraph spacing and alignment alongside inherited style properties', () => {
@@ -656,6 +961,31 @@ describe('Word format computation', () => {
       engine.apply(source, [
         // An unknown border value must be rejected at runtime.
         { type: 'setParagraphStyle', blockId: 'p1', border: 'double' }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
+  test('colours a paragraph border and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const documentXml = (content: Uint8Array) =>
+      new TextDecoder().decode(new OoxmlPackage(content).part('word/document.xml'));
+    const source = documentFixture();
+    const ruled = engine.apply(source, [
+      { type: 'setParagraphStyle', blockId: 'p10', border: 'box', borderColor: '#C00000' }
+    ]);
+    expect(ruled.metadata).toMatchObject({
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          blockId: 'p10',
+          format: { border: 'box', borderColor: '#C00000' }
+        })
+      ])
+    });
+    const xml = documentXml(ruled.document);
+    expect(xml).toContain('w:color="C00000"');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setParagraphStyle', blockId: 'p10', border: 'box', borderColor: 'red' }
       ])
     ).toThrow(/paragraph formatting/);
   });

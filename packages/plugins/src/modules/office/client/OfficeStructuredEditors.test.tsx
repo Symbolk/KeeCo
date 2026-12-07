@@ -1679,6 +1679,50 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   );
 });
 
+it('boxes the selected Word table cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="单元格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '单元格边框' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableCellStyle', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('fits Word to its available width and keeps manual zoom and drafts stable across resize', async () => {
   let width = 430;
   let resize = () => {};
@@ -2450,6 +2494,32 @@ it('frames a paragraph on all four edges through the 段落方框 button', async
       'transact',
       expect.objectContaining({
         commands: [{ type: 'setParagraphStyle', blockId: 'p1', border: 'box' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('recolours a paragraph border through the 边框颜色 tool', async () => {
+  render(<OfficeDocumentEditor documentId="word" name="边框色.docx" onClose={() => {}} />);
+  const editor = await screen.findByRole('textbox', { name: '编辑第 1 段' });
+  fireEvent.focus(editor);
+  restoreWordRange(editor, { start: 0, count: 0 });
+  fireEvent.mouseUp(editor);
+  await chooseWordToolbar('专业工具栏');
+  fireEvent.click(await wordFormatControl('button', '段落方框'));
+  fireEvent.click(await wordFormatControl('button', '边框颜色 更多选项'));
+  const palette = await screen.findByRole('listbox', { name: '边框颜色标准色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#C00000' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [
+          { type: 'setParagraphStyle', blockId: 'p1', border: 'box' },
+          { type: 'setParagraphStyle', blockId: 'p1', border: 'box', borderColor: '#C00000' }
+        ]
       }),
       expect.any(String)
     )

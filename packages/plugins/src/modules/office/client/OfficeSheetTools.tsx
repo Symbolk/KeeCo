@@ -1018,6 +1018,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageCellComments')
+                    ? {
+                        current: sheet.printCellComments,
+                        disabled: locked,
+                        onSet: (cellComments) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageCellComments', sheetId: sheet.sheetId, cellComments }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,

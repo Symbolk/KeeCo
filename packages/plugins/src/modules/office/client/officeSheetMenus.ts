@@ -569,6 +569,11 @@ export function officeSheetViewItems(
     onToggle?: (blackAndWhite: boolean) => void;
     disabled?: boolean;
   },
+  cellComments?: {
+    current?: 'none' | 'asDisplayed' | 'atEnd';
+    onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -866,6 +871,25 @@ export function officeSheetViewItems(
           onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
         }
       : pending('view-black-white', interfaceCopy('黑白打印')),
+    cellComments?.onSet
+      ? {
+          key: 'view-cell-comments',
+          label: interfaceCopy('批注打印'),
+          disabled: cellComments.disabled,
+          children: (
+            [
+              ['none', '不打印'],
+              ['asDisplayed', '按显示位置'],
+              ['atEnd', '工作表末尾']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-cell-comments:${value}`,
+            label: ((cellComments.current ?? 'none') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: cellComments.disabled,
+            onClick: () => cellComments.onSet!(value)
+          }))
+        }
+      : pending('view-cell-comments', interfaceCopy('批注打印')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

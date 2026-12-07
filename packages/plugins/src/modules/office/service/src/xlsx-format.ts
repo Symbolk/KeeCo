@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True to show outline (grouping) level symbols; absent shows them (default). */
+  outlineSymbols?: boolean;
   /** True to lay the sheet out right-to-left; absent keeps left-to-right. */
   rightToLeft?: boolean;
   /** True to display formulas instead of their results; absent shows results. */
@@ -203,6 +205,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetOutlineSymbols'; sheetId: string; show: boolean }
   | { type: 'setSheetRightToLeft'; sheetId: string; rightToLeft: boolean }
   | { type: 'setShowFormulas'; sheetId: string; show: boolean }
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
@@ -327,6 +330,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetOutlineSymbols',
         'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
@@ -777,6 +781,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetOutlineSymbols') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet outline symbols are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetRightToLeft') {
@@ -1577,6 +1589,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const outlineFlag = view ? attr(view, 'showOutlineSymbols') : undefined;
+  const outlineSymbols =
+    outlineFlag === undefined ? undefined : !['0', 'false'].includes(outlineFlag);
   const rtlFlag = view ? attr(view, 'rightToLeft') : undefined;
   const rightToLeft = rtlFlag === undefined ? undefined : ['1', 'true'].includes(rtlFlag);
   const formulasFlag = view ? attr(view, 'showFormulas') : undefined;
@@ -1659,6 +1674,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(outlineSymbols !== undefined ? { outlineSymbols } : {}),
     ...(rightToLeft !== undefined ? { rightToLeft } : {}),
     ...(showFormulas !== undefined ? { showFormulas } : {}),
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
@@ -2738,6 +2754,55 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView showOutlineSymbols="0|1">`, creating the sheetViews group and
+ * a minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchSheetOutlineSymbols(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showOutlineSymbols: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    showOutlineSymbols: value
+  });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView rightToLeft="0|1">`, creating the sheetViews group and a
@@ -8553,6 +8618,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetOutlineSymbols: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show or hide the outline (grouping) level symbols in a sheet view (sheetView@showOutlineSymbols). The grouped rows and columns themselves are unchanged.',
+    properties: {
+      type: { const: 'setSheetOutlineSymbols' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setSheetRightToLeft: {
     type: 'object',
     required: ['type', 'sheetId', 'rightToLeft'],
@@ -8910,6 +8987,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetOutlineSymbols',
         'setSheetRightToLeft',
         'setShowFormulas',
         'setSheetHeaders',
@@ -9138,6 +9216,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.outlineSymbols !== undefined) view['outlineSymbols'] = parsed.outlineSymbols;
           if (parsed.rightToLeft !== undefined) view['rightToLeft'] = parsed.rightToLeft;
           if (parsed.showFormulas !== undefined) view['showFormulas'] = parsed.showFormulas;
           if (parsed.showRowColHeaders !== undefined)
@@ -9730,6 +9809,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetOutlineSymbols' ||
         command.type === 'setSheetRightToLeft' ||
         command.type === 'setShowFormulas' ||
         command.type === 'setColumnPageBreak' ||
@@ -9959,6 +10039,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetOutlineSymbols') {
+        replacement = patchSheetOutlineSymbols(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetRightToLeft') {
         replacement = patchSheetRightToLeft(archive.part(entry.part), command.rightToLeft);
       } else if (command.type === 'setShowFormulas') {

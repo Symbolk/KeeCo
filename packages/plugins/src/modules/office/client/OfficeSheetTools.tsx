@@ -1002,6 +1002,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetOutlineSymbols')
+                    ? {
+                        show: sheet.outlineSymbols,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetOutlineSymbols', sheetId: sheet.sheetId, show }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetRightToLeft')
                     ? {
                         value: sheet.rightToLeft,

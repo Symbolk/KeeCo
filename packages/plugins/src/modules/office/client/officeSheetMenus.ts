@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  outlineSymbols?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
   rightToLeft?: {
     value?: boolean;
     onSet?: (rightToLeft: boolean) => void;
@@ -813,6 +818,16 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    outlineSymbols?.onSet
+      ? {
+          key: 'view-outline-symbols',
+          label: interfaceCopy(
+            (outlineSymbols.show ?? true) ? '隐藏分级显示符号' : '显示分级显示符号'
+          ),
+          disabled: outlineSymbols.disabled,
+          onClick: () => outlineSymbols.onSet!(!(outlineSymbols.show ?? true))
+        }
+      : pending('view-outline-symbols', interfaceCopy('分级显示符号')),
     rightToLeft?.onSet
       ? {
           key: 'view-right-to-left',

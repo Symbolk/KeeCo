@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  ruler?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
   zoomToFit?: {
     fit?: boolean;
     onSet?: (fit: boolean) => void;
@@ -833,6 +838,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    ruler?.onSet
+      ? {
+          key: 'view-ruler',
+          label: (ruler.show ? '✓ ' : '') + interfaceCopy('标尺'),
+          disabled: ruler.disabled,
+          onClick: () => ruler.onSet!(!ruler.show)
+        }
+      : pending('view-ruler', interfaceCopy('标尺')),
     zoomToFit?.onSet
       ? {
           key: 'view-zoom-to-fit',

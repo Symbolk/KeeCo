@@ -415,6 +415,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Whether the ruler is shown in page-layout view; absent hides it. */
+  showRuler?: boolean;
   /** Whether the sheet sizes itself to the window on open; absent keeps saved zoom. */
   zoomToFit?: boolean;
   /** Whether page whitespace is hidden in page-break preview; absent shows it. */

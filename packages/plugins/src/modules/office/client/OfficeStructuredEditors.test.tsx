@@ -1657,6 +1657,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // The cell-format section only appears while a table cell is selected.
   expect(await screen.findByText('应用于所在单元格')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '单元格垂直对齐'), '垂直居中');
+  await selectOption(await wordFormatControl('combobox', '单元格水平对齐'), '居中');
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
@@ -1667,8 +1668,53 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', horizontalAlign: 'center' },
           { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
         ]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
+it('boxes the selected Word table cell', async () => {
+  view.result!.inspect!.blocks = [
+    {
+      blockId: 'p1',
+      type: 'cell',
+      table: 't1',
+      row: 0,
+      column: 0,
+      text: '表头',
+      editable: true
+    },
+    {
+      blockId: 't1',
+      type: 'table',
+      rows: 1,
+      columns: 1,
+      cells: [
+        {
+          row: 0,
+          column: 0,
+          rowSpan: 1,
+          columnSpan: 1,
+          children: [{ type: 'paragraph', blockId: 'p1' }]
+        }
+      ]
+    }
+  ];
+  render(<OfficeDocumentEditor documentId="word" name="单元格.docx" onClose={() => {}} />);
+  selectWordText(await screen.findByRole('textbox', { name: '编辑表格 1 第 1 行第 1 列' }));
+  await chooseWordToolbar('专业工具栏');
+  const cellSection = await screen.findByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '单元格边框' }));
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setTableCellStyle', blockId: 'p1', border: 'box' }]
       }),
       expect.any(String)
     )

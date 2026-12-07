@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True to hide page whitespace in page-break preview; absent shows it. */
+  hideWhitespace?: boolean;
   /** On-screen view mode; absent keeps the normal grid view. */
   viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** True to show outline (grouping) level symbols; absent shows them (default). */
@@ -207,6 +209,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetWhitespace'; sheetId: string; hide: boolean }
   | {
       type: 'setSheetViewMode';
       sheetId: string;
@@ -337,6 +340,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
         'setSheetRightToLeft',
@@ -789,6 +793,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetWhitespace') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'hide'].includes(key)) ||
+        typeof command['hide'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page whitespace is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetViewMode') {
@@ -1605,6 +1617,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const whitespaceFlag = view ? attr(view, 'showWhiteSpace') : undefined;
+  const hideWhitespace =
+    whitespaceFlag === undefined ? undefined : ['0', 'false'].includes(whitespaceFlag);
   const viewModeFlag = view ? attr(view, 'view') : undefined;
   const viewMode =
     viewModeFlag === 'pageLayout' || viewModeFlag === 'pageBreakPreview'
@@ -1697,6 +1712,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(hideWhitespace !== undefined ? { hideWhitespace } : {}),
     ...(viewMode ? { viewMode } : {}),
     ...(outlineSymbols !== undefined ? { outlineSymbols } : {}),
     ...(rightToLeft !== undefined ? { rightToLeft } : {}),
@@ -2778,6 +2794,53 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView showWhiteSpace="0|1">` (hidden when `hide`), creating the
+ * sheetViews group and a minimal sheetView when absent. Existing
+ * panes/selections are preserved. */
+function patchSheetWhitespace(source: Uint8Array, hide: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = hide ? '0' : '1';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showWhiteSpace: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showWhiteSpace: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView view="...">` (normal / pageLayout / pageBreakPreview),
@@ -8691,6 +8754,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetWhitespace: {
+    type: 'object',
+    required: ['type', 'sheetId', 'hide'],
+    additionalProperties: false,
+    description:
+      'Hide or show page whitespace in page-break preview (sheetView@showWhiteSpace; hide=true writes "0"). The cells and print settings are unchanged.',
+    properties: {
+      type: { const: 'setSheetWhitespace' },
+      sheetId: { type: 'string' },
+      hide: { type: 'boolean' }
+    }
+  },
   setSheetViewMode: {
     type: 'object',
     required: ['type', 'sheetId', 'mode'],
@@ -9072,6 +9147,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
         'setSheetRightToLeft',
@@ -9302,6 +9378,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.hideWhitespace !== undefined) view['hideWhitespace'] = parsed.hideWhitespace;
           if (parsed.viewMode) view['viewMode'] = parsed.viewMode;
           if (parsed.outlineSymbols !== undefined) view['outlineSymbols'] = parsed.outlineSymbols;
           if (parsed.rightToLeft !== undefined) view['rightToLeft'] = parsed.rightToLeft;
@@ -9896,6 +9973,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetWhitespace' ||
         command.type === 'setSheetViewMode' ||
         command.type === 'setSheetOutlineSymbols' ||
         command.type === 'setSheetRightToLeft' ||
@@ -10127,6 +10205,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetWhitespace') {
+        replacement = patchSheetWhitespace(archive.part(entry.part), command.hide);
       } else if (command.type === 'setSheetViewMode') {
         replacement = patchSheetViewMode(archive.part(entry.part), command.mode);
       } else if (command.type === 'setSheetOutlineSymbols') {

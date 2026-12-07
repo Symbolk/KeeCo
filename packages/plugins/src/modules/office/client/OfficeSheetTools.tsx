@@ -1002,6 +1002,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetWhitespace')
+                    ? {
+                        hide: sheet.hideWhitespace,
+                        disabled: locked,
+                        onSet: (hide) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetWhitespace', sheetId: sheet.sheetId, hide }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetViewMode')
                     ? {
                         current: sheet.viewMode,

@@ -411,6 +411,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Whether page whitespace is hidden in page-break preview; absent shows it. */
+  hideWhitespace?: boolean;
   /** On-screen view mode; absent keeps the normal grid view. */
   viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** Whether outline (grouping) level symbols are shown; absent shows them. */

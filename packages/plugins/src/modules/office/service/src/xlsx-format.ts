@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True to size the sheet to the window when opened (sheetView@zoomToFit). */
+  zoomToFit?: boolean;
   /** True to hide page whitespace in page-break preview; absent shows it. */
   hideWhitespace?: boolean;
   /** On-screen view mode; absent keeps the normal grid view. */
@@ -209,6 +211,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetZoomToFit'; sheetId: string; fit: boolean }
   | { type: 'setSheetWhitespace'; sheetId: string; hide: boolean }
   | {
       type: 'setSheetViewMode';
@@ -340,6 +343,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetZoomToFit',
         'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
@@ -793,6 +797,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetZoomToFit') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'fit'].includes(key)) ||
+        typeof command['fit'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet zoom-to-fit is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetWhitespace') {
@@ -1617,6 +1629,8 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const zoomToFitFlag = view ? attr(view, 'zoomToFit') : undefined;
+  const zoomToFit = zoomToFitFlag === undefined ? undefined : ['1', 'true'].includes(zoomToFitFlag);
   const whitespaceFlag = view ? attr(view, 'showWhiteSpace') : undefined;
   const hideWhitespace =
     whitespaceFlag === undefined ? undefined : ['0', 'false'].includes(whitespaceFlag);
@@ -1712,6 +1726,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(zoomToFit !== undefined ? { zoomToFit } : {}),
     ...(hideWhitespace !== undefined ? { hideWhitespace } : {}),
     ...(viewMode ? { viewMode } : {}),
     ...(outlineSymbols !== undefined ? { outlineSymbols } : {}),
@@ -2794,6 +2809,52 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView zoomToFit="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchSheetZoomToFit(source: Uint8Array, fit: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = fit ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { zoomToFit: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', zoomToFit: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView showWhiteSpace="0|1">` (hidden when `hide`), creating the
@@ -8754,6 +8815,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetZoomToFit: {
+    type: 'object',
+    required: ['type', 'sheetId', 'fit'],
+    additionalProperties: false,
+    description:
+      'Size the sheet to the window when it opens (sheetView@zoomToFit). fit=false restores the saved zoom. The cells and print settings are unchanged.',
+    properties: {
+      type: { const: 'setSheetZoomToFit' },
+      sheetId: { type: 'string' },
+      fit: { type: 'boolean' }
+    }
+  },
   setSheetWhitespace: {
     type: 'object',
     required: ['type', 'sheetId', 'hide'],
@@ -9147,6 +9220,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetZoomToFit',
         'setSheetWhitespace',
         'setSheetViewMode',
         'setSheetOutlineSymbols',
@@ -9378,6 +9452,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.zoomToFit !== undefined) view['zoomToFit'] = parsed.zoomToFit;
           if (parsed.hideWhitespace !== undefined) view['hideWhitespace'] = parsed.hideWhitespace;
           if (parsed.viewMode) view['viewMode'] = parsed.viewMode;
           if (parsed.outlineSymbols !== undefined) view['outlineSymbols'] = parsed.outlineSymbols;
@@ -9973,6 +10048,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetZoomToFit' ||
         command.type === 'setSheetWhitespace' ||
         command.type === 'setSheetViewMode' ||
         command.type === 'setSheetOutlineSymbols' ||
@@ -10205,6 +10281,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetZoomToFit') {
+        replacement = patchSheetZoomToFit(archive.part(entry.part), command.fit);
       } else if (command.type === 'setSheetWhitespace') {
         replacement = patchSheetWhitespace(archive.part(entry.part), command.hide);
       } else if (command.type === 'setSheetViewMode') {

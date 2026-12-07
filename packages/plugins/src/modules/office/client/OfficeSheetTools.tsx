@@ -1002,6 +1002,23 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageFit')
+                    ? {
+                        current: sheet.pageFit,
+                        disabled: locked,
+                        onSet: (fit) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPageFit',
+                                sheetId: sheet.sheetId,
+                                width: fit.width,
+                                height: fit.height
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setColumnPageBreak')
                     ? (() => {
                         const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);

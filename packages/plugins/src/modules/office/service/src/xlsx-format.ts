@@ -163,6 +163,9 @@ interface ParsedSheet {
   rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
+  /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
+   *  absent follows Excel's default of scaling. */
+  printHeaderScalesWithDoc?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -224,6 +227,7 @@ type CellEdit =
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
+  | { type: 'setHeaderFooterScaleWithDoc'; sheetId: string; scaleWithDoc: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -361,6 +365,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setHeaderFooterScaleWithDoc',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1030,6 +1035,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           (typeof command['footer'] !== 'string' || command['footer'].length > 255))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print header/footer is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setHeaderFooterScaleWithDoc') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'scaleWithDoc'].includes(key)) ||
+        typeof command['scaleWithDoc'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet header/footer scaling is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1801,6 +1814,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
           ...(footerText ? { footer: text(footerText) } : {})
         }
       : undefined;
+  const scaleFlag = headerFooterNode ? attr(headerFooterNode, 'scaleWithDoc') : undefined;
+  const printHeaderScalesWithDoc =
+    scaleFlag === undefined ? undefined : ['1', 'true'].includes(scaleFlag);
   return {
     cells,
     rowCount,
@@ -1838,6 +1854,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
     ...(uniqueRowBreaks.length ? { rowPageBreaks: uniqueRowBreaks } : {}),
     ...(printHeaderFooter ? { printHeaderFooter } : {}),
+    ...(printHeaderScalesWithDoc !== undefined ? { printHeaderScalesWithDoc } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3884,6 +3901,33 @@ function patchPrintHeaderFooter(
   if (!inner) return source;
   const name = root.prefix ? `${root.prefix}:headerFooter` : 'headerFooter';
   return insertWorksheetChild(source, root, 'headerFooter', `<${name}>${inner}</${name}>`);
+}
+
+/** Set `<headerFooter scaleWithDoc="1|0">`, creating `<headerFooter>` in its
+ * worksheet-child position when absent. */
+function patchHeaderFooterScaleWithDoc(source: Uint8Array, scaleWithDoc: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const existing = nodes[0];
+  const flag = scaleWithDoc ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { scaleWithDoc: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'headerFooter',
+    childMarkup(root.prefix, 'headerFooter', { scaleWithDoc: flag })
+  );
 }
 function insertWorksheetChild(
   source: Uint8Array,
@@ -9394,6 +9438,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       footer: { type: 'string', maxLength: 255 }
     }
   },
+  setHeaderFooterScaleWithDoc: {
+    type: 'object',
+    required: ['type', 'sheetId', 'scaleWithDoc'],
+    additionalProperties: false,
+    description:
+      'Scale the header/footer with the page (headerFooter@scaleWithDoc). scaleWithDoc=true scales with the document; false keeps it at a fixed size.',
+    properties: {
+      type: { const: 'setHeaderFooterScaleWithDoc' },
+      sheetId: { type: 'string' },
+      scaleWithDoc: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -9596,6 +9652,7 @@ export class XlsxFormatEngine {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setHeaderFooterScaleWithDoc',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -9856,6 +9913,8 @@ export class XlsxFormatEngine {
           if (parsed.columnPageBreaks?.length) view['columnPageBreaks'] = parsed.columnPageBreaks;
           if (parsed.rowPageBreaks?.length) view['rowPageBreaks'] = parsed.rowPageBreaks;
           if (parsed.printHeaderFooter) view['printHeaderFooter'] = parsed.printHeaderFooter;
+          if (parsed.printHeaderScalesWithDoc !== undefined)
+            view['printHeaderScalesWithDoc'] = parsed.printHeaderScalesWithDoc;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -10449,6 +10508,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnPageBreak' ||
         command.type === 'setRowPageBreak' ||
         command.type === 'setPrintHeaderFooter' ||
+        command.type === 'setHeaderFooterScaleWithDoc' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -10719,6 +10779,8 @@ export class XlsxFormatEngine {
         replacement = patchRowPageBreak(archive.part(entry.part), command.rows, command.enabled);
       } else if (command.type === 'setPrintHeaderFooter') {
         replacement = patchPrintHeaderFooter(archive.part(entry.part), command);
+      } else if (command.type === 'setHeaderFooterScaleWithDoc') {
+        replacement = patchHeaderFooterScaleWithDoc(archive.part(entry.part), command.scaleWithDoc);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

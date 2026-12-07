@@ -955,9 +955,21 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPaperSize')
+                    ? {
+                        current: sheet.paperSize,
+                        disabled: locked,
+                        onSet: (paperSize) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPaperSize', sheetId: sheet.sheetId, paperSize }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPageMargins')
                     ? {
-                        current: sheet.pageMargins ? sheetPageMarginPreset(sheet.pageMargins) : undefined,
+                        current: sheet.pageMargins
+                          ? sheetPageMarginPreset(sheet.pageMargins)
+                          : undefined,
                         disabled: locked,
                         onSet: (preset) =>
                           void session.run('transact', {
@@ -969,6 +981,8 @@ export function OfficeSheetTools({
                     ? {
                         gridLines: sheet.printOptions?.gridLines,
                         headings: sheet.printOptions?.headings,
+                        horizontalCentered: sheet.printOptions?.horizontalCentered,
+                        verticalCentered: sheet.printOptions?.verticalCentered,
                         disabled: locked,
                         onToggle: (patch) =>
                           void session.run('transact', {
@@ -985,6 +999,29 @@ export function OfficeSheetTools({
                         onSet: (scale) =>
                           void session.run('transact', {
                             commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintArea')
+                    ? {
+                        current: sheet.printArea,
+                        selection: selected?.address,
+                        disabled: locked,
+                        onSet: (printAreaRange) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintArea',
+                                sheetId: sheet.sheetId,
+                                range: printAreaRange
+                              }
+                            ]
+                          }),
+                        onClear: () =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }
+                            ]
                           })
                       }
                     : undefined

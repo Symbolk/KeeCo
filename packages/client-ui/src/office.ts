@@ -415,6 +415,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Page-layout-view on-screen zoom percent (sheetView@zoomScalePageLayoutView, 10–400). */
+  zoomScalePageLayoutView?: number;
   /** Normal-view on-screen zoom percent (sheetView@zoomScaleNormalView, 10–400). */
   zoomScaleNormalView?: number;
   /** Whether the ruler is shown in page-layout view; absent hides it. */

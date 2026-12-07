@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** On-screen zoom percent for page-layout view (sheetView@zoomScalePageLayoutView). */
+  zoomScalePageLayoutView?: number;
   /** On-screen zoom percent for the normal view (sheetView@zoomScaleNormalView). */
   zoomScaleNormalView?: number;
   /** True to show the ruler in page-layout view (sheetView@showRuler). */
@@ -215,6 +217,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetRuler'; sheetId: string; show: boolean }
   | { type: 'setSheetZoomToFit'; sheetId: string; fit: boolean }
@@ -349,6 +352,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
         'setSheetRuler',
         'setSheetZoomToFit',
@@ -805,6 +809,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetPageLayoutZoom') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'zoomScale'].includes(key)) ||
+        typeof command['zoomScale'] !== 'number' ||
+        !Number.isInteger(command['zoomScale']) ||
+        command['zoomScale'] < 10 ||
+        command['zoomScale'] > 400
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page-layout zoom is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetNormalZoom') {
@@ -1656,6 +1671,11 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const pageZoomValue = view ? Number(attr(view, 'zoomScalePageLayoutView')) : NaN;
+  const zoomScalePageLayoutView =
+    Number.isInteger(pageZoomValue) && pageZoomValue >= 10 && pageZoomValue <= 400
+      ? pageZoomValue
+      : undefined;
   const normalZoomValue = view ? Number(attr(view, 'zoomScaleNormalView')) : NaN;
   const zoomScaleNormalView =
     Number.isInteger(normalZoomValue) && normalZoomValue >= 10 && normalZoomValue <= 400
@@ -1760,6 +1780,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
     ...(showRuler !== undefined ? { showRuler } : {}),
     ...(zoomToFit !== undefined ? { zoomToFit } : {}),
@@ -2845,6 +2866,56 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView zoomScalePageLayoutView="N">` (10–400 percent), creating the
+ * sheetViews group and a minimal sheetView when absent. Existing
+ * panes/selections are preserved. */
+function patchSheetPageLayoutZoom(source: Uint8Array, zoomScale: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = String(zoomScale);
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { zoomScalePageLayoutView: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    zoomScalePageLayoutView: value
+  });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView zoomScaleNormalView="N">` (10–400 percent), creating the
@@ -8947,6 +9018,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetPageLayoutZoom: {
+    type: 'object',
+    required: ['type', 'sheetId', 'zoomScale'],
+    additionalProperties: false,
+    description:
+      'Persist the page-layout-view on-screen zoom as an integer percent 10–400 (sheetView@zoomScalePageLayoutView). The cells are unchanged.',
+    properties: {
+      type: { const: 'setSheetPageLayoutZoom' },
+      sheetId: { type: 'string' },
+      zoomScale: { type: 'integer', minimum: 10, maximum: 400 }
+    }
+  },
   setSheetNormalZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoomScale'],
@@ -9376,6 +9459,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
         'setSheetRuler',
         'setSheetZoomToFit',
@@ -9610,6 +9694,8 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.zoomScalePageLayoutView)
+            view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
           if (parsed.zoomScaleNormalView) view['zoomScaleNormalView'] = parsed.zoomScaleNormalView;
           if (parsed.showRuler !== undefined) view['showRuler'] = parsed.showRuler;
           if (parsed.zoomToFit !== undefined) view['zoomToFit'] = parsed.zoomToFit;
@@ -10208,6 +10294,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
         command.type === 'setSheetRuler' ||
         command.type === 'setSheetZoomToFit' ||
@@ -10443,6 +10530,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetPageLayoutZoom') {
+        replacement = patchSheetPageLayoutZoom(archive.part(entry.part), command.zoomScale);
       } else if (command.type === 'setSheetNormalZoom') {
         replacement = patchSheetNormalZoom(archive.part(entry.part), command.zoomScale);
       } else if (command.type === 'setSheetRuler') {

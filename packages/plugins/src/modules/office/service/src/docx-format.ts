@@ -1804,6 +1804,8 @@ interface SetTableCellStyleCommand {
   /** Text flow direction inside the cell: horizontal, rotated clockwise
    *  (top-to-bottom), or rotated counter-clockwise (bottom-to-top). */
   textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
 }
 
 type WordCommand =
@@ -2126,6 +2128,7 @@ function textCommands(raw: unknown): WordCommand[] {
       const verticalAlign = command['verticalAlign'];
       const cellMarginPt = command['cellMarginPt'];
       const textDirection = command['textDirection'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
           (key) =>
@@ -2135,7 +2138,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'background',
               'verticalAlign',
               'cellMarginPt',
-              'textDirection'
+              'textDirection',
+              'horizontalAlign'
             ].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
@@ -2150,14 +2154,17 @@ function textCommands(raw: unknown): WordCommand[] {
             cellMarginPt > 288)) ||
         (textDirection !== undefined &&
           !['lrTb', 'tbRl', 'btLr'].includes(textDirection as string)) ||
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
         (background === undefined &&
           verticalAlign === undefined &&
           cellMarginPt === undefined &&
-          textDirection === undefined)
+          textDirection === undefined &&
+          horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288) and/or textDirection (lrTb/tbRl/btLr).'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or cellMarginPt (0-288) and/or textDirection (lrTb/tbRl/btLr) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5837,6 +5844,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6985,14 +7007,15 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill, vertically align, pad or rotate the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align, pad, rotate or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 },
-            textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] }
+            textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {

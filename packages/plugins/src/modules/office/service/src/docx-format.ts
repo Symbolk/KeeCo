@@ -1801,6 +1801,8 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
   /** Preferred cell width in points, written as tcPr/tcW (dxa). */
   widthPt?: number;
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
 }
 
 type WordCommand =
@@ -2122,9 +2124,18 @@ function textCommands(raw: unknown): WordCommand[] {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
       const widthPt = command['widthPt'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'widthPt'].includes(key)
+          (key) =>
+            ![
+              'type',
+              'blockId',
+              'background',
+              'verticalAlign',
+              'widthPt',
+              'horizontalAlign'
+            ].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2136,11 +2147,16 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isFinite(widthPt) ||
             widthPt < 1 ||
             widthPt > 1584)) ||
-        (background === undefined && verticalAlign === undefined && widthPt === undefined)
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined &&
+          verticalAlign === undefined &&
+          widthPt === undefined &&
+          horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom) and/or widthPt (1–1584 points).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), widthPt (1–1584 points) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5811,6 +5827,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6959,13 +6990,14 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill, vertically align or size the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; widthPt is the preferred cell width in points (1–1584). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align, size or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; widthPt is the preferred cell width in points (1–1584); horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
-            widthPt: { type: 'number', minimum: 1, maximum: 1584 }
+            widthPt: { type: 'number', minimum: 1, maximum: 1584 },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {

@@ -199,10 +199,28 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '垂直对齐',
     '页码',
     '页码格式',
-    '页眉页脚'
+    '页眉页脚',
+    '距边界'
   ]);
   fireEvent.click(outline);
   expect(screen.getByRole('navigation', { name: '文档大纲' })).toBeTruthy();
+});
+
+it('dispatches the header distance choice through setPageLayout', async () => {
+  const run = vi.fn().mockResolvedValue(true);
+  render(
+    <OfficeWordTools
+      session={{ ...session, run } as unknown as OfficeSession}
+      onFocusBlock={() => {}}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /距边界/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '页眉距边界 36 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { headerDistancePt: 36 } }]
+  });
 });
 
 it('dispatches the column spacing choice through setPageLayout', async () => {

@@ -375,6 +375,27 @@ describe('Word format computation', () => {
     expect(cellParagraph['editable']).toBe(true);
   });
 
+  test('shrinks a Word table cell text to fit, and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const fitted = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: true }
+    ]);
+    expect(cellOf(fitted.metadata)['fitText']).toBe(true);
+    const xml = new TextDecoder().decode(fitted.document);
+    expect(xml).toContain('<w:tcFitText w:val="1"/>');
+    const cleared = engine.apply(fitted.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: false }
+    ]);
+    expect(cellOf(cleared.metadata)['fitText']).toBeUndefined();
+    expect(new TextDecoder().decode(cleared.document)).not.toContain('tcFitText');
+  });
+
   test('fills a whole Word table and clears the fill', () => {
     const engine = new DocxFormatEngine();
     const tableOf = (metadata: Record<string, unknown>) =>

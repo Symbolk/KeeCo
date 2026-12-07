@@ -157,6 +157,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** Shrink the cell text to fit the column width (tcFitText). */
+    fitText?: boolean;
     /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */
     widthPt?: number;
     /** True when the cell keeps its text on one line. */

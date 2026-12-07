@@ -858,6 +858,7 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        fitText?: boolean;
         widthPt?: number;
         noWrap?: boolean;
         cellMarginPt?: number;
@@ -1879,6 +1880,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    fitText?: boolean;
     widthPt?: number;
     noWrap?: boolean;
     cellMarginPt?: number;
@@ -3459,6 +3461,17 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('适应文本')}
+              aria-pressed={selectedCellStyle?.fitText === true}
+              title={interfaceCopy('收缩单元格文本以适合列宽')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
+            >
+              <Minimize2 size={14} />
+            </TextButton>
             <TextButton
               autoInsertSpace={false}
               htmlType="button"

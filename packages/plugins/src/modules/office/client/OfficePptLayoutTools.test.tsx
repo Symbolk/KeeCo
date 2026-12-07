@@ -236,6 +236,48 @@ it('inserts and deletes table rows from the table editor', () => {
   ]);
 });
 
+it('inserts and deletes table columns from the table editor', () => {
+  const apply = vi.fn();
+  render(
+    <OfficePptAdvancedTools
+      session={
+        {
+          apply,
+          values: {},
+          document: { result: { inspect: { layouts: ['cover'] } } }
+        } as unknown as OfficeSession
+      }
+      slide={{ slideId: 'slide-1', elements: [], layout: 'cover' }}
+      pageWidth={9144000}
+      pageHeight={5143500}
+      element={
+        {
+          elementId: 'tbl-1',
+          kind: 'table',
+          name: 'Table 1',
+          capability: 'editableVerified',
+          text: '',
+          paragraphs: [],
+          cells: [
+            { row: 0, column: 0, text: 'A1', editable: true },
+            { row: 0, column: 1, text: 'B1', editable: true },
+            { row: 1, column: 0, text: 'A2', editable: true },
+            { row: 1, column: 1, text: 'B2', editable: true }
+          ]
+        } as unknown as OfficeElement
+      }
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '在第 1 列后插入列' }));
+  expect(apply).toHaveBeenLastCalledWith('table-column:tbl-1:insert:0', [
+    { type: 'insertTableColumn', elementId: 'tbl-1', column: 0, sourceColumn: 0 }
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '删除第 2 列' }));
+  expect(apply).toHaveBeenLastCalledWith('table-column:tbl-1:delete:1', [
+    { type: 'deleteTableColumn', elementId: 'tbl-1', column: 1 }
+  ]);
+});
+
 it('disables row operations on a table with merged cells', () => {
   render(
     <OfficePptAdvancedTools

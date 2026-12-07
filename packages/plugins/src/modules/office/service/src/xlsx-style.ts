@@ -26,17 +26,36 @@ export interface XlsxStylePatch {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Double underline (u val="double"); mutually exclusive with underline. */
+  doubleUnderline?: boolean;
   strike?: boolean;
+  /** Vertical alignment of the run text; baseline clears a super/subscript. */
+  vertAlign?: 'superscript' | 'subscript' | 'baseline';
   wrapText?: boolean;
   fontSizePt?: number;
   fontName?: string;
   textColor?: string;
   fillColor?: string;
+  /** OOXML fill patternType (gray125, lightUp, ...). 'solid'/'none' behave like
+   *  a plain fillColor; other patterns use fillColor as the pattern ink. */
+  fillPattern?: string;
   align?: string;
   vertical?: string;
   /** Excel textRotation: 0–90 counter-clockwise, 91–180 clockwise, 255 stacked. */
   textRotation?: number;
+  /** Horizontal indent level (alignment@indent), 0–250; 0 clears it. */
+  indent?: number;
+  /** Shrink the text to fit the column width instead of wrapping (shrinkToFit). */
+  shrinkToFit?: boolean;
+  /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
+  readingOrder?: number;
+  /** Cell protection: locked (default true in Excel) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
+  /** Diagonal cell rule: 'up', 'down' or 'both' draw a thin diagonal line;
+   *  'none' clears it. */
+  diagonalBorder?: 'up' | 'down' | 'both' | 'none';
   numberFormat?: string;
   /** Named cell style already stored in the workbook, such as Header or Total. */
   styleName?: string;
@@ -65,7 +84,17 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     });
   const tests: Record<string, (item: unknown) => boolean> = {
     ...Object.fromEntries(
-      ['bold', 'italic', 'underline', 'strike', 'wrapText'].map((key) => [
+      [
+        'bold',
+        'italic',
+        'underline',
+        'doubleUnderline',
+        'strike',
+        'wrapText',
+        'shrinkToFit',
+        'locked',
+        'formulaHidden'
+      ].map((key) => [
         key,
         (item: unknown) => typeof item === 'boolean'
       ])
@@ -77,6 +106,27 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     textColor: (item) => typeof item === 'string' && /^#[\da-f]{6}$/i.test(item),
     fillColor: (item) =>
       item === 'transparent' || (typeof item === 'string' && /^#[\da-f]{6}$/i.test(item)),
+    fillPattern: (item) =>
+      typeof item === 'string' &&
+      [
+        'solid',
+        'none',
+        'gray125',
+        'gray0625',
+        'lightGray',
+        'mediumGray',
+        'darkGray',
+        'lightUp',
+        'lightDown',
+        'lightHorizontal',
+        'lightVertical',
+        'lightTrellis',
+        'darkUp',
+        'darkDown',
+        'darkHorizontal',
+        'darkVertical',
+        'darkTrellis'
+      ].includes(item),
     align: (item) =>
       typeof item === 'string' && ['left', 'center', 'right', 'justify', 'general'].includes(item),
     vertical: (item) => typeof item === 'string' && ['top', 'center', 'bottom'].includes(item),
@@ -84,7 +134,16 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
       typeof item === 'number' &&
       Number.isInteger(item) &&
       ((item >= 0 && item <= 180) || item === 255),
-    border: (item) => typeof item === 'string' && ['', 'thin'].includes(item),
+    indent: (item) => typeof item === 'number' && Number.isInteger(item) && item >= 0 && item <= 250,
+    readingOrder: (item) =>
+      typeof item === 'number' && Number.isInteger(item) && [0, 1, 2].includes(item),
+    vertAlign: (item) =>
+      typeof item === 'string' && ['superscript', 'subscript', 'baseline'].includes(item),
+    border: (item) =>
+      typeof item === 'string' &&
+      ['', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double'].includes(item),
+    diagonalBorder: (item) =>
+      typeof item === 'string' && ['up', 'down', 'both', 'none'].includes(item),
     numberFormat: (item) => validText(item, 256, true),
     styleName: (item) => validText(item, 128)
   };
@@ -351,13 +410,18 @@ export class XlsxStyleRegistry {
     for (const [key, local] of [
       ['bold', 'b'],
       ['italic', 'i'],
-      ['underline', 'u'],
       ['strike', 'strike']
     ] as const)
       if (patch[key] !== undefined)
-        fontChanges[local] = leaf(font.node.prefix, local, {
-          val: key === 'underline' ? (patch[key] ? 'single' : 'none') : patch[key] ? '1' : '0'
-        });
+        fontChanges[local] = leaf(font.node.prefix, local, { val: patch[key] ? '1' : '0' });
+    // Underline and double underline share `w:u`; double wins when both are set.
+    if (patch.doubleUnderline !== undefined || patch.underline !== undefined) {
+      const double = patch.doubleUnderline === true;
+      const single = patch.underline === true;
+      fontChanges['u'] = leaf(font.node.prefix, 'u', {
+        val: double ? 'double' : single ? 'single' : 'none'
+      });
+    }
     if (patch.fontSizePt !== undefined)
       fontChanges['sz'] = leaf(font.node.prefix, 'sz', { val: String(patch.fontSizePt) });
     if (patch.fontName === '') {
@@ -373,16 +437,37 @@ export class XlsxStyleRegistry {
       fontChanges['color'] = leaf(font.node.prefix, 'color', {
         rgb: `FF${patch.textColor.slice(1).toUpperCase()}`
       });
+    if (patch.vertAlign !== undefined)
+      fontChanges['vertAlign'] =
+        patch.vertAlign === 'baseline'
+          ? ''
+          : leaf(font.node.prefix, 'vertAlign', { val: patch.vertAlign });
     if (Object.keys(fontChanges).length) {
       attributes['fontId'] = String(this.add('fonts', edited(font, {}, fontChanges)));
       attributes['applyFont'] = '1';
     }
-    if (patch.fillColor !== undefined) {
+    if (patch.fillColor !== undefined || patch.fillPattern !== undefined) {
       const fill = component('fills', 'fillId', 'applyFill');
-      const pattern =
+      const patternType =
         patch.fillColor === 'transparent'
+          ? 'none'
+          : (patch.fillPattern ?? 'solid');
+      // A pattern-only change keeps the current ink colour rather than dropping it.
+      const existingFg = child(fill.node, 'patternFill');
+      const existingRgb =
+        existingFg && attr(child(existingFg, 'fgColor') ?? existingFg, 'rgb');
+      const fgColor = patch.fillColor
+        ? `FF${patch.fillColor.slice(1).toUpperCase()}`
+        : existingRgb;
+      const fg =
+        patternType !== 'none' && fgColor
+          ? leaf(fill.node.prefix, 'fgColor', { rgb: fgColor })
+          : '';
+      const bg = leaf(fill.node.prefix, 'bgColor', { indexed: '64' });
+      const pattern =
+        patternType === 'none'
           ? leaf(fill.node.prefix, 'patternFill', { patternType: 'none' })
-          : `<${name(fill.node.prefix, 'patternFill')} patternType="solid">${leaf(fill.node.prefix, 'fgColor', { rgb: `FF${patch.fillColor.slice(1).toUpperCase()}` })}${leaf(fill.node.prefix, 'bgColor', { indexed: '64' })}</${name(fill.node.prefix, 'patternFill')}>`;
+          : `<${name(fill.node.prefix, 'patternFill')} patternType="${patternType}">${fg}${bg}</${name(fill.node.prefix, 'patternFill')}>`;
       attributes['fillId'] = String(
         this.add('fills', edited(fill, {}, { patternFill: pattern, gradientFill: '' }))
       );
@@ -401,17 +486,40 @@ export class XlsxStyleRegistry {
           edge,
           patch.border === ''
             ? leaf(border.node.prefix, edge)
-            : `<${name(border.node.prefix, edge)} style="thin">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, edge)}>`
+            : `<${name(border.node.prefix, edge)} style="${patch.border}">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, edge)}>`
         ])
       );
       attributes['borderId'] = String(this.add('borders', edited(border, {}, changes)));
+      attributes['applyBorder'] = '1';
+    }
+    if (patch.diagonalBorder !== undefined) {
+      const border = component('borders', 'borderId', 'applyBorder');
+      const up = patch.diagonalBorder === 'up' || patch.diagonalBorder === 'both';
+      const down = patch.diagonalBorder === 'down' || patch.diagonalBorder === 'both';
+      // diagonalUp/diagonalDown are attributes on <border>; the <diagonal>
+      // child carries the line style. Clear both flags for 'none'.
+      const diagonal =
+        patch.diagonalBorder === 'none'
+          ? leaf(border.node.prefix, 'diagonal')
+          : `<${name(border.node.prefix, 'diagonal')} style="thin">${leaf(border.node.prefix, 'color', { auto: '1' })}</${name(border.node.prefix, 'diagonal')}>`;
+      attributes['borderId'] = String(
+        this.add(
+          'borders',
+          edited(border, { diagonalUp: up ? '1' : '0', diagonalDown: down ? '1' : '0' }, {
+            diagonal
+          })
+        )
+      );
       attributes['applyBorder'] = '1';
     }
     if (
       patch.align !== undefined ||
       patch.vertical !== undefined ||
       patch.textRotation !== undefined ||
-      patch.wrapText !== undefined
+      patch.wrapText !== undefined ||
+      patch.indent !== undefined ||
+      patch.shrinkToFit !== undefined ||
+      patch.readingOrder !== undefined
     ) {
       const owner =
         ['0', 'false'].includes(attr(base.node, 'applyAlignment') ?? '') && parent ? parent : base;
@@ -434,10 +542,31 @@ export class XlsxStyleRegistry {
       if (patch.vertical !== undefined) values['vertical'] = patch.vertical;
       if (patch.textRotation !== undefined) values['textRotation'] = String(patch.textRotation);
       if (patch.wrapText !== undefined) values['wrapText'] = patch.wrapText ? '1' : '0';
+      // Excel stores the indent only alongside a left/right alignment; 0 clears it.
+      if (patch.indent !== undefined) values['indent'] = String(patch.indent);
+      if (patch.shrinkToFit !== undefined) values['shrinkToFit'] = patch.shrinkToFit ? '1' : '0';
+      if (patch.readingOrder !== undefined) values['readingOrder'] = String(patch.readingOrder);
       replacements['alignment'] = alignment
         ? edited(definition(owner.source, alignment), values, {})
         : leaf(base.node.prefix, 'alignment', values);
       attributes['applyAlignment'] = '1';
+    }
+    if (patch.locked !== undefined || patch.formulaHidden !== undefined) {
+      const owner =
+        ['0', 'false'].includes(attr(base.node, 'applyProtection') ?? '') && parent ? parent : base;
+      const protection = child(owner.node, 'protection');
+      const values: Record<string, string> = {};
+      if (protection && owner !== base) {
+        for (const attribute of protection.attrs)
+          if (attribute.rawName === 'xmlns' || attribute.rawName.startsWith('xmlns:'))
+            values[attribute.rawName] = attribute.value;
+      }
+      if (patch.locked !== undefined) values['locked'] = patch.locked ? '1' : '0';
+      if (patch.formulaHidden !== undefined) values['hidden'] = patch.formulaHidden ? '1' : '0';
+      replacements['protection'] = protection
+        ? edited(definition(owner.source, protection), values, {})
+        : leaf(base.node.prefix, 'protection', values);
+      attributes['applyProtection'] = '1';
     }
     if (patch.numberFormat !== undefined) {
       const builtins: Record<string, number> = {

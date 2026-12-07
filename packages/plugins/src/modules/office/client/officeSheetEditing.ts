@@ -984,3 +984,22 @@ export function sheetNumberFormatOptions(current: string): Array<{ value: string
     options.push({ value: current, label: current });
   return options;
 }
+
+/**
+ * Step the decimal places of a numeric format code, mirroring Excel's
+ * Increase/Decrease Decimal buttons. `0`, `0.0`, `0.00` … grow or shrink one
+ * decimal; a percent keeps its `%`; a General or text cell falls back to a
+ * plain decimal number. Non-numeric formats (dates, currency symbols) are
+ * left alone because changing their precision would corrupt the meaning.
+ */
+export function stepDecimalPlaces(code: string, delta: 1 | -1): string {
+  const current = code || '0';
+  const match = /^(.*?)([0#])(?:\.([0#]*))?(%?)$/.exec(current);
+  // Only the plain number/percent shape is safe to retarget; anything with a
+  // thousands separator, literal text or date tokens is returned unchanged.
+  if (!match || /[^0#.%]/.test(current)) return code;
+  const [, prefix, integerDigit, decimals = '', percent] = match;
+  const places = Math.min(10, Math.max(0, decimals.length + delta));
+  const decimalPart = places > 0 ? `.${'0'.repeat(places)}` : '';
+  return `${prefix}${integerDigit}${decimalPart}${percent}`;
+}

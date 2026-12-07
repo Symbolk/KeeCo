@@ -40,6 +40,37 @@ it('applies the drafted row height to every row in the selection', () => {
   expect(close).toHaveBeenCalled();
 });
 
+it('sets the sheet default row height when the checkbox is checked', () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetSizeDialog kind="row" sheetId="s1" range={range} session={session(run)} onClose={vi.fn()} />
+  );
+  fireEvent.change(screen.getByRole('spinbutton', { name: '行高' }), { target: { value: '22' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '设为默认行高（影响所有行）' }));
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setDefaultRowHeight', sheetId: 's1', height: 22 }]
+  });
+});
+
+it('sets the sheet default column width when the checkbox is checked', () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetSizeDialog
+      kind="column"
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      onClose={vi.fn()}
+    />
+  );
+  fireEvent.change(screen.getByRole('spinbutton', { name: '列宽' }), { target: { value: '14' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: '设为默认列宽（影响所有列）' }));
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setDefaultColumnWidth', sheetId: 's1', width: 14 }]
+  });
+});
 it('applies the drafted column width to every column in the selection', () => {
   const run = vi.fn();
   render(

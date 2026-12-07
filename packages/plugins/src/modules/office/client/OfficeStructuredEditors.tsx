@@ -858,6 +858,7 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        noWrap?: boolean;
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
         border?: 'box';
@@ -1877,6 +1878,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    noWrap?: boolean;
     cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     border?: 'box' | 'none';
@@ -3455,6 +3457,20 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label={interfaceCopy('单元格不换行')}
+              title={interfaceCopy('单元格不换行 · {{v0}}', { v0: formatScope })}
+              aria-pressed={Boolean(selectedCellStyle?.noWrap)}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ noWrap: !selectedCellStyle?.noWrap })}
+              type="text"
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                单
+              </span>
+            </TextButton>
             <OfficeWordColorTool
               kind="table"
               value={selectedTable?.background ? `#${selectedTable.background}` : undefined}

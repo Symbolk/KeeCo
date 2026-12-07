@@ -157,6 +157,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** True when the cell keeps its text on one line. */
+    noWrap?: boolean;
     cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     /** The cell has its own border on every edge. */

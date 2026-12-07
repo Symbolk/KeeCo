@@ -15,6 +15,8 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  /** True when the cell keeps its text on one line (tcPr noWrap). */
+  noWrap?: boolean;
   cellMarginPt?: number;
   textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   /** True when the cell has its own direct borders on every edge. */
@@ -134,6 +136,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const noWrap = props && child(props, 'noWrap');
+      if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
       const margins = props && child(props, 'tcMar');
       const topMargin = margins ? child(margins, 'top') : undefined;
       const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;

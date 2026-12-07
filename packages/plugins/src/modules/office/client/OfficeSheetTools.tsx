@@ -1002,6 +1002,29 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setColumnPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const column = area?.left;
+                        if (column === undefined) return undefined;
+                        const active = (sheet.columnPageBreaks ?? []).includes(column);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setColumnPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  columns: [column],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
+                    : undefined,
                   commands.includes('setRowPageBreak')
                     ? (() => {
                         const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);

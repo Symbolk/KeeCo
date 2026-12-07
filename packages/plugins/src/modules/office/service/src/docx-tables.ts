@@ -30,6 +30,8 @@ export interface WordTableView {
   widthPt?: number;
   parentTable?: string;
   layoutWarnings?: string[];
+  /** True when columns size to their content (tblLayout=autofit). */
+  autofit?: boolean;
   /** Table alignment within the page margin (w:tblPr/w:jc). */
   align?: 'left' | 'center' | 'right';
   /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
@@ -74,6 +76,8 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
   if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
     view.widthPt = widthPt;
+  const layout = props && child(props, 'tblLayout');
+  if (layout) view.autofit = attr(layout, 'type', WORD) === 'autofit';
   const align = value(props && child(props, 'jc'));
   if (['left', 'center', 'right'].includes(align))
     view.align = align as 'left' | 'center' | 'right';

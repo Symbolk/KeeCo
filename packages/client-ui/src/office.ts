@@ -143,6 +143,7 @@ export interface DocxBlock {
   gridWidthsPt?: number[];
   widthPt?: number;
   layoutWarnings?: string[];
+  autofit?: boolean;
   align?: 'left' | 'center' | 'right';
   indentPt?: number;
   rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;

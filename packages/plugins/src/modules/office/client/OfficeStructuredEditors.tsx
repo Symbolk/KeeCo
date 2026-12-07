@@ -1887,6 +1887,12 @@ export function OfficeTextEditor({
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
+  const setTableAutofit = (autofit: boolean) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-autofit:${selectedBlock.blockId}`, [
+      { type: 'setTableAutofit', blockId: selectedBlock.blockId, autofit }
+    ]);
+  };
   const setTableLayout = (change: { align?: 'left' | 'center' | 'right'; indentPt?: number }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
@@ -3443,6 +3449,16 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('自动调整表格')}
+              title={interfaceCopy('按内容自动调整列宽；再次点击固定列宽')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedTable?.autofit)}
+              onClick={() => setTableAutofit(!selectedTable?.autofit)}
+            >
+              {interfaceCopy('自动调整')}
+            </TextButton>
             <TextButton
               type="text"
               size="small"

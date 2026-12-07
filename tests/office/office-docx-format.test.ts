@@ -375,6 +375,86 @@ describe('Word format computation', () => {
     expect(cellParagraph['editable']).toBe(true);
   });
 
+  test('toggles Word table autofit between content sizing and a fixed grid', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const auto = engine.apply(documentFixture(), [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: true }
+    ]);
+    expect(tableOf(auto.metadata)).toMatchObject({ autofit: true });
+    const fixed = engine.apply(auto.document, [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: false }
+    ]);
+    expect(tableOf(fixed.metadata)).toMatchObject({ autofit: false });
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean autofit is rejected at runtime
+        { type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }
+      ])
+    ).toThrow(/table autofit needs/);
+  });
+
+  test('aligns and indents a Word table, and clears the indent', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const aligned = engine.apply(documentFixture(), [
+      { type: 'setTableLayout', blockId: 'p11', align: 'center', indentPt: 18 }
+    ]);
+    expect(tableOf(aligned.metadata)).toMatchObject({ align: 'center', indentPt: 18 });
+    const cleared = engine.apply(aligned.document, [
+      { type: 'setTableLayout', blockId: 'p11', indentPt: 0 }
+    ]);
+    const clearedTable = tableOf(cleared.metadata);
+    expect(clearedTable['align']).toBe('center');
+    expect(clearedTable['indentPt']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an out-of-range indent is rejected at runtime
+        { type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }
+      ])
+    ).toThrow(/table layout needs/);
+  });
+
+  test('repeats a Word table row as a header and keeps it from splitting', () => {
+    const engine = new DocxFormatEngine();
+    const rowOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!['rowStyles'] as Array<Record<string, unknown>> | undefined;
+    const styled = engine.apply(documentFixture(), [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: true, cantSplit: true }
+    ]);
+    expect(rowOf(styled.metadata)).toEqual([{ row: 0, repeatHeader: true, cantSplit: true }]);
+    const cleared = engine.apply(styled.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: false, cantSplit: false }
+    ]);
+    expect(rowOf(cleared.metadata)).toEqual([{ row: 0, repeatHeader: false, cantSplit: false }]);
+    // A body paragraph has no row to style.
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableRowStyle', blockId: 'p10', repeatHeader: true }
+      ])
+    ).toThrow(/inside a Word table cell/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean repeatHeader is rejected at runtime
+        { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
+      ])
+    ).toThrow(/row style needs/);
+  });
+
   test('pads a Word table cell with an inner margin on every edge', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>
@@ -399,6 +479,30 @@ describe('Word format computation', () => {
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
+  test('rotates a Word table cell text direction', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const rotated = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'tbRl' }
+    ]);
+    expect(cellOf(rotated.metadata)).toMatchObject({ textDirection: 'tbRl' });
+    const restored = engine.apply(rotated.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'lrTb' }
+    ]);
+    expect(cellOf(restored.metadata)).toMatchObject({ textDirection: 'lrTb' });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unsupported direction is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
       ])
     ).toThrow(/cell style needs/);
   });

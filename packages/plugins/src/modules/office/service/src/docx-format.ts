@@ -1920,10 +1920,40 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
   /** Cell text inset in points, applied to all four edges (tcMar). */
   cellMarginPt?: number;
+  /** Text flow direction inside the cell: horizontal, rotated clockwise
+   *  (top-to-bottom), or rotated counter-clockwise (bottom-to-top). */
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   /** Cell border: 'box' frames all four edges, 'none' clears them. */
   border?: 'box' | 'none';
   /** Horizontal alignment of the cell's text (tcPr@jc). */
   horizontalAlign?: 'left' | 'center' | 'right';
+}
+
+interface SetTableAutofitCommand {
+  type: 'setTableAutofit';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** True lets Word size columns to their content; false fixes the grid. */
+  autofit: boolean;
+}
+
+interface SetTableLayoutCommand {
+  type: 'setTableLayout';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Table alignment within the page margin (w:tblPr/w:jc). */
+  align?: 'left' | 'center' | 'right';
+  /** Table indent from the left margin in points; 0 clears it. */
+  indentPt?: number;
+}
+
+interface SetTableRowStyleCommand {
+  type: 'setTableRowStyle';
+  blockId: string;
+  /** Repeat this row as a header at the top of every page the table spans. */
+  repeatHeader?: boolean;
+  /** Keep the whole row on one page instead of letting it break. */
+  cantSplit?: boolean;
 }
 
 /** Set the whole document's page background fill (`w:background`). */
@@ -1942,6 +1972,9 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
+  | SetTableAutofitCommand
+  | SetTableLayoutCommand
+  | SetTableRowStyleCommand
   | SetTodoCommand
   | SetDocumentBackgroundCommand
   | InsertShapeCommand
@@ -2287,6 +2320,7 @@ function textCommands(raw: unknown): WordCommand[] {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
       const cellMarginPt = command['cellMarginPt'];
+      const textDirection = command['textDirection'];
       const border = command['border'];
       const horizontalAlign = command['horizontalAlign'];
       if (
@@ -2298,6 +2332,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'background',
               'verticalAlign',
               'cellMarginPt',
+              'textDirection',
               'border',
               'horizontalAlign'
             ].includes(key)
@@ -2312,20 +2347,76 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isFinite(cellMarginPt) ||
             cellMarginPt < 0 ||
             cellMarginPt > 288)) ||
+        (textDirection !== undefined &&
+          !['lrTb', 'tbRl', 'btLr'].includes(textDirection as string)) ||
         (border !== undefined && !['box', 'none'].includes(border as string)) ||
         (horizontalAlign !== undefined &&
           !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
         (background === undefined &&
           verticalAlign === undefined &&
           cellMarginPt === undefined &&
+          textDirection === undefined &&
           border === undefined &&
           horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), cellMarginPt (0-288), border (box/none) and/or horizontalAlign (left/center/right).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableAutofit') {
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'autofit'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        typeof command['autofit'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table autofit needs blockId and a boolean autofit.'
+        );
+      parsed.push(command as unknown as SetTableAutofitCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableLayout') {
+      const align = command['align'];
+      const indentPt = command['indentPt'];
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'align', 'indentPt'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (align !== undefined && !['left', 'center', 'right'].includes(align as string)) ||
+        (indentPt !== undefined &&
+          (typeof indentPt !== 'number' ||
+            !Number.isFinite(indentPt) ||
+            indentPt < 0 ||
+            indentPt > 3168)) ||
+        (align === undefined && indentPt === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table layout needs blockId plus align (left/center/right) and/or indentPt (0-3168).'
+        );
+      parsed.push(command as unknown as SetTableLayoutCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableRowStyle') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'blockId', 'repeatHeader', 'cantSplit'].includes(key)
+        ) ||
+        !validParagraphId(command['blockId']) ||
+        (command['repeatHeader'] !== undefined && typeof command['repeatHeader'] !== 'boolean') ||
+        (command['cantSplit'] !== undefined && typeof command['cantSplit'] !== 'boolean') ||
+        (command['repeatHeader'] === undefined && command['cantSplit'] === undefined)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table row style needs blockId plus repeatHeader and/or cantSplit (booleans).'
+        );
+      parsed.push(command as unknown as SetTableRowStyleCommand);
       continue;
     }
     if (command['type'] === 'insertShape') {
@@ -5371,7 +5462,7 @@ function wordPropertyPatches(
 function propertyContainerPatches(
   documentPart: Uint8Array,
   owner: XmlElement,
-  containerName: 'pPr' | 'rPr' | 'tcPr',
+  containerName: 'pPr' | 'rPr' | 'tcPr' | 'tblPr' | 'trPr',
   properties: WordProperty[],
   order: string[],
   root?: XmlElement
@@ -6255,6 +6346,8 @@ function applyTableCellStyle(
       }))
     });
   }
+  if (command.textDirection !== undefined)
+    properties.push({ localName: 'textDirection', values: { val: command.textDirection } });
   if (command.border !== undefined) {
     if (command.border === 'none') properties.push({ localName: 'tcBorders', remove: true });
     else
@@ -6290,6 +6383,145 @@ function applyTableCellStyle(
         )
       );
   }
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** CT_TblPr child order; `jc`/`tblInd` follow `tblW`, `tblLayout` follows `tblBorders`. */
+const TBLPR_PROPERTY_ORDER = [
+  'tblStyle',
+  'tblpPr',
+  'tblOverlap',
+  'bidiVisual',
+  'tblStyleRowBandSize',
+  'tblStyleColBandSize',
+  'tblW',
+  'jc',
+  'tblCellSpacing',
+  'tblInd',
+  'tblBorders',
+  'shd',
+  'tblLayout',
+  'tblCellMar',
+  'tblLook'
+];
+
+function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table autofit requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [
+    { localName: 'tblLayout', values: { type: command.autofit ? 'autofit' : 'fixed' } }
+  ];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+function applyTableLayout(documentPart: Uint8Array, command: SetTableLayoutCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table layout requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] = [];
+  if (command.align !== undefined)
+    properties.push({ localName: 'jc', values: { val: command.align } });
+  if (command.indentPt !== undefined) {
+    if (command.indentPt === 0) properties.push({ localName: 'tblInd', remove: true });
+    else
+      properties.push({
+        localName: 'tblInd',
+        values: { w: String(Math.round(command.indentPt * 20)), type: 'dxa' }
+      });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
+
+/** CT_TrPr child order; `cantSplit` and `tblHeader` precede `trHeight`. */
+const TRPR_PROPERTY_ORDER = [
+  'cnfStyle',
+  'divId',
+  'gridBefore',
+  'gridAfter',
+  'cantSplit',
+  'trHeight',
+  'tblHeader',
+  'tblCellSpacing',
+  'jc',
+  'hidden',
+  'ins',
+  'del',
+  'trPrChange'
+];
+
+function applyTableRowStyle(
+  documentPart: Uint8Array,
+  command: SetTableRowStyleCommand
+): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  const cell = parentOf(root, paragraph);
+  const row = cell && parentOf(root, cell);
+  if (
+    !cell ||
+    cell.ns !== WORD ||
+    cell.localName !== 'tc' ||
+    !row ||
+    row.ns !== WORD ||
+    row.localName !== 'tr'
+  )
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table row style requires a paragraph directly inside a Word table cell.'
+    );
+  const properties: WordProperty[] = [];
+  for (const [key, name] of [
+    ['repeatHeader', 'tblHeader'],
+    ['cantSplit', 'cantSplit']
+  ] as const) {
+    const value = command[key];
+    if (value !== undefined)
+      properties.push({ localName: name, values: { val: value ? '1' : '0' } });
+  }
+  const patches = propertyContainerPatches(
+    documentPart,
+    row,
+    'trPr',
+    properties,
+    TRPR_PROPERTY_ORDER,
+    root
+  );
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -7078,6 +7310,9 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'setTableCellStyle',
+        'setTableAutofit',
+        'setTableLayout',
+        'setTableRowStyle',
         'insertCaption',
         'insertTableOfContents',
         'updateTableOfContents',
@@ -7470,15 +7705,54 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 },
+            textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] },
             border: { type: 'string', enum: ['box', 'none'] },
             horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
+          }
+        },
+        setTableAutofit: {
+          type: 'object',
+          required: ['type', 'blockId', 'autofit'],
+          additionalProperties: false,
+          description:
+            'Size the columns of the Word table that contains blockId (a paragraph inside a table) to their content. autofit=true writes tblLayout=autofit; autofit=false fixes the grid (tblLayout=fixed). The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableAutofit' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            autofit: { type: 'boolean' }
+          }
+        },
+        setTableLayout: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Align or indent the Word table that contains blockId (a paragraph inside a table). align places the table left, center or right within the page margin (w:tblPr/w:jc); indentPt sets the left indent from the margin in points (0 to 3168, 0 clears it). Supply at least one. The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableLayout' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            align: { type: 'string', enum: ['left', 'center', 'right'] },
+            indentPt: { type: 'number', minimum: 0, maximum: 3168 }
+          }
+        },
+        setTableRowStyle: {
+          type: 'object',
+          required: ['type', 'blockId'],
+          additionalProperties: false,
+          description:
+            'Set page behaviour on the Word table row that contains blockId (a paragraph inside a table cell). repeatHeader=true repeats this row as a header at the top of every page the table spans (tblHeader); cantSplit=true keeps the whole row on one page (cantSplit). Supply at least one boolean. The block must be a paragraph directly inside a table cell.',
+          properties: {
+            type: { const: 'setTableRowStyle' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            repeatHeader: { type: 'boolean' },
+            cantSplit: { type: 'boolean' }
           }
         },
         setParagraphStyle: {
@@ -8074,6 +8348,18 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableCellStyle') {
         documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableAutofit') {
+        documentPart = applyTableAutofit(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableLayout') {
+        documentPart = applyTableLayout(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableRowStyle') {
+        documentPart = applyTableRowStyle(documentPart, command);
         continue;
       }
       if (command.type === 'setParagraphList') {

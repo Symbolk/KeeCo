@@ -143,6 +143,10 @@ export interface DocxBlock {
   gridWidthsPt?: number[];
   widthPt?: number;
   layoutWarnings?: string[];
+  autofit?: boolean;
+  align?: 'left' | 'center' | 'right';
+  indentPt?: number;
+  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
   cells?: {
     row: number;
     column: number;
@@ -153,6 +157,7 @@ export interface DocxBlock {
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
     cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     /** The cell has its own border on every edge. */
     border?: 'box';
   }[];

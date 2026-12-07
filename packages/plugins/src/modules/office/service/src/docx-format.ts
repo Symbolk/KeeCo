@@ -1042,6 +1042,7 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  view['differentFirstPage'] = child(section, 'titlePg') !== undefined;
   const gridNode = child(section, 'docGrid');
   const linePitch = Number(attribute(gridNode ?? section, 'linePitch'));
   if (gridNode && Number.isFinite(linePitch) && linePitch > 0) view['lineGridPt'] = linePitch / 20;
@@ -1675,6 +1676,8 @@ interface PageLayoutCommand {
     gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Use a different header and footer on the first page (titlePg). */
+    differentFirstPage?: boolean;
     /** Line grid pitch in points (docGrid@linePitch); 0 removes the grid. */
     lineGridPt?: number;
     /** Space between text columns in points (w:cols/@w:space). */
@@ -2729,6 +2732,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'footerDistancePt',
               'gutterPt',
               'columns',
+              'differentFirstPage',
               'lineGridPt',
               'columnSpacePt',
               'pageNumberFormat',
@@ -2777,6 +2781,8 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['differentFirstPage'] !== undefined &&
+          typeof fields['differentFirstPage'] !== 'boolean') ||
         (fields['lineGridPt'] !== undefined &&
           (typeof fields['lineGridPt'] !== 'number' ||
             !Number.isFinite(fields['lineGridPt']) ||
@@ -4446,7 +4452,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${layout.differentFirstPage ? `<${name('titlePg')}/>` : ''}${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${colsXml}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4470,6 +4476,16 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (layout.differentFirstPage !== undefined) {
+    const titlePg = child(section, 'titlePg');
+    if (layout.differentFirstPage && !titlePg) {
+      // titlePg precedes pgSz in CT_SectPr; insert it right before the page size.
+      const offset = size?.start ?? margin?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(`<${name('titlePg')}/>`) });
+    } else if (!layout.differentFirstPage && titlePg) {
+      patches.push({ start: titlePg.start, end: titlePg.end, bytes: encode('') });
     }
   }
   if (
@@ -7620,7 +7636,8 @@ export class DocxFormatEngine {
                 pageVerticalAlign: {
                   type: 'string',
                   enum: ['top', 'center', 'both', 'bottom']
-                }
+                },
+                differentFirstPage: { type: 'boolean' }
               }
             }
           }

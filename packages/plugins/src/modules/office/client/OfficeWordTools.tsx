@@ -487,6 +487,13 @@ export function OfficeWordTools({
             }))
           },
           {
+            key: 'different-first-page',
+            label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
+            icon: PanelTop,
+            disabled: locked,
+            groupStart: true
+          },
+          {
             key: 'line-grid',
             label: interfaceCopy('行网格'),
             icon: List,
@@ -809,6 +816,17 @@ export function OfficeWordTools({
         onInsertEndnote?.();
         return;
       }
+      if (key === 'different-first-page') {
+        void session.run('transact', {
+          commands: [
+            {
+              type: 'setPageLayout',
+              pageLayout: { differentFirstPage: !layout?.differentFirstPage }
+            }
+          ]
+        });
+        return;
+      }
       const [kind, value, amount] = key.split(':');
       if (kind === 'background') {
         void session.run('transact', {
@@ -942,6 +960,12 @@ export function OfficeWordTools({
                 ? interfaceCopy('一栏（不分栏）')
                 : interfaceCopy('{{v0}} 栏', { v0: value }))
           }))
+        },
+        {
+          key: 'different-first-page',
+          label: (layout?.differentFirstPage ? '✓ ' : '') + interfaceCopy('首页不同'),
+          icon: PanelTop,
+          disabled: locked
         },
         {
           key: 'line-grid',

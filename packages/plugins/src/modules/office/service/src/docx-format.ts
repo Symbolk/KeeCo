@@ -1925,6 +1925,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Preferred cell width in points, written as tcPr/tcW (dxa). */
+  widthPt?: number;
   /** True keeps the cell's text on one line, letting the column widen (tcPr noWrap). */
   noWrap?: boolean;
   /** Cell text inset in points, applied to all four edges (tcMar). */
@@ -2337,6 +2339,7 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const widthPt = command['widthPt'];
       const noWrap = command['noWrap'];
       const cellMarginPt = command['cellMarginPt'];
       const textDirection = command['textDirection'];
@@ -2350,6 +2353,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'blockId',
               'background',
               'verticalAlign',
+              'widthPt',
               'noWrap',
               'cellMarginPt',
               'textDirection',
@@ -2362,6 +2366,11 @@ function textCommands(raw: unknown): WordCommand[] {
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
+        (widthPt !== undefined &&
+          (typeof widthPt !== 'number' ||
+            !Number.isFinite(widthPt) ||
+            widthPt < 1 ||
+            widthPt > 1584)) ||
         (noWrap !== undefined && typeof noWrap !== 'boolean') ||
         (cellMarginPt !== undefined &&
           (typeof cellMarginPt !== 'number' ||
@@ -2375,6 +2384,7 @@ function textCommands(raw: unknown): WordCommand[] {
           !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
         (background === undefined &&
           verticalAlign === undefined &&
+          widthPt === undefined &&
           noWrap === undefined &&
           cellMarginPt === undefined &&
           textDirection === undefined &&
@@ -2383,7 +2393,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), widthPt (1–1584 points), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -6406,6 +6416,11 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  if (command.widthPt !== undefined)
+    properties.push({
+      localName: 'tcW',
+      values: { w: String(Math.round(command.widthPt * 20)), type: 'dxa' }
+    });
   // noWrap is an on/off element; false removes it so the cell wraps again.
   if (command.noWrap === true) properties.push({ localName: 'noWrap', values: { val: '1' } });
   else if (command.noWrap === false) properties.push({ localName: 'noWrap', remove: true });
@@ -7817,12 +7832,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; noWrap keeps the text on one line; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; widthPt is the preferred cell width in points (1–1584); noWrap keeps the text on one line; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            widthPt: { type: 'number', minimum: 1, maximum: 1584 },
             noWrap: { type: 'boolean' },
             cellMarginPt: { type: 'number', minimum: 0, maximum: 288 },
             textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] },

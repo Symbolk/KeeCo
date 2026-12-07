@@ -858,6 +858,7 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        widthPt?: number;
         noWrap?: boolean;
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
@@ -1878,6 +1879,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    widthPt?: number;
     noWrap?: boolean;
     cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
@@ -3558,6 +3560,29 @@ export function OfficeTextEditor({
                 { value: '18', label: <>{interfaceCopy('缩进 18 磅')}</> },
                 { value: '36', label: <>{interfaceCopy('缩进 36 磅')}</> },
                 { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格宽度')}
+              disabled={formatLocked}
+              value={
+                selectedCellStyle?.widthPt === undefined
+                  ? ''
+                  : String(Math.round(selectedCellStyle.widthPt))
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({
+                  widthPt: selectedValue === '' ? undefined : Number(selectedValue)
+                })
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[36, 72, 108, 144, 216].map((width) => ({
+                  value: String(width),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+                }))
               ]}
             />
             <AntSelect

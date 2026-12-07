@@ -1657,6 +1657,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // The cell-format section only appears while a table cell is selected.
   expect(await screen.findByText('应用于所在单元格')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '单元格垂直对齐'), '垂直居中');
+  await selectOption(await wordFormatControl('combobox', '单元格宽度'), '72 磅');
   fireEvent.click(await wordFormatControl('button', '单元格不换行'));
   await selectOption(await wordFormatControl('combobox', '表格对齐'), '居中');
   await selectOption(await wordFormatControl('combobox', '单元格边距'), '5 磅');
@@ -1675,6 +1676,7 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', widthPt: 72 },
           { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
           { type: 'setTableLayout', blockId: 'p1', align: 'center' },
           { type: 'setTableCellStyle', blockId: 'p1', cellMarginPt: 5 },

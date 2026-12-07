@@ -15,6 +15,8 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
+  widthPt?: number;
   /** True when the cell keeps its text on one line (tcPr noWrap). */
   noWrap?: boolean;
   cellMarginPt?: number;
@@ -136,6 +138,11 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const cellWidth = props && child(props, 'tcW');
+      if (cellWidth && attr(cellWidth, 'type', WORD) === 'dxa') {
+        const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
+        if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
+      }
       const noWrap = props && child(props, 'noWrap');
       if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
       const margins = props && child(props, 'tcMar');

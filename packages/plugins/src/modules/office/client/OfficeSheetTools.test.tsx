@@ -458,6 +458,46 @@ it('sets the print orientation from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('sets the paper size from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setPaperSize'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '纸张大小' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'A3' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPaperSize', sheetId: 's1', paperSize: 'A3' }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it('sets the print margins preset from the view menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',
@@ -614,6 +654,126 @@ it('sets the print scale from the view menu', async () => {
   fireEvent.click(await screen.findByRole('menuitem', { name: '150%' }));
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'setPageScale', sheetId: 's1', scale: 150 }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('repeats the first row as print titles from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setPrintTitles'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打印标题' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '重复首行' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPrintTitles', sheetId: 's1', rows: '1:1', columns: undefined }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('sets the selected cells as the print area from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setPrintArea'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:D20"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打印区域' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '将所选单元格设为打印区域' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPrintArea', sheetId: 's1', range: 'A1:D20' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('centers the printed area horizontally from the print options menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setPrintOptions'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打印选项' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '水平居中' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPrintOptions', sheetId: 's1', horizontalCentered: true }]
   });
   vi.unstubAllGlobals();
 });

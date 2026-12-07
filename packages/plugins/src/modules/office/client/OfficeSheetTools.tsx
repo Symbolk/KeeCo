@@ -1002,6 +1002,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setFirstPageNumber')
+                    ? {
+                        current: sheet.firstPageNumber,
+                        disabled: locked,
+                        onSet: (firstPageNumber) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setFirstPageNumber',
+                                sheetId: sheet.sheetId,
+                                firstPageNumber
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPageOrder')
                     ? {
                         current: sheet.pageOrder,

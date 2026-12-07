@@ -407,6 +407,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** First printed page number; absent numbers pages from 1. */
+  firstPageNumber?: number;
   /** Print page order; absent keeps Excel's default of down-then-over. */
   pageOrder?: 'downThenOver' | 'overThenDown';
   /** Fit-to-page dimensions in pages; absent when the sheet keeps its manual

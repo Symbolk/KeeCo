@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
   /** Repeat rows/columns on each printed page, from the workbook
@@ -176,6 +178,14 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | {
+      type: 'setRowPageBreak';
+      sheetId: string;
+      /** Rows whose page breaks toggle; each 1–1,048,576. */
+      rows: number[];
+      /** True inserts a manual page break above each row; false removes it. */
+      enabled: boolean;
+    }
   | {
       type: 'setPrintHeaderFooter';
       sheetId: string;
@@ -275,6 +285,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setRowPageBreak',
         'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
@@ -714,6 +725,19 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setRowPageBreak') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'rows', 'enabled'].includes(key)) ||
+        !Array.isArray(command['rows']) ||
+        command['rows'].length === 0 ||
+        command['rows'].some(
+          (row) => !Number.isInteger(row) || (row as number) < 1 || (row as number) > 1_048_576
+        ) ||
+        typeof command['enabled'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet row page break is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintHeaderFooter') {
@@ -1398,6 +1422,14 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const rowBreaksNode = child(root, 'rowBreaks');
+  const rowPageBreaks = rowBreaksNode
+    ? directChildren(rowBreaksNode, SHEET, 'brk')
+        .map((brk) => Number(attr(brk, 'id')))
+        .filter((id) => Number.isInteger(id) && id > 0 && id <= 1_048_576)
+        .sort((a, b) => a - b)
+    : [];
+  const uniqueRowBreaks = [...new Set(rowPageBreaks)];
   const headerFooterNode = child(root, 'headerFooter');
   const headerText = headerFooterNode ? child(headerFooterNode, 'oddHeader') : undefined;
   const footerText = headerFooterNode ? child(headerFooterNode, 'oddFooter') : undefined;
@@ -1424,6 +1456,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(uniqueRowBreaks.length ? { rowPageBreaks: uniqueRowBreaks } : {}),
     ...(printHeaderFooter ? { printHeaderFooter } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
@@ -2492,6 +2525,68 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Toggle manual row page breaks in `<rowBreaks>`. Each break is a `<brk>`
+ * whose `id` is the row it sits above; `max` carries the last column break. */
+function patchRowPageBreak(source: Uint8Array, rows: number[], enabled: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'rowBreaks');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple row break sets.');
+  const name = (local: string): string => (root.prefix ? `${root.prefix}:${local}` : local);
+  const existing = nodes[0];
+  const current = new Map<number, XmlElement>();
+  if (existing)
+    for (const brk of directChildren(existing, SHEET, 'brk')) {
+      const id = Number(attr(brk, 'id'));
+      if (Number.isInteger(id) && id > 0) current.set(id, brk);
+    }
+  const target = new Set(rows);
+  if (!enabled) {
+    if (!existing) return source;
+    const remaining = [...current.keys()].filter((id) => !target.has(id));
+    if (!remaining.length)
+      // An empty rowBreaks element would be malformed; drop the whole set.
+      return applyBytePatches(source, [
+        { start: existing.start, end: existing.end, bytes: new Uint8Array() }
+      ]);
+    const patches = [...target]
+      .map((row) => current.get(row))
+      .filter((brk): brk is XmlElement => brk !== undefined)
+      .map((brk) => ({ start: brk.start, end: brk.end, bytes: new Uint8Array() }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const lastColumn = Math.max(
+    0,
+    ...(existing
+      ? directChildren(existing, SHEET, 'brk').map((brk) => Number(attr(brk, 'max')) || 0)
+      : [])
+  );
+  if (existing) {
+    const patches = [...target]
+      .filter((row) => !current.has(row))
+      .map((row) => ({
+        start: existing.closeStart,
+        end: existing.closeStart,
+        bytes: new TextEncoder().encode(
+          `<${name('brk')} id="${row}" max="${lastColumn || 16383}" man="1"/>`
+        )
+      }));
+    return patches.length ? applyBytePatches(source, patches) : source;
+  }
+  const body = [...target]
+    .sort((a, b) => a - b)
+    .map((row) => `<${name('brk')} id="${row}" max="16383" man="1"/>`)
+    .join('');
+  return insertWorksheetChild(
+    source,
+    root,
+    'rowBreaks',
+    `<${name('rowBreaks')}>${body}</${name('rowBreaks')}>`
+  );
 }
 
 /** Set the worksheet's odd-page print header/footer, creating `<headerFooter>`
@@ -7765,6 +7860,23 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setRowPageBreak: {
+    type: 'object',
+    required: ['type', 'sheetId', 'rows', 'enabled'],
+    additionalProperties: false,
+    description:
+      'Insert or remove manual row page breaks. rows are the 1-based rows each break sits above; enabled:true writes a manual brk in rowBreaks for each, enabled:false removes them. It keeps any existing breaks not listed.',
+    properties: {
+      type: { const: 'setRowPageBreak' },
+      sheetId: { type: 'string' },
+      rows: {
+        type: 'array',
+        items: { type: 'integer', minimum: 1, maximum: 1048576 },
+        minItems: 1
+      },
+      enabled: { type: 'boolean' }
+    }
+  },
   setPrintHeaderFooter: {
     type: 'object',
     required: ['type', 'sheetId'],
@@ -7979,6 +8091,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setRowPageBreak',
         'setPrintHeaderFooter',
         'setColumnHidden',
         'setRowHidden',
@@ -8196,6 +8309,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.rowPageBreaks?.length) view['rowPageBreaks'] = parsed.rowPageBreaks;
           if (parsed.printHeaderFooter) view['printHeaderFooter'] = parsed.printHeaderFooter;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
@@ -8776,6 +8890,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setRowPageBreak' ||
         command.type === 'setPrintHeaderFooter' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
@@ -9001,6 +9116,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setRowPageBreak') {
+        replacement = patchRowPageBreak(archive.part(entry.part), command.rows, command.enabled);
       } else if (command.type === 'setPrintHeaderFooter') {
         replacement = patchPrintHeaderFooter(archive.part(entry.part), command);
       } else if (command.type === 'setColumnHidden') {

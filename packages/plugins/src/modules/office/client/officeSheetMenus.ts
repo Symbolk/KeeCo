@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  rowBreak?: {
+    active: boolean;
+    onToggle?: () => void;
+    disabled?: boolean;
+  },
   headerFooter?: {
     current?: { header?: string; footer?: string };
     onSet?: (change: { header?: string; footer?: string }) => void;
@@ -758,6 +763,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    rowBreak?.onToggle
+      ? {
+          key: 'view-row-break',
+          label: (rowBreak.active ? '✓ ' : '') + interfaceCopy('在选中行上方分页'),
+          disabled: rowBreak.disabled,
+          onClick: rowBreak.onToggle
+        }
+      : pending('view-row-break', interfaceCopy('在选中行上方分页')),
     headerFooter?.onSet
       ? {
           key: 'view-header-footer',

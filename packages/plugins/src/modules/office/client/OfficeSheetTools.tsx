@@ -1002,6 +1002,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetViewMode')
+                    ? {
+                        current: sheet.viewMode,
+                        disabled: locked,
+                        onSet: (mode) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetViewMode', sheetId: sheet.sheetId, mode }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetOutlineSymbols')
                     ? {
                         show: sheet.outlineSymbols,

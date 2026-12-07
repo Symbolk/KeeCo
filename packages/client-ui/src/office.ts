@@ -411,6 +411,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** On-screen view mode; absent keeps the normal grid view. */
+  viewMode?: 'normal' | 'pageLayout' | 'pageBreakPreview';
   /** Whether outline (grouping) level symbols are shown; absent shows them. */
   outlineSymbols?: boolean;
   /** Whether the sheet lays out right-to-left; absent keeps left-to-right. */

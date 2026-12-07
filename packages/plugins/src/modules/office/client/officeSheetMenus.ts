@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  viewMode?: {
+    current?: 'normal' | 'pageLayout' | 'pageBreakPreview';
+    onSet?: (mode: 'normal' | 'pageLayout' | 'pageBreakPreview') => void;
+    disabled?: boolean;
+  },
   outlineSymbols?: {
     show?: boolean;
     onSet?: (show: boolean) => void;
@@ -818,6 +823,25 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    viewMode?.onSet
+      ? {
+          key: 'view-mode',
+          label: interfaceCopy('视图模式'),
+          disabled: viewMode.disabled,
+          children: (
+            [
+              ['normal', '普通'],
+              ['pageLayout', '页面布局'],
+              ['pageBreakPreview', '分页预览']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-mode:${value}`,
+            label: ((viewMode.current ?? 'normal') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: viewMode.disabled,
+            onClick: () => viewMode.onSet!(value)
+          }))
+        }
+      : pending('view-mode', interfaceCopy('视图模式')),
     outlineSymbols?.onSet
       ? {
           key: 'view-outline-symbols',

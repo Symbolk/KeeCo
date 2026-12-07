@@ -1002,6 +1002,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetNormalZoom')
+                    ? {
+                        current: sheet.zoomScaleNormalView,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setSheetNormalZoom', sheetId: sheet.sheetId, zoomScale }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetRuler')
                     ? {
                         show: sheet.showRuler,

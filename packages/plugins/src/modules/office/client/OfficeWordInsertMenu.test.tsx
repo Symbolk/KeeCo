@@ -192,6 +192,8 @@ it('puts outline under Page and limits compact Reference to the observed five co
     '页面设置',
     '页面颜色',
     '分栏',
+    '镜像页边距',
+    '首页不同',
     '行网格',
     '栏间距',
     '装订线',
@@ -855,6 +857,27 @@ it('applies a column count from the Page menu', async () => {
   fireEvent.click(two);
   expect(session.run).toHaveBeenCalledWith('transact', {
     commands: [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]
+  });
+});
+
+it('toggles mirror margins from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /镜像页边距/ }));
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { mirrorMargins: true } }]
+  });
+});
+
+it('toggles a different first-page header from the Page menu', async () => {
+  render(<OfficeWordTools session={session} onFocusBlock={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: '菜单' }));
+  fireEvent.mouseEnter(await screen.findByRole('menuitem', { name: /^页面/ }));
+  const item = await screen.findByRole('menuitem', { name: /首页不同/ });
+  fireEvent.click(item);
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageLayout', pageLayout: { differentFirstPage: true } }]
   });
 });
 

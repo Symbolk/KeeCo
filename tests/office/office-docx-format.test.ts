@@ -375,6 +375,153 @@ describe('Word format computation', () => {
     expect(cellParagraph['editable']).toBe(true);
   });
 
+  test('hides a Word table cell end mark, and shows it again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const hidden = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', hideMark: true }
+    ]);
+    expect(cellOf(hidden.metadata)['hideMark']).toBe(true);
+    expect(new TextDecoder().decode(hidden.document)).toContain('<w:hideMark w:val="1"/>');
+    const shown = engine.apply(hidden.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', hideMark: false }
+    ]);
+    expect(cellOf(shown.metadata)['hideMark']).toBeUndefined();
+    expect(new TextDecoder().decode(shown.document)).not.toContain('hideMark');
+  });
+
+  test('shrinks a Word table cell text to fit, and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const fitted = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: true }
+    ]);
+    expect(cellOf(fitted.metadata)['fitText']).toBe(true);
+    const xml = new TextDecoder().decode(fitted.document);
+    expect(xml).toContain('<w:tcFitText w:val="1"/>');
+    const cleared = engine.apply(fitted.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', fitText: false }
+    ]);
+    expect(cellOf(cleared.metadata)['fitText']).toBeUndefined();
+    expect(new TextDecoder().decode(cleared.document)).not.toContain('tcFitText');
+  });
+
+  test('fills a whole Word table and clears the fill', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const filled = engine.apply(documentFixture(), [
+      { type: 'setTableShading', blockId: 'p11', background: '#DDEEFF' }
+    ]);
+    expect(tableOf(filled.metadata)).toMatchObject({ background: 'DDEEFF' });
+    const cleared = engine.apply(filled.document, [
+      { type: 'setTableShading', blockId: 'p11', background: 'none' }
+    ]);
+    expect(tableOf(cleared.metadata)['background']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableShading', blockId: 'p10', background: '#FFFFFF' }
+      ])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableShading', blockId: 'p11', background: 'blue' }
+      ])
+    ).toThrow(/table shading needs/);
+  });
+
+  test('toggles Word table autofit between content sizing and a fixed grid', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const auto = engine.apply(documentFixture(), [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: true }
+    ]);
+    expect(tableOf(auto.metadata)).toMatchObject({ autofit: true });
+    const fixed = engine.apply(auto.document, [
+      { type: 'setTableAutofit', blockId: 'p11', autofit: false }
+    ]);
+    expect(tableOf(fixed.metadata)).toMatchObject({ autofit: false });
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableAutofit', blockId: 'p10', autofit: true }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean autofit is rejected at runtime
+        { type: 'setTableAutofit', blockId: 'p11', autofit: 'yes' }
+      ])
+    ).toThrow(/table autofit needs/);
+  });
+
+  test('aligns and indents a Word table, and clears the indent', () => {
+    const engine = new DocxFormatEngine();
+    const tableOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!;
+    const aligned = engine.apply(documentFixture(), [
+      { type: 'setTableLayout', blockId: 'p11', align: 'center', indentPt: 18 }
+    ]);
+    expect(tableOf(aligned.metadata)).toMatchObject({ align: 'center', indentPt: 18 });
+    const cleared = engine.apply(aligned.document, [
+      { type: 'setTableLayout', blockId: 'p11', indentPt: 0 }
+    ]);
+    const clearedTable = tableOf(cleared.metadata);
+    expect(clearedTable['align']).toBe('center');
+    expect(clearedTable['indentPt']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableLayout', blockId: 'p10', align: 'center' }])
+    ).toThrow(/inside a Word table/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an out-of-range indent is rejected at runtime
+        { type: 'setTableLayout', blockId: 'p11', indentPt: 5000 }
+      ])
+    ).toThrow(/table layout needs/);
+  });
+
+  test('repeats a Word table row as a header and keeps it from splitting', () => {
+    const engine = new DocxFormatEngine();
+    const rowOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 't1'
+      )!['rowStyles'] as Array<Record<string, unknown>> | undefined;
+    const styled = engine.apply(documentFixture(), [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: true, cantSplit: true }
+    ]);
+    expect(rowOf(styled.metadata)).toEqual([{ row: 0, repeatHeader: true, cantSplit: true }]);
+    const cleared = engine.apply(styled.document, [
+      { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: false, cantSplit: false }
+    ]);
+    expect(rowOf(cleared.metadata)).toEqual([{ row: 0, repeatHeader: false, cantSplit: false }]);
+    // A body paragraph has no row to style.
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setTableRowStyle', blockId: 'p10', repeatHeader: true }
+      ])
+    ).toThrow(/inside a Word table cell/);
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error a non-boolean repeatHeader is rejected at runtime
+        { type: 'setTableRowStyle', blockId: 'p11', repeatHeader: 'yes' }
+      ])
+    ).toThrow(/row style needs/);
+  });
+
   test('pads a Word table cell with an inner margin on every edge', () => {
     const engine = new DocxFormatEngine();
     const cellOf = (metadata: Record<string, unknown>) =>
@@ -399,6 +546,30 @@ describe('Word format computation', () => {
     expect(() =>
       engine.apply(documentFixture(), [
         { type: 'setTableCellStyle', blockId: 'p11', cellMarginPt: 400 }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
+  test('rotates a Word table cell text direction', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const rotated = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'tbRl' }
+    ]);
+    expect(cellOf(rotated.metadata)).toMatchObject({ textDirection: 'tbRl' });
+    const restored = engine.apply(rotated.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'lrTb' }
+    ]);
+    expect(cellOf(restored.metadata)).toMatchObject({ textDirection: 'lrTb' });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unsupported direction is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', textDirection: 'sideways' }
       ])
     ).toThrow(/cell style needs/);
   });
@@ -428,6 +599,52 @@ describe('Word format computation', () => {
         { type: 'setTableCellStyle', blockId: 'p11', verticalAlign: 'middle' }
       ])
     ).toThrow(/cell style needs/);
+  });
+
+  test('sets a Word table cell width in points', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const sized = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', widthPt: 90 }
+    ]);
+    expect(cellOf(sized.metadata)['widthPt']).toBe(90);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(sized.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:tcW w:w="1800" w:type="dxa"/>');
+    expect(() =>
+      engine.apply(documentFixture(), [{ type: 'setTableCellStyle', blockId: 'p11', widthPt: 0 }])
+    ).toThrow(/cell style needs/);
+  });
+
+  test('turns a Word table cell no-wrap on and off', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const wrapped = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: true }
+    ]);
+    expect(cellOf(wrapped.metadata)['noWrap']).toBe(true);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(wrapped.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:noWrap w:val="1"/>');
+    const unwrapped = engine.apply(wrapped.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', noWrap: false }
+    ]);
+    expect(cellOf(unwrapped.metadata)['noWrap']).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(unwrapped.document).part('word/document.xml'))
+    ).not.toContain('w:noWrap');
   });
 
   test('boxes a Word table cell and clears the border again', () => {
@@ -564,6 +781,56 @@ describe('Word format computation', () => {
     ).toContain('w:num="1"');
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('turns mirror margins on and off', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const mirrored = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: true } }
+    ]);
+    expect(mirrored.metadata).toMatchObject({ pageLayout: { mirrorMargins: true } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(mirrored.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:mirrorMargins="1"');
+    const restored = engine.apply(mirrored.document, [
+      { type: 'setPageLayout', pageLayout: { mirrorMargins: false } }
+    ]);
+    expect(restored.metadata).not.toMatchObject({ pageLayout: { mirrorMargins: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).not.toContain('w:mirrorMargins');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { mirrorMargins: 'yes' as unknown as boolean } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
+  test('uses a different first-page header and footer', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: true } }
+    ]);
+    expect(on.metadata).toMatchObject({ pageLayout: { differentFirstPage: true } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'))
+    ).toContain('<w:titlePg/>');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { differentFirstPage: false } }
+    ]);
+    expect(off.metadata).toMatchObject({ pageLayout: { differentFirstPage: false } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:titlePg/>');
+    expect(() =>
+      engine.apply(source, [
+        // @ts-expect-error a non-boolean value is rejected at runtime
+        { type: 'setPageLayout', pageLayout: { differentFirstPage: 'yes' } }
+      ])
     ).toThrow(/page layout/);
   });
 

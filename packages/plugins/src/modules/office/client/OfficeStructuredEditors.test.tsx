@@ -1657,11 +1657,21 @@ it('fills and vertically aligns the selected Word table cell', async () => {
   // The cell-format section only appears while a table cell is selected.
   expect(await screen.findByText('应用于所在单元格')).toBeTruthy();
   await selectOption(await wordFormatControl('combobox', '单元格垂直对齐'), '垂直居中');
+  await selectOption(await wordFormatControl('combobox', '单元格宽度'), '72 磅');
+  fireEvent.click(await wordFormatControl('button', '单元格不换行'));
+  await selectOption(await wordFormatControl('combobox', '表格对齐'), '居中');
   await selectOption(await wordFormatControl('combobox', '单元格边距'), '5 磅');
+  await selectOption(await wordFormatControl('combobox', '单元格文字方向'), '顺时针旋转');
   await selectOption(await wordFormatControl('combobox', '单元格水平对齐'), '居中');
   // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   const cellSection = screen.getByRole('region', { name: '单元格格式' });
+  fireEvent.click(within(cellSection).getByRole('button', { name: '隐藏单元格末尾标记' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '适应文本' }));
+  // Scope to the cell section: a paragraph-shading tool also reads 底纹颜色.
   fireEvent.click(within(cellSection).getByRole('button', { name: '底纹颜色' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '表格底纹' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '自动调整表格' }));
+  fireEvent.click(within(cellSection).getByRole('button', { name: '重复标题行' }));
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -1669,9 +1679,18 @@ it('fills and vertically aligns the selected Word table cell', async () => {
       expect.objectContaining({
         commands: [
           { type: 'setTableCellStyle', blockId: 'p1', verticalAlign: 'center' },
+          { type: 'setTableCellStyle', blockId: 'p1', widthPt: 72 },
+          { type: 'setTableCellStyle', blockId: 'p1', noWrap: true },
+          { type: 'setTableLayout', blockId: 'p1', align: 'center' },
           { type: 'setTableCellStyle', blockId: 'p1', cellMarginPt: 5 },
+          { type: 'setTableCellStyle', blockId: 'p1', textDirection: 'tbRl' },
           { type: 'setTableCellStyle', blockId: 'p1', horizontalAlign: 'center' },
-          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' }
+          { type: 'setTableCellStyle', blockId: 'p1', hideMark: true },
+          { type: 'setTableCellStyle', blockId: 'p1', fitText: true },
+          { type: 'setTableCellStyle', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableShading', blockId: 'p1', background: '#FFFF00' },
+          { type: 'setTableAutofit', blockId: 'p1', autofit: true },
+          { type: 'setTableRowStyle', blockId: 'p1', repeatHeader: true }
         ]
       }),
       expect.any(String)

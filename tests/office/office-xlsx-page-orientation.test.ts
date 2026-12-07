@@ -70,6 +70,20 @@ function columnBreaksOf(document: Uint8Array) {
   return sheets[0]!.columnPageBreaks;
 }
 
+function rowBreaksOf(document: Uint8Array) {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+    rowPageBreaks?: number[];
+  }>;
+  return sheets[0]!.rowPageBreaks;
+}
+
+function paperSizeOf(document: Uint8Array): string | undefined {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{ paperSize?: string }>;
+  return sheets[0]!.paperSize;
+}
+
 test('adds and removes manual column page breaks', () => {
   const engine = new XlsxFormatEngine();
   const added = engine.apply(fixture(), [
@@ -98,11 +112,92 @@ test('adds and removes manual column page breaks', () => {
   ).toThrow();
 });
 
+test('adds and removes manual row page breaks', () => {
+  const engine = new XlsxFormatEngine();
+  const added = engine.apply(fixture(), [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10, 5], enabled: true }
+  ]);
+  expect(rowBreaksOf(added.document)).toEqual([5, 10]);
+  const part = parseZip(added.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toContain('<rowBreaks>');
+  expect(xml).toContain('id="5"');
+  expect(xml).toContain('id="10"');
+  const removedOne = engine.apply(added.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [5], enabled: false }
+  ]);
+  expect(rowBreaksOf(removedOne.document)).toEqual([10]);
+  const cleared = engine.apply(removedOne.document, [
+    { type: 'setRowPageBreak', sheetId: 's1', rows: [10], enabled: false }
+  ]);
+  expect(rowBreaksOf(cleared.document)).toBeUndefined();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setRowPageBreak', sheetId: 's1', rows: [], enabled: true }])
+  ).toThrow();
+});
+
+test('sets the paper size, creating pageSetup when absent and keeping orientation', () => {
+  const engine = new XlsxFormatEngine();
+  const a3 = engine.apply(fixture('<pageSetup orientation="landscape"/>'), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'A3' }
+  ]);
+  expect(paperSizeOf(a3.document)).toBe('A3');
+  expect(orientationOf(a3.document)).toBe('landscape');
+  const part = parseZip(a3.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  expect(new TextDecoder().decode(readPartBytes(part, createNodeHost()))).toContain(
+    'paperSize="8"'
+  );
+  const legal = engine.apply(fixture(), [
+    { type: 'setPaperSize', sheetId: 's1', paperSize: 'Legal' }
+  ]);
+  expect(paperSizeOf(legal.document)).toBe('Legal');
+});
+
+test('rejects an unknown paper size', () => {
+  const engine = new XlsxFormatEngine();
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setPaperSize', sheetId: 's1', paperSize: 'A2' as never }])
+  ).toThrow();
+});
+
 test('rejects an unknown orientation', () => {
   const engine = new XlsxFormatEngine();
   expect(() =>
     engine.apply(fixture(), [
       { type: 'setPageOrientation', sheetId: 's1', orientation: 'diagonal' as never }
     ])
+  ).toThrow();
+});
+
+function headerFooterOf(document: Uint8Array) {
+  const engine = new XlsxFormatEngine();
+  const sheets = engine.inspect(document).metadata['sheets'] as Array<{
+    printHeaderFooter?: { header?: string; footer?: string };
+  }>;
+  return sheets[0]!.printHeaderFooter;
+}
+
+test('sets and clears the print header and footer', () => {
+  const engine = new XlsxFormatEngine();
+  const saved = engine.apply(fixture(), [
+    { type: 'setPrintHeaderFooter', sheetId: 's1', header: '&C报告', footer: '&C第 &P 页' }
+  ]);
+  expect(headerFooterOf(saved.document)).toEqual({ header: '&C报告', footer: '&C第 &P 页' });
+  const part = parseZip(saved.document).entries.find(
+    (entry) => entry.name === 'xl/worksheets/sheet1.xml'
+  )!;
+  const xml = new TextDecoder().decode(readPartBytes(part, createNodeHost()));
+  expect(xml).toContain('<oddHeader>&amp;C报告</oddHeader>');
+  expect(xml).toContain('<oddFooter>&amp;C第 &amp;P 页</oddFooter>');
+  const updated = engine.apply(saved.document, [
+    { type: 'setPrintHeaderFooter', sheetId: 's1', header: '' }
+  ]);
+  expect(headerFooterOf(updated.document)).toEqual({ footer: '&C第 &P 页' });
+  expect(() =>
+    engine.apply(fixture(), [{ type: 'setPrintHeaderFooter', sheetId: 's1' }])
   ).toThrow();
 });

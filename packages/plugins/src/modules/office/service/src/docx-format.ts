@@ -1925,6 +1925,8 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Hide the cell's end-of-cell mark (hideMark), e.g. for a merged banner row. */
+  hideMark?: boolean;
   /** Shrink the cell text to fit its column width (tcFitText). */
   fitText?: boolean;
   /** Preferred cell width in points, written as tcPr/tcW (dxa). */
@@ -2341,6 +2343,7 @@ function textCommands(raw: unknown): WordCommand[] {
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const hideMark = command['hideMark'];
       const fitText = command['fitText'];
       const widthPt = command['widthPt'];
       const noWrap = command['noWrap'];
@@ -2356,6 +2359,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'blockId',
               'background',
               'verticalAlign',
+              'hideMark',
               'fitText',
               'widthPt',
               'noWrap',
@@ -2370,6 +2374,7 @@ function textCommands(raw: unknown): WordCommand[] {
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
+        (hideMark !== undefined && typeof hideMark !== 'boolean') ||
         (fitText !== undefined && typeof fitText !== 'boolean') ||
         (widthPt !== undefined &&
           (typeof widthPt !== 'number' ||
@@ -2389,6 +2394,7 @@ function textCommands(raw: unknown): WordCommand[] {
           !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
         (background === undefined &&
           verticalAlign === undefined &&
+          hideMark === undefined &&
           fitText === undefined &&
           widthPt === undefined &&
           noWrap === undefined &&
@@ -2399,7 +2405,7 @@ function textCommands(raw: unknown): WordCommand[] {
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), fitText, widthPt (1–1584 points), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), hideMark, fitText, widthPt (1–1584 points), noWrap (boolean), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -6422,6 +6428,12 @@ function applyTableCellStyle(
   }
   if (command.verticalAlign !== undefined)
     properties.push({ localName: 'vAlign', values: { val: command.verticalAlign } });
+  if (command.hideMark !== undefined)
+    properties.push(
+      command.hideMark
+        ? { localName: 'hideMark', values: { val: '1' } }
+        : { localName: 'hideMark', remove: true }
+    );
   if (command.fitText !== undefined)
     properties.push(
       command.fitText
@@ -7844,12 +7856,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; fitText true shrinks the cell text to fit the column width, false clears it; widthPt is the preferred cell width in points (1–1584); noWrap keeps the text on one line; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Style the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; hideMark true hides the cell end-of-cell mark, false shows it; fitText true shrinks the cell text to fit the column width, false clears it; widthPt is the preferred cell width in points (1–1584); noWrap keeps the text on one line; cellMarginPt is the inner margin on every edge in points (0 to 288); textDirection is lrTb (horizontal), tbRl (rotated clockwise) or btLr (rotated counter-clockwise); border is box (single line on all four edges) or none to clear them; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            hideMark: { type: 'boolean' },
             fitText: { type: 'boolean' },
             widthPt: { type: 'number', minimum: 1, maximum: 1584 },
             noWrap: { type: 'boolean' },

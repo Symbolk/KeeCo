@@ -157,6 +157,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** The cell's end-of-cell mark is hidden (hideMark). */
+    hideMark?: boolean;
     /** Shrink the cell text to fit the column width (tcFitText). */
     fitText?: boolean;
     /** Preferred cell width in points from tcPr/tcW; absent uses the table grid. */

@@ -858,6 +858,7 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        hideMark?: boolean;
         fitText?: boolean;
         widthPt?: number;
         noWrap?: boolean;
@@ -1880,6 +1881,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    hideMark?: boolean;
     fitText?: boolean;
     widthPt?: number;
     noWrap?: boolean;
@@ -3461,6 +3463,17 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('隐藏单元格末尾标记')}
+              aria-pressed={selectedCellStyle?.hideMark === true}
+              title={interfaceCopy('隐藏单元格末尾标记')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ hideMark: !selectedCellStyle?.hideMark })}
+            >
+              <Pilcrow size={14} />
+            </TextButton>
             <TextButton
               type="text"
               size="small"

@@ -411,6 +411,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Whether the sheet shows formulas instead of their results; absent shows results. */
+  showFormulas?: boolean;
   /** Whether the row/column headers show on screen; absent shows them. */
   showRowColHeaders?: boolean;
   /** Whether cells that evaluate to zero are shown; absent shows them. */

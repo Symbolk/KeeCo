@@ -114,6 +114,8 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** True to display formulas instead of their results; absent shows results. */
+  showFormulas?: boolean;
   /** Whether the row/column headers show on screen (sheetView@showRowColHeaders);
    *  absent shows them. */
   showRowColHeaders?: boolean;
@@ -199,6 +201,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setShowFormulas'; sheetId: string; show: boolean }
   | { type: 'setSheetHeaders'; sheetId: string; show: boolean }
   | { type: 'setShowZeros'; sheetId: string; show: boolean }
   | { type: 'setSheetZoom'; sheetId: string; zoomScale: number }
@@ -321,6 +324,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
         'setSheetZoom',
@@ -769,6 +773,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setShowFormulas') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'show'].includes(key)) ||
+        typeof command['show'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet formula display is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetHeaders') {
@@ -1553,6 +1565,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const formulasFlag = view ? attr(view, 'showFormulas') : undefined;
+  const showFormulas =
+    formulasFlag === undefined ? undefined : ['1', 'true'].includes(formulasFlag);
   const headersFlag = view ? attr(view, 'showRowColHeaders') : undefined;
   const showRowColHeaders =
     headersFlag === undefined ? undefined : !['0', 'false'].includes(headersFlag);
@@ -1630,6 +1645,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(showFormulas !== undefined ? { showFormulas } : {}),
     ...(showRowColHeaders !== undefined ? { showRowColHeaders } : {}),
     ...(showZeros !== undefined ? { showZeros } : {}),
     ...(zoomScale ? { zoomScale } : {}),
@@ -2707,6 +2723,52 @@ function patchPageScale(source: Uint8Array, scale: number): Uint8Array {
       bytes: new TextEncoder().encode(openMarkup(setupProperties, { fitToPage: '0' }))
     }
   ]);
+}
+
+/** Set `<sheetView showFormulas="0|1">`, creating the sheetViews group and a
+ * minimal sheetView when absent. Existing panes/selections are preserved. */
+function patchShowFormulas(source: Uint8Array, show: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1) throw new OfficeError('packageInvalid', 'Worksheet has multiple views.');
+  const value = show ? '1' : '0';
+  const view = views[0];
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(view, { showFormulas: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const markup = childMarkup(prefix, 'sheetView', { workbookViewId: '0', showFormulas: value });
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: new TextEncoder().encode(
+          `${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`
+        )
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      {
+        start: container.closeStart,
+        end: container.closeStart,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
 }
 
 /** Set `<sheetView showRowColHeaders="0|1">`, creating the sheetViews group and
@@ -8430,6 +8492,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setShowFormulas: {
+    type: 'object',
+    required: ['type', 'sheetId', 'show'],
+    additionalProperties: false,
+    description:
+      'Show formulas instead of their results in a sheet view (sheetView@showFormulas). show=false restores the displayed results; the formulas and cached values are unchanged.',
+    properties: {
+      type: { const: 'setShowFormulas' },
+      sheetId: { type: 'string' },
+      show: { type: 'boolean' }
+    }
+  },
   setSheetHeaders: {
     type: 'object',
     required: ['type', 'sheetId', 'show'],
@@ -8763,6 +8837,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setShowFormulas',
         'setSheetHeaders',
         'setShowZeros',
         'setSheetZoom',
@@ -8989,6 +9064,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.showFormulas !== undefined) view['showFormulas'] = parsed.showFormulas;
           if (parsed.showRowColHeaders !== undefined)
             view['showRowColHeaders'] = parsed.showRowColHeaders;
           if (parsed.showZeros !== undefined) view['showZeros'] = parsed.showZeros;
@@ -9579,6 +9655,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setShowFormulas' ||
         command.type === 'setColumnPageBreak' ||
         command.type === 'setRowPageBreak' ||
         command.type === 'setPrintHeaderFooter' ||
@@ -9806,6 +9883,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setShowFormulas') {
+        replacement = patchShowFormulas(archive.part(entry.part), command.show);
       } else if (command.type === 'setSheetHeaders') {
         replacement = patchSheetHeaders(archive.part(entry.part), command.show);
       } else if (command.type === 'setShowZeros') {

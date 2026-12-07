@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  showFormulas?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
   sheetHeaders?: {
     show?: boolean;
     onSet?: (show: boolean) => void;
@@ -803,6 +808,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    showFormulas?.onSet
+      ? {
+          key: 'view-show-formulas',
+          label: interfaceCopy(showFormulas.show ? '显示计算结果' : '显示公式'),
+          disabled: showFormulas.disabled,
+          onClick: () => showFormulas.onSet!(!showFormulas.show)
+        }
+      : pending('view-show-formulas', interfaceCopy('显示公式')),
     sheetHeaders?.onSet
       ? {
           key: 'view-sheet-headers',

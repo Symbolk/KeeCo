@@ -524,6 +524,10 @@ export interface OfficeInspectResult {
     marginRightPt: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section. */
+    pageNumberStart?: number;
     /** True when the section numbers every line. */
     lineNumbers?: boolean;
     /** Where line numbering restarts when lineNumbers is on. */

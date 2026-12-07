@@ -1030,6 +1030,16 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  // `w:pgNumType` sets the page-number format and the first number for the
+  // section's PAGE fields.
+  const pageNumberType = child(section, 'pgNumType');
+  if (pageNumberType) {
+    const format = attribute(pageNumberType, 'fmt');
+    if (['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(format))
+      view['pageNumberFormat'] = format;
+    const start = Number(attribute(pageNumberType, 'start'));
+    if (Number.isInteger(start) && start >= 1 && start <= 32767) view['pageNumberStart'] = start;
+  }
   // `w:lnNumType` turns on line numbering for the section; its `restart`
   // attribute chooses where the count resets.
   const lineNumbering = child(section, 'lnNumType');
@@ -1641,6 +1651,10 @@ interface PageLayoutCommand {
     marginRightPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section (1–32767). */
+    pageNumberStart?: number;
     /** Number every line of the section; false turns line numbering off. */
     lineNumbers?: boolean;
     /** Where line numbering restarts when lineNumbers is on. */
@@ -2558,6 +2572,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginLeftPt',
               'marginRightPt',
               'columns',
+              'pageNumberFormat',
+              'pageNumberStart',
               'lineNumbers',
               'lineNumberRestart',
               'pageBorder',
@@ -2595,6 +2611,15 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['pageNumberFormat'] !== undefined &&
+          !['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter'].includes(
+            fields['pageNumberFormat'] as string
+          )) ||
+        (fields['pageNumberStart'] !== undefined &&
+          (typeof fields['pageNumberStart'] !== 'number' ||
+            !Number.isInteger(fields['pageNumberStart']) ||
+            (fields['pageNumberStart'] as number) < 1 ||
+            (fields['pageNumberStart'] as number) > 32767)) ||
         (fields['lineNumbers'] !== undefined && typeof fields['lineNumbers'] !== 'boolean') ||
         (fields['lineNumberRestart'] !== undefined &&
           !['newPage', 'newSection', 'continuous'].includes(
@@ -4192,6 +4217,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const name = (local: string): string => xmlName(prefix, local);
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"/>`;
+  const numTypeXml =
+    layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
+      ? `<${name('pgNumType')}${
+          layout.pageNumberFormat !== undefined ? ` w:fmt="${layout.pageNumberFormat}"` : ''
+        }${layout.pageNumberStart !== undefined ? ` w:start="${layout.pageNumberStart}"` : ''}/>`
+      : '';
   const lineXml =
     layout.lineNumbers === true
       ? `<${name('lnNumType')} w:countBy="1" w:restart="${layout.lineNumberRestart ?? 'newPage'}" w:distance="360"/>`
@@ -4212,7 +4243,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4225,7 +4256,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${numTypeXml}${lineXml}${borderXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4236,6 +4267,28 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     if (!margin) {
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
+    }
+  }
+  if (
+    (layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined) &&
+    documentPart[section.openEnd - 2] !== 47
+  ) {
+    const existing = directChildren(section, WORD, 'pgNumType');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple page number types.');
+    const current = existing[0];
+    if (current) {
+      // Preserve the attribute the command did not set (format or start).
+      const fmt = layout.pageNumberFormat ?? attribute(current, 'fmt') ?? '';
+      const start = layout.pageNumberStart ?? Number(attribute(current, 'start'));
+      const merged = `<${current.rawName}${fmt ? ` w:fmt="${fmt}"` : ''}${
+        Number.isInteger(start) && start >= 1 ? ` w:start="${start}"` : ''
+      }/>`;
+      patches.push({ start: current.start, end: current.end, bytes: encode(merged) });
+    } else {
+      // CT_SectPr order: pgNumType follows pgMar and precedes cols.
+      const offset = child(section, 'cols')?.start ?? section.closeStart;
+      patches.push({ start: offset, end: offset, bytes: encode(numTypeXml) });
     }
   }
   if (layout.pageBorder !== undefined && documentPart[section.openEnd - 2] !== 47) {
@@ -7086,7 +7139,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), columns, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
+            'Update section page size, orientation, margins (points), columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -7121,6 +7174,11 @@ export class DocxFormatEngine {
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
+                pageNumberFormat: {
+                  type: 'string',
+                  enum: ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter']
+                },
+                pageNumberStart: { type: 'integer', minimum: 1, maximum: 32767 },
                 lineNumbers: { type: 'boolean' },
                 lineNumberRestart: {
                   type: 'string',

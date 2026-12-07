@@ -1801,6 +1801,8 @@ interface SetTableCellStyleCommand {
   verticalAlign?: 'top' | 'center' | 'bottom';
   /** True keeps the cell's text on one line, letting the column widen (tcPr noWrap). */
   noWrap?: boolean;
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
 }
 
 type WordCommand =
@@ -2122,9 +2124,18 @@ function textCommands(raw: unknown): WordCommand[] {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
       const noWrap = command['noWrap'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign', 'noWrap'].includes(key)
+          (key) =>
+            ![
+              'type',
+              'blockId',
+              'background',
+              'verticalAlign',
+              'noWrap',
+              'horizontalAlign'
+            ].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
@@ -2132,11 +2143,16 @@ function textCommands(raw: unknown): WordCommand[] {
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
         (noWrap !== undefined && typeof noWrap !== 'boolean') ||
-        (background === undefined && verticalAlign === undefined && noWrap === undefined)
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined &&
+          verticalAlign === undefined &&
+          noWrap === undefined &&
+          horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom) and/or noWrap (boolean).'
+          'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), noWrap (boolean) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -5805,6 +5821,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6953,13 +6984,14 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill, vertically align or stop wrapping the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; noWrap keeps the text on one line. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically align, stop wrapping or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; noWrap keeps the text on one line; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
             verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
-            noWrap: { type: 'boolean' }
+            noWrap: { type: 'boolean' },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {

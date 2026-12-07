@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  pageBreakZoom?: {
+    current?: number;
+    onSet?: (zoom: number) => void;
+    disabled?: boolean;
+  },
   pageLayoutZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -848,6 +853,19 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    pageBreakZoom?.onSet
+      ? {
+          key: 'view-page-break-zoom',
+          label: interfaceCopy('分页预览缩放'),
+          disabled: pageBreakZoom.disabled,
+          children: [50, 75, 100, 125, 150, 200].map((value) => ({
+            key: `view-page-break-zoom:${value}`,
+            label: ((pageBreakZoom.current ?? 100) === value ? '✓ ' : '') + `${value}%`,
+            disabled: pageBreakZoom.disabled,
+            onClick: () => pageBreakZoom.onSet!(value)
+          }))
+        }
+      : pending('view-page-break-zoom', interfaceCopy('分页预览缩放')),
     pageLayoutZoom?.onSet
       ? {
           key: 'view-page-layout-zoom',

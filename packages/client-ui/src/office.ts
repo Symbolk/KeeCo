@@ -415,6 +415,9 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
+   * (10–400); absent keeps 100%. */
+  pageBreakZoom?: number;
   /** Page-layout-view on-screen zoom percent (sheetView@zoomScalePageLayoutView, 10–400). */
   zoomScalePageLayoutView?: number;
   /** Normal-view on-screen zoom percent (sheetView@zoomScaleNormalView, 10–400). */

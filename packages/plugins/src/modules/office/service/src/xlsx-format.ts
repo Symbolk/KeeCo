@@ -114,6 +114,9 @@ interface ParsedSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
+   * (10–400); absent keeps 100%. */
+  pageBreakZoom?: number;
   /** On-screen zoom percent for page-layout view (sheetView@zoomScalePageLayoutView). */
   zoomScalePageLayoutView?: number;
   /** On-screen zoom percent for the normal view (sheetView@zoomScaleNormalView). */
@@ -217,6 +220,7 @@ type CellEdit =
       verticalCentered?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
+  | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetRuler'; sheetId: string; show: boolean }
@@ -352,6 +356,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
         'setSheetRuler',
@@ -809,6 +814,17 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['scale'] > 400
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print scale is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetPageBreakZoom') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'zoom'].includes(key)) ||
+        typeof command['zoom'] !== 'number' ||
+        !Number.isInteger(command['zoom']) ||
+        command['zoom'] < 10 ||
+        command['zoom'] > 400
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet page-break zoom is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageLayoutZoom') {
@@ -1671,6 +1687,11 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
       : undefined;
   const scale = Number(attr(child(root, 'pageSetup') ?? root, 'scale'));
   const pageScale = Number.isInteger(scale) && scale >= 10 && scale <= 400 ? scale : undefined;
+  const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
+  const pageBreakZoom =
+    Number.isInteger(pageBreakZoomValue) && pageBreakZoomValue >= 10 && pageBreakZoomValue <= 400
+      ? pageBreakZoomValue
+      : undefined;
   const pageZoomValue = view ? Number(attr(view, 'zoomScalePageLayoutView')) : NaN;
   const zoomScalePageLayoutView =
     Number.isInteger(pageZoomValue) && pageZoomValue >= 10 && pageZoomValue <= 400
@@ -1780,6 +1801,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(pageMargins ? { pageMargins } : {}),
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
+    ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
     ...(showRuler !== undefined ? { showRuler } : {}),
@@ -4089,6 +4111,52 @@ function patchFrozenPanes(
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (view)
     return applyBytePatches(source, [{ start: view.start, end: view.end, bytes: encode(markup) }]);
+  if (container && container.end === container.openEnd)
+    return applyBytePatches(source, [
+      {
+        start: container.start,
+        end: container.end,
+        bytes: encode(`${openMarkup(container, {}).slice(0, -2)}>${markup}</${container.rawName}>`)
+      }
+    ]);
+  if (container)
+    return applyBytePatches(source, [
+      { start: container.closeStart, end: container.closeStart, bytes: encode(markup) }
+    ]);
+  const group = prefix ? `${prefix}:sheetViews` : 'sheetViews';
+  return insertWorksheetChild(source, root, 'sheetViews', `<${group}>${markup}</${group}>`);
+}
+
+/** Set `sheetView@zoomScaleSheetLayoutView` (10–400), creating the
+ * sheetViews/sheetView group when absent. Panes and selections stay. */
+function patchSheetPageBreakZoom(source: Uint8Array, zoom: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const containers = directChildren(root, SHEET, 'sheetViews');
+  if (containers.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple view groups.');
+  const container = containers[0];
+  const views = container ? directChildren(container, SHEET, 'sheetView') : [];
+  if (views.length > 1)
+    throw new OfficeError('operationUnsupported', 'Worksheet has complex view structures.');
+  const view = views[0];
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const value = String(zoom);
+  if (view)
+    return applyBytePatches(source, [
+      {
+        start: view.start,
+        end: view.openEnd,
+        bytes: encode(openMarkup(view, { zoomScaleSheetLayoutView: value }))
+      }
+    ]);
+  const prefix = container?.prefix ?? root.prefix;
+  const name = prefix ? `${prefix}:sheetView` : 'sheetView';
+  const markup = childMarkup(prefix, 'sheetView', {
+    workbookViewId: '0',
+    zoomScaleSheetLayoutView: value
+  });
   if (container && container.end === container.openEnd)
     return applyBytePatches(source, [
       {
@@ -9018,6 +9086,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scale: { type: 'integer', minimum: 10, maximum: 400 }
     }
   },
+  setSheetPageBreakZoom: {
+    type: 'object',
+    required: ['type', 'sheetId', 'zoom'],
+    additionalProperties: false,
+    description:
+      'Set the page-break-preview zoom as an integer percent 10–400. It writes sheetView@zoomScaleSheetLayoutView and keeps the panes and selections.',
+    properties: {
+      type: { const: 'setSheetPageBreakZoom' },
+      sheetId: { type: 'string' },
+      zoom: { type: 'integer', minimum: 10, maximum: 400 }
+    }
+  },
   setSheetPageLayoutZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoomScale'],
@@ -9459,6 +9539,7 @@ export class XlsxFormatEngine {
         'setPageMargins',
         'setPrintOptions',
         'setPageScale',
+        'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
         'setSheetRuler',
@@ -9694,6 +9775,7 @@ export class XlsxFormatEngine {
           if (parsed.pageMargins) view['pageMargins'] = parsed.pageMargins;
           if (parsed.printOptions) view['printOptions'] = parsed.printOptions;
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
+          if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
             view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
           if (parsed.zoomScaleNormalView) view['zoomScaleNormalView'] = parsed.zoomScaleNormalView;
@@ -10294,6 +10376,7 @@ export class XlsxFormatEngine {
         command.type === 'setPageMargins' ||
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
+        command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
         command.type === 'setSheetRuler' ||
@@ -10530,6 +10613,8 @@ export class XlsxFormatEngine {
         replacement = patchPrintOptions(archive.part(entry.part), command);
       } else if (command.type === 'setPageScale') {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
+      } else if (command.type === 'setSheetPageBreakZoom') {
+        replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setSheetPageLayoutZoom') {
         replacement = patchSheetPageLayoutZoom(archive.part(entry.part), command.zoomScale);
       } else if (command.type === 'setSheetNormalZoom') {

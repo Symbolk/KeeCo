@@ -15,6 +15,10 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  cellMarginPt?: number;
+  textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+  /** True when the cell has its own direct borders on every edge. */
+  border?: 'box';
 }
 export interface WordTableView {
   blockId: string;
@@ -30,6 +34,8 @@ export interface WordTableView {
   align?: 'left' | 'center' | 'right';
   /** Table indent from the left margin in points (w:tblPr/w:tblInd). */
   indentPt?: number;
+  /** Per-row page behaviour, only for rows that set one. */
+  rowStyles?: Array<{ row: number; repeatHeader?: boolean; cantSplit?: boolean }>;
 }
 
 function integer(element: XmlElement | undefined, fallback: number, minimum = 0) {
@@ -79,6 +85,22 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const warnings = new Set<string>();
   for (const [rowIndex, row] of rows.entries()) {
     const rowProps = child(row, 'trPr');
+    if (rowProps) {
+      const header = child(rowProps, 'tblHeader');
+      const split = child(rowProps, 'cantSplit');
+      const repeatHeader = header
+        ? !['0', 'false', 'off'].includes(attr(header, 'val', WORD) ?? '')
+        : undefined;
+      const cantSplit = split
+        ? !['0', 'false', 'off'].includes(attr(split, 'val', WORD) ?? '')
+        : undefined;
+      if (repeatHeader !== undefined || cantSplit !== undefined)
+        (view.rowStyles ??= []).push({
+          row: rowIndex,
+          ...(repeatHeader !== undefined ? { repeatHeader } : {}),
+          ...(cantSplit !== undefined ? { cantSplit } : {})
+        });
+    }
     let column = integer(rowProps && child(rowProps, 'gridBefore'), 0);
     const groups: Array<{ cell: WordCellView; vertical: string | undefined }> = [];
     let horizontal: WordCellView | undefined;
@@ -103,6 +125,22 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const margins = props && child(props, 'tcMar');
+      const topMargin = margins ? child(margins, 'top') : undefined;
+      const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;
+      if (Number.isFinite(marginTwips) && marginTwips >= 0) cell.cellMarginPt = marginTwips / 20;
+      const direction = value(props && child(props, 'textDirection'));
+      if (['lrTb', 'tbRl', 'btLr'].includes(direction))
+        cell.textDirection = direction as 'lrTb' | 'tbRl' | 'btLr';
+      const borders = props && child(props, 'tcBorders');
+      if (
+        borders &&
+        ['top', 'left', 'bottom', 'right'].every((edge) => {
+          const node = child(borders, edge);
+          return node && !['nil', 'none'].includes(value(node));
+        })
+      )
+        cell.border = 'box';
       sources.push({ source, cell });
       view.cells.push(cell);
       const vertical = props && child(props, 'vMerge');

@@ -173,6 +173,7 @@ import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWo
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordTabStopsDialog } from './OfficeWordTabStopsDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -411,6 +412,7 @@ export function OfficeTextEditor({
   // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
@@ -842,15 +844,25 @@ export function OfficeTextEditor({
     selectedBlock?.type === 'cell' && selectedBlock.table
       ? blocks.find((block) => block.blockId === selectedBlock.table && block.type === 'table')
       : undefined;
-  const selectedCell = selectedTable?.cells?.find(
-    (cell) =>
-      cell.row === selectedBlock?.row &&
-      cell.column === selectedBlock?.column &&
-      !cell.mergedInto
-  );
+  const selectedCell =
+    selectedTable && selectedBlock
+      ? selectedTable.cells?.find(
+          (cell) =>
+            cell.row === selectedBlock.row &&
+            cell.column === selectedBlock.column &&
+            !cell.mergedInto
+        )
+      : undefined;
+  const selectedRowStyle = selectedTable?.rowStyles?.find((row) => row.row === selectedBlock?.row);
   const selectedCellStyle:
-    { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom' } | undefined =
-    selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        cellMarginPt?: number;
+        textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+        border?: 'box';
+      }
+    | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
     (image) => image.imageIndex === imageTarget?.imageIndex && image.editable
@@ -1865,6 +1877,9 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    cellMarginPt?: number;
+    textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+    border?: 'box' | 'none';
     horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
@@ -1876,6 +1891,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-layout:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableLayout', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setRowStyle = (change: { repeatHeader?: boolean; cantSplit?: boolean }) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`row-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
+      { type: 'setTableRowStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
   // A list applies to whole paragraphs; stage one command per selected block.
@@ -3194,6 +3215,17 @@ export function OfficeTextEditor({
           >
             <Square size={14} />
           </TextButton>
+          <OfficeWordColorTool
+            kind="border"
+            value={format.borderColor}
+            disabled={formatLocked || !format.border}
+            onChange={(color) =>
+              setFormat({
+                border: format.border === 'box' ? 'box' : 'horizontal',
+                borderColor: color === 'none' ? undefined : color
+              })
+            }
+          />
           <TextButton
             type="text"
             aria-label={interfaceCopy('相同样式间不增加间距')}
@@ -3354,6 +3386,24 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('制表位')}
+        >
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('制表位')}
+            title={interfaceCopy('设置段落制表位')}
+            aria-pressed={Boolean(format.tabStops?.length)}
+            disabled={formatLocked}
+            onClick={() => setTabStopsOpen(true)}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇥
+            </span>
+          </TextButton>
+        </div>
       </section>
       {selectedBlock?.type === 'cell' ? (
         <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
@@ -3391,6 +3441,49 @@ export function OfficeTextEditor({
                 { value: 'top', label: <>{interfaceCopy('顶端对齐')}</> },
                 { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
+              ]}
+            />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格边框')}
+              title={interfaceCopy('为单元格四周加边框')}
+              aria-pressed={selectedCellStyle?.border === 'box'}
+              disabled={formatLocked}
+              onClick={() =>
+                setCellStyle({ border: selectedCellStyle?.border === 'box' ? 'none' : 'box' })
+              }
+            >
+              <Square size={14} />
+            </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格边距')}
+              disabled={formatLocked}
+              value={String(selectedCellStyle?.cellMarginPt ?? '')}
+              onChange={(selectedValue) => setCellStyle({ cellMarginPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格文字方向')}
+              disabled={formatLocked}
+              value={selectedCellStyle?.textDirection ?? 'lrTb'}
+              onChange={(selectedValue) =>
+                setCellStyle({ textDirection: selectedValue as 'lrTb' | 'tbRl' | 'btLr' })
+              }
+              options={[
+                { value: 'lrTb', label: <>{interfaceCopy('横排')}</> },
+                { value: 'tbRl', label: <>{interfaceCopy('顺时针旋转')}</> },
+                { value: 'btLr', label: <>{interfaceCopy('逆时针旋转')}</> }
               ]}
             />
             <AntSelect
@@ -3442,6 +3535,32 @@ export function OfficeTextEditor({
                 { value: 'right', label: <>{interfaceCopy('右对齐')}</> }
               ]}
             />
+          </div>
+          <div className="office-format-section-heading">
+            <strong>{interfaceCopy('行属性')}</strong>
+            <span>{interfaceCopy('应用于所在行')}</span>
+          </div>
+          <div className="office-edit-toolbar-group office-word-text-options">
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('重复标题行')}
+              title={interfaceCopy('跨页时在每页顶部重复此行')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedRowStyle?.repeatHeader)}
+              onClick={() => setRowStyle({ repeatHeader: !selectedRowStyle?.repeatHeader })}
+            >
+              {interfaceCopy('重复标题行')}
+            </TextButton>
+            <TextButton
+              type="text"
+              aria-label={interfaceCopy('禁止跨页断行')}
+              title={interfaceCopy('保持整行在同一页，不拆分')}
+              disabled={formatLocked}
+              aria-pressed={Boolean(selectedRowStyle?.cantSplit)}
+              onClick={() => setRowStyle({ cantSplit: !selectedRowStyle?.cantSplit })}
+            >
+              {interfaceCopy('禁止跨页断行')}
+            </TextButton>
           </div>
         </section>
       ) : null}
@@ -4629,6 +4748,15 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {tabStopsOpen && active && selectedBlock ? (
+        <OfficeWordTabStopsDialog
+          session={session}
+          blockId={selectedBlock.blockId}
+          current={format.tabStops ?? []}
+          locked={Boolean(formatLocked)}
+          onClose={() => setTabStopsOpen(false)}
         />
       ) : null}
       {textBoxDialog && active ? (

@@ -852,7 +852,12 @@ export function OfficeTextEditor({
           )
       : undefined;
   const selectedCellStyle:
-    | { background?: string; verticalAlign?: 'top' | 'middle' | 'bottom'; border?: 'box' }
+    | {
+        background?: string;
+        verticalAlign?: 'top' | 'middle' | 'bottom';
+        cellMarginPt?: number;
+        border?: 'box';
+      }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
   const selectedImage = imageBlock?.images?.find(
@@ -1868,6 +1873,7 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    cellMarginPt?: number;
     border?: 'box' | 'none';
     horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
@@ -3363,7 +3369,11 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
-        <div className="office-word-alignment-buttons" role="group" aria-label={interfaceCopy('制表位')}>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('制表位')}
+        >
           <TextButton
             type="text"
             aria-label={interfaceCopy('制表位')}
@@ -3429,6 +3439,21 @@ export function OfficeTextEditor({
             >
               <Square size={14} />
             </TextButton>
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格边距')}
+              disabled={formatLocked}
+              value={String(selectedCellStyle?.cellMarginPt ?? '')}
+              onChange={(selectedValue) => setCellStyle({ cellMarginPt: Number(selectedValue) })}
+              options={[
+                { value: '', label: <>{interfaceCopy('默认边距')}</>, disabled: true },
+                { value: '0', label: <>{interfaceCopy('无内边距')}</> },
+                { value: '2', label: <>{interfaceCopy('2 磅')}</> },
+                { value: '5', label: <>{interfaceCopy('5 磅')}</> },
+                { value: '10', label: <>{interfaceCopy('10 磅')}</> }
+              ]}
+            />
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}

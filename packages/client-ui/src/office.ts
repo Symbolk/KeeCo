@@ -152,6 +152,7 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    cellMarginPt?: number;
     /** The cell has its own border on every edge. */
     border?: 'box';
   }[];

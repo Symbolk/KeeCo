@@ -173,6 +173,7 @@ import { OfficeWordBookmarkDialog, type WordBookmarkSelection } from './OfficeWo
 import { OfficeWordHeaderFooterDialog } from './OfficeWordHeaderFooter';
 import { OfficeWordTocSettingsDialog } from './OfficeWordTocSettingsDialog';
 import { OfficeWordCaptionDialog } from './OfficeWordCaptionDialog';
+import { OfficeWordTabStopsDialog } from './OfficeWordTabStopsDialog';
 import { OfficeWordNoteDialog } from './OfficeWordNoteDialog';
 import { OfficeWordTextBoxDialog } from './OfficeWordTextBoxDialog';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -411,6 +412,7 @@ export function OfficeTextEditor({
   // (true) or restarts at 1 (false); mirrors the "自动编号列表" checkbox.
   const [autoNumber, setAutoNumber] = useState(true);
   const [captionDialog, setCaptionDialog] = useState<{ afterBlockId?: string }>();
+  const [tabStopsOpen, setTabStopsOpen] = useState(false);
   const [textBoxDialog, setTextBoxDialog] = useState<{ afterBlockId?: string }>();
   const [noteDialog, setNoteDialog] = useState<{
     kind: 'footnote' | 'endnote';
@@ -855,6 +857,7 @@ export function OfficeTextEditor({
         verticalAlign?: 'top' | 'middle' | 'bottom';
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+        border?: 'box';
       }
     | undefined = selectedCell ?? (selectedBlock?.type === 'cell' ? {} : undefined);
   const imageBlock = blocks.find((block) => block.blockId === imageTarget?.blockId);
@@ -1873,6 +1876,7 @@ export function OfficeTextEditor({
     verticalAlign?: 'top' | 'center' | 'bottom';
     cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
+    border?: 'box' | 'none';
     horizontalAlign?: 'left' | 'center' | 'right';
   }) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
@@ -3196,6 +3200,17 @@ export function OfficeTextEditor({
           >
             <Square size={14} />
           </TextButton>
+          <OfficeWordColorTool
+            kind="border"
+            value={format.borderColor}
+            disabled={formatLocked || !format.border}
+            onChange={(color) =>
+              setFormat({
+                border: format.border === 'box' ? 'box' : 'horizontal',
+                borderColor: color === 'none' ? undefined : color
+              })
+            }
+          />
           <TextButton
             type="text"
             aria-label={interfaceCopy('相同样式间不增加间距')}
@@ -3356,6 +3371,24 @@ export function OfficeTextEditor({
             </TextButton>
           ))}
         </div>
+        <div
+          className="office-word-alignment-buttons"
+          role="group"
+          aria-label={interfaceCopy('制表位')}
+        >
+          <TextButton
+            type="text"
+            aria-label={interfaceCopy('制表位')}
+            title={interfaceCopy('设置段落制表位')}
+            aria-pressed={Boolean(format.tabStops?.length)}
+            disabled={formatLocked}
+            onClick={() => setTabStopsOpen(true)}
+          >
+            <span className="office-word-flow-glyph" aria-hidden>
+              ⇥
+            </span>
+          </TextButton>
+        </div>
       </section>
       {selectedBlock?.type === 'cell' ? (
         <section className="office-word-format-section" aria-label={interfaceCopy('单元格格式')}>
@@ -3395,6 +3428,19 @@ export function OfficeTextEditor({
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
             />
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格边框')}
+              title={interfaceCopy('为单元格四周加边框')}
+              aria-pressed={selectedCellStyle?.border === 'box'}
+              disabled={formatLocked}
+              onClick={() =>
+                setCellStyle({ border: selectedCellStyle?.border === 'box' ? 'none' : 'box' })
+              }
+            >
+              <Square size={14} />
+            </TextButton>
             <AntSelect
               size={toolbarView.expanded ? 'small' : undefined}
               variant={toolbarView.expanded ? 'borderless' : undefined}
@@ -4631,6 +4677,15 @@ export function OfficeTextEditor({
           afterBlockId={captionDialog.afterBlockId}
           locked={captionUnavailable}
           onClose={() => setCaptionDialog(undefined)}
+        />
+      ) : null}
+      {tabStopsOpen && active && selectedBlock ? (
+        <OfficeWordTabStopsDialog
+          session={session}
+          blockId={selectedBlock.blockId}
+          current={format.tabStops ?? []}
+          locked={Boolean(formatLocked)}
+          onClose={() => setTabStopsOpen(false)}
         />
       ) : null}
       {textBoxDialog && active ? (

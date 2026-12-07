@@ -1887,6 +1887,12 @@ export function OfficeTextEditor({
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
     ]);
   };
+  const setTableShading = (background: string) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-shading:${selectedBlock.blockId}`, [
+      { type: 'setTableShading', blockId: selectedBlock.blockId, background }
+    ]);
+  };
   const setTableAutofit = (autofit: boolean) => {
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`table-autofit:${selectedBlock.blockId}`, [
@@ -3448,6 +3454,12 @@ export function OfficeTextEditor({
                 { value: 'center', label: <>{interfaceCopy('垂直居中')}</> },
                 { value: 'bottom', label: <>{interfaceCopy('底端对齐')}</> }
               ]}
+            />
+            <OfficeWordColorTool
+              kind="table"
+              value={selectedTable?.background ? `#${selectedTable.background}` : undefined}
+              disabled={formatLocked}
+              onChange={(color) => setTableShading(color)}
             />
             <TextButton
               type="text"

@@ -1929,6 +1929,14 @@ interface SetTableCellStyleCommand {
   horizontalAlign?: 'left' | 'center' | 'right';
 }
 
+interface SetTableShadingCommand {
+  type: 'setTableShading';
+  /** Any paragraph inside the table; the command edits the owning table. */
+  blockId: string;
+  /** Table fill as #RRGGBB, or 'none' to clear it. */
+  background: string;
+}
+
 interface SetTableAutofitCommand {
   type: 'setTableAutofit';
   /** Any paragraph inside the table; the command edits the owning table. */
@@ -1972,6 +1980,7 @@ type WordCommand =
   | InsertParagraphCommand
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
+  | SetTableShadingCommand
   | SetTableAutofitCommand
   | SetTableLayoutCommand
   | SetTableRowStyleCommand
@@ -2364,6 +2373,20 @@ function textCommands(raw: unknown): WordCommand[] {
           'Word cell style needs blockId plus background (#RRGGBB or none), verticalAlign (top/center/bottom), cellMarginPt (0-288), textDirection (lrTb/tbRl/btLr), border (box/none) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
+      continue;
+    }
+    if (command['type'] === 'setTableShading') {
+      const background = command['background'];
+      if (
+        Object.keys(command).some((key) => !['type', 'blockId', 'background'].includes(key)) ||
+        !validParagraphId(command['blockId']) ||
+        !(typeof background === 'string' && SHADING_VALUES.test(background))
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word table shading needs blockId and a background (#RRGGBB or none).'
+        );
+      parsed.push(command as unknown as SetTableShadingCommand);
       continue;
     }
     if (command['type'] === 'setTableAutofit') {
@@ -6386,7 +6409,7 @@ function applyTableCellStyle(
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
-/** CT_TblPr child order; `jc`/`tblInd` follow `tblW`, `tblLayout` follows `tblBorders`. */
+/** CT_TblPr child order; `jc`/`tblInd` follow `tblW`, `shd` and `tblLayout` follow `tblBorders`. */
 const TBLPR_PROPERTY_ORDER = [
   'tblStyle',
   'tblpPr',
@@ -6404,6 +6427,40 @@ const TBLPR_PROPERTY_ORDER = [
   'tblCellMar',
   'tblLook'
 ];
+
+function applyTableShading(documentPart: Uint8Array, command: SetTableShadingCommand): Uint8Array {
+  const { root, paragraph } = paragraphById(documentPart, command.blockId);
+  let table: XmlElement | undefined;
+  for (let node: XmlElement | undefined = paragraph; node; node = parentOf(root, node)) {
+    if (node.ns === WORD && node.localName === 'tbl') {
+      table = node;
+      break;
+    }
+  }
+  if (!table)
+    throw new OfficeError(
+      'operationUnsupported',
+      'Table shading requires a paragraph inside a Word table.'
+    );
+  const properties: WordProperty[] =
+    command.background === 'none'
+      ? [{ localName: 'shd', remove: true }]
+      : [
+          {
+            localName: 'shd',
+            values: { val: 'clear', color: 'auto', fill: command.background.slice(1).toUpperCase() }
+          }
+        ];
+  const patches = propertyContainerPatches(
+    documentPart,
+    table,
+    'tblPr',
+    properties,
+    TBLPR_PROPERTY_ORDER,
+    root
+  );
+  return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
+}
 
 function applyTableAutofit(documentPart: Uint8Array, command: SetTableAutofitCommand): Uint8Array {
   const { root, paragraph } = paragraphById(documentPart, command.blockId);
@@ -7310,6 +7367,7 @@ export class DocxFormatEngine {
         'replaceParagraphRange',
         'insertTable',
         'setTableCellStyle',
+        'setTableShading',
         'setTableAutofit',
         'setTableLayout',
         'setTableRowStyle',
@@ -7715,6 +7773,18 @@ export class DocxFormatEngine {
             textDirection: { type: 'string', enum: ['lrTb', 'tbRl', 'btLr'] },
             border: { type: 'string', enum: ['box', 'none'] },
             horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
+          }
+        },
+        setTableShading: {
+          type: 'object',
+          required: ['type', 'blockId', 'background'],
+          additionalProperties: false,
+          description:
+            'Fill the Word table that contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the table fill (w:tblPr/w:shd). The block must be a paragraph inside a table.',
+          properties: {
+            type: { const: 'setTableShading' },
+            blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
+            background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
         setTableAutofit: {
@@ -8348,6 +8418,10 @@ export class DocxFormatEngine {
       }
       if (command.type === 'setTableCellStyle') {
         documentPart = applyTableCellStyle(documentPart, command);
+        continue;
+      }
+      if (command.type === 'setTableShading') {
+        documentPart = applyTableShading(documentPart, command);
         continue;
       }
       if (command.type === 'setTableAutofit') {

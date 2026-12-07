@@ -547,6 +547,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (command['type'] === 'reorderRangeRows') {
         const rows = command['sourceRows'];
         if (
+          !bounds ||
           !Array.isArray(rows) ||
           rows.length !== bounds.bottom - bounds.top + 1 ||
           rows.some((row) => !Number.isInteger(row) || row < bounds.top || row > bounds.bottom) ||
@@ -560,6 +561,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       if (command['type'] === 'setRangeValues') {
         const values = command['values'];
         if (
+          !bounds ||
           !Array.isArray(values) ||
           values.length !== bounds.bottom - bounds.top + 1 ||
           (command['parseFormulas'] !== undefined &&

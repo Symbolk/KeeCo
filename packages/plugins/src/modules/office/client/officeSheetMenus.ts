@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  showZeros?: {
+    show?: boolean;
+    onSet?: (show: boolean) => void;
+    disabled?: boolean;
+  },
   sheetZoom?: {
     current?: number;
     onSet?: (zoomScale: number) => void;
@@ -793,6 +798,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    showZeros?.onSet
+      ? {
+          key: 'view-show-zeros',
+          label: interfaceCopy((showZeros.show ?? true) ? '隐藏零值' : '显示零值'),
+          disabled: showZeros.disabled,
+          onClick: () => showZeros.onSet!(!(showZeros.show ?? true))
+        }
+      : pending('view-show-zeros', interfaceCopy('零值显示')),
     sheetZoom?.onSet
       ? {
           key: 'view-sheet-zoom',

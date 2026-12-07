@@ -1002,6 +1002,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setShowZeros')
+                    ? {
+                        show: sheet.showZeros,
+                        disabled: locked,
+                        onSet: (show) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setShowZeros', sheetId: sheet.sheetId, show }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetZoom')
                     ? {
                         current: sheet.zoomScale,

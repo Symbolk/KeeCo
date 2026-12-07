@@ -407,6 +407,8 @@ export interface XlsxSheet {
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Whether cells that evaluate to zero are shown; absent shows them. */
+  showZeros?: boolean;
   /** On-screen zoom percent from sheetView@zoomScale (10–400); absent keeps 100%. */
   zoomScale?: number;
   /** On-screen gridline visibility from sheetView@showGridLines; absent shows them. */

@@ -14,10 +14,13 @@ import {
   Hash,
   ListOrdered,
   PanelTop,
+  Square,
+  Palette,
   SeparatorHorizontal,
   Bookmark,
   Ruler,
   Columns3,
+  AlignVerticalJustifyCenter,
   Settings2,
   List,
   Minus,
@@ -372,6 +375,29 @@ export function OfficeWordTools({
             ]
           },
           {
+            key: 'background',
+            label: interfaceCopy('页面颜色'),
+            icon: Palette,
+            disabled: locked,
+            children: [
+              {
+                key: 'background:none',
+                label: (inspect?.documentBackground ? '' : '✓ ') + interfaceCopy('无颜色')
+              },
+              ...[
+                ['FDF6E3', '米色'],
+                ['FFF2CC', '浅黄'],
+                ['E2EFDA', '浅绿'],
+                ['DDEBF7', '浅蓝'],
+                ['FCE4EC', '浅粉']
+              ].map(([hex, label]) => ({
+                key: 'background:' + hex,
+                label:
+                  (inspect?.documentBackground === '#' + hex ? '✓ ' : '') + interfaceCopy(label!)
+              }))
+            ]
+          },
+          {
             key: 'page-number',
             label: interfaceCopy('页码'),
             icon: Hash,
@@ -450,6 +476,40 @@ export function OfficeWordTools({
                   interfaceCopy('连续编号')
               }
             ]
+          },
+          {
+            key: 'page-border',
+            label: interfaceCopy('页面边框'),
+            icon: Square,
+            disabled: locked,
+            children: [
+              {
+                key: 'page-border:none',
+                label: (layout?.pageBorder ? '' : '✓ ') + interfaceCopy('无边框')
+              },
+              {
+                key: 'page-border:box',
+                label: (layout?.pageBorder === 'box' ? '✓ ' : '') + interfaceCopy('方框')
+              }
+            ]
+          },
+          {
+            key: 'vertical-align',
+            label: interfaceCopy('垂直对齐'),
+            icon: AlignVerticalJustifyCenter,
+            disabled: locked,
+            children: (
+              [
+                ['top', '顶端对齐'],
+                ['center', '居中对齐'],
+                ['both', '两端对齐'],
+                ['bottom', '底端对齐']
+              ] as const
+            ).map(([value, label]) => ({
+              key: 'vertical-align:' + value,
+              label:
+                ((layout?.pageVerticalAlign ?? 'top') === value ? '✓ ' : '') + interfaceCopy(label)
+            }))
           },
           {
             key: 'page-settings',
@@ -669,6 +729,17 @@ export function OfficeWordTools({
         return;
       }
       const [kind, value] = key.split(':');
+      if (kind === 'background') {
+        void session.run('transact', {
+          commands: [
+            {
+              type: 'setDocumentBackground',
+              color: value === 'none' ? 'none' : `#${value}`
+            }
+          ]
+        });
+        return;
+      }
       const pageLayout =
         kind === 'columns'
           ? { columns: Number(value) }
@@ -676,18 +747,22 @@ export function OfficeWordTools({
             ? value === 'off'
               ? { lineNumbers: false }
               : { lineNumbers: true, lineNumberRestart: value as 'newPage' | 'continuous' }
-            : kind === 'size'
-              ? { pageSize: value }
-              : kind === 'orientation'
-                ? { orientation: value }
-                : kind === 'margin'
-                  ? {
-                      marginTopPt: Number(value),
-                      marginBottomPt: Number(value),
-                      marginLeftPt: value === '72' ? 90 : Number(value),
-                      marginRightPt: value === '72' ? 90 : Number(value)
-                    }
-                  : undefined;
+            : kind === 'page-border'
+              ? { pageBorder: value as 'box' | 'none' }
+              : kind === 'vertical-align'
+                ? { pageVerticalAlign: value as 'top' | 'center' | 'both' | 'bottom' }
+                : kind === 'size'
+                  ? { pageSize: value }
+                  : kind === 'orientation'
+                    ? { orientation: value }
+                    : kind === 'margin'
+                      ? {
+                          marginTopPt: Number(value),
+                          marginBottomPt: Number(value),
+                          marginLeftPt: value === '72' ? 90 : Number(value),
+                          marginRightPt: value === '72' ? 90 : Number(value)
+                        }
+                      : undefined;
       if (pageLayout)
         void session.run('transact', {
           commands: [{ type: 'setPageLayout', pageLayout }]
@@ -737,6 +812,28 @@ export function OfficeWordTools({
           groupStart: true
         },
         {
+          key: 'background',
+          label: interfaceCopy('页面颜色'),
+          icon: Palette,
+          disabled: locked,
+          children: [
+            {
+              key: 'background:none',
+              label: (inspect?.documentBackground ? '' : '✓ ') + interfaceCopy('无颜色')
+            },
+            ...[
+              ['FDF6E3', '米色'],
+              ['FFF2CC', '浅黄'],
+              ['E2EFDA', '浅绿'],
+              ['DDEBF7', '浅蓝'],
+              ['FCE4EC', '浅粉']
+            ].map(([hex, label]) => ({
+              key: 'background:' + hex,
+              label: (inspect?.documentBackground === '#' + hex ? '✓ ' : '') + interfaceCopy(label!)
+            }))
+          ]
+        },
+        {
           key: 'columns',
           label: interfaceCopy('分栏'),
           icon: Columns3,
@@ -773,6 +870,40 @@ export function OfficeWordTools({
                 interfaceCopy('连续编号')
             }
           ]
+        },
+        {
+          key: 'page-border',
+          label: interfaceCopy('页面边框'),
+          icon: Square,
+          disabled: locked,
+          children: [
+            {
+              key: 'page-border:none',
+              label: (layout?.pageBorder ? '' : '✓ ') + interfaceCopy('无边框')
+            },
+            {
+              key: 'page-border:box',
+              label: (layout?.pageBorder === 'box' ? '✓ ' : '') + interfaceCopy('方框')
+            }
+          ]
+        },
+        {
+          key: 'vertical-align',
+          label: interfaceCopy('垂直对齐'),
+          icon: AlignVerticalJustifyCenter,
+          disabled: locked,
+          children: (
+            [
+              ['top', '顶端对齐'],
+              ['center', '居中对齐'],
+              ['both', '两端对齐'],
+              ['bottom', '底端对齐']
+            ] as const
+          ).map(([value, label]) => ({
+            key: 'vertical-align:' + value,
+            label:
+              ((layout?.pageVerticalAlign ?? 'top') === value ? '✓ ' : '') + interfaceCopy(label)
+          }))
         },
         {
           key: 'page-number',

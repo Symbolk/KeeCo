@@ -152,6 +152,8 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    /** The cell has its own border on every edge. */
+    border?: 'box';
   }[];
   truncated?: boolean;
   editable?: boolean;
@@ -301,6 +303,12 @@ export interface DocxBlock {
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
     mirrorIndents?: boolean;
+    /** Paragraph tab stops, in document order. */
+    tabStops?: Array<{
+      posPt: number;
+      align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+      leader?: 'dot' | 'hyphen' | 'underscore';
+    }>;
     /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
      *  no direct numbering. */
     listLevel?: number;
@@ -377,12 +385,22 @@ export interface XlsxSheet {
   frozenColumns?: number;
   /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
   pageOrientation?: 'portrait' | 'landscape';
+  /** Paper size name from pageSetup@paperSize; absent keeps the default. */
+  paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
   /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
   pageMargins?: { left: number; right: number; top: number; bottom: number };
   /** Print flags from printOptions; each is absent when the file does not set it. */
-  printOptions?: { gridLines?: boolean; headings?: boolean };
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
+  /** Print area range, e.g. A1:D20, from the workbook _xlnm.Print_Area; absent
+   *  means the sheet prints in full. */
+  printArea?: string;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
@@ -510,7 +528,13 @@ export interface OfficeInspectResult {
     lineNumbers?: boolean;
     /** Where line numbering restarts when lineNumbers is on. */
     lineNumberRestart?: 'newPage' | 'newSection' | 'continuous';
+    /** 'box' when the section frames every page edge; absent otherwise. */
+    pageBorder?: 'box';
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;

@@ -52,6 +52,7 @@ import {
   officeSheetCommonFunctionItems,
   officeSheetRangeHidden,
   officeSheetRowsHidden,
+  sheetPageMarginPreset,
   SHEET_TABLE_STYLES,
   sheetResizeDisabled,
   type SheetChartType,
@@ -74,9 +75,15 @@ export function OfficeSheetTools({
   alignmentAction,
   verticalAction,
   wrapAction,
+  decreaseIndentAction,
+  increaseIndentAction,
+  lockedAction,
+  formulaHiddenAction,
   numberFormatAction,
   percentAction,
   thousandsAction,
+  increaseDecimalAction,
+  decreaseDecimalAction,
   textRotationAction,
   zoom,
   onZoom,
@@ -103,9 +110,15 @@ export function OfficeSheetTools({
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
+  decreaseIndentAction?: ReactNode;
+  increaseIndentAction?: ReactNode;
+  lockedAction?: ReactNode;
+  formulaHiddenAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  increaseDecimalAction?: ReactNode;
+  decreaseDecimalAction?: ReactNode;
   textRotationAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
@@ -141,6 +154,7 @@ export function OfficeSheetTools({
   const [resize, setResize] = useState<'row' | 'column'>();
   const [splitError, setSplitError] = useState('');
   const [sortHasHeader, setSortHasHeader] = useState(true);
+  const [chartShowValues, setChartShowValues] = useState(false);
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -459,12 +473,18 @@ export function OfficeSheetTools({
     selected.top === selected.bottom ||
     selected.left === selected.right
   );
-  const insertChart = (chartType: SheetChartType) => {
-    if (chartDisabled || !selected || (chartType === 'pie' && selected.right - selected.left !== 1))
-      return;
+  const insertChart = (chartType: SheetChartType, showValues = false) => {
+    const radial = chartType === 'pie' || chartType === 'doughnut';
+    if (chartDisabled || !selected || (radial && selected.right - selected.left !== 1)) return;
     void session.run('transact', {
       commands: [
-        { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }
+        {
+          type: 'insertChart',
+          sheetId: sheet.sheetId,
+          range: selected.address,
+          chartType,
+          ...(showValues ? { showValues: true } : {})
+        }
       ]
     });
   };
@@ -700,11 +720,17 @@ export function OfficeSheetTools({
       alignmentAction={alignmentAction}
       verticalAction={verticalAction}
       wrapAction={wrapAction}
+      decreaseIndentAction={decreaseIndentAction}
+      increaseIndentAction={increaseIndentAction}
+      lockedAction={lockedAction}
+      formulaHiddenAction={formulaHiddenAction}
       tableStyleAction={tableStyleAction}
       numberFormatAction={numberFormatAction}
       textRotationAction={textRotationAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
+      increaseDecimalAction={increaseDecimalAction}
+      decreaseDecimalAction={decreaseDecimalAction}
       cellStyleAction={cellStyleAction}
       mergeAction={
         <OfficeSheetMenuButton
@@ -777,7 +803,10 @@ export function OfficeSheetTools({
                 children: officeSheetInsertItems(
                   range,
                   false,
-                  chartDisabled ? undefined : insertChart
+                  chartDisabled ? undefined : insertChart,
+                  chartDisabled
+                    ? undefined
+                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
                 )
               },
               {
@@ -913,7 +942,162 @@ export function OfficeSheetTools({
                         disabled: hideRowsDisabled
                       }
                     : undefined,
-                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled }
+                  { enabled: filterEnabled, onToggle: toggleFilter, disabled: filterDisabled },
+                  commands.includes('setPageOrientation')
+                    ? {
+                        orientation: sheet.pageOrientation,
+                        disabled: locked,
+                        onSet: (orientation) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageOrientation', sheetId: sheet.sheetId, orientation }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPaperSize')
+                    ? {
+                        current: sheet.paperSize,
+                        disabled: locked,
+                        onSet: (paperSize) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPaperSize', sheetId: sheet.sheetId, paperSize }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageMargins')
+                    ? {
+                        current: sheet.pageMargins
+                          ? sheetPageMarginPreset(sheet.pageMargins)
+                          : undefined,
+                        disabled: locked,
+                        onSet: (preset) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageMargins', sheetId: sheet.sheetId, preset }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintOptions')
+                    ? {
+                        gridLines: sheet.printOptions?.gridLines,
+                        headings: sheet.printOptions?.headings,
+                        horizontalCentered: sheet.printOptions?.horizontalCentered,
+                        verticalCentered: sheet.printOptions?.verticalCentered,
+                        disabled: locked,
+                        onToggle: (patch) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintOptions', sheetId: sheet.sheetId, ...patch }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageScale')
+                    ? {
+                        current: sheet.pageScale,
+                        disabled: locked,
+                        onSet: (scale) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageScale', sheetId: sheet.sheetId, scale }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setColumnPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const column = area?.left;
+                        if (column === undefined) return undefined;
+                        const active = (sheet.columnPageBreaks ?? []).includes(column);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setColumnPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  columns: [column],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
+                    : undefined,
+                  commands.includes('setRowPageBreak')
+                    ? (() => {
+                        const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
+                        const row = area?.top;
+                        if (row === undefined) return undefined;
+                        const active = (sheet.rowPageBreaks ?? []).includes(row);
+                        return {
+                          active,
+                          disabled: locked,
+                          onToggle: () =>
+                            void session.run('transact', {
+                              commands: [
+                                {
+                                  type: 'setRowPageBreak',
+                                  sheetId: sheet.sheetId,
+                                  rows: [row],
+                                  enabled: !active
+                                }
+                              ]
+                            })
+                        };
+                      })()
+                    : undefined,
+                  commands.includes('setPrintHeaderFooter')
+                    ? {
+                        current: sheet.printHeaderFooter,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintHeaderFooter', sheetId: sheet.sheetId, ...change }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintTitles')
+                    ? {
+                        rows: sheet.printTitles?.rows,
+                        columns: sheet.printTitles?.columns,
+                        disabled: locked,
+                        onSet: (titles) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintTitles',
+                                sheetId: sheet.sheetId,
+                                ...titles
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPrintArea')
+                    ? {
+                        current: sheet.printArea,
+                        selection: selected?.address,
+                        disabled: locked,
+                        onSet: (printAreaRange) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setPrintArea',
+                                sheetId: sheet.sheetId,
+                                range: printAreaRange
+                              }
+                            ]
+                          }),
+                        onClear: () =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPrintArea', sheetId: sheet.sheetId, range: '' }]
+                          })
+                      }
+                    : undefined
                 )
               }
             ]
@@ -952,6 +1136,11 @@ export function OfficeSheetTools({
         <OfficeSheetInsertMenu
           range={range}
           insertChart={chartDisabled ? undefined : insertChart}
+          chartOptions={
+            chartDisabled
+              ? undefined
+              : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
+          }
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1098,10 +1287,12 @@ export function OfficeSheetTools({
 
 function OfficeSheetInsertMenu({
   range,
-  insertChart
+  insertChart,
+  chartOptions
 }: {
   range: string;
-  insertChart?: (chartType: SheetChartType) => void;
+  insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
+  chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1113,7 +1304,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart),
+        items: officeSheetInsertItems(range, true, insertChart, chartOptions),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

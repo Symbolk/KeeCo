@@ -152,6 +152,9 @@ export interface DocxBlock {
     mergedInto?: { row: number; column: number };
     background?: string;
     verticalAlign?: 'top' | 'middle' | 'bottom';
+    cellMarginPt?: number;
+    /** The cell has its own border on every edge. */
+    border?: 'box';
   }[];
   truncated?: boolean;
   editable?: boolean;
@@ -234,6 +237,9 @@ export interface DocxBlock {
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;
+    /** Fixed line spacing in points with its rule (exact/atLeast). */
+    lineSpacingPt?: number;
+    lineSpacingRule?: 'exact' | 'atLeast';
     firstLineChars?: number;
     leftChars?: number;
     /** Hanging indent in characters; the first line sits left of the body. */
@@ -250,8 +256,11 @@ export interface DocxBlock {
     /** Paragraph spacing measured in lines (beforeLines/afterLines). */
     spaceBeforeLines?: number;
     spaceAfterLines?: number;
-    /** A paragraph bottom border, i.e. the Word "horizontal line". */
-    border?: 'horizontal';
+    /** A paragraph border: 'horizontal' is the Word "horizontal line" (bottom
+     *  only), 'box' frames all four edges. */
+    border?: 'horizontal' | 'box';
+    /** Paragraph border colour as #RRGGBB; absent when it uses the auto colour. */
+    borderColor?: string;
     /** Word character effects: hollow, shadowed, raised and engraved. */
     outline?: boolean;
     shadow?: boolean;
@@ -262,6 +271,8 @@ export interface DocxBlock {
     keepNext?: boolean;
     keepLines?: boolean;
     widowControl?: boolean;
+    /** Start this paragraph on a new page (pageBreakBefore). */
+    pageBreakBefore?: boolean;
     /** Suppress spacing between paragraphs of the same style. */
     contextualSpacing?: boolean;
     /** Align the paragraph to the document grid. */
@@ -289,10 +300,23 @@ export interface DocxBlock {
     adjustRightInd?: boolean;
     /** Vertical alignment of characters within a line. */
     textAlignment?: 'auto' | 'top' | 'center' | 'baseline' | 'bottom';
+    /** Outline level (outlineLvl) 0–9; 9 is body text. */
+    outlineLevel?: number;
     /** Paragraph background fill as #RRGGBB; absent when the paragraph has none. */
     paragraphShading?: string;
     /** Mirror left/right indents for facing pages. */
     mirrorIndents?: boolean;
+    /** Paragraph tab stops, in document order. */
+    tabStops?: Array<{
+      posPt: number;
+      align: 'left' | 'right' | 'center' | 'decimal' | 'bar';
+      leader?: 'dot' | 'hyphen' | 'underscore';
+    }>;
+    /** Depth of a direct bullet/number list, 0–8; absent when the paragraph has
+     *  no direct numbering. */
+    listLevel?: number;
+    /** The numbering definition id a direct list points at. */
+    numberingId?: string;
   };
 }
 
@@ -362,6 +386,33 @@ export interface XlsxSheet {
   mergedCells?: string[];
   frozenRows?: number;
   frozenColumns?: number;
+  /** Print orientation from pageSetup@orientation; absent keeps the portrait default. */
+  pageOrientation?: 'portrait' | 'landscape';
+  /** Paper size name from pageSetup@paperSize; absent keeps the default. */
+  paperSize?: 'A4' | 'A3' | 'A5' | 'Letter' | 'Legal';
+  /** Print margins in inches from pageMargins; absent keeps Excel's defaults. */
+  pageMargins?: { left: number; right: number; top: number; bottom: number };
+  /** Print flags from printOptions; each is absent when the file does not set it. */
+  printOptions?: {
+    gridLines?: boolean;
+    headings?: boolean;
+    horizontalCentered?: boolean;
+    verticalCentered?: boolean;
+  };
+  /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
+  pageScale?: number;
+  /** Columns carrying a manual page break to their left, from colBreaks; ascending. */
+  columnPageBreaks?: number[];
+  /** Rows carrying a manual page break above them, from rowBreaks; ascending. */
+  rowPageBreaks?: number[];
+  /** Printed odd-page header/footer text from headerFooter; absent when unset. */
+  printHeaderFooter?: { header?: string; footer?: string };
+  /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
+   *  absent means no repeated titles. */
+  printTitles?: { rows?: string; columns?: string };
+  /** Print area range, e.g. A1:D20, from the workbook _xlnm.Print_Area; absent
+   *  means the sheet prints in full. */
+  printArea?: string;
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   /** Value-list criteria on the auto-filter, one entry per filtered column. */
@@ -383,6 +434,7 @@ export interface XlsxSheet {
   deleteReason?: string;
   columnWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
+  defaultColumnWidth?: number;
   defaultRowHeight?: number;
   hiddenColumns?: string[];
   /** One-based row numbers hidden within the loaded window — rows the workbook
@@ -411,15 +463,31 @@ export interface XlsxCellFormat {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Double underline; mutually exclusive with underline. */
+  doubleUnderline?: boolean;
   strike?: boolean;
+  /** `baseline` clears a super/subscript and is never read back. */
+  vertAlign?: 'superscript' | 'subscript' | 'baseline';
   fontSizePt?: number;
   fontName?: string;
   textColor?: string;
   fillColor?: string;
+  fillPattern?: string;
   align?: string;
   vertical?: string;
   textRotation?: number;
+  /** Horizontal indent level (alignment@indent), 0–250. */
+  indent?: number;
+  /** Shrink text to fit the column width instead of wrapping (shrinkToFit). */
+  shrinkToFit?: boolean;
+  /** Text reading order: 0 context, 1 left-to-right, 2 right-to-left. */
+  readingOrder?: number;
+  /** Cell protection: locked (default true) and hidden formula. */
+  locked?: boolean;
+  formulaHidden?: boolean;
   border?: string;
+  /** Diagonal cell rule: 'up', 'down' or 'both'; absent when the cell has none. */
+  diagonalBorder?: 'up' | 'down' | 'both';
   numberFormat?: string;
   numberFormatId?: number;
   /** Named cell style already stored in the workbook, such as Header or Total. */
@@ -451,6 +519,12 @@ export interface OfficeInspectResult {
   /** Footnote and endnote text by id, matching the note reference runs. */
   notes?: { id: number; kind: 'footnote' | 'endnote'; text: string }[];
   styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  /** Declared list definitions, each with the marker format at every level, so
+   *  the editor can map a paragraph's numId back to a list format. */
+  numbering?: Array<{
+    numId: string;
+    levels: Array<{ level: number; format: string; text: string }>;
+  }>;
   pageLayout?: {
     pageSize: string;
     orientation: 'portrait' | 'landscape';
@@ -460,9 +534,32 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Distance from the page edge to the header/footer in points. */
+    headerDistancePt?: number;
+    footerDistancePt?: number;
+    /** Binding allowance added to the inner margin in points; absent when none. */
+    gutterPt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** Document line grid pitch in points (docGrid@linePitch); absent when none. */
+    lineGridPt?: number;
+    /** Gap between text columns in points (w:cols/@w:space). */
+    columnSpacePt?: number;
+    /** PAGE field number format for the section. */
+    pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
+    /** First page number for the section. */
+    pageNumberStart?: number;
+    /** True when the section numbers every line. */
+    lineNumbers?: boolean;
+    /** Where line numbering restarts when lineNumbers is on. */
+    lineNumberRestart?: 'newPage' | 'newSection' | 'continuous';
+    /** 'box' when the section frames every page edge; absent otherwise. */
+    pageBorder?: 'box';
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
+  /** Whole-document page background fill as #RRGGBB; absent when none. */
+  documentBackground?: string;
 
   kind?: DocumentFormat;
   title?: string;

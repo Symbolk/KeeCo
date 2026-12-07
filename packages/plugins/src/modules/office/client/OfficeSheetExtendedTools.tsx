@@ -92,10 +92,16 @@ export function OfficeSheetExtendedTools({
   verticalAction,
   wrapAction,
   mergeAction,
+  decreaseIndentAction,
+  increaseIndentAction,
+  lockedAction,
+  formulaHiddenAction,
   tableStyleAction,
   numberFormatAction,
   percentAction,
   thousandsAction,
+  increaseDecimalAction,
+  decreaseDecimalAction,
   textRotationAction,
   cellStyleAction
 }: {
@@ -108,10 +114,16 @@ export function OfficeSheetExtendedTools({
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   mergeAction: ReactNode;
+  decreaseIndentAction?: ReactNode;
+  increaseIndentAction?: ReactNode;
+  lockedAction?: ReactNode;
+  formulaHiddenAction?: ReactNode;
   tableStyleAction?: ReactNode;
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  increaseDecimalAction?: ReactNode;
+  decreaseDecimalAction?: ReactNode;
   textRotationAction?: ReactNode;
   cellStyleAction?: ReactNode;
 }) {
@@ -184,6 +196,10 @@ export function OfficeSheetExtendedTools({
           ))}
         {wrapAction}
         {mergeAction}
+        {decreaseIndentAction}
+        {increaseIndentAction}
+        {lockedAction}
+        {formulaHiddenAction}
       </div>
       <div className="office-sheet-extended-group">
         {numberFormatAction}
@@ -205,6 +221,8 @@ export function OfficeSheetExtendedTools({
             </span>
           </Tooltip>
         )}
+        {increaseDecimalAction}
+        {decreaseDecimalAction}
       </div>
     </div>
   );

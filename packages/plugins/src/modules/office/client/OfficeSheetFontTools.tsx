@@ -76,9 +76,22 @@ export function OfficeSheetFontTools({
             title={interfaceCopy('下划线')}
             aria-pressed={Boolean(format.underline)}
             disabled={disabled}
-            onClick={() => onChange({ underline: !format.underline })}
+            onClick={() => onChange({ underline: !format.underline, doubleUnderline: false })}
           >
             <Underline size={14} aria-hidden />
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格双下划线')}
+            title={interfaceCopy('双下划线')}
+            aria-pressed={Boolean(format.doubleUnderline)}
+            disabled={disabled}
+            onClick={() => onChange({ doubleUnderline: !format.doubleUnderline, underline: false })}
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              <u style={{ textDecorationStyle: 'double' }}>U</u>
+            </span>
           </Button>
           <Button
             type="text"
@@ -90,6 +103,38 @@ export function OfficeSheetFontTools({
             onClick={() => onChange({ strike: !format.strike })}
           >
             <Strikethrough size={14} aria-hidden />
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格上标')}
+            title={interfaceCopy('上标')}
+            aria-pressed={format.vertAlign === 'superscript'}
+            disabled={disabled}
+            onClick={() =>
+              onChange({
+                vertAlign: format.vertAlign === 'superscript' ? 'baseline' : 'superscript'
+              })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              x<sup>2</sup>
+            </span>
+          </Button>
+          <Button
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('单元格下标')}
+            title={interfaceCopy('下标')}
+            aria-pressed={format.vertAlign === 'subscript'}
+            disabled={disabled}
+            onClick={() =>
+              onChange({ vertAlign: format.vertAlign === 'subscript' ? 'baseline' : 'subscript' })
+            }
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              x<sub>2</sub>
+            </span>
           </Button>
         </div>
       </OfficeToolbarPopover>

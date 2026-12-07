@@ -318,6 +318,189 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('writes and reads a cell indent level, and clears it at zero', () => {
+    const engine = new XlsxFormatEngine();
+    const indented = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', align: 'left', indent: 3 }
+    ]);
+    expect(partText(indented.document, 'xl/styles.xml')).toContain('indent="3"');
+    const cell = (
+      indented.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['indent']).toBe(3);
+    const cleared = engine.apply(indented.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', indent: 0 }
+    ]);
+    const clearedCell = (
+      cleared.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(clearedCell.format['indent']).toBeUndefined();
+    expect(() =>
+      engine.apply(indented.document, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', indent: 251 }
+      ])
+    ).toThrow();
+  });
+
+  test('writes and reads a cell reading order, and rejects an out-of-range value', () => {
+    const engine = new XlsxFormatEngine();
+    const ordered = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', readingOrder: 2 }
+    ]);
+    expect(partText(ordered.document, 'xl/styles.xml')).toContain('readingOrder="2"');
+    const cell = (
+      ordered.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['readingOrder']).toBe(2);
+    expect(() =>
+      engine.apply(ordered.document, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', readingOrder: 3 }
+      ])
+    ).toThrow();
+  });
+
+  test('toggles a cell shrink-to-fit alignment and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const shrunk = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', shrinkToFit: true }
+    ]);
+    expect(partText(shrunk.document, 'xl/styles.xml')).toContain('shrinkToFit="1"');
+    const cell = (
+      shrunk.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['shrinkToFit']).toBe(true);
+    const restored = engine.apply(shrunk.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', shrinkToFit: false }
+    ]);
+    const restoredCell = (
+      restored.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(restoredCell.format['shrinkToFit']).toBe(false);
+  });
+
+  test('locks and hides a cell through protection and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const protectedCell = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', locked: false, formulaHidden: true }
+    ]);
+    const xml = partText(protectedCell.document, 'xl/styles.xml');
+    expect(xml).toContain('locked="0"');
+    expect(xml).toContain('hidden="1"');
+    const cell = (
+      protectedCell.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(cell.format['locked']).toBe(false);
+    expect(cell.format['formulaHidden']).toBe(true);
+  });
+
+  test('applies a double underline and reads it back distinctly from a single one', () => {
+    const engine = new XlsxFormatEngine();
+    const doubled = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', doubleUnderline: true }
+    ]);
+    expect(partText(doubled.document, 'xl/styles.xml')).toContain('val="double"');
+    const readCell = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((item) => item.cell === 'C1')!;
+    expect(readCell(doubled.document).format['doubleUnderline']).toBe(true);
+    expect(readCell(doubled.document).format['underline']).toBeUndefined();
+    const single = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', underline: true }
+    ]);
+    expect(readCell(single.document).format['underline']).toBe(true);
+    expect(readCell(single.document).format['doubleUnderline']).toBeUndefined();
+  });
+
+  test('applies a superscript and subscript and reads them back from the font', () => {
+    const engine = new XlsxFormatEngine();
+    const readCell = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!;
+    const superscript = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
+    ]);
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
+    const subscript = engine.apply(superscript.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }
+    ]);
+    expect(readCell(subscript.document).format['vertAlign']).toBe('subscript');
+    const baseline = engine.apply(subscript.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'baseline' }
+    ]);
+    expect(readCell(baseline.document).format['vertAlign']).toBeUndefined();
+  });
+
+  test('applies a styled cell border and reads its style back', () => {
+    const engine = new XlsxFormatEngine();
+    const readBorder = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!.format['border'];
+    for (const style of ['medium', 'thick', 'dashed', 'dotted', 'double'] as const) {
+      const saved = engine.apply(fixture(), [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: style }
+      ]);
+      expect(partText(saved.document, 'xl/styles.xml')).toContain(`style="${style}"`);
+      expect(readBorder(saved.document)).toBe(style);
+    }
+    const cleared = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: 'medium' }
+    ]);
+    const none = engine.apply(cleared.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', border: '' }
+    ]);
+    expect(readBorder(none.document)).toBeUndefined();
+  });
+
+  test('applies a fill pattern and reads it back with its ink colour', () => {
+    const engine = new XlsxFormatEngine();
+    const readFormat = (document: Uint8Array) =>
+      (
+        engine.inspect(document).metadata['sheets'] as Array<{
+          cells: Array<{ cell: string; format: Record<string, unknown> }>;
+        }>
+      )[0]!.cells.find((cell) => cell.cell === 'C1')!.format;
+    const saved = engine.apply(fixture(), [
+      {
+        type: 'setCellStyle',
+        sheetId: 's5',
+        cell: 'C1',
+        fillColor: '#336699',
+        fillPattern: 'gray125'
+      }
+    ]);
+    expect(partText(saved.document, 'xl/styles.xml')).toContain('patternType="gray125"');
+    const format = readFormat(saved.document);
+    expect(format['fillPattern']).toBe('gray125');
+    expect(format['fillColor']).toBe('#336699');
+    const solid = engine.apply(saved.document, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', fillPattern: 'solid' }
+    ]);
+    expect(readFormat(solid.document)['fillPattern']).toBeUndefined();
+    expect(readFormat(solid.document)['fillColor']).toBe('#336699');
+  });
+
   test('stores a custom thousands number format and reads it back', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
@@ -871,6 +1054,16 @@ describe('XLSX read computation', () => {
       available: true,
       commands: expect.arrayContaining(['setTableCell', 'setCellFormula', 'setRangeValues'])
     });
+  });
+
+  test('declares every setCellStyle font/alignment field the parser accepts', () => {
+    const schemas = new XlsxFormatEngine().capabilities()['commandSchemas'] as Record<
+      string,
+      { properties: Record<string, unknown> }
+    >;
+    const properties = schemas['setCellStyle']!.properties;
+    for (const field of ['bold', 'italic', 'underline', 'strike', 'wrapText'])
+      expect(properties).toHaveProperty(field);
   });
 
   test('declares the default empty viewport around a small sheet before and after editing', () => {
@@ -5047,7 +5240,7 @@ describe('XLSX worksheet structure edits', () => {
     ).toMatchObject({ sheets: [{ mergedCells: [] }] });
   });
 
-  test.each(['column', 'bar', 'line', 'pie'])(
+  test.each(['column', 'bar', 'line', 'area', 'pie', 'doughnut'])(
     'exposes a persisted %s chart preview for E11:F14',
     (chartType) => {
       const engine = new XlsxFormatEngine();
@@ -5074,11 +5267,42 @@ describe('XLSX worksheet structure edits', () => {
       const chart = preview(saved.metadata);
       expect(chart).toMatchObject({ row: 11, column: 7 });
       expect(chart.svg).toContain('<svg');
-      if (chartType !== 'pie') expect(chart.svg).toContain('苹果');
+      if (chartType !== 'pie' && chartType !== 'doughnut') expect(chart.svg).toContain('苹果');
       expect(chart.svg).toMatch(/<(rect|path|polyline) /);
       expect(preview(engine.inspect(saved.document).metadata)).toEqual(chart);
     }
   );
+
+  test('draws data labels only when insertChart asks for showValues', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('标签', 'briefing').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['项目', '数量'],
+          ['苹果', 10],
+          ['香蕉', 20]
+        ]
+      }
+    ]).document;
+    const chartXml = (extra: object) => {
+      const saved = engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', ...extra }
+      ]);
+      const archive = new OoxmlPackage(saved.document);
+      return new TextDecoder().decode(archive.part('xl/charts/chart1.xml'));
+    };
+    expect(chartXml({ showValues: true })).toContain('<c:dLbls><c:showVal val="1"/>');
+    expect(chartXml({})).not.toContain('<c:dLbls>');
+    expect(() =>
+      engine.apply(filled, [
+        // showValues must be a boolean.
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', showValues: 'yes' }
+      ])
+    ).toThrow(/Spreadsheet chart is invalid/);
+  });
 
   test('merges and unmerges cells in a chart workbook without changing chart parts', () => {
     const engine = new XlsxFormatEngine();

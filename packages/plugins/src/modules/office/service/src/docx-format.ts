@@ -1021,7 +1021,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
       ['marginTopPt', 'top'],
       ['marginBottomPt', 'bottom'],
       ['marginLeftPt', 'left'],
-      ['marginRightPt', 'right']
+      ['marginRightPt', 'right'],
+      ['headerDistancePt', 'header'],
+      ['footerDistancePt', 'footer']
     ] as const) {
       const value = Number(attribute(margins, name));
       if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
@@ -1656,6 +1658,10 @@ interface PageLayoutCommand {
     marginBottomPt?: number;
     marginLeftPt?: number;
     marginRightPt?: number;
+    /** Distance from the page edge to the header in points (pgMar/@header). */
+    headerDistancePt?: number;
+    /** Distance from the page edge to the footer in points (pgMar/@footer). */
+    footerDistancePt?: number;
     /** Binding allowance added to the inner margin in points; 0 clears it. */
     gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
@@ -2582,6 +2588,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginBottomPt',
               'marginLeftPt',
               'marginRightPt',
+              'headerDistancePt',
+              'footerDistancePt',
               'gutterPt',
               'columns',
               'columnSpacePt',
@@ -2611,7 +2619,14 @@ function textCommands(raw: unknown): WordCommand[] {
         (fields['orientation'] !== undefined &&
           fields['orientation'] !== 'portrait' &&
           fields['orientation'] !== 'landscape') ||
-        ['marginTopPt', 'marginBottomPt', 'marginLeftPt', 'marginRightPt'].some(
+        [
+          'marginTopPt',
+          'marginBottomPt',
+          'marginLeftPt',
+          'marginRightPt',
+          'headerDistancePt',
+          'footerDistancePt'
+        ].some(
           (key) =>
             fields[key] !== undefined &&
             (typeof fields[key] !== 'number' ||
@@ -4235,6 +4250,12 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const marginValues: Record<string, string> = Object.fromEntries(
     Object.entries(mTwips).map(([name, value]) => [name, String(value)])
   );
+  // Header/footer distances ride on pgMar too, but only when the command sets
+  // them; a margin-only edit must leave the existing distances untouched.
+  if (layout.headerDistancePt !== undefined)
+    marginValues['header'] = String(Math.round(layout.headerDistancePt * 20));
+  if (layout.footerDistancePt !== undefined)
+    marginValues['footer'] = String(Math.round(layout.footerDistancePt * 20));
   // A gutter is the binding allowance; only rewrite it when the command sets it
   // so a plain margin edit keeps whatever the file already stores.
   if (layout.gutterPt !== undefined)
@@ -7179,7 +7200,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), gutter, columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
+            'Update section page size, orientation, margins (points), header/footer distances, gutter, columns, page numbering, line numbering, page border and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins, headerDistancePt and footerDistancePt must be 0–288 pt and margins must leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. gutterPt adds a binding allowance to the inner margin (0–288 pt; 0 clears it). columnSpacePt is the gap between text columns (0–3168 pt). pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). lineNumbers=true numbers every line of the section; lineNumberRestart picks where the count resets (newPage, newSection, continuous). pageBorder="box" frames the whole page; "none" removes it. pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -7213,6 +7234,8 @@ export class DocxFormatEngine {
                 marginBottomPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginLeftPt: { type: 'number', minimum: 0, maximum: 288 },
                 marginRightPt: { type: 'number', minimum: 0, maximum: 288 },
+                headerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
+                footerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
                 gutterPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
                 columnSpacePt: { type: 'number', minimum: 0, maximum: 3168 },

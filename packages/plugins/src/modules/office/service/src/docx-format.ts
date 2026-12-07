@@ -950,6 +950,14 @@ function paragraphView(
   };
 }
 
+/** The document background fill from `w:background/@w:color`, as #RRGGBB; absent
+ *  when the document has no page background or it is `auto`. */
+function documentBackground(root: XmlElement): string | undefined {
+  const background = directChildren(root, WORD, 'background')[0];
+  const color = background ? attribute(background, 'color').toLowerCase() : '';
+  return /^[0-9a-f]{6}$/.test(color) ? `#${color.toUpperCase()}` : undefined;
+}
+
 function pageLayout(body: XmlElement): Record<string, unknown> {
   const view: Record<string, unknown> = {
     pageSize: 'A4',
@@ -1003,6 +1011,11 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
     const start = Number(attribute(pageNumberType, 'start'));
     if (Number.isInteger(start) && start >= 1 && start <= 32767) view['pageNumberStart'] = start;
   }
+  // `w:vAlign` centres the section's body text vertically on the page.
+  const sectionVAlign = child(section, 'vAlign');
+  const vAlignValue = sectionVAlign ? attribute(sectionVAlign, 'val') : '';
+  if (['top', 'center', 'both', 'bottom'].includes(vAlignValue))
+    view['pageVerticalAlign'] = vAlignValue;
   return view;
 }
 
@@ -1595,6 +1608,8 @@ interface PageLayoutCommand {
     pageNumberFormat?: 'decimal' | 'upperRoman' | 'lowerRoman' | 'upperLetter' | 'lowerLetter';
     /** First page number for the section (1–32767). */
     pageNumberStart?: number;
+    /** Vertical placement of the section's body text on the page. */
+    pageVerticalAlign?: 'top' | 'center' | 'both' | 'bottom';
   };
 }
 
@@ -1813,6 +1828,15 @@ interface SetTableCellStyleCommand {
   background?: string;
   /** Vertical anchor of the cell's text. */
   verticalAlign?: 'top' | 'center' | 'bottom';
+  /** Horizontal alignment of the cell's text (tcPr@jc). */
+  horizontalAlign?: 'left' | 'center' | 'right';
+}
+
+/** Set the whole document's page background fill (`w:background`). */
+interface SetDocumentBackgroundCommand {
+  type: 'setDocumentBackground';
+  /** Background fill as #RRGGBB, or 'none' to remove the background. */
+  color: string;
 }
 
 type WordCommand =
@@ -1825,6 +1849,7 @@ type WordCommand =
   | InsertColumnBreakCommand
   | SetTableCellStyleCommand
   | SetTodoCommand
+  | SetDocumentBackgroundCommand
   | InsertShapeCommand
   | InsertTextBoxCommand
   | InsertTableOfContentsCommand
@@ -2130,23 +2155,41 @@ function textCommands(raw: unknown): WordCommand[] {
       parsed.push(command as unknown as SetTodoCommand);
       continue;
     }
+    if (command['type'] === 'setDocumentBackground') {
+      const color = command['color'];
+      if (
+        Object.keys(command).some((key) => !['type', 'color'].includes(key)) ||
+        typeof color !== 'string' ||
+        !/^(#[0-9a-fA-F]{6}|none)$/.test(color)
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Word document background needs color as #RRGGBB or none.'
+        );
+      parsed.push(command as unknown as SetDocumentBackgroundCommand);
+      continue;
+    }
     if (command['type'] === 'setTableCellStyle') {
       const background = command['background'];
       const verticalAlign = command['verticalAlign'];
+      const horizontalAlign = command['horizontalAlign'];
       if (
         Object.keys(command).some(
-          (key) => !['type', 'blockId', 'background', 'verticalAlign'].includes(key)
+          (key) =>
+            !['type', 'blockId', 'background', 'verticalAlign', 'horizontalAlign'].includes(key)
         ) ||
         !validParagraphId(command['blockId']) ||
         (background !== undefined &&
           !(typeof background === 'string' && SHADING_VALUES.test(background))) ||
         (verticalAlign !== undefined &&
           !['top', 'center', 'bottom'].includes(verticalAlign as string)) ||
-        (background === undefined && verticalAlign === undefined)
+        (horizontalAlign !== undefined &&
+          !['left', 'center', 'right'].includes(horizontalAlign as string)) ||
+        (background === undefined && verticalAlign === undefined && horizontalAlign === undefined)
       )
         throw new OfficeError(
           'operationInvalid',
-          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom).'
+          'Word cell style needs blockId plus background (#RRGGBB or none) and/or verticalAlign (top/center/bottom) and/or horizontalAlign (left/center/right).'
         );
       parsed.push(command as unknown as SetTableCellStyleCommand);
       continue;
@@ -2436,7 +2479,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginRightPt',
               'columns',
               'pageNumberFormat',
-              'pageNumberStart'
+              'pageNumberStart',
+              'pageVerticalAlign'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -2478,7 +2522,9 @@ function textCommands(raw: unknown): WordCommand[] {
           (typeof fields['pageNumberStart'] !== 'number' ||
             !Number.isInteger(fields['pageNumberStart']) ||
             (fields['pageNumberStart'] as number) < 1 ||
-            (fields['pageNumberStart'] as number) > 32767))
+            (fields['pageNumberStart'] as number) > 32767)) ||
+        (fields['pageVerticalAlign'] !== undefined &&
+          !['top', 'center', 'both', 'bottom'].includes(fields['pageVerticalAlign'] as string))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -4069,13 +4115,17 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
           layout.pageNumberFormat !== undefined ? ` w:fmt="${layout.pageNumberFormat}"` : ''
         }${layout.pageNumberStart !== undefined ? ` w:start="${layout.pageNumberStart}"` : ''}/>`
       : '';
+  const vAlignXml =
+    layout.pageVerticalAlign && layout.pageVerticalAlign !== 'top'
+      ? `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`
+      : '';
   const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
   if (!section)
     return insertAt(
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -4088,7 +4138,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       start: section.openEnd - 2,
       end: section.openEnd,
       bytes: encode(
-        `>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+        `>${sizeXml}${marginXml}${numTypeXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}${vAlignXml}</${section.rawName}>`
       )
     });
   } else {
@@ -4144,6 +4194,22 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  if (layout.pageVerticalAlign !== undefined && documentPart[section.openEnd - 2] !== 47) {
+    const existing = directChildren(section, WORD, 'vAlign');
+    if (existing.length > 1)
+      throw new OfficeError('packageInvalid', 'Word section has multiple vertical alignments.');
+    const current = existing[0];
+    if (layout.pageVerticalAlign === 'top') {
+      // `top` is the default; drop the element so the section stays clean.
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode('') });
+    } else {
+      const markup = `<${name('vAlign')} w:val="${layout.pageVerticalAlign}"/>`;
+      if (current) patches.push({ start: current.start, end: current.end, bytes: encode(markup) });
+      // CT_SectPr: vAlign is the last property, before the closing tag.
+      else
+        patches.push({ start: section.closeStart, end: section.closeStart, bytes: encode(markup) });
     }
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
@@ -5819,6 +5885,52 @@ const TCPR_PROPERTY_ORDER = [
   'tcPrChange'
 ];
 
+/** Set or remove the document page background. `w:background` is the first
+ *  child of `w:document`, before `w:body`; the fill is `@w:color`. */
+function applyDocumentBackground(
+  documentPart: Uint8Array,
+  command: SetDocumentBackgroundCommand
+): Uint8Array {
+  const root = parseXml(documentPart);
+  if (root.ns !== WORD || root.localName !== 'document')
+    throw new OfficeError('packageInvalid', 'Word document root is invalid.');
+  const existing = directChildren(root, WORD, 'background');
+  if (existing.length > 1)
+    throw new OfficeError('packageInvalid', 'Word document has multiple backgrounds.');
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const current = existing[0];
+  if (command.color === 'none') {
+    if (!current) return documentPart;
+    return applyBytePatches(documentPart, [
+      { start: current.start, end: current.end, bytes: new Uint8Array() }
+    ]);
+  }
+  const color = command.color.slice(1).toUpperCase();
+  if (current) {
+    const colorAttr = current.attrs.find((item) => item.ns === WORD && item.localName === 'color');
+    if (colorAttr)
+      return applyBytePatches(documentPart, [
+        { start: colorAttr.valueStart, end: colorAttr.valueEnd, bytes: encode(color) }
+      ]);
+    const offset = insertionOffset(documentPart, current);
+    const prefix = current.prefix || root.prefix || 'w';
+    return applyBytePatches(documentPart, [
+      { start: offset, end: offset, bytes: encode(` ${prefix}:color="${color}"`) }
+    ]);
+  }
+  // `w:background` is the first child of `w:document`, before `w:body`.
+  const prefix =
+    root.prefix ||
+    root.attrs
+      .find((item) => item.rawName.startsWith('xmlns:') && item.value === WORD)
+      ?.rawName.slice(6);
+  if (!prefix) throw new OfficeError('packageInvalid', 'Word namespace prefix is missing.');
+  const body = child(root, 'body');
+  const offset = body ? body.start : root.openEnd;
+  const markup = `<${prefix}:background ${prefix}:color="${color}"/>`;
+  return applyBytePatches(documentPart, [{ start: offset, end: offset, bytes: encode(markup) }]);
+}
+
 function applyTableCellStyle(
   documentPart: Uint8Array,
   command: SetTableCellStyleCommand
@@ -5851,6 +5963,21 @@ function applyTableCellStyle(
     TCPR_PROPERTY_ORDER,
     root
   );
+  // Horizontal alignment is a paragraph property (w:jc), so apply it to every
+  // paragraph in the cell.
+  if (command.horizontalAlign !== undefined) {
+    for (const cellParagraph of directChildren(cell, WORD, 'p'))
+      patches.push(
+        ...propertyContainerPatches(
+          documentPart,
+          cellParagraph,
+          'pPr',
+          [{ localName: 'jc', values: { val: command.horizontalAlign } }],
+          PARAGRAPH_PROPERTY_ORDER,
+          root
+        )
+      );
+  }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }
 
@@ -6629,6 +6756,7 @@ export class DocxFormatEngine {
         'insertParagraph',
         'insertColumnBreak',
         'setTodo',
+        'setDocumentBackground',
         'insertShape',
         'insertTextBox',
         'splitParagraph',
@@ -6683,6 +6811,17 @@ export class DocxFormatEngine {
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             present: { type: 'boolean' },
             checked: { type: 'boolean' }
+          }
+        },
+        setDocumentBackground: {
+          type: 'object',
+          required: ['type', 'color'],
+          additionalProperties: false,
+          description:
+            'Set the whole document page background fill (w:background@color). color is #RRGGBB, or none to remove the background.',
+          properties: {
+            type: { const: 'setDocumentBackground' },
+            color: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' }
           }
         },
         insertShape: {
@@ -6822,7 +6961,7 @@ export class DocxFormatEngine {
           required: ['type', 'pageLayout'],
           additionalProperties: false,
           description:
-            'Update section page size, orientation, margins (points), columns and page numbering. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767).',
+            'Update section page size, orientation, margins (points), columns, page numbering and vertical text alignment. Supply either pageSize ("A4" or "Letter") or both widthPt and heightPt (7.2–1584 pt, 0.1–22 in), never both. Margins must be 0–288 pt and leave more than 36 pt of content width and height. Dimensions are swapped when needed to match orientation. pageNumberFormat sets the PAGE field format (decimal, upperRoman, lowerRoman, upperLetter, lowerLetter); pageNumberStart sets the first page number (1–32767). pageVerticalAlign places the body text: top (default), center, bottom or both (justified).',
           properties: {
             type: { const: 'setPageLayout' },
             pageLayout: {
@@ -6861,7 +7000,11 @@ export class DocxFormatEngine {
                   type: 'string',
                   enum: ['decimal', 'upperRoman', 'lowerRoman', 'upperLetter', 'lowerLetter']
                 },
-                pageNumberStart: { type: 'integer', minimum: 1, maximum: 32767 }
+                pageNumberStart: { type: 'integer', minimum: 1, maximum: 32767 },
+                pageVerticalAlign: {
+                  type: 'string',
+                  enum: ['top', 'center', 'both', 'bottom']
+                }
               }
             }
           }
@@ -7004,12 +7147,13 @@ export class DocxFormatEngine {
           required: ['type', 'blockId'],
           additionalProperties: false,
           description:
-            'Fill or vertically align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom. Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
+            'Fill, vertically or horizontally align the Word table cell that directly contains blockId (a paragraph inside a table). background is #RRGGBB, or none to clear the cell shading; verticalAlign is top, center or bottom; horizontalAlign is left, center or right (sets every paragraph in the cell). Supply at least one of them. The block must be a paragraph directly inside a table cell, not a body paragraph.',
           properties: {
             type: { const: 'setTableCellStyle' },
             blockId: { type: 'string', pattern: '^p[1-9]\\d{0,9}$' },
             background: { type: 'string', pattern: '^(#[0-9a-fA-F]{6}|none)$' },
-            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] }
+            verticalAlign: { type: 'string', enum: ['top', 'center', 'bottom'] },
+            horizontalAlign: { type: 'string', enum: ['left', 'center', 'right'] }
           }
         },
         setParagraphStyle: {
@@ -7540,6 +7684,10 @@ export class DocxFormatEngine {
         documentPart = applyTodo(documentPart, command);
         continue;
       }
+      if (command.type === 'setDocumentBackground') {
+        documentPart = applyDocumentBackground(documentPart, command);
+        continue;
+      }
       if (command.type === 'insertShape') {
         documentPart = applyShape(documentPart, command);
         continue;
@@ -7926,6 +8074,7 @@ export class DocxFormatEngine {
           notes: wordNotes(archive),
           styles,
           pageLayout: pageLayout(body),
+          ...(documentBackground(root) ? { documentBackground: documentBackground(root) } : {}),
           statistics: { paragraphs, tables, characters },
           issues: wordIssues(body, scopes),
           styleParts: archive.styleDigests(),

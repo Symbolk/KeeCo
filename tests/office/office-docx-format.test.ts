@@ -402,6 +402,30 @@ describe('Word format computation', () => {
     ).toThrow(/cell style needs/);
   });
 
+  test('boxes a Word table cell and clears the border again', () => {
+    const engine = new DocxFormatEngine();
+    const cellOf = (metadata: Record<string, unknown>) =>
+      (
+        (metadata['blocks'] as Array<Record<string, unknown>>).find(
+          (block) => block['blockId'] === 't1'
+        )!['cells'] as Array<Record<string, unknown>>
+      )[0]!;
+    const boxed = engine.apply(documentFixture(), [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'box' }
+    ]);
+    expect(cellOf(boxed.metadata)['border']).toBe('box');
+    const cleared = engine.apply(boxed.document, [
+      { type: 'setTableCellStyle', blockId: 'p11', border: 'none' }
+    ]);
+    expect(cellOf(cleared.metadata)['border']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown border value is rejected at runtime
+        { type: 'setTableCellStyle', blockId: 'p11', border: 'double' }
+      ])
+    ).toThrow(/cell style needs/);
+  });
+
   test('aligns a Word table cell horizontally through its paragraph', () => {
     const engine = new DocxFormatEngine();
     const centered = engine.apply(documentFixture(), [
@@ -462,6 +486,38 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and clears paragraph tab stops', () => {
+    const engine = new DocxFormatEngine();
+    const formatOf = (metadata: Record<string, unknown>) =>
+      (metadata['blocks'] as Array<Record<string, unknown>>).find(
+        (block) => block['blockId'] === 'p10'
+      )!['format'] as Record<string, unknown>;
+    const set = engine.apply(documentFixture(), [
+      {
+        type: 'setParagraphStyle',
+        blockId: 'p10',
+        tabStops: [
+          { posPt: 36, align: 'left' },
+          { posPt: 144, align: 'decimal', leader: 'dot' }
+        ]
+      }
+    ]);
+    expect(formatOf(set.metadata)['tabStops']).toEqual([
+      { posPt: 36, align: 'left' },
+      { posPt: 144, align: 'decimal', leader: 'dot' }
+    ]);
+    const cleared = engine.apply(set.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', tabStops: [] }
+    ]);
+    expect(formatOf(cleared.metadata)['tabStops']).toBeUndefined();
+    expect(() =>
+      engine.apply(documentFixture(), [
+        // @ts-expect-error an unknown tab alignment is rejected at runtime
+        { type: 'setParagraphStyle', blockId: 'p10', tabStops: [{ posPt: 10, align: 'mid' }] }
+      ])
+    ).toThrow(/paragraph formatting/);
+  });
+
   test('sets and restores the section text columns', () => {
     const engine = new DocxFormatEngine();
     const source = documentFixture();
@@ -507,6 +563,60 @@ describe('Word format computation', () => {
     });
     expect(() =>
       engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageNumberStart: 0 } }])
+    ).toThrow(/page layout/);
+  });
+
+  test('turns section line numbering on with a restart rule and off again', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const on = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' } }
+    ]);
+    expect(on.metadata).toMatchObject({
+      pageLayout: { lineNumbers: true, lineNumberRestart: 'continuous' }
+    });
+    const xml = new TextDecoder().decode(new OoxmlPackage(on.document).part('word/document.xml'));
+    expect(xml).toContain('<w:lnNumType w:countBy="1" w:restart="continuous"');
+    const off = engine.apply(on.document, [
+      { type: 'setPageLayout', pageLayout: { lineNumbers: false } }
+    ]);
+    expect(
+      (off.metadata as { pageLayout: Record<string, unknown> }).pageLayout['lineNumbers']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(off.document).part('word/document.xml'))
+    ).not.toContain('<w:lnNumType');
+    expect(() =>
+      engine.apply(source, [
+        { type: 'setPageLayout', pageLayout: { lineNumberRestart: 'weekly' as 'continuous' } }
+      ])
+    ).toThrow(/page layout/);
+  });
+
+  test('frames the page with a box border and clears it', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const framed = engine.apply(source, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'box' } }
+    ]);
+    expect(framed.metadata).toMatchObject({ pageLayout: { pageBorder: 'box' } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(framed.document).part('word/document.xml')
+    );
+    expect(xml).toContain('<w:pgBorders w:offsetFrom="page">');
+    expect(xml).toContain('<w:top w:val="single"');
+    expect(xml).toContain('<w:right w:val="single"');
+    const cleared = engine.apply(framed.document, [
+      { type: 'setPageLayout', pageLayout: { pageBorder: 'none' } }
+    ]);
+    expect(
+      (cleared.metadata as { pageLayout: Record<string, unknown> }).pageLayout['pageBorder']
+    ).toBeUndefined();
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(cleared.document).part('word/document.xml'))
+    ).not.toContain('<w:pgBorders');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { pageBorder: 'dashed' } }])
     ).toThrow(/page layout/);
   });
 

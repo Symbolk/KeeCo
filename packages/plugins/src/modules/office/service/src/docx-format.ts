@@ -1042,6 +1042,8 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
   const columnsNode = child(section, 'cols');
   const columnCount = Number(attribute(columnsNode ?? section, 'num'));
   view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
+  if (margins && ['1', 'true'].includes(attribute(margins, 'mirrorMargins')))
+    view['mirrorMargins'] = true;
   view['differentFirstPage'] = child(section, 'titlePg') !== undefined;
   const gridNode = child(section, 'docGrid');
   const linePitch = Number(attribute(gridNode ?? section, 'linePitch'));
@@ -1676,6 +1678,8 @@ interface PageLayoutCommand {
     gutterPt?: number;
     /** Text columns across the section; 1 restores a single column. */
     columns?: number;
+    /** Swap the left and right margins on facing pages (pgMar mirrorMargins). */
+    mirrorMargins?: boolean;
     /** Use a different header and footer on the first page (titlePg). */
     differentFirstPage?: boolean;
     /** Line grid pitch in points (docGrid@linePitch); 0 removes the grid. */
@@ -2732,6 +2736,7 @@ function textCommands(raw: unknown): WordCommand[] {
               'footerDistancePt',
               'gutterPt',
               'columns',
+              'mirrorMargins',
               'differentFirstPage',
               'lineGridPt',
               'columnSpacePt',
@@ -2781,6 +2786,7 @@ function textCommands(raw: unknown): WordCommand[] {
             !Number.isInteger(fields['columns']) ||
             (fields['columns'] as number) < 1 ||
             (fields['columns'] as number) > 9)) ||
+        (fields['mirrorMargins'] !== undefined && typeof fields['mirrorMargins'] !== 'boolean') ||
         (fields['differentFirstPage'] !== undefined &&
           typeof fields['differentFirstPage'] !== 'boolean') ||
         (fields['lineGridPt'] !== undefined &&
@@ -4421,7 +4427,8 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
   const sizeXml = `<${name('pgSz')} w:w="${sizeValues.w}" w:h="${sizeValues.h}" w:orient="${sizeValues.orient}"/>`;
   const gutterXml =
     marginValues['gutter'] !== undefined ? ` w:gutter="${marginValues['gutter']}"` : '';
-  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}/>`;
+  const mirrorAttr = layout.mirrorMargins ? ' w:mirrorMargins="1"' : '';
+  const marginXml = `<${name('pgMar')} w:top="${marginValues['top']}" w:bottom="${marginValues['bottom']}" w:left="${marginValues['left']}" w:right="${marginValues['right']}"${gutterXml}${mirrorAttr}/>`;
   const numTypeXml =
     layout.pageNumberFormat !== undefined || layout.pageNumberStart !== undefined
       ? `<${name('pgNumType')}${
@@ -4554,6 +4561,26 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
         patches.push(
           ...widths.map((width) => ({ start: width.start, end: width.end, bytes: encode('') }))
         );
+    }
+  }
+  if (layout.mirrorMargins !== undefined && documentPart[section.openEnd - 2] !== 47 && margin) {
+    const mirror = margin.attrs.find(
+      (item) => item.ns === WORD && item.localName === 'mirrorMargins'
+    );
+    if (layout.mirrorMargins) {
+      if (!mirror) {
+        const offset = insertionOffset(documentPart, margin);
+        patches.push({ start: offset, end: offset, bytes: encode(' w:mirrorMargins="1"') });
+      } else if (mirror.value !== '1') {
+        patches.push({ start: mirror.valueStart, end: mirror.valueEnd, bytes: encode('1') });
+      }
+    } else if (mirror) {
+      // Drop the whole attribute, including the leading whitespace.
+      const start = documentPart.subarray(margin.start, mirror.valueStart).lastIndexOf(0x20);
+      const attributeStart = start >= 0 ? margin.start + start : mirror.valueStart;
+      const attributeEnd =
+        documentPart[mirror.valueEnd] === 0x22 ? mirror.valueEnd + 1 : mirror.valueEnd;
+      patches.push({ start: attributeStart, end: attributeEnd, bytes: encode('') });
     }
   }
   // docGrid follows cols in CT_SectPr. lineGridPt 0 removes the grid; a
@@ -7620,6 +7647,7 @@ export class DocxFormatEngine {
                 footerDistancePt: { type: 'number', minimum: 0, maximum: 288 },
                 gutterPt: { type: 'number', minimum: 0, maximum: 288 },
                 columns: { type: 'integer', minimum: 1, maximum: 9 },
+                mirrorMargins: { type: 'boolean' },
                 lineGridPt: { type: 'number', minimum: 0, maximum: 1584 },
                 columnSpacePt: { type: 'number', minimum: 0, maximum: 3168 },
                 pageNumberFormat: {

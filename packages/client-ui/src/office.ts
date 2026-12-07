@@ -556,6 +556,8 @@ export interface OfficeInspectResult {
     gutterPt?: number;
     /** Text columns across the section; 1 is a single column. */
     columns?: number;
+    /** True when facing pages swap the left and right margins (mirror margins). */
+    mirrorMargins?: boolean;
     /** True when the first page uses a different header and footer (titlePg). */
     differentFirstPage?: boolean;
     /** Document line grid pitch in points (docGrid@linePitch); absent when none. */

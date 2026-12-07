@@ -1002,6 +1002,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetZoom')
+                    ? {
+                        current: sheet.zoomScale,
+                        disabled: locked,
+                        onSet: (zoomScale) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setSheetZoom', sheetId: sheet.sheetId, zoomScale }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetGridlines')
                     ? {
                         show: sheet.showGridLines,

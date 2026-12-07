@@ -117,6 +117,9 @@ interface ParsedSheet {
   /** True when pageSetup@blackAndWhite prints the sheet in black and white;
    * absent keeps the default colour printing. */
   printBlackAndWhite?: boolean;
+  /** True when headerFooter@differentOddEven gives odd and even pages separate
+   * headers/footers; absent prints the same on every page. */
+  printDifferentOddEven?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -224,6 +227,7 @@ type CellEdit =
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
+  | { type: 'setHeaderFooterOddEven'; sheetId: string; differentOddEven: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -361,6 +365,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setHeaderFooterOddEven',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -827,6 +832,19 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         typeof command['blackAndWhite'] !== 'boolean'
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet black-and-white flag is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setHeaderFooterOddEven') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'differentOddEven'].includes(key)
+        ) ||
+        typeof command['differentOddEven'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet odd/even header setting is invalid.'
+        );
       return command as CellEdit;
     }
     if (command['type'] === 'setSheetPageBreakZoom') {
@@ -1792,6 +1810,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     : [];
   const uniqueRowBreaks = [...new Set(rowPageBreaks)];
   const headerFooterNode = child(root, 'headerFooter');
+  const oddEvenFlag = headerFooterNode ? attr(headerFooterNode, 'differentOddEven') : undefined;
+  const printDifferentOddEven =
+    oddEvenFlag === undefined ? undefined : ['1', 'true'].includes(oddEvenFlag);
   const headerText = headerFooterNode ? child(headerFooterNode, 'oddHeader') : undefined;
   const footerText = headerFooterNode ? child(headerFooterNode, 'oddFooter') : undefined;
   const printHeaderFooter =
@@ -1818,6 +1839,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
     ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
+    ...(printDifferentOddEven !== undefined ? { printDifferentOddEven } : {}),
     ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
     ...(zoomScaleNormalView ? { zoomScaleNormalView } : {}),
@@ -2931,6 +2953,33 @@ function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uin
     root,
     'pageSetup',
     childMarkup(root.prefix, 'pageSetup', { blackAndWhite: flag })
+  );
+}
+
+/** Set `<headerFooter differentOddEven="0|1">`, creating the element in its
+ * worksheet-child position when absent. Existing header/footer text stays. */
+function patchHeaderFooterOddEven(source: Uint8Array, differentOddEven: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const flag = differentOddEven ? '1' : '0';
+  const existing = nodes[0];
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { differentOddEven: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'headerFooter',
+    childMarkup(root.prefix, 'headerFooter', { differentOddEven: flag })
   );
 }
 
@@ -9142,6 +9191,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       blackAndWhite: { type: 'boolean' }
     }
   },
+  setHeaderFooterOddEven: {
+    type: 'object',
+    required: ['type', 'sheetId', 'differentOddEven'],
+    additionalProperties: false,
+    description:
+      'Give odd and even pages separate headers and footers when differentOddEven is true (headerFooter@differentOddEven). Existing header and footer text stays.',
+    properties: {
+      type: { const: 'setHeaderFooterOddEven' },
+      sheetId: { type: 'string' },
+      differentOddEven: { type: 'boolean' }
+    }
+  },
   setSheetPageBreakZoom: {
     type: 'object',
     required: ['type', 'sheetId', 'zoom'],
@@ -9596,6 +9657,7 @@ export class XlsxFormatEngine {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setHeaderFooterOddEven',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -9834,6 +9896,8 @@ export class XlsxFormatEngine {
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
           if (parsed.printBlackAndWhite !== undefined)
             view['printBlackAndWhite'] = parsed.printBlackAndWhite;
+          if (parsed.printDifferentOddEven !== undefined)
+            view['printDifferentOddEven'] = parsed.printDifferentOddEven;
           if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
             view['zoomScalePageLayoutView'] = parsed.zoomScalePageLayoutView;
@@ -10436,6 +10500,7 @@ export class XlsxFormatEngine {
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
         command.type === 'setPageBlackAndWhite' ||
+        command.type === 'setHeaderFooterOddEven' ||
         command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
         command.type === 'setSheetNormalZoom' ||
@@ -10675,6 +10740,8 @@ export class XlsxFormatEngine {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
       } else if (command.type === 'setPageBlackAndWhite') {
         replacement = patchPageBlackAndWhite(archive.part(entry.part), command.blackAndWhite);
+      } else if (command.type === 'setHeaderFooterOddEven') {
+        replacement = patchHeaderFooterOddEven(archive.part(entry.part), command.differentOddEven);
       } else if (command.type === 'setSheetPageBreakZoom') {
         replacement = patchSheetPageBreakZoom(archive.part(entry.part), command.zoom);
       } else if (command.type === 'setSheetPageLayoutZoom') {

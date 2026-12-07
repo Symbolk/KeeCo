@@ -10,7 +10,8 @@ function pluginClientRoots(repositoryRoot) {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
       if (!entry.isDirectory() || ['node_modules', 'dist'].includes(entry.name)) continue;
       const child = path.join(directory, entry.name);
-      if (entry.name === 'client') roots.push(path.relative(repositoryRoot, child));
+      if (entry.name === 'client')
+        roots.push(path.relative(repositoryRoot, child).replaceAll('\\', '/'));
       else visit(child);
     }
   }
@@ -20,7 +21,7 @@ function pluginClientRoots(repositoryRoot) {
 function clientPluginRoots(clientRoot) {
   const repositoryRoot = path.resolve(clientRoot, '../..');
   return pluginClientRoots(repositoryRoot).map((root) =>
-    path.relative(clientRoot, path.join(repositoryRoot, root))
+    path.relative(clientRoot, path.join(repositoryRoot, root)).replaceAll('\\', '/')
   );
 }
 module.exports = { pluginClientRoots, clientPluginRoots };

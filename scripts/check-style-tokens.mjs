@@ -63,14 +63,15 @@ const rules = [
 ];
 
 async function walk(dir, files, includeExcluded = false) {
+  const normalizedDir = dir.replaceAll('\\', '/');
   let entries;
   try {
-    entries = await readdir(path.join(root, dir), { withFileTypes: true });
+    entries = await readdir(path.join(root, normalizedDir), { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
-    const rel = `${dir}/${entry.name}`;
+    const rel = `${normalizedDir}/${entry.name}`;
     if (entry.isDirectory()) {
       if (entry.name !== 'node_modules' && entry.name !== 'dist')
         await walk(rel, files, includeExcluded);

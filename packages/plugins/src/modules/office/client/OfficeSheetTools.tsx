@@ -1002,6 +1002,18 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPrintHeaderFooter')
+                    ? {
+                        current: sheet.printHeaderFooter,
+                        disabled: locked,
+                        onSet: (change) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPrintHeaderFooter', sheetId: sheet.sheetId, ...change }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,

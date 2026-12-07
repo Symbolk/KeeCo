@@ -564,6 +564,11 @@ export function officeSheetViewItems(
     onSet?: (scale: number) => void;
     disabled?: boolean;
   },
+  headerFooter?: {
+    current?: { header?: string; footer?: string };
+    onSet?: (change: { header?: string; footer?: string }) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -753,6 +758,36 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-scale', interfaceCopy('打印缩放')),
+    headerFooter?.onSet
+      ? {
+          key: 'view-header-footer',
+          label: interfaceCopy('页眉页脚'),
+          disabled: headerFooter.disabled,
+          children: [
+            {
+              key: 'view-header-footer:page-number',
+              label: interfaceCopy('页脚加页码'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ footer: '&C第 &P 页，共 &N 页' })
+            },
+            {
+              key: 'view-header-footer:sheet-name',
+              label: interfaceCopy('页眉加工作表名'),
+              disabled: headerFooter.disabled,
+              onClick: () => headerFooter.onSet!({ header: '&C&A' })
+            },
+            {
+              key: 'view-header-footer:clear',
+              label: interfaceCopy('清除页眉页脚'),
+              disabled:
+                headerFooter.disabled ||
+                (headerFooter.current?.header === undefined &&
+                  headerFooter.current?.footer === undefined),
+              onClick: () => headerFooter.onSet!({ header: '', footer: '' })
+            }
+          ]
+        }
+      : pending('view-header-footer', interfaceCopy('页眉页脚')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

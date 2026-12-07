@@ -460,6 +460,9 @@ export interface XlsxSheet {
   rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
+  /** True when headerFooter@differentFirst gives the first page its own header
+   *  and footer; absent prints the same on every page. */
+  printDifferentFirst?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };

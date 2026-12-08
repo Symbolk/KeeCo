@@ -113,17 +113,7 @@ switch (process.argv[2]) {
       client,
       code.filter((file) => file.startsWith('src/client/'))
     );
-    const deferred = [
-      'uses Ant Design selects instead of native selects in product source',
-      'KeeCo component entry points own UI dependencies and styling',
-      'host control appearance cannot bypass the component library through aliases'
-    ];
-    console.log('Deferred Office UI checks:', deferred.join(', '));
-    execFileSync(
-      process.execPath,
-      ['--test', `--test-skip-pattern=^(${deferred.join('|')})$`, './*.test.mjs'],
-      { cwd: client, stdio: 'inherit' }
-    );
+    run('npm', ['run', 'test:node', '-w', '@keeco/client']);
     break;
   }
   case 'typecheck':

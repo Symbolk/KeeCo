@@ -418,6 +418,8 @@ export interface XlsxSheet {
   /** True when pageSetup@blackAndWhite prints the sheet in black and white;
    * absent keeps the default colour printing. */
   printBlackAndWhite?: boolean;
+  /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
+  printDraft?: boolean;
   /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
   printCopies?: number;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView

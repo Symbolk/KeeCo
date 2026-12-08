@@ -163,6 +163,9 @@ interface ParsedSheet {
   rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
+  /** True when sheetFormatPr@zeroHeight hides every row that has no custom
+   *  height; absent shows default-height rows. */
+  zeroHeight?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -272,6 +275,7 @@ type CellEdit =
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
   | { type: 'setRowHeight'; sheetId: string; row: number; height: number }
   | { type: 'setDefaultRowHeight'; sheetId: string; height: number }
+  | { type: 'setSheetZeroHeight'; sheetId: string; zeroHeight: boolean }
   | { type: 'setRowHidden'; sheetId: string; row: string; hidden: boolean }
   | { type: 'setRowOutline'; sheetId: string; row: string; level: number }
   | { type: 'setColumnOutline'; sheetId: string; column: string; level: number }
@@ -385,6 +389,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setRowHidden',
         'setRowHeight',
         'setDefaultRowHeight',
+        'setSheetZeroHeight',
         'setRowOutline',
         'setColumnOutline',
         'mergeCells',
@@ -1075,6 +1080,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         command['height'] > 409
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet default row height is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setSheetZeroHeight') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'zeroHeight'].includes(key)) ||
+        typeof command['zeroHeight'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet zero-height rows are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setRowOutline' || command['type'] === 'setColumnOutline') {
@@ -2102,6 +2115,7 @@ function dimensionView(
   rowHeights: Record<number, number>;
   defaultColumnWidth: number;
   defaultRowHeight: number;
+  zeroHeight?: boolean;
   hiddenColumns?: string[];
   hiddenRows?: number[];
 } {
@@ -2111,6 +2125,9 @@ function dimensionView(
   const defaultRow = Number(attr(defaults ?? root, 'defaultRowHeight') ?? 15);
   if (!Number.isFinite(defaultColumn) || !Number.isFinite(defaultRow))
     throw new OfficeError('packageInvalid', 'Worksheet default dimensions are invalid.');
+  const zeroHeightFlag = defaults ? attr(defaults, 'zeroHeight') : undefined;
+  const zeroHeight =
+    zeroHeightFlag === undefined ? undefined : ['1', 'true'].includes(zeroHeightFlag);
   const columns = columnRanges(root).ranges;
   const columnWidths: Record<string, number> = {};
   const rowHeights: Record<number, number> = {};
@@ -2152,6 +2169,7 @@ function dimensionView(
     rowHeights,
     defaultColumnWidth: defaultColumn,
     defaultRowHeight: defaultRow,
+    ...(zeroHeight !== undefined ? { zeroHeight } : {}),
     ...(hiddenColumns.length ? { hiddenColumns } : {}),
     ...(hiddenRows.length ? { hiddenRows } : {})
   };
@@ -2622,6 +2640,35 @@ function patchDefaultColumnWidth(source: Uint8Array, width: number): Uint8Array 
   const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
   return applyBytePatches(source, [
     { start: offset, end: offset, bytes: encode(`<${name} defaultColWidth="${width}"/>`) }
+  ]);
+}
+
+/** Set `<sheetFormatPr zeroHeight="1|0">`, creating the element before
+ *  `<cols>/<sheetData>` when it is absent. Other format attributes stay. */
+function patchSheetZeroHeight(source: Uint8Array, zeroHeight: boolean): Uint8Array {
+  const root = parseXml(source);
+  const encode = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const defaults = child(root, 'sheetFormatPr');
+  const flag = zeroHeight ? '1' : '0';
+  if (defaults)
+    return applyBytePatches(source, [
+      {
+        start: defaults.start,
+        end: defaults.openEnd,
+        bytes: encode(openMarkup(defaults, { zeroHeight: flag }))
+      }
+    ]);
+  const data = child(root, 'sheetData');
+  if (!data) throw new OfficeError('operationUnsupported', 'Worksheet has no editable sheet data.');
+  const cols = child(root, 'cols');
+  const offset = cols?.start ?? data.start;
+  const name = root.prefix ? `${root.prefix}:sheetFormatPr` : 'sheetFormatPr';
+  return applyBytePatches(source, [
+    {
+      start: offset,
+      end: offset,
+      bytes: encode(`<${name} defaultRowHeight="15" zeroHeight="${flag}"/>`)
+    }
   ]);
 }
 const WORKSHEET_CHILD_ORDER = [
@@ -9054,6 +9101,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       width: { type: 'number' }
     }
   },
+  setSheetZeroHeight: {
+    type: 'object',
+    required: ['type', 'sheetId', 'zeroHeight'],
+    additionalProperties: false,
+    description:
+      'Hide every row that has no custom height (sheetFormatPr@zeroHeight). zeroHeight=true collapses default-height rows; false shows them again.',
+    properties: {
+      type: { const: 'setSheetZeroHeight' },
+      sheetId: { type: 'string' },
+      zeroHeight: { type: 'boolean' }
+    }
+  },
   setPageOrientation: {
     type: 'object',
     required: ['type', 'sheetId', 'orientation'],
@@ -9620,6 +9679,7 @@ export class XlsxFormatEngine {
         'setRowHidden',
         'setRowHeight',
         'setDefaultRowHeight',
+        'setSheetZeroHeight',
         'setRowOutline',
         'setColumnOutline',
         'mergeCells',
@@ -10453,6 +10513,7 @@ export class XlsxFormatEngine {
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
         command.type === 'setDefaultRowHeight' ||
+        command.type === 'setSheetZeroHeight' ||
         command.type === 'setRowOutline' ||
         command.type === 'setColumnOutline' ||
         command.type === 'setDataValidation' ||
@@ -10747,6 +10808,8 @@ export class XlsxFormatEngine {
         replacement = patchRowHeight(archive.part(entry.part), command.row, command.height);
       } else if (command.type === 'setDefaultRowHeight') {
         replacement = patchDefaultRowHeight(archive.part(entry.part), command.height);
+      } else if (command.type === 'setSheetZeroHeight') {
+        replacement = patchSheetZeroHeight(archive.part(entry.part), command.zeroHeight);
       } else if (command.type === 'setRowOutline') {
         replacement = patchOutlineSummary(
           patchRowOutline(archive.part(entry.part), rowBounds(command.row)!, command.level),

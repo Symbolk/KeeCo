@@ -669,6 +669,11 @@ export function officeSheetViewItems(
     onSet?: (change: { header?: string; footer?: string }) => void;
     disabled?: boolean;
   },
+  zeroHeight?: {
+    value?: boolean;
+    onToggle?: (zeroHeight: boolean) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -1114,6 +1119,14 @@ export function officeSheetViewItems(
           ]
         }
       : pending('view-header-footer', interfaceCopy('页眉页脚')),
+    zeroHeight?.onToggle
+      ? {
+          key: 'view-zero-height',
+          label: (zeroHeight.value ? '✓ ' : '') + interfaceCopy('隐藏默认高度行'),
+          disabled: zeroHeight.disabled,
+          onClick: () => zeroHeight.onToggle!(!zeroHeight.value)
+        }
+      : pending('view-zero-height', interfaceCopy('隐藏默认高度行')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

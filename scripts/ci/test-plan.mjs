@@ -6,8 +6,9 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { isPluginPath, productTestPaths } from './system-scope.mjs';
+import { queuedSuites } from './backend-queue.mjs';
 import { validateCriticalPlan } from './critical-tests.mjs';
-import { backendMatrix, clientBackendFiles, scopePolicy } from './impact.mjs';
+import { clientBackendFiles, scopePolicy } from './impact.mjs';
 import {
   assertFiles,
   ciDirectory,
@@ -50,14 +51,12 @@ export function suiteDefinitions(directory = root, macos = false, scope = 'syste
         );
   if (scope !== 'system') assert(selectedBackend.length > 0, 'Client boundary tests missing');
   const suites = {};
-  for (const { project, shard } of backendMatrix(scope)) {
-    const [index] = shard.split('/');
-    suites[`backend-${project}-${index}`] = {
+  for (const project of ['unit', 'serial']) {
+    suites[`backend-${project}`] = {
       group: `backend-${project}`,
       cwd: '.',
       args: [
         `--project=${project}`,
-        `--shard=${shard}`,
         ...(project === 'unit' ? ['--testTimeout=60000', '--hookTimeout=60000'] : []),
         ...selectedBackend
       ],
@@ -158,9 +157,9 @@ export function discoverBatch(directory, suites, output, systemOnly = true) {
 
 export function validatePlan(plan) {
   assert.equal(plan.version, 1);
-  if (plan.scope === 'docs') {
-    assert.deepEqual(plan.suites, {}, 'Documentation must not schedule test suites');
-    assert.deepEqual(plan.groups, {}, 'Documentation must not schedule test groups');
+  if (plan.scope === 'docs' || plan.scope === 'plugins') {
+    assert.deepEqual(plan.suites, {}, `${plan.scope} must not schedule test suites`);
+    assert.deepEqual(plan.groups, {}, `${plan.scope} must not schedule test groups`);
     return;
   }
   assert(Object.keys(plan.suites).length > 0, 'Empty test plan');
@@ -197,7 +196,8 @@ export function validatePlan(plan) {
 }
 
 export function validateScopePlan(plan, directory = root, macos = false) {
-  const expected = suiteDefinitions(directory, macos, plan.scope);
+  const definitions = suiteDefinitions(directory, macos, plan.scope);
+  const expected = queuedSuites(definitions, plan.groups, plan.scope);
   assert.deepEqual(
     Object.keys(plan.suites).sort(),
     Object.keys(expected).sort(),
@@ -205,10 +205,12 @@ export function validateScopePlan(plan, directory = root, macos = false) {
   );
   for (const [name, definition] of Object.entries(expected)) {
     const { files, ...actual } = plan.suites[name];
-    assert.deepEqual(actual, definition, `Suite selection changed: ${name}`);
+    const { files: plannedFiles, ...selection } = definition;
+    assert.deepEqual(actual, selection, `Suite selection changed: ${name}`);
+    if (plannedFiles) assert.deepEqual(files, plannedFiles, `Batch membership changed: ${name}`);
   }
   if (plan.scope === 'client' || plan.scope === 'client-docs') {
-    const selected = expected['backend-serial-1'].args.filter((arg) => !arg.startsWith('--'));
+    const selected = definitions['backend-serial'].args.filter((arg) => !arg.startsWith('--'));
     const actual = Object.values(plan.suites)
       .filter((suite) => suite.group.startsWith('backend-'))
       .flatMap((suite) => suite.files);
@@ -219,7 +221,6 @@ export function validateScopePlan(plan, directory = root, macos = false) {
 }
 
 export function createPlan(directory, destination, macos = false, scope = 'system') {
-  assert(scopePolicy(scope).prepare, 'Plugin-only changes do not need a test plan');
   const suites = suiteDefinitions(directory, macos, scope);
   // Discover each project/filter combination once, then ask its configured
   // Vitest sequencer for every shard and retain the full coverage comparison.
@@ -263,7 +264,7 @@ export function createPlan(directory, destination, macos = false, scope = 'syste
         .flatMap(([, files]) => files)
     ],
     ['client', 'src/client', groups.client]
-  ].filter(() => scope !== 'docs')) {
+  ].filter(() => scopePolicy(scope)['client-tests'])) {
     const all = discover(
       directory,
       { cwd, args: [] },
@@ -273,7 +274,7 @@ export function createPlan(directory, destination, macos = false, scope = 'syste
     const systemFiles = all.filter((file) => !isPluginPath(file));
     const selected =
       name === 'backend' && scope !== 'system'
-        ? systemFiles.filter((file) => suites['backend-serial-1'].args.includes(file))
+        ? systemFiles.filter((file) => suites['backend-serial'].args.includes(file))
         : systemFiles;
     assertFiles(included, selected, `All ${name} ${scope} tests`);
     deferredSystemTests.push(...systemFiles.filter((file) => !selected.includes(file)));
@@ -283,7 +284,7 @@ export function createPlan(directory, destination, macos = false, scope = 'syste
     version: 1,
     ...identity(directory),
     scope,
-    suites,
+    suites: queuedSuites(suites, groups, scope),
     groups,
     deferredPluginTests: deferredPluginTests.sort(),
     deferredSystemTests: deferredSystemTests.sort()

@@ -126,7 +126,7 @@ export function criticalFiles(suite) {
 }
 
 export function validateCriticalPlan(plan) {
-  if (plan.scope === 'docs') return;
+  if (plan.scope === 'docs' || plan.scope === 'plugins') return;
   const reduced = plan.scope === 'client' || plan.scope === 'client-docs';
   const selected = reduced ? new Set(clientBackendFiles(root)) : null;
   for (const [files, matches] of [

@@ -44,6 +44,7 @@ jobs:
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
       manifest-digest: ${{ steps.build-pack.outputs.manifest-digest }}
       plan-id: ${{ steps.plan-upload.outputs.artifact-id }}
+      plan-attempt: ${{ steps.plan-attempt.outputs.number }}
     steps:
       - uses: actions/checkout@v4
       - id: node
@@ -86,6 +87,8 @@ jobs:
           ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
         run: node scripts/ci/test-plan.mjs
+      - id: plan-attempt
+        run: echo "number=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - id: plan-upload
         uses: actions/upload-artifact@v4
         with:
@@ -211,11 +214,11 @@ jobs:
   backend-tests:
     needs: [scope, prepare]
     if: needs.scope.outputs.backend-tests == 'true'
-    name: Backend ${{ matrix.project }} (${{ matrix.shard }})
+    name: Backend worker ${{ matrix.worker }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix: ${{ fromJSON(needs.scope.outputs.backend-matrix) }}
     services:
       postgres:
@@ -240,25 +243,19 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
-      - name: Select integration tools for this shard
+      - name: Select tools for the backend queue
         id: tools
-        env:
-          PROJECT: ${{ matrix.project }}
-          SHARD: ${{ matrix.shard }}
         run: |
-          jq -r --arg suite "backend-$PROJECT-${SHARD%/*}" '
-            .suites[$suite].files |
-            "memory=" + (contains(["tests/external-framework-sharing.local.test.ts"]) | tostring),
+          jq -r '
+            [.groups["backend-unit"][], .groups["backend-serial"][]] |
             "attach=" + (any(.[]; . == "tests/interaction/attach.test.ts" or . == "tests/interaction/attach-invalidation.test.ts") | tostring)
           ' .local/ci/plan/plan.json >> "$GITHUB_OUTPUT"
       # The gated Klein tests need the private MCPWorkflow commit pinned by the Klein lock.
       # Without the KLEIN_UPSTREAM_TOKEN secret the toolchain step only prints a notice.
       - uses: astral-sh/setup-uv@v5
-        if: matrix.project == 'unit' || steps.tools.outputs.memory == 'true'
         with:
           python-version: '3.12'
       - name: Prepare the MCPWorkflow toolchain pinned by the Klein lock
-        if: matrix.project == 'unit'
         env:
           KLEIN_UPSTREAM_TOKEN: ${{ secrets.KLEIN_UPSTREAM_TOKEN }}
         run: node scripts/ci/klein-toolchain.mjs
@@ -289,7 +286,22 @@ jobs:
       - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
         run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
-      - name: Run backend test shard with an isolated database
+      - name: Restore prior worker receipts on a partial rerun
+        if: github.run_attempt != needs.prepare.outputs.plan-attempt
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ci-report-backend-tests-*
+          path: .local/ci/previous
+      - name: Install queue action
+        run: npm ci --prefix .github/actions/claim-batches --ignore-scripts --no-audit
+      - name: Configure isolated backend database
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          mkdir -p .local
+          printf 'database:\n  connectionString: postgresql://keeco:test_only@127.0.0.1:%s/keeco_test\n  maxConnections: 3\n' "$PG_PORT" > .local/test-database.yaml
+      - name: Run backend queue with an isolated database
+        uses: ./.github/actions/claim-batches
         env:
           KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
           KEECO_INCIDENT_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
@@ -301,16 +313,7 @@ jobs:
           # One schema migration at a time on the runner's disk-backed PostgreSQL service.
           VITEST_MAX_WORKERS: '1'
           KEECO_CI_DEFER_BASELINE: '1'
-          TEST_PROJECT: ${{ matrix.project }}
-          TEST_SHARD: ${{ matrix.shard }}
-        run: |
-          mkdir -p .local
-          cat > .local/test-database.yaml <<YAML
-          database:
-            connectionString: $KEECO_A2A_PG_TEST_URL
-            maxConnections: 3
-          YAML
-          node scripts/ci/run-tests.mjs "backend-$TEST_PROJECT-${TEST_SHARD%/*}"
+          WORKER_ID: ${{ matrix.worker }}
       - *upload-reports
   deployment-image:
     # Unblock every test shard before the independent image build occupies a runner.

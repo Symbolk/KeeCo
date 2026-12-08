@@ -338,6 +338,13 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const insertRowsDisabled = locked || !selected || !commands.includes('insertRows');
+  const insertRows = ({ at, count }: { at: number; count: number }) => {
+    if (insertRowsDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'insertRows', sheetId: sheet.sheetId, atRow: at, count }]
+    });
+  };
   const runResize = (kind: SheetResizeKind) => {
     if (!selected || resizeDisabled(kind)) return;
     if (kind === 'row' || kind === 'column') {
@@ -806,7 +813,8 @@ export function OfficeSheetTools({
                   chartDisabled ? undefined : insertChart,
                   chartDisabled
                     ? undefined
-                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
+                    : { showValues: chartShowValues, onToggleShowValues: setChartShowValues },
+                  insertRowsDisabled ? undefined : insertRows
                 )
               },
               {
@@ -1395,7 +1403,7 @@ export function OfficeSheetTools({
                     : undefined,
                   commands.includes('setSheetAutoPageBreaks')
                     ? {
-                        autoPageBreaks: sheet.autoPageBreaks,
+                        value: sheet.autoPageBreaks,
                         disabled: locked,
                         onToggle: (autoPageBreaks) =>
                           void session.run('transact', {
@@ -1411,7 +1419,7 @@ export function OfficeSheetTools({
                     : undefined,
                   commands.includes('setSheetZeroHeight')
                     ? {
-                        zeroHeight: sheet.zeroHeight,
+                        value: sheet.zeroHeight,
                         disabled: locked,
                         onToggle: (zeroHeight) =>
                           void session.run('transact', {
@@ -1534,6 +1542,7 @@ export function OfficeSheetTools({
               ? undefined
               : { showValues: chartShowValues, onToggleShowValues: setChartShowValues }
           }
+          insertRows={insertRowsDisabled ? undefined : insertRows}
         />
         {formatActions}
         {showExtended ? extended : null}
@@ -1681,11 +1690,13 @@ export function OfficeSheetTools({
 function OfficeSheetInsertMenu({
   range,
   insertChart,
-  chartOptions
+  chartOptions,
+  insertRows
 }: {
   range: string;
   insertChart?: (chartType: SheetChartType, showValues: boolean) => void;
   chartOptions?: { showValues: boolean; onToggleShowValues: (next: boolean) => void };
+  insertRows?: (edit: { at: number; count: number }) => void;
 }) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
@@ -1697,7 +1708,7 @@ function OfficeSheetInsertMenu({
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true, insertChart, chartOptions),
+        items: officeSheetInsertItems(range, true, insertChart, chartOptions, insertRows),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

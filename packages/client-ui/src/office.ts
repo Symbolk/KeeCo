@@ -418,6 +418,12 @@ export interface XlsxSheet {
   /** True when pageSetup@blackAndWhite prints the sheet in black and white;
    * absent keeps the default colour printing. */
   printBlackAndWhite?: boolean;
+  /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
+  printDraft?: boolean;
+  /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
+  printCopies?: number;
+  /** How cell comments print (pageSetup@cellComments); absent uses none. */
+  printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
   /** How error values print (pageSetup@errors); absent uses displayed. */
   printErrors?: 'displayed' | 'blank' | 'dash';
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView

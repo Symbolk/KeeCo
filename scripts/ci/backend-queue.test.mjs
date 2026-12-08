@@ -3,9 +3,15 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
+import { setImmediate as pause, setTimeout as delay } from 'node:timers/promises';
 import { backendBatches } from './backend-queue.mjs';
 import { openBatchRunner } from './backend-batch-runner.mjs';
-import { completedBatches, drainQueue } from './claim-backend.mjs';
+import {
+  completedBatches,
+  dispatchBatches,
+  requestedBatches,
+  retryBatches
+} from './claim-backend.mjs';
 import { readJson, root } from './common.mjs';
 import { validateResult } from './run-tests.mjs';
 
@@ -26,43 +32,42 @@ test('guided batches preserve both projects, shrink to one and have no fixed wor
     }
     assert.deepEqual(group.flatMap((b) => b.files).sort(), groups['backend-' + project].sort());
   }
-  const names = batches.map((b) => b.name);
-  const claimed = new Set(),
-    finished = new Set();
-  async function claim(n) {
-    if (claimed.has(n)) return false;
-    claimed.add(n);
-    return true;
-  }
-  await assert.rejects(
-    drainQueue(names, finished, claim, async () => {
-      throw Error('worker lost');
-    }),
-    /worker lost/
-  );
-  await Promise.all(
-    Array.from({ length: 8 }, () =>
-      drainQueue(names, finished, claim, async (n) => {
-        assert(!finished.has(n));
-        finished.add(n);
-        return true;
-      })
-    )
-  );
-  assert.equal(finished.size, names.length - 1);
-  const recovered = [];
-  assert(
-    await drainQueue(
-      names,
-      finished,
-      async () => true,
-      async (n) => {
-        recovered.push(n);
-        return true;
+});
+
+test('a single dispatcher serves ready workers without duplicate grants and retries recover incomplete work', async () => {
+  const names = Array.from({ length: 30 }, (_, i) => `backend-unit-batch-${i + 1}`);
+  const workers = [1, 2, 3, 4];
+  const messages = new Set();
+  const mailbox = {
+    read: async () => new Set(messages),
+    wait: pause,
+    async send(message) {
+      await pause();
+      messages.add(message);
+    }
+  };
+  const executed = new Map();
+  await Promise.all([
+    dispatchBatches(names, workers, mailbox),
+    ...workers.map(async (worker) => {
+      for await (const name of requestedBatches(worker, mailbox)) {
+        assert(!executed.has(name));
+        executed.set(name, worker);
+        if (worker === 2) await delay(20);
       }
-    )
-  );
-  assert.deepEqual(recovered, [names[0]]);
+    })
+  ]);
+  assert.deepEqual([...executed.keys()].sort(), [...names].sort());
+  const done = new Set(names.slice(0, 12));
+  for (const worker of workers) {
+    assert.deepEqual(
+      retryBatches(names, done, messages, worker),
+      names.filter((n) => !done.has(n) && executed.get(n) === worker)
+    );
+  }
+  const incomplete = new Set(['give-2-1-' + names[0]]);
+  assert.deepEqual(retryBatches(names, new Set(), incomplete, 1), names.slice(1));
+  assert.deepEqual(retryBatches(names, new Set(), incomplete, 2), [names[0]]);
 });
 
 test('warm Vitest returns only the claimed batch and partial reruns preserve only validated receipts', async (t) => {

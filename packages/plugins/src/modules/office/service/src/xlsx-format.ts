@@ -111,6 +111,8 @@ interface ParsedSheet {
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    /** Print left-to-right even on a right-to-left sheet (printOptions@leftToRight). */
+    leftToRight?: boolean;
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
@@ -221,6 +223,7 @@ type CellEdit =
       headings?: boolean;
       horizontalCentered?: boolean;
       verticalCentered?: boolean;
+      leftToRight?: boolean;
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
@@ -801,7 +804,13 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       return command as CellEdit;
     }
     if (command['type'] === 'setPrintOptions') {
-      const flags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
+      const flags = [
+        'gridLines',
+        'headings',
+        'horizontalCentered',
+        'verticalCentered',
+        'leftToRight'
+      ] as const;
       if (
         Object.keys(command).some((key) => !['type', 'sheetId', ...flags].includes(key)) ||
         flags.every((flag) => command[flag] === undefined) ||
@@ -1691,7 +1700,13 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     const value = printNode ? attr(printNode, key) : undefined;
     return value === undefined ? undefined : ['1', 'true'].includes(value);
   };
-  const printFlags = ['gridLines', 'headings', 'horizontalCentered', 'verticalCentered'] as const;
+  const printFlags = [
+    'gridLines',
+    'headings',
+    'horizontalCentered',
+    'verticalCentered',
+    'leftToRight'
+  ] as const;
   const printOptions =
     printNode && printFlags.some((key) => flag(key) !== undefined)
       ? Object.fromEntries(
@@ -2829,6 +2844,7 @@ function patchPrintOptions(
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    leftToRight?: boolean;
   }
 ): Uint8Array {
   const root = parseXml(source);
@@ -2844,6 +2860,7 @@ function patchPrintOptions(
     values['horizontalCentered'] = options.horizontalCentered ? '1' : '0';
   if (options.verticalCentered !== undefined)
     values['verticalCentered'] = options.verticalCentered ? '1' : '0';
+  if (options.leftToRight !== undefined) values['leftToRight'] = options.leftToRight ? '1' : '0';
   const existing = nodes[0];
   if (existing)
     return applyBytePatches(source, [
@@ -9095,14 +9112,15 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
     required: ['type', 'sheetId'],
     additionalProperties: false,
     description:
-      'Toggle printOptions flags: grid lines (gridLines), row/column headings (headings), and centering the printed area horizontally (horizontalCentered) or vertically (verticalCentered). Pass at least one boolean; each writes its printOptions attribute.',
+      'Toggle printOptions flags: grid lines (gridLines), row/column headings (headings), centering the printed area horizontally (horizontalCentered) or vertically (verticalCentered), and forcing left-to-right print order (leftToRight). Pass at least one boolean; each writes its printOptions attribute.',
     properties: {
       type: { const: 'setPrintOptions' },
       sheetId: { type: 'string' },
       gridLines: { type: 'boolean' },
       headings: { type: 'boolean' },
       horizontalCentered: { type: 'boolean' },
-      verticalCentered: { type: 'boolean' }
+      verticalCentered: { type: 'boolean' },
+      leftToRight: { type: 'boolean' }
     }
   },
   setPrintTitles: {

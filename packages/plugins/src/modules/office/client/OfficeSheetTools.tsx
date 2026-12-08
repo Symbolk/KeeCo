@@ -1018,6 +1018,48 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageCopies')
+                    ? {
+                        current: sheet.printCopies,
+                        disabled: locked,
+                        onSet: (copies) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageCopies', sheetId: sheet.sheetId, copies }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageDraft')
+                    ? {
+                        draft: sheet.printDraft,
+                        disabled: locked,
+                        onToggle: (draft) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageDraft', sheetId: sheet.sheetId, draft }]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageCellComments')
+                    ? {
+                        current: sheet.printCellComments,
+                        disabled: locked,
+                        onSet: (cellComments) =>
+                          void session.run('transact', {
+                            commands: [
+                              { type: 'setPageCellComments', sheetId: sheet.sheetId, cellComments }
+                            ]
+                          })
+                      }
+                    : undefined,
+                  commands.includes('setPageErrors')
+                    ? {
+                        current: sheet.printErrors,
+                        disabled: locked,
+                        onSet: (errors) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageErrors', sheetId: sheet.sheetId, errors }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setHeaderFooterOddEven')
                     ? {
                         differentOddEven: sheet.printDifferentOddEven,

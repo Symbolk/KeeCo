@@ -569,6 +569,26 @@ export function officeSheetViewItems(
     onToggle?: (blackAndWhite: boolean) => void;
     disabled?: boolean;
   },
+  copies?: {
+    current?: number;
+    onSet?: (copies: number) => void;
+    disabled?: boolean;
+  },
+  draft?: {
+    draft?: boolean;
+    onToggle?: (draft: boolean) => void;
+    disabled?: boolean;
+  },
+  cellComments?: {
+    current?: 'none' | 'asDisplayed' | 'atEnd';
+    onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
+    disabled?: boolean;
+  },
+  errors?: {
+    current?: 'displayed' | 'blank' | 'dash';
+    onSet?: (errors: 'displayed' | 'blank' | 'dash') => void;
+    disabled?: boolean;
+  },
   oddEvenHeaders?: {
     differentOddEven?: boolean;
     onToggle?: (differentOddEven: boolean) => void;
@@ -871,6 +891,65 @@ export function officeSheetViewItems(
           onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
         }
       : pending('view-black-white', interfaceCopy('黑白打印')),
+    copies?.onSet
+      ? {
+          key: 'view-copies',
+          label: interfaceCopy('打印份数'),
+          disabled: copies.disabled,
+          children: [1, 2, 3, 4, 5, 10].map((value) => ({
+            key: `view-copies:${value}`,
+            label: ((copies.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+            disabled: copies.disabled,
+            onClick: () => copies.onSet!(value)
+          }))
+        }
+      : pending('view-copies', interfaceCopy('打印份数')),
+    draft?.onToggle
+      ? {
+          key: 'view-draft',
+          label: (draft.draft ? '✓ ' : '') + interfaceCopy('草稿质量'),
+          disabled: draft.disabled,
+          onClick: () => draft.onToggle!(!draft.draft)
+        }
+      : pending('view-draft', interfaceCopy('草稿质量')),
+    cellComments?.onSet
+      ? {
+          key: 'view-cell-comments',
+          label: interfaceCopy('批注打印'),
+          disabled: cellComments.disabled,
+          children: (
+            [
+              ['none', '不打印'],
+              ['asDisplayed', '按显示位置'],
+              ['atEnd', '工作表末尾']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-cell-comments:${value}`,
+            label: ((cellComments.current ?? 'none') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: cellComments.disabled,
+            onClick: () => cellComments.onSet!(value)
+          }))
+        }
+      : pending('view-cell-comments', interfaceCopy('批注打印')),
+    errors?.onSet
+      ? {
+          key: 'view-errors',
+          label: interfaceCopy('错误值打印'),
+          disabled: errors.disabled,
+          children: (
+            [
+              ['displayed', '显示错误值'],
+              ['blank', '空白'],
+              ['dash', '显示为 --']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-errors:${value}`,
+            label: ((errors.current ?? 'displayed') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: errors.disabled,
+            onClick: () => errors.onSet!(value)
+          }))
+        }
+      : pending('view-errors', interfaceCopy('错误值打印')),
     oddEvenHeaders?.onToggle
       ? {
           key: 'view-odd-even-headers',

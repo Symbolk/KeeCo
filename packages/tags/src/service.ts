@@ -306,12 +306,13 @@ export class TagsService {
 
 export function normalizeListQuery(query: ListQuery): ListQuery {
   const rawPage = Number.isFinite(query.page) ? Math.trunc(query.page) : 1;
-  const page = rawPage < 1 ? 1 : rawPage;
+  let page = rawPage < 1 ? 1 : rawPage;
   const rawPageSize = Number.isFinite(query.pageSize)
     ? Math.trunc(query.pageSize)
     : DEFAULT_PAGE_SIZE;
   let pageSize = rawPageSize < 1 ? DEFAULT_PAGE_SIZE : rawPageSize;
   if (pageSize > MAXIMUM_PAGE_SIZE) pageSize = MAXIMUM_PAGE_SIZE;
+  page = Math.min(page, Math.floor(Number.MAX_SAFE_INTEGER / pageSize) + 1);
   const search = query.search.trim();
   const type = query.type.trim();
   const status = query.status.trim();

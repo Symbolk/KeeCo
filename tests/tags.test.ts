@@ -650,6 +650,19 @@ describe('normalizeListQuery and i18n validation boundaries', () => {
         order: 'asc'
       })
     ).toMatchObject({ page: 2, pageSize: 15, offset: 15 });
+
+    const hugePage = normalizeListQuery({
+      page: Number.MAX_VALUE,
+      pageSize: 10,
+      offset: 0,
+      search: '',
+      type: '',
+      status: '',
+      sort: 'sort_order',
+      order: 'asc'
+    });
+    expect(Number.isSafeInteger(hugePage.offset)).toBe(true);
+    expect(hugePage.offset).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
   });
 
   it('throws TagsError invalid_tag_input instead of raw ZodError for malformed i18n', () => {

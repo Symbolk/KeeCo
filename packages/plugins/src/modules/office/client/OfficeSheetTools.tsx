@@ -1269,6 +1269,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setSheetAutoPageBreaks')
+                    ? {
+                        autoPageBreaks: sheet.autoPageBreaks,
+                        disabled: locked,
+                        onToggle: (autoPageBreaks) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setSheetAutoPageBreaks',
+                                sheetId: sheet.sheetId,
+                                autoPageBreaks
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,

@@ -180,6 +180,9 @@ interface ParsedSheet {
   /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
    *  absent follows Excel's default of scaling. */
   printHeaderScalesWithDoc?: boolean;
+  /** True when headerFooter@alignWithMargins aligns the header/footer with the
+   *  page margins; absent follows Excel's default of aligning. */
+  printHeaderAlignWithMargins?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -252,6 +255,7 @@ type CellEdit =
   | { type: 'setHeaderFooterOddEven'; sheetId: string; differentOddEven: boolean }
   | { type: 'setHeaderFooterFirstPage'; sheetId: string; differentFirst: boolean }
   | { type: 'setHeaderFooterScaleWithDoc'; sheetId: string; scaleWithDoc: boolean }
+  | { type: 'setHeaderFooterAlignWithMargins'; sheetId: string; alignWithMargins: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -396,6 +400,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setHeaderFooterOddEven',
         'setHeaderFooterFirstPage',
         'setHeaderFooterScaleWithDoc',
+        'setHeaderFooterAlignWithMargins',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1133,6 +1138,19 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         typeof command['scaleWithDoc'] !== 'boolean'
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet header/footer scaling is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setHeaderFooterAlignWithMargins') {
+      if (
+        Object.keys(command).some(
+          (key) => !['type', 'sheetId', 'alignWithMargins'].includes(key)
+        ) ||
+        typeof command['alignWithMargins'] !== 'boolean'
+      )
+        throw new OfficeError(
+          'operationInvalid',
+          'Spreadsheet header/footer alignment is invalid.'
+        );
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1932,6 +1950,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const scaleFlag = headerFooterNode ? attr(headerFooterNode, 'scaleWithDoc') : undefined;
   const printHeaderScalesWithDoc =
     scaleFlag === undefined ? undefined : ['1', 'true'].includes(scaleFlag);
+  const alignFlag = headerFooterNode ? attr(headerFooterNode, 'alignWithMargins') : undefined;
+  const printHeaderAlignWithMargins =
+    alignFlag === undefined ? undefined : ['1', 'true'].includes(alignFlag);
   return {
     cells,
     rowCount,
@@ -1976,6 +1997,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printHeaderFooter ? { printHeaderFooter } : {}),
     ...(printDifferentFirst !== undefined ? { printDifferentFirst } : {}),
     ...(printHeaderScalesWithDoc !== undefined ? { printHeaderScalesWithDoc } : {}),
+    ...(printHeaderAlignWithMargins !== undefined ? { printHeaderAlignWithMargins } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -4211,6 +4233,36 @@ function patchHeaderFooterScaleWithDoc(source: Uint8Array, scaleWithDoc: boolean
     root,
     'headerFooter',
     childMarkup(root.prefix, 'headerFooter', { scaleWithDoc: flag })
+  );
+}
+
+/** Set `<headerFooter alignWithMargins="1|0">`, creating `<headerFooter>` in its
+ * worksheet-child position when absent. */
+function patchHeaderFooterAlignWithMargins(
+  source: Uint8Array,
+  alignWithMargins: boolean
+): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const nodes = directChildren(root, SHEET, 'headerFooter');
+  if (nodes.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple header/footer sets.');
+  const existing = nodes[0];
+  const flag = alignWithMargins ? '1' : '0';
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { alignWithMargins: flag }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'headerFooter',
+    childMarkup(root.prefix, 'headerFooter', { alignWithMargins: flag })
   );
 }
 function insertWorksheetChild(
@@ -9806,6 +9858,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       scaleWithDoc: { type: 'boolean' }
     }
   },
+  setHeaderFooterAlignWithMargins: {
+    type: 'object',
+    required: ['type', 'sheetId', 'alignWithMargins'],
+    additionalProperties: false,
+    description:
+      'Align the header/footer with the page margins (headerFooter@alignWithMargins). true aligns the header/footer to the margins; false centers it across the page.',
+    properties: {
+      type: { const: 'setHeaderFooterAlignWithMargins' },
+      sheetId: { type: 'string' },
+      alignWithMargins: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -10015,6 +10079,7 @@ export class XlsxFormatEngine {
         'setHeaderFooterOddEven',
         'setHeaderFooterFirstPage',
         'setHeaderFooterScaleWithDoc',
+        'setHeaderFooterAlignWithMargins',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10285,6 +10350,8 @@ export class XlsxFormatEngine {
             view['printDifferentFirst'] = parsed.printDifferentFirst;
           if (parsed.printHeaderScalesWithDoc !== undefined)
             view['printHeaderScalesWithDoc'] = parsed.printHeaderScalesWithDoc;
+          if (parsed.printHeaderAlignWithMargins !== undefined)
+            view['printHeaderAlignWithMargins'] = parsed.printHeaderAlignWithMargins;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -10885,6 +10952,7 @@ export class XlsxFormatEngine {
         command.type === 'setPrintHeaderFooter' ||
         command.type === 'setHeaderFooterFirstPage' ||
         command.type === 'setHeaderFooterScaleWithDoc' ||
+        command.type === 'setHeaderFooterAlignWithMargins' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -11169,6 +11237,11 @@ export class XlsxFormatEngine {
         replacement = patchHeaderFooterFirstPage(archive.part(entry.part), command.differentFirst);
       } else if (command.type === 'setHeaderFooterScaleWithDoc') {
         replacement = patchHeaderFooterScaleWithDoc(archive.part(entry.part), command.scaleWithDoc);
+      } else if (command.type === 'setHeaderFooterAlignWithMargins') {
+        replacement = patchHeaderFooterAlignWithMargins(
+          archive.part(entry.part),
+          command.alignWithMargins
+        );
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

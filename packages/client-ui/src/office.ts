@@ -480,6 +480,9 @@ export interface XlsxSheet {
   /** True when headerFooter@alignWithMargins aligns the header/footer with the
    *  page margins; absent follows Excel's default of aligning. */
   printHeaderAlignWithMargins?: boolean;
+  /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
+   *  absent follows Excel's default of automatic breaks. */
+  autoPageBreaks?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };

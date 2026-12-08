@@ -183,6 +183,9 @@ interface ParsedSheet {
   /** True when headerFooter@alignWithMargins aligns the header/footer with the
    *  page margins; absent follows Excel's default of aligning. */
   printHeaderAlignWithMargins?: boolean;
+  /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
+   *  absent follows Excel's default of automatic breaks. */
+  autoPageBreaks?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -256,6 +259,7 @@ type CellEdit =
   | { type: 'setHeaderFooterFirstPage'; sheetId: string; differentFirst: boolean }
   | { type: 'setHeaderFooterScaleWithDoc'; sheetId: string; scaleWithDoc: boolean }
   | { type: 'setHeaderFooterAlignWithMargins'; sheetId: string; alignWithMargins: boolean }
+  | { type: 'setSheetAutoPageBreaks'; sheetId: string; autoPageBreaks: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -401,6 +405,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setHeaderFooterFirstPage',
         'setHeaderFooterScaleWithDoc',
         'setHeaderFooterAlignWithMargins',
+        'setSheetAutoPageBreaks',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1153,6 +1158,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         );
       return command as CellEdit;
     }
+    if (command['type'] === 'setSheetAutoPageBreaks') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'autoPageBreaks'].includes(key)) ||
+        typeof command['autoPageBreaks'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet automatic page breaks are invalid.');
+      return command as CellEdit;
+    }
     if (command['type'] === 'setColumnHidden') {
       if (
         Object.keys(command).some(
@@ -1903,6 +1916,9 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const pageOrder = order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
   const setupProperties = sheetPr ? child(sheetPr, 'pageSetUpPr') : undefined;
   const fitToPage = setupProperties ? attr(setupProperties, 'fitToPage') : undefined;
+  const autoBreaksFlag = setupProperties ? attr(setupProperties, 'autoPageBreaks') : undefined;
+  const autoPageBreaks =
+    autoBreaksFlag === undefined ? undefined : ['1', 'true'].includes(autoBreaksFlag);
   const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
   const fitHeight = Number(attr(child(root, 'pageSetup') ?? root, 'fitToHeight'));
   const pageFit =
@@ -1998,6 +2014,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printDifferentFirst !== undefined ? { printDifferentFirst } : {}),
     ...(printHeaderScalesWithDoc !== undefined ? { printHeaderScalesWithDoc } : {}),
     ...(printHeaderAlignWithMargins !== undefined ? { printHeaderAlignWithMargins } : {}),
+    ...(autoPageBreaks !== undefined ? { autoPageBreaks } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -3984,6 +4001,47 @@ function patchPageFit(source: Uint8Array, width: number, height: number): Uint8A
   }
   const name = fitRoot.prefix ? `${fitRoot.prefix}:sheetPr` : 'sheetPr';
   return insertWorksheetChild(updated, fitRoot, 'sheetPr', `<${name}>${markup}</${name}>`);
+}
+
+/** Set `<sheetPr><pageSetUpPr autoPageBreaks="1|0">`, creating either in its
+ * worksheet-child position when absent. Other pageSetUpPr attributes stay. */
+function patchSheetAutoPageBreaks(source: Uint8Array, autoPageBreaks: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const sheetProperties = child(root, 'sheetPr');
+  const setupProperties = sheetProperties ? child(sheetProperties, 'pageSetUpPr') : undefined;
+  const flag = autoPageBreaks ? '1' : '0';
+  if (setupProperties)
+    return applyBytePatches(source, [
+      {
+        start: setupProperties.start,
+        end: setupProperties.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(setupProperties, { autoPageBreaks: flag }))
+      }
+    ]);
+  const markup = childMarkup(root.prefix, 'pageSetUpPr', { autoPageBreaks: flag });
+  if (sheetProperties) {
+    if (sheetProperties.end === sheetProperties.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: sheetProperties.start,
+          end: sheetProperties.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(sheetProperties, {}).slice(0, -2)}>${markup}</${sheetProperties.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: sheetProperties.openEnd,
+        end: sheetProperties.openEnd,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  }
+  const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
 }
 
 /** Toggle manual column page breaks in `<colBreaks>`. Each break is a `<brk>`
@@ -9870,6 +9928,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       alignWithMargins: { type: 'boolean' }
     }
   },
+  setSheetAutoPageBreaks: {
+    type: 'object',
+    required: ['type', 'sheetId', 'autoPageBreaks'],
+    additionalProperties: false,
+    description:
+      'Insert automatic page breaks when printing (pageSetUpPr@autoPageBreaks). true lets Excel add breaks at page boundaries; false relies only on manual breaks.',
+    properties: {
+      type: { const: 'setSheetAutoPageBreaks' },
+      sheetId: { type: 'string' },
+      autoPageBreaks: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -10080,6 +10150,7 @@ export class XlsxFormatEngine {
         'setHeaderFooterFirstPage',
         'setHeaderFooterScaleWithDoc',
         'setHeaderFooterAlignWithMargins',
+        'setSheetAutoPageBreaks',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -10352,6 +10423,7 @@ export class XlsxFormatEngine {
             view['printHeaderScalesWithDoc'] = parsed.printHeaderScalesWithDoc;
           if (parsed.printHeaderAlignWithMargins !== undefined)
             view['printHeaderAlignWithMargins'] = parsed.printHeaderAlignWithMargins;
+          if (parsed.autoPageBreaks !== undefined) view['autoPageBreaks'] = parsed.autoPageBreaks;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -10953,6 +11025,7 @@ export class XlsxFormatEngine {
         command.type === 'setHeaderFooterFirstPage' ||
         command.type === 'setHeaderFooterScaleWithDoc' ||
         command.type === 'setHeaderFooterAlignWithMargins' ||
+        command.type === 'setSheetAutoPageBreaks' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -11242,6 +11315,8 @@ export class XlsxFormatEngine {
           archive.part(entry.part),
           command.alignWithMargins
         );
+      } else if (command.type === 'setSheetAutoPageBreaks') {
+        replacement = patchSheetAutoPageBreaks(archive.part(entry.part), command.autoPageBreaks);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

@@ -163,6 +163,9 @@ interface ParsedSheet {
   rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
+  /** True when sheetPr/outlinePr@summaryBelow places row summary rows below
+   *  their detail; absent follows Excel's default of below. */
+  outlineSummaryBelow?: boolean;
   /** Repeat rows/columns on each printed page, from the workbook
    *  `_xlnm.Print_Titles`; absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -224,6 +227,7 @@ type CellEdit =
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
+  | { type: 'setOutlineSummaryBelow'; sheetId: string; summaryBelow: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
   | { type: 'setSheetNormalZoom'; sheetId: string; zoomScale: number }
@@ -361,6 +365,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setOutlineSummaryBelow',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -1030,6 +1035,14 @@ function parseCellEdits(raw: unknown): CellEdit[] {
           (typeof command['footer'] !== 'string' || command['footer'].length > 255))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet print header/footer is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setOutlineSummaryBelow') {
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'summaryBelow'].includes(key)) ||
+        typeof command['summaryBelow'] !== 'boolean'
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet outline summary is invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setColumnHidden') {
@@ -1763,6 +1776,10 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const pageOrder = order === 'downThenOver' || order === 'overThenDown' ? order : undefined;
   const setupProperties = sheetPr ? child(sheetPr, 'pageSetUpPr') : undefined;
   const fitToPage = setupProperties ? attr(setupProperties, 'fitToPage') : undefined;
+  const outlineProperties = sheetPr ? child(sheetPr, 'outlinePr') : undefined;
+  const summaryBelowFlag = outlineProperties ? attr(outlineProperties, 'summaryBelow') : undefined;
+  const outlineSummaryBelow =
+    summaryBelowFlag === undefined ? undefined : ['1', 'true'].includes(summaryBelowFlag);
   const fitWidth = Number(attr(child(root, 'pageSetup') ?? root, 'fitToWidth'));
   const fitHeight = Number(attr(child(root, 'pageSetup') ?? root, 'fitToHeight'));
   const pageFit =
@@ -1838,6 +1855,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(columnPageBreaks.length ? { columnPageBreaks } : {}),
     ...(uniqueRowBreaks.length ? { rowPageBreaks: uniqueRowBreaks } : {}),
     ...(printHeaderFooter ? { printHeaderFooter } : {}),
+    ...(outlineSummaryBelow !== undefined ? { outlineSummaryBelow } : {}),
     ...(autoFilter ? { autoFilter } : {}),
     ...(filterColumns.length ? { filterColumns } : {}),
     ...(tabColor ? { tabColor } : {}),
@@ -2575,6 +2593,47 @@ function patchOutlineSummary(
   return applyBytePatches(source, [
     { start: offset, end: offset, bytes: encode(`<${name} ${attrName}="${level}"/>`) }
   ]);
+}
+
+/** Set `<sheetPr><outlinePr summaryBelow="1|0">`, creating either in its
+ * worksheet-child position when absent. Other outlinePr attributes stay. */
+function patchOutlineSummaryBelow(source: Uint8Array, summaryBelow: boolean): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const sheetProperties = child(root, 'sheetPr');
+  const outlineProperties = sheetProperties ? child(sheetProperties, 'outlinePr') : undefined;
+  const flag = summaryBelow ? '1' : '0';
+  if (outlineProperties)
+    return applyBytePatches(source, [
+      {
+        start: outlineProperties.start,
+        end: outlineProperties.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(outlineProperties, { summaryBelow: flag }))
+      }
+    ]);
+  const markup = childMarkup(root.prefix, 'outlinePr', { summaryBelow: flag });
+  if (sheetProperties) {
+    if (sheetProperties.end === sheetProperties.openEnd)
+      return applyBytePatches(source, [
+        {
+          start: sheetProperties.start,
+          end: sheetProperties.end,
+          bytes: new TextEncoder().encode(
+            `${openMarkup(sheetProperties, {}).slice(0, -2)}>${markup}</${sheetProperties.rawName}>`
+          )
+        }
+      ]);
+    return applyBytePatches(source, [
+      {
+        start: sheetProperties.openEnd,
+        end: sheetProperties.openEnd,
+        bytes: new TextEncoder().encode(markup)
+      }
+    ]);
+  }
+  const name = root.prefix ? `${root.prefix}:sheetPr` : 'sheetPr';
+  return insertWorksheetChild(source, root, 'sheetPr', `<${name}>${markup}</${name}>`);
 }
 
 /** Set the worksheet's default row height on `<sheetFormatPr>`, creating the
@@ -9394,6 +9453,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       footer: { type: 'string', maxLength: 255 }
     }
   },
+  setOutlineSummaryBelow: {
+    type: 'object',
+    required: ['type', 'sheetId', 'summaryBelow'],
+    additionalProperties: false,
+    description:
+      'Place row outline summary rows below or above their detail (sheetPr/outlinePr@summaryBelow). true puts summary rows below; false above.',
+    properties: {
+      type: { const: 'setOutlineSummaryBelow' },
+      sheetId: { type: 'string' },
+      summaryBelow: { type: 'boolean' }
+    }
+  },
   setColumnHidden: {
     type: 'object',
     required: ['type', 'sheetId', 'column', 'hidden'],
@@ -9596,6 +9667,7 @@ export class XlsxFormatEngine {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setOutlineSummaryBelow',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
         'setSheetNormalZoom',
@@ -9856,6 +9928,8 @@ export class XlsxFormatEngine {
           if (parsed.columnPageBreaks?.length) view['columnPageBreaks'] = parsed.columnPageBreaks;
           if (parsed.rowPageBreaks?.length) view['rowPageBreaks'] = parsed.rowPageBreaks;
           if (parsed.printHeaderFooter) view['printHeaderFooter'] = parsed.printHeaderFooter;
+          if (parsed.outlineSummaryBelow !== undefined)
+            view['outlineSummaryBelow'] = parsed.outlineSummaryBelow;
           const titles = printTitles.get(sheetIndex);
           if (titles) view['printTitles'] = titles;
           const printArea = printAreas.get(sheetIndex);
@@ -10449,6 +10523,7 @@ export class XlsxFormatEngine {
         command.type === 'setColumnPageBreak' ||
         command.type === 'setRowPageBreak' ||
         command.type === 'setPrintHeaderFooter' ||
+        command.type === 'setOutlineSummaryBelow' ||
         command.type === 'setColumnHidden' ||
         command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
@@ -10719,6 +10794,8 @@ export class XlsxFormatEngine {
         replacement = patchRowPageBreak(archive.part(entry.part), command.rows, command.enabled);
       } else if (command.type === 'setPrintHeaderFooter') {
         replacement = patchPrintHeaderFooter(archive.part(entry.part), command);
+      } else if (command.type === 'setOutlineSummaryBelow') {
+        replacement = patchOutlineSummaryBelow(archive.part(entry.part), command.summaryBelow);
       } else if (command.type === 'setColumnHidden') {
         replacement = patchColumnHidden(
           archive.part(entry.part),

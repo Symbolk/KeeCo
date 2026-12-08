@@ -714,6 +714,11 @@ export function officeSheetViewItems(
     onToggle?: (autoPageBreaks: boolean) => void;
     disabled?: boolean;
   },
+  zeroHeight?: {
+    value?: boolean;
+    onToggle?: (zeroHeight: boolean) => void;
+    disabled?: boolean;
+  },
   printTitles?: {
     rows?: string;
     columns?: string;
@@ -1258,6 +1263,14 @@ export function officeSheetViewItems(
           onClick: () => autoPageBreaks.onToggle!(!autoPageBreaks.value)
         }
       : pending('view-auto-page-breaks', interfaceCopy('自动分页')),
+    zeroHeight?.onToggle
+      ? {
+          key: 'view-zero-height',
+          label: (zeroHeight.value ? '✓ ' : '') + interfaceCopy('隐藏默认高度行'),
+          disabled: zeroHeight.disabled,
+          onClick: () => zeroHeight.onToggle!(!zeroHeight.value)
+        }
+      : pending('view-zero-height', interfaceCopy('隐藏默认高度行')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

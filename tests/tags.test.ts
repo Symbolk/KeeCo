@@ -609,3 +609,65 @@ describe('command normalization', () => {
     expect(TAG_TYPES).toContain('official');
   });
 });
+
+describe('normalizeListQuery and i18n validation boundaries', () => {
+  it('clamps non-finite, NaN, and fractional page/pageSize values safely', () => {
+    expect(
+      normalizeListQuery({
+        page: Number.NaN,
+        pageSize: Number.NaN,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 1, pageSize: 10, offset: 0 });
+
+    expect(
+      normalizeListQuery({
+        page: Number.POSITIVE_INFINITY,
+        pageSize: Number.POSITIVE_INFINITY,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 1, pageSize: 10, offset: 0 });
+
+    expect(
+      normalizeListQuery({
+        page: 2.7,
+        pageSize: 15.9,
+        offset: 0,
+        search: '',
+        type: '',
+        status: '',
+        sort: 'sort_order',
+        order: 'asc'
+      })
+    ).toMatchObject({ page: 2, pageSize: 15, offset: 15 });
+
+    const hugePage = normalizeListQuery({
+      page: Number.MAX_VALUE,
+      pageSize: 10,
+      offset: 0,
+      search: '',
+      type: '',
+      status: '',
+      sort: 'sort_order',
+      order: 'asc'
+    });
+    expect(Number.isSafeInteger(hugePage.offset)).toBe(true);
+    expect(hugePage.offset).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+  });
+
+  it('throws TagsError invalid_tag_input instead of raw ZodError for malformed i18n', () => {
+    const badI18n = { en: 123 } as unknown as CreateCommand['i18n'];
+    expect(() => normalizeCreate(createCommand({ i18n: badI18n }))).toThrow(TagsError);
+    expect(() => normalizeUpdate({ i18n: badI18n })).toThrow(TagsError);
+  });
+});

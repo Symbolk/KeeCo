@@ -1018,6 +1018,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageCopies')
+                    ? {
+                        current: sheet.printCopies,
+                        disabled: locked,
+                        onSet: (copies) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageCopies', sheetId: sheet.sheetId, copies }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPageDraft')
                     ? {
                         draft: sheet.printDraft,

@@ -119,6 +119,8 @@ interface ParsedSheet {
   printBlackAndWhite?: boolean;
   /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
   printDraft?: boolean;
+  /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
+  printCopies?: number;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -226,6 +228,7 @@ type CellEdit =
     }
   | { type: 'setPageScale'; sheetId: string; scale: number }
   | { type: 'setPageBlackAndWhite'; sheetId: string; blackAndWhite: boolean }
+  | { type: 'setPageCopies'; sheetId: string; copies: number }
   | { type: 'setPageDraft'; sheetId: string; draft: boolean }
   | { type: 'setSheetPageBreakZoom'; sheetId: string; zoom: number }
   | { type: 'setSheetPageLayoutZoom'; sheetId: string; zoomScale: number }
@@ -364,6 +367,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setPageCopies',
         'setPageDraft',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
@@ -831,6 +835,18 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         typeof command['blackAndWhite'] !== 'boolean'
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet black-and-white flag is invalid.');
+      return command as CellEdit;
+    }
+    if (command['type'] === 'setPageCopies') {
+      const copies = command['copies'];
+      if (
+        Object.keys(command).some((key) => !['type', 'sheetId', 'copies'].includes(key)) ||
+        typeof copies !== 'number' ||
+        !Number.isInteger(copies) ||
+        copies < 1 ||
+        copies > 32767
+      )
+        throw new OfficeError('operationInvalid', 'Spreadsheet print copies are invalid.');
       return command as CellEdit;
     }
     if (command['type'] === 'setPageDraft') {
@@ -1715,6 +1731,11 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
   const blackFlag = attr(child(root, 'pageSetup') ?? root, 'blackAndWhite');
   const printBlackAndWhite =
     blackFlag === undefined ? undefined : ['1', 'true'].includes(blackFlag);
+  const copiesValue = Number(attr(child(root, 'pageSetup') ?? root, 'copies'));
+  const printCopies =
+    Number.isInteger(copiesValue) && copiesValue >= 1 && copiesValue <= 32767
+      ? copiesValue
+      : undefined;
   const draftFlag = attr(child(root, 'pageSetup') ?? root, 'draft');
   const printDraft = draftFlag === undefined ? undefined : ['1', 'true'].includes(draftFlag);
   const pageBreakZoomValue = view ? Number(attr(view, 'zoomScaleSheetLayoutView')) : NaN;
@@ -1832,6 +1853,7 @@ function sheetData(archive: OoxmlPackage, entry: SheetEntry, strings: string[]):
     ...(printOptions ? { printOptions } : {}),
     ...(pageScale ? { pageScale } : {}),
     ...(printBlackAndWhite !== undefined ? { printBlackAndWhite } : {}),
+    ...(printCopies ? { printCopies } : {}),
     ...(printDraft !== undefined ? { printDraft } : {}),
     ...(pageBreakZoom ? { pageBreakZoom } : {}),
     ...(zoomScalePageLayoutView ? { zoomScalePageLayoutView } : {}),
@@ -2946,6 +2968,33 @@ function patchPageBlackAndWhite(source: Uint8Array, blackAndWhite: boolean): Uin
     root,
     'pageSetup',
     childMarkup(root.prefix, 'pageSetup', { blackAndWhite: flag })
+  );
+}
+
+/** Set `<pageSetup copies="N">` (1–32767), creating the element in its
+ * worksheet-child position when absent. Other pageSetup attributes stay. */
+function patchPageCopies(source: Uint8Array, copies: number): Uint8Array {
+  const root = parseXml(source);
+  if (root.ns !== SHEET || root.localName !== 'worksheet')
+    throw new OfficeError('packageInvalid', 'Worksheet root is invalid.');
+  const setups = directChildren(root, SHEET, 'pageSetup');
+  if (setups.length > 1)
+    throw new OfficeError('packageInvalid', 'Worksheet has multiple page setups.');
+  const existing = setups[0];
+  const value = String(copies);
+  if (existing)
+    return applyBytePatches(source, [
+      {
+        start: existing.start,
+        end: existing.openEnd,
+        bytes: new TextEncoder().encode(openMarkup(existing, { copies: value }))
+      }
+    ]);
+  return insertWorksheetChild(
+    source,
+    root,
+    'pageSetup',
+    childMarkup(root.prefix, 'pageSetup', { copies: value })
   );
 }
 
@@ -9184,6 +9233,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       blackAndWhite: { type: 'boolean' }
     }
   },
+  setPageCopies: {
+    type: 'object',
+    required: ['type', 'sheetId', 'copies'],
+    additionalProperties: false,
+    description:
+      'Set the number of printed copies as an integer 1–32767. It writes pageSetup@copies and keeps the orientation, scale and margins.',
+    properties: {
+      type: { const: 'setPageCopies' },
+      sheetId: { type: 'string' },
+      copies: { type: 'integer', minimum: 1, maximum: 32767 }
+    }
+  },
   setPageDraft: {
     type: 'object',
     required: ['type', 'sheetId', 'draft'],
@@ -9650,6 +9711,7 @@ export class XlsxFormatEngine {
         'setPrintOptions',
         'setPageScale',
         'setPageBlackAndWhite',
+        'setPageCopies',
         'setPageDraft',
         'setSheetPageBreakZoom',
         'setSheetPageLayoutZoom',
@@ -9889,6 +9951,7 @@ export class XlsxFormatEngine {
           if (parsed.pageScale) view['pageScale'] = parsed.pageScale;
           if (parsed.printBlackAndWhite !== undefined)
             view['printBlackAndWhite'] = parsed.printBlackAndWhite;
+          if (parsed.printCopies) view['printCopies'] = parsed.printCopies;
           if (parsed.printDraft !== undefined) view['printDraft'] = parsed.printDraft;
           if (parsed.pageBreakZoom) view['pageBreakZoom'] = parsed.pageBreakZoom;
           if (parsed.zoomScalePageLayoutView)
@@ -10492,6 +10555,7 @@ export class XlsxFormatEngine {
         command.type === 'setPrintOptions' ||
         command.type === 'setPageScale' ||
         command.type === 'setPageBlackAndWhite' ||
+        command.type === 'setPageCopies' ||
         command.type === 'setPageDraft' ||
         command.type === 'setSheetPageBreakZoom' ||
         command.type === 'setSheetPageLayoutZoom' ||
@@ -10732,6 +10796,8 @@ export class XlsxFormatEngine {
         replacement = patchPageScale(archive.part(entry.part), command.scale);
       } else if (command.type === 'setPageBlackAndWhite') {
         replacement = patchPageBlackAndWhite(archive.part(entry.part), command.blackAndWhite);
+      } else if (command.type === 'setPageCopies') {
+        replacement = patchPageCopies(archive.part(entry.part), command.copies);
       } else if (command.type === 'setPageDraft') {
         replacement = patchPageDraft(archive.part(entry.part), command.draft);
       } else if (command.type === 'setSheetPageBreakZoom') {

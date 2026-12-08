@@ -1,11 +1,36 @@
+// @vitest-environment jsdom
+
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { OfficeWordInsertPanel, wordInsertItems } from './OfficeWordInsertMenu';
-import { OfficeToolbarPopover } from './OfficeToolbarPopover';
-import { OfficeWordTools } from './OfficeWordTools';
-import { OfficeViewActive } from './officeViewState';
-import type { OfficeSession } from './useOfficeSession';
+import {
+  OfficeWordInsertPanel,
+  wordBreakItems,
+  wordInsertItems,
+  wordMenuDisabledReason
+} from '../client/OfficeWordInsertMenu';
+import { OfficeToolbarPopover } from '../client/OfficeToolbarPopover';
+import { OfficeWordTools } from '../client/OfficeWordTools';
+import { OfficeViewActive } from '../client/officeViewState';
+import type { OfficeSession } from '../client/useOfficeSession';
+
+vi.mock('@keeco/shared/interfaceCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/interfaceCopy')>();
+  return {
+    ...actual,
+    interfaceCopy: (message: string, values: Record<string, string> = {}) =>
+      message.replace(/{{(\w+)}}/g, (_, key: string) => values[key] ?? `{{${key}}}`)
+  };
+});
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+);
 
 afterEach(cleanup);
 const session = {
@@ -38,7 +63,7 @@ it('uses the observed insert order in both entry points and keeps unavailable co
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'
@@ -54,6 +79,29 @@ it('uses the observed insert order in both entry points and keeps unavailable co
   ).toEqual(['分页符', '分栏符', '下一页分节符', '连续分节符', '偶数页分节符', '奇数页分节符']);
   fireEvent.click(section);
   expect(session.run).not.toHaveBeenCalled();
+});
+
+it('states the caret reason on a disabled break instead of calling it unbuilt', () => {
+  const reason = '请将光标放在可编辑的正文段落中';
+  // A plain-string label is what the disabled title can name; a wired tool node
+  // keeps its own control and title.
+  const items = wordBreakItems({
+    pageBreakTool: '分页符',
+    columnBreakTool: '分栏符',
+    breakUnavailableReason: reason
+  });
+  const column = items.find((item) => item.key === 'column-break')!;
+  expect(column).toMatchObject({ disabled: false, disabledReason: reason });
+  expect(wordMenuDisabledReason({ ...column, disabled: true })).toBe(`分栏符 · ${reason}`);
+  // Without a bound tool the entry really is unbuilt, and says so.
+  const unwired = wordBreakItems({});
+  expect(wordMenuDisabledReason(unwired.find((item) => item.key === 'column-break')!)).toBe(
+    '分栏符 · 此功能暂未接入'
+  );
+  expect(wordMenuDisabledReason({ key: 'x', label: '分栏符', disabled: false })).toBeUndefined();
+  expect(wordMenuDisabledReason({ key: 'x', label: <span>分栏符</span>, disabled: true })).toBe(
+    '此功能暂未接入'
+  );
 });
 
 it('opens quick insert submenus without editing and closes nested menus one level at a time', async () => {
@@ -83,7 +131,7 @@ it('opens quick insert submenus without editing and closes nested menus one leve
     '分隔线',
     '页眉页脚',
     '分隔符',
-    '目录',
+    '文档目录',
     '尾注脚注',
     '题注',
     '页码'

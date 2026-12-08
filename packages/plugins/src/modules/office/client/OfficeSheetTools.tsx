@@ -1060,6 +1060,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setHeaderFooterOddEven')
+                    ? {
+                        differentOddEven: sheet.printDifferentOddEven,
+                        disabled: locked,
+                        onToggle: (differentOddEven) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterOddEven',
+                                sheetId: sheet.sheetId,
+                                differentOddEven
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,

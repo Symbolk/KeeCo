@@ -589,6 +589,11 @@ export function officeSheetViewItems(
     onSet?: (errors: 'displayed' | 'blank' | 'dash') => void;
     disabled?: boolean;
   },
+  oddEvenHeaders?: {
+    differentOddEven?: boolean;
+    onToggle?: (differentOddEven: boolean) => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -945,6 +950,14 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-errors', interfaceCopy('错误值打印')),
+    oddEvenHeaders?.onToggle
+      ? {
+          key: 'view-odd-even-headers',
+          label: (oddEvenHeaders.differentOddEven ? '✓ ' : '') + interfaceCopy('奇偶页不同页眉'),
+          disabled: oddEvenHeaders.disabled,
+          onClick: () => oddEvenHeaders.onToggle!(!oddEvenHeaders.differentOddEven)
+        }
+      : pending('view-odd-even-headers', interfaceCopy('奇偶页不同页眉')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

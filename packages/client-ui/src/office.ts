@@ -426,6 +426,9 @@ export interface XlsxSheet {
   printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
   /** How error values print (pageSetup@errors); absent uses displayed. */
   printErrors?: 'displayed' | 'blank' | 'dash';
+  /** True when headerFooter@differentOddEven gives odd and even pages separate
+   * headers/footers; absent prints the same on every page. */
+  printDifferentOddEven?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;

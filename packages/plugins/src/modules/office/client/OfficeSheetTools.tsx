@@ -1327,6 +1327,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setHeaderFooterFirstPage')
+                    ? {
+                        differentFirst: sheet.printDifferentFirst,
+                        disabled: locked,
+                        onToggle: (differentFirst) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setHeaderFooterFirstPage',
+                                sheetId: sheet.sheetId,
+                                differentFirst
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,

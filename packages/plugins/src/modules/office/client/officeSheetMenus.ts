@@ -569,6 +569,16 @@ export function officeSheetViewItems(
     onToggle?: (blackAndWhite: boolean) => void;
     disabled?: boolean;
   },
+  copies?: {
+    current?: number;
+    onSet?: (copies: number) => void;
+    disabled?: boolean;
+  },
+  draft?: {
+    draft?: boolean;
+    onToggle?: (draft: boolean) => void;
+    disabled?: boolean;
+  },
   cellComments?: {
     current?: 'none' | 'asDisplayed' | 'atEnd';
     onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
@@ -871,6 +881,27 @@ export function officeSheetViewItems(
           onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
         }
       : pending('view-black-white', interfaceCopy('黑白打印')),
+    copies?.onSet
+      ? {
+          key: 'view-copies',
+          label: interfaceCopy('打印份数'),
+          disabled: copies.disabled,
+          children: [1, 2, 3, 4, 5, 10].map((value) => ({
+            key: `view-copies:${value}`,
+            label: ((copies.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+            disabled: copies.disabled,
+            onClick: () => copies.onSet!(value)
+          }))
+        }
+      : pending('view-copies', interfaceCopy('打印份数')),
+    draft?.onToggle
+      ? {
+          key: 'view-draft',
+          label: (draft.draft ? '✓ ' : '') + interfaceCopy('草稿质量'),
+          disabled: draft.disabled,
+          onClick: () => draft.onToggle!(!draft.draft)
+        }
+      : pending('view-draft', interfaceCopy('草稿质量')),
     cellComments?.onSet
       ? {
           key: 'view-cell-comments',

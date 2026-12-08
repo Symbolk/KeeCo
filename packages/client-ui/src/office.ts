@@ -420,12 +420,25 @@ export interface XlsxSheet {
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    /** Print left-to-right even on a right-to-left sheet (printOptions@leftToRight). */
+    leftToRight?: boolean;
   };
   /** Print scale percent from pageSetup@scale (10–400); absent keeps 100%. */
   pageScale?: number;
   /** True when pageSetup@blackAndWhite prints the sheet in black and white;
    * absent keeps the default colour printing. */
   printBlackAndWhite?: boolean;
+  /** True when pageSetup@draft prints in draft quality; absent keeps normal quality. */
+  printDraft?: boolean;
+  /** Number of printed copies (pageSetup@copies, 1–32767); absent prints one. */
+  printCopies?: number;
+  /** How cell comments print (pageSetup@cellComments); absent uses none. */
+  printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
+  /** How error values print (pageSetup@errors); absent uses displayed. */
+  printErrors?: 'displayed' | 'blank' | 'dash';
+  /** True when headerFooter@differentOddEven gives odd and even pages separate
+   * headers/footers; absent prints the same on every page. */
+  printDifferentOddEven?: boolean;
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;
@@ -468,6 +481,24 @@ export interface XlsxSheet {
   rowPageBreaks?: number[];
   /** Printed odd-page header/footer text from headerFooter; absent when unset. */
   printHeaderFooter?: { header?: string; footer?: string };
+  /** True when headerFooter@differentFirst gives the first page its own header
+   *  and footer; absent prints the same on every page. */
+  printDifferentFirst?: boolean;
+  /** True when headerFooter@scaleWithDoc scales the header/footer with the page;
+   *  absent follows Excel's default of scaling. */
+  printHeaderScalesWithDoc?: boolean;
+  /** True when headerFooter@alignWithMargins aligns the header/footer with the
+   *  page margins; absent follows Excel's default of aligning. */
+  printHeaderAlignWithMargins?: boolean;
+  /** True when sheetPr/pageSetUpPr@autoPageBreaks inserts automatic page breaks;
+   *  absent follows Excel's default of automatic breaks. */
+  autoPageBreaks?: boolean;
+  /** True when sheetPr/outlinePr@summaryBelow places row summary rows below
+   *  their detail; absent follows Excel's default of below. */
+  outlineSummaryBelow?: boolean;
+  /** True when sheetPr/outlinePr@summaryRight places column summary columns to
+   *  the right of their detail; absent follows Excel's default of right. */
+  outlineSummaryRight?: boolean;
   /** Rows/columns repeated on each printed page (workbook _xlnm.Print_Titles);
    *  absent means no repeated titles. */
   printTitles?: { rows?: string; columns?: string };
@@ -497,6 +528,9 @@ export interface XlsxSheet {
   rowHeights?: Record<number, number>;
   defaultColumnWidth?: number;
   defaultRowHeight?: number;
+  /** True when sheetFormatPr@zeroHeight hides every row that has no custom
+   *  height; absent shows default-height rows. */
+  zeroHeight?: boolean;
   hiddenColumns?: string[];
   /** One-based row numbers hidden within the loaded window — rows the workbook
    *  marks hidden plus rows an auto-filter value list rejects. */

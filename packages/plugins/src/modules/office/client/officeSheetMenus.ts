@@ -557,11 +557,13 @@ export function officeSheetViewItems(
     headings?: boolean;
     horizontalCentered?: boolean;
     verticalCentered?: boolean;
+    leftToRight?: boolean;
     onToggle?: (patch: {
       gridLines?: boolean;
       headings?: boolean;
       horizontalCentered?: boolean;
       verticalCentered?: boolean;
+      leftToRight?: boolean;
     }) => void;
     disabled?: boolean;
   },
@@ -573,6 +575,31 @@ export function officeSheetViewItems(
   blackWhite?: {
     blackAndWhite?: boolean;
     onToggle?: (blackAndWhite: boolean) => void;
+    disabled?: boolean;
+  },
+  copies?: {
+    current?: number;
+    onSet?: (copies: number) => void;
+    disabled?: boolean;
+  },
+  draft?: {
+    draft?: boolean;
+    onToggle?: (draft: boolean) => void;
+    disabled?: boolean;
+  },
+  cellComments?: {
+    current?: 'none' | 'asDisplayed' | 'atEnd';
+    onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
+    disabled?: boolean;
+  },
+  errors?: {
+    current?: 'displayed' | 'blank' | 'dash';
+    onSet?: (errors: 'displayed' | 'blank' | 'dash') => void;
+    disabled?: boolean;
+  },
+  oddEvenHeaders?: {
+    differentOddEven?: boolean;
+    onToggle?: (differentOddEven: boolean) => void;
     disabled?: boolean;
   },
   pageBreakZoom?: {
@@ -673,6 +700,41 @@ export function officeSheetViewItems(
   headerFooter?: {
     current?: { header?: string; footer?: string };
     onSet?: (change: { header?: string; footer?: string }) => void;
+    disabled?: boolean;
+  },
+  firstPageHeader?: {
+    differentFirst?: boolean;
+    onToggle?: (differentFirst: boolean) => void;
+    disabled?: boolean;
+  },
+  headerScale?: {
+    scaleWithDoc?: boolean;
+    onToggle?: (scaleWithDoc: boolean) => void;
+    disabled?: boolean;
+  },
+  headerAlign?: {
+    alignWithMargins?: boolean;
+    onToggle?: (alignWithMargins: boolean) => void;
+    disabled?: boolean;
+  },
+  autoPageBreaks?: {
+    value?: boolean;
+    onToggle?: (autoPageBreaks: boolean) => void;
+    disabled?: boolean;
+  },
+  zeroHeight?: {
+    value?: boolean;
+    onToggle?: (zeroHeight: boolean) => void;
+    disabled?: boolean;
+  },
+  outlineSummary?: {
+    summaryBelow?: boolean;
+    onToggle?: (summaryBelow: boolean) => void;
+    disabled?: boolean;
+  },
+  outlineSummaryRight?: {
+    summaryRight?: boolean;
+    onToggle?: (summaryRight: boolean) => void;
     disabled?: boolean;
   },
   printTitles?: {
@@ -870,6 +932,12 @@ export function officeSheetViewItems(
               label: (print.verticalCentered ? '✓ ' : '') + interfaceCopy('垂直居中'),
               disabled: print.disabled,
               onClick: () => print.onToggle!({ verticalCentered: !print.verticalCentered })
+            },
+            {
+              key: 'view-print:left-to-right',
+              label: (print.leftToRight ? '✓ ' : '') + interfaceCopy('从左到右打印'),
+              disabled: print.disabled,
+              onClick: () => print.onToggle!({ leftToRight: !print.leftToRight })
             }
           ]
         }
@@ -895,6 +963,73 @@ export function officeSheetViewItems(
           onClick: () => blackWhite.onToggle!(!blackWhite.blackAndWhite)
         }
       : pending('view-black-white', interfaceCopy('黑白打印')),
+    copies?.onSet
+      ? {
+          key: 'view-copies',
+          label: interfaceCopy('打印份数'),
+          disabled: copies.disabled,
+          children: [1, 2, 3, 4, 5, 10].map((value) => ({
+            key: `view-copies:${value}`,
+            label: ((copies.current ?? 1) === value ? '✓ ' : '') + `${value}`,
+            disabled: copies.disabled,
+            onClick: () => copies.onSet!(value)
+          }))
+        }
+      : pending('view-copies', interfaceCopy('打印份数')),
+    draft?.onToggle
+      ? {
+          key: 'view-draft',
+          label: (draft.draft ? '✓ ' : '') + interfaceCopy('草稿质量'),
+          disabled: draft.disabled,
+          onClick: () => draft.onToggle!(!draft.draft)
+        }
+      : pending('view-draft', interfaceCopy('草稿质量')),
+    cellComments?.onSet
+      ? {
+          key: 'view-cell-comments',
+          label: interfaceCopy('批注打印'),
+          disabled: cellComments.disabled,
+          children: (
+            [
+              ['none', '不打印'],
+              ['asDisplayed', '按显示位置'],
+              ['atEnd', '工作表末尾']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-cell-comments:${value}`,
+            label: ((cellComments.current ?? 'none') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: cellComments.disabled,
+            onClick: () => cellComments.onSet!(value)
+          }))
+        }
+      : pending('view-cell-comments', interfaceCopy('批注打印')),
+    errors?.onSet
+      ? {
+          key: 'view-errors',
+          label: interfaceCopy('错误值打印'),
+          disabled: errors.disabled,
+          children: (
+            [
+              ['displayed', '显示错误值'],
+              ['blank', '空白'],
+              ['dash', '显示为 --']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-errors:${value}`,
+            label: ((errors.current ?? 'displayed') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: errors.disabled,
+            onClick: () => errors.onSet!(value)
+          }))
+        }
+      : pending('view-errors', interfaceCopy('错误值打印')),
+    oddEvenHeaders?.onToggle
+      ? {
+          key: 'view-odd-even-headers',
+          label: (oddEvenHeaders.differentOddEven ? '✓ ' : '') + interfaceCopy('奇偶页不同页眉'),
+          disabled: oddEvenHeaders.disabled,
+          onClick: () => oddEvenHeaders.onToggle!(!oddEvenHeaders.differentOddEven)
+        }
+      : pending('view-odd-even-headers', interfaceCopy('奇偶页不同页眉')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',
@@ -1143,6 +1278,63 @@ export function officeSheetViewItems(
           ]
         }
       : pending('view-header-footer', interfaceCopy('页眉页脚')),
+    firstPageHeader?.onToggle
+      ? {
+          key: 'view-first-page-header',
+          label: (firstPageHeader.differentFirst ? '✓ ' : '') + interfaceCopy('首页不同页眉'),
+          disabled: firstPageHeader.disabled,
+          onClick: () => firstPageHeader.onToggle!(!firstPageHeader.differentFirst)
+        }
+      : pending('view-first-page-header', interfaceCopy('首页不同页眉')),
+    headerScale?.onToggle
+      ? {
+          key: 'view-header-scale',
+          label: (headerScale.scaleWithDoc ? '✓ ' : '') + interfaceCopy('页眉页脚随文档缩放'),
+          disabled: headerScale.disabled,
+          onClick: () => headerScale.onToggle!(!headerScale.scaleWithDoc)
+        }
+      : pending('view-header-scale', interfaceCopy('页眉页脚随文档缩放')),
+    headerAlign?.onToggle
+      ? {
+          key: 'view-header-align',
+          label: (headerAlign.alignWithMargins ? '✓ ' : '') + interfaceCopy('页眉页脚对齐页边距'),
+          disabled: headerAlign.disabled,
+          onClick: () => headerAlign.onToggle!(!headerAlign.alignWithMargins)
+        }
+      : pending('view-header-align', interfaceCopy('页眉页脚对齐页边距')),
+    autoPageBreaks?.onToggle
+      ? {
+          key: 'view-auto-page-breaks',
+          label: (autoPageBreaks.value ? '✓ ' : '') + interfaceCopy('自动分页'),
+          disabled: autoPageBreaks.disabled,
+          onClick: () => autoPageBreaks.onToggle!(!autoPageBreaks.value)
+        }
+      : pending('view-auto-page-breaks', interfaceCopy('自动分页')),
+    zeroHeight?.onToggle
+      ? {
+          key: 'view-zero-height',
+          label: (zeroHeight.value ? '✓ ' : '') + interfaceCopy('隐藏默认高度行'),
+          disabled: zeroHeight.disabled,
+          onClick: () => zeroHeight.onToggle!(!zeroHeight.value)
+        }
+      : pending('view-zero-height', interfaceCopy('隐藏默认高度行')),
+    outlineSummary?.onToggle
+      ? {
+          key: 'view-outline-summary',
+          label: (outlineSummary.summaryBelow ? '✓ ' : '') + interfaceCopy('分级汇总行在明细下方'),
+          disabled: outlineSummary.disabled,
+          onClick: () => outlineSummary.onToggle!(!outlineSummary.summaryBelow)
+        }
+      : pending('view-outline-summary', interfaceCopy('分级汇总行在明细下方')),
+    outlineSummaryRight?.onToggle
+      ? {
+          key: 'view-outline-summary-right',
+          label:
+            (outlineSummaryRight.summaryRight ? '✓ ' : '') + interfaceCopy('分级汇总列在明细右侧'),
+          disabled: outlineSummaryRight.disabled,
+          onClick: () => outlineSummaryRight.onToggle!(!outlineSummaryRight.summaryRight)
+        }
+      : pending('view-outline-summary-right', interfaceCopy('分级汇总列在明细右侧')),
     printTitles?.onSet
       ? {
           key: 'view-print-titles',

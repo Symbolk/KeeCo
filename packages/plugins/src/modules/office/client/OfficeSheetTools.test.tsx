@@ -1616,6 +1616,501 @@ it('turns on black-and-white printing from the view menu', async () => {
   vi.unstubAllGlobals();
 });
 
+it('sets the print copy count from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setPageCopies'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打印份数' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '3' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageCopies', sheetId: 's1', copies: 3 }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('turns on draft quality printing from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setPageDraft'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '草稿质量' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageDraft', sheetId: 's1', draft: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('sets where cell comments print from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setPageCellComments'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '批注打印' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '工作表末尾' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageCellComments', sheetId: 's1', cellComments: 'atEnd' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('sets how error values print from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setPageErrors'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '错误值打印' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '空白' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setPageErrors', sheetId: 's1', errors: 'blank' }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('toggles odd/even headers from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setHeaderFooterOddEven'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '奇偶页不同页眉' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setHeaderFooterOddEven', sheetId: 's1', differentOddEven: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('gives the first page its own header from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setHeaderFooterFirstPage'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '首页不同页眉' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setHeaderFooterFirstPage', sheetId: 's1', differentFirst: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('scales the header with the document from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setHeaderFooterScaleWithDoc'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '页眉页脚随文档缩放' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setHeaderFooterScaleWithDoc', sheetId: 's1', scaleWithDoc: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('aligns the header with the margins from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setHeaderFooterAlignWithMargins'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '页眉页脚对齐页边距' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setHeaderFooterAlignWithMargins', sheetId: 's1', alignWithMargins: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('toggles automatic page breaks from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setSheetAutoPageBreaks'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '自动分页' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setSheetAutoPageBreaks', sheetId: 's1', autoPageBreaks: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('hides default-height rows from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setSheetZeroHeight'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '隐藏默认高度行' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setSheetZeroHeight', sheetId: 's1', zeroHeight: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('places outline summary rows below the detail from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setOutlineSummaryBelow'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '分级汇总行在明细下方' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setOutlineSummaryBelow', sheetId: 's1', summaryBelow: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('places outline summary columns to the right from the view menu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: {
+      formatCapabilities: [{ format: 'xlsx', commands: ['setOutlineSummaryRight'] }]
+    },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '分级汇总列在明细右侧' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setOutlineSummaryRight', sheetId: 's1', summaryRight: true }]
+  });
+  vi.unstubAllGlobals();
+});
+
 it('inserts a chart over the selection from the insert menu', async () => {
   vi.stubGlobal(
     'ResizeObserver',

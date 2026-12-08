@@ -1269,6 +1269,22 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setOutlineSummaryRight')
+                    ? {
+                        summaryRight: sheet.outlineSummaryRight,
+                        disabled: locked,
+                        onToggle: (summaryRight) =>
+                          void session.run('transact', {
+                            commands: [
+                              {
+                                type: 'setOutlineSummaryRight',
+                                sheetId: sheet.sheetId,
+                                summaryRight
+                              }
+                            ]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setPrintTitles')
                     ? {
                         rows: sheet.printTitles?.rows,

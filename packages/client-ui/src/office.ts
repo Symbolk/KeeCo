@@ -424,6 +424,8 @@ export interface XlsxSheet {
   printCopies?: number;
   /** How cell comments print (pageSetup@cellComments); absent uses none. */
   printCellComments?: 'none' | 'asDisplayed' | 'atEnd';
+  /** How error values print (pageSetup@errors); absent uses displayed. */
+  printErrors?: 'displayed' | 'blank' | 'dash';
   /** Page-break-preview zoom percent from sheetView@zoomScaleSheetLayoutView
    * (10–400); absent keeps 100%. */
   pageBreakZoom?: number;

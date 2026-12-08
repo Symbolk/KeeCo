@@ -1050,6 +1050,16 @@ export function OfficeSheetTools({
                           })
                       }
                     : undefined,
+                  commands.includes('setPageErrors')
+                    ? {
+                        current: sheet.printErrors,
+                        disabled: locked,
+                        onSet: (errors) =>
+                          void session.run('transact', {
+                            commands: [{ type: 'setPageErrors', sheetId: sheet.sheetId, errors }]
+                          })
+                      }
+                    : undefined,
                   commands.includes('setSheetPageBreakZoom')
                     ? {
                         current: sheet.pageBreakZoom,

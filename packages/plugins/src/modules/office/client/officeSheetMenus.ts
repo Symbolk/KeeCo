@@ -584,6 +584,11 @@ export function officeSheetViewItems(
     onSet?: (cellComments: 'none' | 'asDisplayed' | 'atEnd') => void;
     disabled?: boolean;
   },
+  errors?: {
+    current?: 'displayed' | 'blank' | 'dash';
+    onSet?: (errors: 'displayed' | 'blank' | 'dash') => void;
+    disabled?: boolean;
+  },
   pageBreakZoom?: {
     current?: number;
     onSet?: (zoom: number) => void;
@@ -921,6 +926,25 @@ export function officeSheetViewItems(
           }))
         }
       : pending('view-cell-comments', interfaceCopy('批注打印')),
+    errors?.onSet
+      ? {
+          key: 'view-errors',
+          label: interfaceCopy('错误值打印'),
+          disabled: errors.disabled,
+          children: (
+            [
+              ['displayed', '显示错误值'],
+              ['blank', '空白'],
+              ['dash', '显示为 --']
+            ] as const
+          ).map(([value, label]) => ({
+            key: `view-errors:${value}`,
+            label: ((errors.current ?? 'displayed') === value ? '✓ ' : '') + interfaceCopy(label),
+            disabled: errors.disabled,
+            onClick: () => errors.onSet!(value)
+          }))
+        }
+      : pending('view-errors', interfaceCopy('错误值打印')),
     pageBreakZoom?.onSet
       ? {
           key: 'view-page-break-zoom',

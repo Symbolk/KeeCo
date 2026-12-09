@@ -12,7 +12,6 @@ import {
   SkillPublicationService,
   openSqliteSkillStore,
   SqlSkillStore,
-  openSqliteSkillPublicationStore,
   SqlSkillPublicationStore
 } from '@keeco/skills';
 import {
@@ -38,6 +37,7 @@ import {
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { testHost } from './helpers/app-store-preparation.js';
+import { openSqliteSkillPublicationStore } from './helpers/local-stores.js';
 
 describe.each(['sqlite', 'pg'] as const)(
   'original Agent Skill dependency publication (%s)',

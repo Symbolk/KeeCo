@@ -127,11 +127,7 @@ import {
 } from '../packages/identity/src/device-trust-store.js';
 import { interactionStoreTables, openSqliteInteractionStore } from '@keeco/interaction-runtime';
 import { openSqliteBudgetReservations, resourceBudgetReservationsTable } from '@keeco/quota';
-import { openSqliteModelPublicationRevisionStore } from '../packages/model-gateway/src/catalog/revisions-sqlite.js';
-import {
-  dataModelAdmissionsTable,
-  openSqliteDataModelBudget
-} from '../packages/plugins/src/modules/data/budget.js';
+import { dataModelAdmissionsTable } from '../packages/plugins/src/modules/data/budget.js';
 import {
   dataGenerationContentTable,
   dataGenerationRowsTable,
@@ -195,16 +191,11 @@ import {
   agentPlatformTables,
   openSqliteAgentPlatformTables
 } from '../packages/plugins/src/modules/agents/platform/src/sql-store.js';
-import {
-  openSqliteHubContributionStore,
-  skillHubContributionsTable
-} from '../packages/plugins/src/modules/skills/service/src/hub-contribution.js';
+import { skillHubContributionsTable } from '../packages/plugins/src/modules/skills/service/src/hub-contribution.js';
 import {
   skillHubAcquisitionsTable,
   skillUseFactsTable
 } from '../packages/plugins/src/modules/skills/service/src/hub-store-sql.js';
-import { openSqliteSkillHubStore } from '../packages/plugins/src/modules/skills/service/src/hub-store-sqlite.js';
-import { openSqliteSkillPublicationStore } from '../packages/plugins/src/modules/skills/service/src/publication-sqlite.js';
 import { skillPublicationRevisionsTable } from '../packages/plugins/src/modules/skills/service/src/publication.js';
 import { whiteboardsTable } from '../packages/plugins/src/modules/whiteboard/store.js';
 import {
@@ -306,7 +297,6 @@ import { openSqliteMonthlyBudget } from '../apps/api/src/storage/budget-store-sq
 import { openSqliteUsageStore } from '../apps/api/src/storage/usage-store-sqlite.js';
 import {
   genuiSurfaceIdentitiesTable,
-  openSqliteGenuiStore,
   sessionSurfacesTable,
   surfaceActionExecutionsTable
 } from '@keeco/genui';
@@ -340,9 +330,6 @@ import {
   akoSuitesTable,
   skillUpgradeRequestsTable
 } from '../packages/plugins/src/modules/skills/service/src/optimization/store.js';
-import { openSqliteAkoStore } from '../apps/api/src/local-ako-store.js';
-import { openSqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
-import { openSqliteOptimizationStore } from '../apps/api/src/local-optimization-store.js';
 import {
   automationCatchupInputsTable,
   automationChangeCursorsTable,
@@ -383,10 +370,19 @@ import {
   openSqliteVideoJobStore
 } from '../packages/model-gateway/src/video/store.js';
 import {
+  applyAkoSchema,
+  applyCreatorSchema,
   applyCredentialsSchema,
+  applyDataModelBudgetSchema,
+  applyGenuiSchema,
   applyMeetingAgendaSchema,
+  applyModelPublicationRevisionSchema,
   applyNotificationsSchema,
+  applyOptimizationSchema,
   applySessionDelegationSchema,
+  applySkillHubContributionSchema,
+  applySkillHubSchema,
+  applySkillPublicationSchema,
   applyWhiteboardSchema
 } from '@keeco/local-schema';
 
@@ -537,7 +533,7 @@ export const declaredStores: readonly {
   },
   {
     tables: [akoSuitesTable, akoCandidatesTable, akoReportsTable, skillUpgradeRequestsTable],
-    open: openSqliteAkoStore
+    open: applyAkoSchema
   },
   { tables: [artifactsTable, artifactHandoffStagingTable], open: openSqliteArtifactMetaStore },
   { tables: [authorizationDecisionsTable], open: openSqliteAuthorizationAuditStore },
@@ -597,7 +593,7 @@ export const declaredStores: readonly {
     ],
     open: openSqliteDataRepository
   },
-  { tables: [dataModelAdmissionsTable], open: (db) => openSqliteDataModelBudget(db) },
+  { tables: [dataModelAdmissionsTable], open: applyDataModelBudgetSchema },
   {
     tables: [
       documentRevisionsTable,
@@ -627,16 +623,16 @@ export const declaredStores: readonly {
   { tables: [enterpriseAuthSettingsTable], open: openSqliteEnterpriseAuthStore },
   {
     tables: [sessionCreationsTable, sessionCreationTestsTable],
-    open: openSqliteCreatorStore
+    open: applyCreatorSchema
   },
   {
     tables: [sessionOptimizationsTable, optimizationHoldoutUsesTable],
-    open: openSqliteOptimizationStore
+    open: applyOptimizationSchema
   },
   { tables: [feedbackRecordsTable], open: openSqliteReplyFeedbackStore },
   {
     tables: [sessionSurfacesTable, surfaceActionExecutionsTable, genuiSurfaceIdentitiesTable],
-    open: openSqliteGenuiStore
+    open: applyGenuiSchema
   },
   { tables: [loginHostsTable, loginHostOauthSettingsTable], open: openSqliteLoginHostStore },
   {
@@ -673,7 +669,7 @@ export const declaredStores: readonly {
     tables: [meetingAgendaSourcesTable, meetingAgendaEventsTable, meetingAgendaProjectsTable],
     open: applyMeetingAgendaSchema
   },
-  { tables: [modelPublicationRevisionsTable], open: openSqliteModelPublicationRevisionStore },
+  { tables: [modelPublicationRevisionsTable], open: applyModelPublicationRevisionSchema },
   {
     tables: [
       modelProvidersTable,
@@ -718,9 +714,9 @@ export const declaredStores: readonly {
   { tables: [globalTagsTable, tagsAuditLogTable], open: openSqliteTags },
   { tables: [pluginResourceDataRecordsTable], open: openSqliteExternalAppDataStorage },
   { tables: [resourceBudgetReservationsTable], open: openSqliteBudgetReservations },
-  { tables: [skillHubContributionsTable], open: openSqliteHubContributionStore },
-  { tables: [skillHubAcquisitionsTable, skillUseFactsTable], open: openSqliteSkillHubStore },
-  { tables: [skillPublicationRevisionsTable], open: openSqliteSkillPublicationStore },
+  { tables: [skillHubContributionsTable], open: applySkillHubContributionSchema },
+  { tables: [skillHubAcquisitionsTable, skillUseFactsTable], open: applySkillHubSchema },
+  { tables: [skillPublicationRevisionsTable], open: applySkillPublicationSchema },
   {
     tables: [
       tenantQuotasTable,

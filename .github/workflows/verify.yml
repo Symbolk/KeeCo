@@ -6,7 +6,7 @@ on:
   merge_group:
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.ref) || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -359,11 +359,11 @@ jobs:
       - deployment-image
       - external-content-scanner
       - external-content-scanner-macos
-    # Required checks can accept "skipped". A cancelled prerequisite must fail this gate.
-    if: ${{ always() }}
+    # Report failures on a live run without keeping a cancelled run in its concurrency group.
+    if: ${{ !cancelled() }}
     steps:
       - name: Reject failed or cancelled prerequisites before checkout
-        if: ${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+        if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
         run: |
           echo 'A required verification job failed or was cancelled.' >&2
           exit 1

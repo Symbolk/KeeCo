@@ -131,7 +131,6 @@ import {
   dataHeadsTable,
   dataSessionSourcesTable
 } from '../packages/plugins/src/modules/data/repository-sql.js';
-import { openSqliteDataRepository } from '../packages/plugins/src/modules/data/repository-sqlite.js';
 import { modelPublicationRevisionsTable } from '../packages/model-gateway/src/catalog/revisions.js';
 import {
   modelCatalogDefaultsTable,
@@ -380,6 +379,7 @@ import {
   applySkillPublicationSchema,
   applyWhiteboardSchema,
   applyCoreMemorySchema,
+  applyDataSchema,
   applyDocumentCollaborationSchema,
   applyMeetingSchema
 } from '@keeco/local-schema';
@@ -589,7 +589,7 @@ export const declaredStores: readonly {
       dataGenerationContentTable,
       dataGenerationRowsTable
     ],
-    open: openSqliteDataRepository
+    open: applyDataSchema
   },
   { tables: [dataModelAdmissionsTable], open: applyDataModelBudgetSchema },
   {

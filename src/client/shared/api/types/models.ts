@@ -306,6 +306,8 @@ export type ModelProtocol =
   | 'openai.images.edits'
   | 'openai.images.variations'
   | 'openai.audio.speech'
+  | 'volcengine.tts.http'
+  | 'volcengine.tts-3.http'
   | 'openai.audio.transcriptions'
   | 'dashscope.asr.realtime'
   | 'openai.audio.translations'

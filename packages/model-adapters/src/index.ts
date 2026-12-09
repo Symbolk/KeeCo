@@ -59,7 +59,8 @@ export type {
   ProtocolDescriptor,
   ProtocolIngress,
   ProtocolOperation,
-  ProtocolRole
+  ProtocolRole,
+  SpeechCueStyle
 } from './providers/catalog.js';
 export { inspectRequest } from './providers/modalities.js';
 export type { RequestInspection } from './providers/modalities.js';

@@ -101,6 +101,7 @@ export {
   createBoundModelClient,
   createDatabaseModelClient,
   validateAuthorizedModelBinding,
+  modelCandidates,
   resolveAuthorizedModel,
   resolveAuthorizedModelById,
   resolveModelRoute

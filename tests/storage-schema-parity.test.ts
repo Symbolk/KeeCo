@@ -15,10 +15,7 @@ import {
   type StorageEngine,
   type TableDefinition
 } from '@keeco/storage';
-import {
-  documentCollaborationStatesTable,
-  openSqliteDocumentCollaboration
-} from '../apps/api/src/document-collaboration.js';
+import { documentCollaborationStatesTable } from '../apps/api/src/document-collaboration.js';
 import {
   SqliteDocumentStore,
   documentHandoffStagingTable,
@@ -98,8 +95,7 @@ import {
   memoryEntryVersionsTable,
   memoryHandoffStagingTable,
   memoryRecordsTable,
-  memoryVersionsTable,
-  openSqliteCoreMemory
+  memoryVersionsTable
 } from '@keeco/plugins/memory';
 import {
   openSqliteExternalAppDataStorage,
@@ -186,7 +182,6 @@ import {
   sessionMeetingSourcesTable,
   sessionMeetingsTable
 } from '../packages/plugins/src/modules/meeting/sql-store.js';
-import { createSqliteMeetingStore } from '../packages/plugins/src/modules/meeting/sqlite.js';
 import {
   agentPlatformTables,
   openSqliteAgentPlatformTables
@@ -383,7 +378,10 @@ import {
   applySkillHubContributionSchema,
   applySkillHubSchema,
   applySkillPublicationSchema,
-  applyWhiteboardSchema
+  applyWhiteboardSchema,
+  applyCoreMemorySchema,
+  applyDocumentCollaborationSchema,
+  applyMeetingSchema
 } from '@keeco/local-schema';
 
 const VIDEO_OWNERS = async () => [];
@@ -487,7 +485,7 @@ export const declaredStores: readonly {
       memoryHandoffStagingTable,
       memoryEntryVersionsTable
     ],
-    open: (db) => openSqliteCoreMemory(db, async () => [])
+    open: applyCoreMemorySchema
   },
   {
     tables: [
@@ -615,10 +613,7 @@ export const declaredStores: readonly {
   },
   {
     tables: [documentCollaborationStatesTable],
-    open: (db) =>
-      openSqliteDocumentCollaboration(db, {
-        readDocument: () => Promise.reject(new Error('unused'))
-      })
+    open: applyDocumentCollaborationSchema
   },
   { tables: [enterpriseAuthSettingsTable], open: openSqliteEnterpriseAuthStore },
   {
@@ -704,7 +699,7 @@ export const declaredStores: readonly {
       sessionMeetingSourcesTable,
       sessionMeetingRevisionsTable
     ],
-    open: createSqliteMeetingStore
+    open: applyMeetingSchema
   },
   {
     tables: [notificationsTable, notificationSystemDeliveryTable],

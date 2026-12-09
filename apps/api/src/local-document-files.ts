@@ -20,7 +20,7 @@ import {
   sqliteTemplateBlobs,
   OfficeServiceError,
   openOfficeUseWrites,
-  createSqliteOfficeUseTool,
+  createLocalOfficeUseTool,
   officeBuiltinTools,
   type OfficeNativeAuthorizer,
   type createOfficeUseTarget
@@ -33,7 +33,7 @@ import { registerPluginToolRoutes } from './plugin-tools.js';
 import { registerFileRoutes, FileError } from './files.js';
 import {
   registerDocumentCollaborationRoutes,
-  openSqliteDocumentCollaboration
+  DocumentCollaboration
 } from './document-collaboration.js';
 import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/files';
 import { createCoreFileService } from '@keeco/files';
@@ -47,6 +47,8 @@ import { mountLocalTemplateDirectory } from './local-template-directory.js';
 import { join } from 'node:path';
 import { lstat, mkdir } from 'node:fs/promises';
 import type { LocalActor } from './app-core.js';
+import { sqliteEngine } from '@keeco/storage/driver';
+import { applyDocumentCollaborationSchema } from '@keeco/local-schema';
 
 type OfficeHost = Context['office'];
 
@@ -178,7 +180,8 @@ export async function mountLocalDocumentFiles(input: {
       canReadSession: officeUse.canReadSession,
       available: () => officeLive() !== undefined
     });
-  const reviewState = await openSqliteDocumentCollaboration(db, documents);
+  await applyDocumentCollaborationSchema(db);
+  const reviewState = new DocumentCollaboration(sqliteEngine(db), documents);
   registerDocumentCollaborationRoutes(app, {
     store: reviewState,
     resolveActor: (request) => {
@@ -432,7 +435,7 @@ export async function mountLocalDocumentFiles(input: {
         { invokeWithContext: (...args) => requireOffice().invokeWithContext(...args) },
         input.authorizeTool
       ),
-      createSqliteOfficeUseTool(db, invoke, input.authorizeTool)
+      createLocalOfficeUseTool(sqliteEngine(db), invoke, input.authorizeTool)
     ],
     extractAttachmentText,
     extractFileText,

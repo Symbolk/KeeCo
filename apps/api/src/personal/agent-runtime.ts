@@ -184,7 +184,7 @@ import { createLocalOfficePublicationReview } from '../local-office-publication-
 import { officeUseRunReader, officeUseSessionReader } from '../office-use-writes.js';
 import { localProjectContextSource } from '../local-project-context.js';
 import { LocalRevisionTasks } from '../local-revision-tasks.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { createLocalSkillServices, openLocalSkills } from '../local-skills.js';
 import { openLocalStandardPlugins } from '../local-standard-plugins.js';
 import { pluginPermissionScope } from '../plugin-permission-scope.js';
@@ -586,7 +586,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
     d.localPermissions.bindSessionOwnership(
       sessionOwnershipPolicy({
         runs: runs.store,
-        officeUse: createSqliteOfficeUseAuthorizer(d.database),
+        officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
         sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? []
       })
     );
@@ -1528,7 +1528,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
         extract: localDocuments.extractFileText,
         wholeDocument: async (run) => {
           const principal = run.input.principal!;
-          const scopes = await createSqliteOfficeUseAuthorizer(d.database)({
+          const scopes = await officeUseAuthorizer(sqliteEngine(d.database))({
             runId: run.id,
             principal: {
               tenantId: run.tenantId,
@@ -2264,7 +2264,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                   waiver: (input) =>
                     createSessionToolApprovalPolicy({
                       runs: d.runtime.context.personalLocalRuns!.store,
-                      officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                      officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
                       sessionOwnedTools: () => [],
                       ...(d.localPermissions ? { permissions: d.localPermissions } : {})
                     }).waiver(input)
@@ -2816,7 +2816,7 @@ export async function composeAgentRuntime(d: ApplicationsScope) {
                       officeEvidenceAuthorizer(
                         null,
                         d.sessionDocuments,
-                        createSqliteOfficeUseAuthorizer(d.database),
+                        officeUseAuthorizer(sqliteEngine(d.database)),
                         documentAccess,
                         runs.store,
                         d.sessionAttachments.metadata,

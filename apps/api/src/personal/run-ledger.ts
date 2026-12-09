@@ -56,7 +56,7 @@ import { officeHistoryInputGuard } from '../local-office-history-input.js';
 import { createLocalOfficeMaintenanceAuthorizer } from '../local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from '../local-office-working-context.js';
 import { createLocalRunCompaction } from '../local-session-compaction.js';
-import { createSqliteOfficeUseAuthorizer } from '@keeco/plugins/documents';
+import { officeUseAuthorizer } from '@keeco/plugins/documents';
 import { openLocalWorkflowExecution } from '../local-workflow-execution.js';
 import type { SessionPluginsScope } from './session-plugins.js';
 
@@ -422,7 +422,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
                   runs.store,
                   sessionOwnershipPolicy({
                     runs: runs.store,
-                    officeUse: createSqliteOfficeUseAuthorizer(d.database),
+                    officeUse: officeUseAuthorizer(sqliteEngine(d.database)),
                     sessionOwnedTools: () => d.localAuthoring?.sessionOwnedTools() ?? []
                   }),
                   d.localPermissions
@@ -684,7 +684,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
           runs: runsLedger.store,
           reader: lineage.reader,
           documents: d.sessionDocuments,
-          sourceScopes: createSqliteOfficeUseAuthorizer(d.database),
+          sourceScopes: officeUseAuthorizer(sqliteEngine(d.database)),
           documentAccess,
           attachmentMetadata: d.sessionAttachments.metadata,
           owner: () => d.owners.current(),
@@ -738,7 +738,7 @@ export async function composeRunLedger(d: SessionPluginsScope) {
               ? officeEvidenceAuthorizer(
                   null,
                   d.sessionDocuments,
-                  createSqliteOfficeUseAuthorizer(d.database),
+                  officeUseAuthorizer(sqliteEngine(d.database)),
                   documentAccess,
                   runsLedger.store,
                   d.sessionAttachments.metadata,

@@ -13,7 +13,7 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore } from '@keeco/document';
 import { createSqliteSessionApprovalPolicy } from '../apps/api/src/local-session-approval.js';
-import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './helpers/warm-personal-local.js';
 import { nativeToolResultJson } from '../scripts/acceptance/native-tool-result.mjs';
 
 type Version = { documentId: string; version: number; digest: string };

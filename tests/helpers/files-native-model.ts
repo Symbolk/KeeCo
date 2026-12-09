@@ -48,7 +48,7 @@ import {
   coreFilesPermissionScope,
   localFilesAuthority
 } from '../../apps/api/src/local-files-authority.js';
-import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { startPersonalLocal } from './warm-personal-local.js';
 import { fixtureUserEvent } from '../fixtures/dsh-run-path/helpers.js';
 
 export async function filesNativeModelFixture(

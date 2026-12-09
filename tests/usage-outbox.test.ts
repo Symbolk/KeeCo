@@ -209,7 +209,7 @@ if (existsSync(databaseConfig)) {
 describe('UsageOutboxFlusher error isolation and shutdown', () => {
   it('continues delivering remaining claimed entries when markFailed fails for one entry', async () => {
     const ledger = new InMemoryUsageStore();
-    const baseOutbox = new InMemoryUsageOutboxStore();
+    const baseOutbox: UsageOutboxStore = new InMemoryUsageOutboxStore();
     await baseOutbox.enqueue(event({ requestId: 'bad-1' }), '2026-01-01T00:00:00.000Z');
     await baseOutbox.enqueue(event({ requestId: 'good-2' }), '2026-01-01T00:00:00.000Z');
     const errors: string[] = [];

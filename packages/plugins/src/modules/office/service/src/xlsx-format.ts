@@ -2455,8 +2455,12 @@ function openMarkup(element: XmlElement, changes: Record<string, string>): strin
   return `<${element.rawName}${rendered}${element.end === element.openEnd ? '/>' : '>'}`;
 }
 
-function columnMarkup(element: XmlElement, changes: Record<string, string>): string {
-  const open = openMarkup(element, changes);
+function columnMarkup(
+  element: XmlElement,
+  changes: Record<string, string>,
+  removed: readonly string[] = []
+): string {
+  const open = openMarkupWithout(element, removed, changes);
   return open.endsWith('/>') ? open : `${open.slice(0, -1)}/>`;
 }
 
@@ -2769,17 +2773,6 @@ function patchRowHidden(
     previous = number;
     existing.set(number, row);
   }
-  // Patch every row that already exists; they may carry heights and styles.
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  for (let number = rows.top; number <= rows.bottom; number += 1) {
-    const row = existing.get(number);
-    if (!row) continue;
-    patches.push({
-      start: row.start,
-      end: row.openEnd,
-      bytes: encode(openMarkup(row, { r: String(number), hidden: hidden ? '1' : '0' }))
-    });
-  }
   // Rows with no element have nothing to inherit, so only hidden ones need one.
   const missing: number[] = [];
   if (hidden)
@@ -2796,15 +2789,37 @@ function patchRowHidden(
         )
       }
     ]);
+  // Patch every existing row in range; they may carry heights and styles. Missing
+  // rows are emitted immediately before the next existing row (or at the end).
+  // When that next row is itself being patched, prepend the new rows to its
+  // replacement rather than a zero-width insert at the same offset, which would
+  // overlap the replacement patch and be rejected.
+  const replaced = new Map<number, { end: number; markup: string }>();
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (!row) continue;
+    replaced.set(row.start, {
+      end: row.openEnd,
+      markup: openMarkup(row, { r: String(number), hidden: hidden ? '1' : '0' })
+    });
+  }
+  const prefixes = new Map<number, number[]>();
   for (const number of missing) {
     const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
     const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
-    patches.push({
-      start: offset,
-      end: offset,
-      bytes: encode(`<${name} r="${number}" hidden="1"/>`)
-    });
+    const list = prefixes.get(offset) ?? [];
+    list.push(number);
+    prefixes.set(offset, list);
   }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [offset, numbers] of prefixes) {
+    const markup = numbers.map((number) => `<${name} r="${number}" hidden="1"/>`).join('');
+    const replacement = replaced.get(offset);
+    if (replacement) replacement.markup = markup + replacement.markup;
+    else patches.push({ start: offset, end: offset, bytes: encode(markup) });
+  }
+  for (const [start, entry] of replaced)
+    patches.push({ start, end: entry.end, bytes: encode(entry.markup) });
   return applyBytePatches(source, patches);
 }
 
@@ -2830,18 +2845,6 @@ function patchRowOutline(
     previous = number;
     existing.set(number, row);
   }
-  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
-  for (let number = rows.top; number <= rows.bottom; number += 1) {
-    const row = existing.get(number);
-    if (row)
-      patches.push({
-        start: row.start,
-        end: row.openEnd,
-        bytes: encode(
-          openMarkup(row, level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' })
-        )
-      });
-  }
   const missing: number[] = [];
   if (level > 0)
     for (let number = rows.top; number <= rows.bottom; number += 1)
@@ -2858,15 +2861,40 @@ function patchRowOutline(
         )
       }
     ]);
+  // Existing rows in range are rewritten; missing rows are emitted before the
+  // next existing row. If that next row is itself rewritten, fold the new rows
+  // into its replacement instead of a zero-width insert that would overlap it.
+  const replaced = new Map<number, { end: number; markup: string }>();
+  for (let number = rows.top; number <= rows.bottom; number += 1) {
+    const row = existing.get(number);
+    if (!row) continue;
+    replaced.set(row.start, {
+      end: row.openEnd,
+      markup:
+        level > 0
+          ? openMarkup(row, { outlineLevel: String(level) })
+          : openMarkupWithout(row, ['outlineLevel'], {})
+    });
+  }
+  const prefixes = new Map<number, number[]>();
   for (const number of missing) {
     const next = [...existing.keys()].filter((value) => value > number).sort((a, b) => a - b)[0];
     const offset = next === undefined ? data.closeStart : existing.get(next)!.start;
-    patches.push({
-      start: offset,
-      end: offset,
-      bytes: encode(`<${name} r="${number}" outlineLevel="${level}"/>`)
-    });
+    const list = prefixes.get(offset) ?? [];
+    list.push(number);
+    prefixes.set(offset, list);
   }
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  for (const [offset, numbers] of prefixes) {
+    const markup = numbers
+      .map((number) => `<${name} r="${number}" outlineLevel="${level}"/>`)
+      .join('');
+    const replacement = replaced.get(offset);
+    if (replacement) replacement.markup = markup + replacement.markup;
+    else patches.push({ start: offset, end: offset, bytes: encode(markup) });
+  }
+  for (const [start, entry] of replaced)
+    patches.push({ start, end: entry.end, bytes: encode(entry.markup) });
   return applyBytePatches(source, patches);
 }
 
@@ -2887,7 +2915,7 @@ function patchColumnOutline(
     : root.prefix
       ? `${root.prefix}:col`
       : 'col';
-  const levelAttr = level > 0 ? { outlineLevel: String(level) } : { outlineLevel: '' };
+  const levelAttr = level > 0 ? { outlineLevel: String(level) } : {};
   // Grouping a range that has no `<col>` yet needs one; clearing does not, so a
   // level-0 pass over ungrouped columns leaves the worksheet untouched.
   const plainCol = (min: number, max: number): string =>
@@ -2923,11 +2951,11 @@ function patchColumnOutline(
     const after = Math.min(range.max, columns.right);
     if (before > range.min)
       markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });
-    markup += columnMarkup(range.element, {
-      min: String(before),
-      max: String(after),
-      ...levelAttr
-    });
+    markup += columnMarkup(
+      range.element,
+      { min: String(before), max: String(after), ...levelAttr },
+      level > 0 ? [] : ['outlineLevel']
+    );
     if (after < range.max)
       markup += columnMarkup(range.element, { min: String(after + 1), max: String(range.max) });
     column = after + 1;
@@ -8541,7 +8569,11 @@ function refuseInsertInlineReferences(root: XmlElement, axis: string): void {
       'operationUnsupported',
       `工作表含有条件公式或验证公式，插入${axis}未改写这些引用，原文件未修改。`
     );
-  if (directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) => attr(link, 'location')))
+  if (
+    directChildren(child(root, 'hyperlinks') ?? root, SHEET, 'hyperlink').some((link) =>
+      attr(link, 'location')
+    )
+  )
     throw new OfficeError(
       'operationUnsupported',
       `工作表含有内部超链接目标，插入${axis}未改写这些引用，原文件未修改。`
@@ -8904,12 +8936,26 @@ function patchInsertColumns(source: Uint8Array, at: number, count: number): Uint
       if (next !== ref) shiftOpen(merge, 'ref', next);
     }
 
-  // <autoFilter ref>
+  // <autoFilter ref>: shift the range, and re-base each <filterColumn colId>.
+  // colId is the offset from the range's first column, so inserting inside the
+  // range to the left of a filtered column must raise that column's offset.
   const autoFilter = child(root, 'autoFilter');
   const autoFilterRef = autoFilter ? attr(autoFilter, 'ref') : undefined;
   if (autoFilter && autoFilterRef) {
     const next = shiftRef(autoFilterRef);
     if (next !== autoFilterRef) shiftOpen(autoFilter, 'ref', next);
+    const bounds = rangeBounds(autoFilterRef);
+    if (bounds) {
+      const newLeft = bounds.left >= at ? bounds.left + count : bounds.left;
+      for (const column of directChildren(autoFilter, SHEET, 'filterColumn')) {
+        const colId = Number(attr(column, 'colId'));
+        if (!Number.isInteger(colId) || colId < 0) continue;
+        const absolute = bounds.left + colId;
+        const newAbsolute = absolute >= at ? absolute + count : absolute;
+        const newColId = newAbsolute - newLeft;
+        if (newColId !== colId) shiftOpen(column, 'colId', String(newColId));
+      }
+    }
   }
 
   // <conditionalFormatting sqref>

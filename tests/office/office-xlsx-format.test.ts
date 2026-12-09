@@ -437,7 +437,9 @@ describe('XLSX native formatting', () => {
     const superscript = engine.apply(fixture(), [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'superscript' }
     ]);
-    expect(partText(superscript.document, 'xl/styles.xml')).toContain('vertAlign val="superscript"');
+    expect(partText(superscript.document, 'xl/styles.xml')).toContain(
+      'vertAlign val="superscript"'
+    );
     expect(readCell(superscript.document).format['vertAlign']).toBe('superscript');
     const subscript = engine.apply(superscript.document, [
       { type: 'setCellStyle', sheetId: 's5', cell: 'C1', vertAlign: 'subscript' }
@@ -2354,7 +2356,7 @@ describe('XLSX worksheet structure edits', () => {
         type: 'setCellFormula',
         sheetId: 's6',
         cell: 'A2',
-        formula: "SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#"
+        formula: 'SUM(Data!B2:B3)+SUM(Data!A:A)+SUM(Data!1:3)+Data!A1#'
       },
       { type: 'setCellFormula', sheetId: 's6', cell: 'A3', formula: "'Data'!A1+OtherData!A1" }
     ]);
@@ -2372,9 +2374,11 @@ describe('XLSX worksheet structure edits', () => {
     expect(formulasOf(result.document, 'xl/worksheets/sheet1.xml')).toEqual([
       '#REF!+#REF!',
       'SUM(#REF!)+SUM(#REF!)+SUM(#REF!)+#REF!',
-      "#REF!+OtherData!A1"
+      '#REF!+OtherData!A1'
     ]);
-    const names = new TextDecoder().decode(new OoxmlPackage(result.document).part('xl/workbook.xml'));
+    const names = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('xl/workbook.xml')
+    );
     expect(names).toContain('<definedName name="Dead">#REF!</definedName>');
   });
 
@@ -5899,6 +5903,24 @@ describe('XLSX worksheet structure edits', () => {
     expect(() =>
       engine.apply(created, [{ type: 'setRowHidden', sheetId: 's1', row: 'A2', hidden: true }])
     ).toThrow(/Spreadsheet row visibility/);
+  });
+
+  test('hides a mixed range of present and missing rows without overlapping patches', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><dimension ref="A1:A3"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    // Rows 1 and 3 exist; 2 and 4 are missing. Row 3 is rewritten and also the
+    // anchor row 2 inserts before, so the insert must fold into its replacement.
+    const hidden = engine.apply(source, [
+      { type: 'setRowHidden', sheetId: 's5', row: '1:4', hidden: true }
+    ]);
+    expect(
+      (hidden.metadata as { sheets: { hiddenRows?: number[] }[] }).sheets[0]!.hiddenRows
+    ).toEqual([1, 2, 3, 4]);
+    expect(hidden.metadata).toMatchObject({
+      sheets: [{ cells: expect.arrayContaining([expect.objectContaining({ cell: 'A3' })]) }]
+    });
   });
 
   test('restyles an existing table without touching its range or columns', () => {

@@ -17,7 +17,7 @@ import {
   officeSheetRowsHidden,
   officeSheetViewItems,
   sheetResizeDisabled
-} from '../client/officeSheetMenus';
+} from './officeSheetMenus';
 
 type Item = {
   label?: unknown;

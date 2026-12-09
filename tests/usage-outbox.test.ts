@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryUsageOutboxStore,
   InMemoryUsageStore,
@@ -18,6 +18,7 @@ import {
   type UsageOutboxStore,
   type UsageStore
 } from '@keeco/usage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P09 batch 3: metering outbox contract. The same suite runs over in-memory
@@ -188,7 +189,7 @@ if (existsSync(databaseConfig)) {
   afterEach(async () => {
     for (const [pool, schema] of allocated) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
         allocated.delete(pool);
@@ -201,7 +202,7 @@ if (existsSync(databaseConfig)) {
     const schema = `usage_outbox_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     allocated.set(pool, schema);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return { ledger: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) };
   });
 }

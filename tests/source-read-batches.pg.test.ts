@@ -4,11 +4,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/session';
 import { PgDocumentStore, documentDigest } from '@keeco/document';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgSessionModelMessages } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 
@@ -20,7 +21,7 @@ it.skipIf(!existsSync(configPath))(
     const schema = `source_batches_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const store = new PgSessionStore(pool);
       for (const [sessionId, tenantId] of [
         ['session', 'tenant'],
@@ -182,7 +183,7 @@ it.skipIf(!existsSync(configPath))(
       documentQueries.mockRestore();
     } finally {
       vi.restoreAllMocks();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

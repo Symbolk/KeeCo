@@ -1,9 +1,8 @@
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   PgOptimizationStore,
@@ -12,6 +11,7 @@ import {
   budgetSchema
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'serializes checkpoints, preserves cancellation and claims holdout once across processes',
   async () => {
@@ -19,7 +19,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       schema = `optimizer_${randomBytes(8).toString('hex')}`,
       pool = createPool({ ...config.database!, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const first = new PgOptimizationStore(pool),
         second = new PgOptimizationStore(pool);
       const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
@@ -69,7 +69,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await first.claimHoldout(job);
       await expect(second.claimHoldout(job)).rejects.toThrow('already_used');
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

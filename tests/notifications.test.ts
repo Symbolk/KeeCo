@@ -3,8 +3,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import { createPool } from '@keeco/storage';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import {
   InMemoryNotificationStore,
   NotificationService,
@@ -200,7 +204,7 @@ describePg('notifications (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const owner = newOwner();
     // The legacy active-owner guard joins the users table; seed the owner.
     await pool.query(

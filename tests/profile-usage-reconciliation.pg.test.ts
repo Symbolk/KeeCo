@@ -1,15 +1,15 @@
 import { PgUsageStatisticsStore } from '../apps/api/src/storage/usage-statistics-store-pg.js';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import Fastify, { type FastifyRequest } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { billingPeriod } from '@keeco/usage';
 import { registerUsageStatisticsRoutes } from '../apps/api/src/usage-statistics.js';
 import { allocateUsageCents } from '../apps/api/src/usage-breakdown.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it('allocates only display cents while preserving exact costs', () => {
   const rows = [
@@ -37,7 +37,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     beforeAll(async () => {
       const config = await loadConfig('.local/test-database.yaml');
       pool = createPool({ ...config.database!, schema }, () => {});
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       await pool.query(
         "INSERT INTO identity_tenants(id,name,kind) VALUES($1,'Profile test','organization')",
         [tenant]
@@ -70,7 +70,7 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
     afterAll(async () => {
       await app?.close();
       if (pool) {
-        await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+        await dropTestSchema(pool, schema);
         await pool.end();
       }
     });

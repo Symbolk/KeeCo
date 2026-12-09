@@ -4,9 +4,10 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/session';
 import { createPgSessionApprovalPolicy } from '@keeco/execution-plane';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -27,12 +28,12 @@ async function fixture(lane: ReceiptLane) {
   const pool = createPool({ ...config.database, schema }, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const sessions = new PgSessionStore(pool);
   const makeSession = async (sourceId: string) =>
     (

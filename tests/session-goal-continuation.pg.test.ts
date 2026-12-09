@@ -14,8 +14,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
-import { createPool, migrate } from '@keeco/storage';
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { createPool } from '@keeco/storage';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 import {
   PgSessionAdmission,
   PgSessionStore,
@@ -47,7 +47,7 @@ async function freshSchema(prefix: string): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   return pool;
 }
 

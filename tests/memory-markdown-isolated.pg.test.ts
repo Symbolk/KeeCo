@@ -3,8 +3,9 @@ import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { CoreMemory, type MemoryScopeAccess } from '@keeco/memory';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'keeps one Markdown per scope, whole-document versions and atomic command history',
@@ -21,7 +22,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       }
     });
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       for (const scope of scopes) {
         const write = (commandId: string, text: string, enabled = true) =>
           core.saveDocument(true, {
@@ -116,7 +117,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     } finally {
       core.close();
       await core.drain();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   },

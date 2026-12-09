@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   PgRunStore,
   historyContentDigest,
@@ -18,6 +17,7 @@ import {
   withCoreMemoryEvidence
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'traces legacy and native memory copies through real PG Session and Run owners',
@@ -27,7 +27,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const schema = `memory_lineage_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     try {
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const sessions = new PgSessionStore(pool);
       await sessions.createSession({
         sessionId: 'session',
@@ -201,7 +201,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         ).rejects.toThrow('memory_revoked');
       }
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

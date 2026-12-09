@@ -1,4 +1,4 @@
-import { dropTestSchema } from './helpers/bounded-test-database.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 /**
  * R36 (N5 cloud selection authority — PostgreSQL semantics).
  *
@@ -33,7 +33,7 @@ import { resolve } from 'node:path';
 import type { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgSyncSelectionAuthority, SyncError } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -58,7 +58,7 @@ describePg('PgSyncSelectionAuthority', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Missing test database');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     authority = new PgSyncSelectionAuthority(pool);
   });
 

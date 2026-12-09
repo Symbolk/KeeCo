@@ -19,6 +19,7 @@ import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionStore } from '@keeco/session';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -35,7 +36,7 @@ async function freshSchema(throughVersion?: string): Promise<Pool> {
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
     } finally {
       await pool.end();
     }
@@ -122,7 +123,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
     );
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     expect((await store.resolveAlias(scope.tenantId, 'assistant', 'old-source'))?.sessionId).toBe(
       sessionId
     );
@@ -386,7 +387,7 @@ describePg('PgSessionStore (US02 unified session identity)', () => {
     // Verify its rerun at its own schema version, then upgrade normally.
     const schema = (await pool.query<{ schema: string }>('SELECT current_schema() AS schema'))
       .rows[0]!.schema;
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const store = new PgSessionStore(pool);
     const sessionId = newEntityId();
     await store.createSession({

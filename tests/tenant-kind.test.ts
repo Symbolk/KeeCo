@@ -4,8 +4,9 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgIdentityStore } from '@keeco/identity';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * Tenant kind fractal (target design D7, migration 0073) against real
@@ -29,7 +30,7 @@ async function makePool(): Promise<Pool> {
   if (!fileConfig.database) throw new Error('Integration database is not configured');
   const pool = createPool(fileConfig.database, () => {});
   cleanup.push(() => pool.end());
-  await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+  await migrateTestSchema(pool, fileConfig.database.schema);
   return pool;
 }
 

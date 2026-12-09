@@ -25,6 +25,7 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import type { PgControlGate } from '@keeco/plugin-platform';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const databaseConfig = resolve('.local/test-database.yaml');
 const runPg = existsSync(databaseConfig);
@@ -35,14 +36,14 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
   let schema: string;
 
   beforeAll(async () => {
-    const { createPool, migrate } = await import('@keeco/storage');
+    const { createPool } = await import('@keeco/storage');
     const { loadConfig } = await import('@keeco/config');
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('test database config has no database section');
     schema = `v6x_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
     pool = createPool({ ...config.database, schema, maxConnections: 3 }, () => {});
     // Any failure here (schema creation, migration, seed) fails the suite.
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await pool.query(
       `INSERT INTO plugin_packages
          (id, tenant_id, source_namespace, package_key, version, digest, kind)
@@ -53,7 +54,7 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
 
   afterAll(async () => {
     if (pool) {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`).catch(() => undefined);
+      await dropTestSchema(pool, schema).catch(() => undefined);
       await pool.end().catch(() => undefined);
     }
   });
@@ -237,7 +238,7 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
     // Control case for the upgrade proof below: a FRESH migration of the
     // current head creates the §13.2 tables. This proves table creation on an
     // empty schema ONLY — it is not an upgrade test and never was.
-    const { createPool, migrate } = await import('@keeco/storage');
+    const { createPool } = await import('@keeco/storage');
     const { loadConfig } = await import('@keeco/config');
     const config = await loadConfig(databaseConfig);
     const freshSchema = `v79new_${randomUUID().replaceAll('-', '').slice(0, 10)}`;
@@ -246,7 +247,7 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
       () => {}
     );
     try {
-      await migrate(freshPool, resolve('migrations'), freshSchema);
+      await migrateTestSchema(freshPool, freshSchema);
       const tables = await freshPool.query(
         `SELECT table_name FROM information_schema.tables
          WHERE table_schema = $1 AND table_name IN (
@@ -396,7 +397,7 @@ describePg('V61–V80: persistence over real migrations in an exclusive schema',
       );
       expect(coexisting.rows.map((row) => row.id)).toEqual(['v79-new-pkg', 'v79-old-pkg']);
     } finally {
-      await oldPool.query(`DROP SCHEMA IF EXISTS "${oldSchema}" CASCADE`).catch(() => undefined);
+      await dropTestSchema(oldPool, oldSchema).catch(() => undefined);
       await oldPool.end().catch(() => undefined);
     }
   });

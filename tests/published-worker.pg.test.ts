@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { ArtifactService, InMemoryBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
 import { PgRunStore, type ExecutionTarget } from '@keeco/agent-runtime';
 import { composeExecutionWorker } from '@keeco/execution-plane';
@@ -18,6 +18,7 @@ import {
   resolveProfile
 } from '@keeco/plugins';
 import { composePublishedExecutionWorker } from '../apps/cli/src/published-worker.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml');
 
@@ -30,7 +31,7 @@ it.skipIf(!existsSync(configPath))(
     const database = { ...loaded.database, schema };
     const config = { ...loaded, database };
     const pool = createPool(database, () => undefined);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const artifacts = new ArtifactService(new PgArtifactMetaStore(pool), new InMemoryBlobStore());
     const code = Buffer.from('published-worker-target-v1');
     const digest = `sha256:${createHash('sha256').update(code).digest('hex')}`;
@@ -237,7 +238,7 @@ it.skipIf(!existsSync(configPath))(
       }
       if (apiOwner && (await publications.beginRelease(apiOwner, new Date())))
         await publications.released(apiOwner, new Date());
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

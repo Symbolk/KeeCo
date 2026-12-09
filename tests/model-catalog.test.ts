@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   CatalogError,
@@ -21,6 +21,7 @@ import {
   type CatalogActor,
   type ModelCatalogStore
 } from '@keeco/model-gateway';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P03 contract suite. Runs against the in-memory store and, when
@@ -1012,7 +1013,7 @@ if (existsSync(databaseConfig)) {
   afterAll(async () => {
     if (pool) {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
@@ -1023,7 +1024,7 @@ if (existsSync(databaseConfig)) {
     async () => {
       const db = await isolatedPool();
       if (!migrated) {
-        await migrate(db, resolve('migrations'), schema);
+        await migrateTestSchema(db, schema);
         migrated = true;
         // Current preference storage belongs to a verified account. Seed explicit
         // memberships; member creation no longer provisions a person's account.

@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import type { Pool } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import { PgIdentityStore, hashPassword } from '@keeco/identity';
+import { migrateTestSchema } from '../helpers/bounded-test-database.js';
 
 /**
  * Migration 0263 behavior (AGENTS.md accountId 边界): legacy USER-space
@@ -35,7 +36,7 @@ describePg('migration 0263 rewrites user-space interaction owners into account s
     const schema = `acct_rw_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...loaded.database, schema }, () => {});
     pools.push(pool);
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const migrationText = await readFile(
       resolve('migrations/0266_interaction_account_authority.sql'),
       'utf8'

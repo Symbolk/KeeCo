@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import {
   AccountIdentityService,
@@ -23,7 +23,11 @@ import {
   type AuthorizationActor
 } from '@keeco/identity';
 import { registerAdminRoutes } from '../apps/api/src/admin-surfaces.js';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 /**
  * D7 presentation cut (slice C): member/team/role administration concepts do
@@ -182,7 +186,7 @@ describePg('personal-space administration surfaces (PostgreSQL)', () => {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return pool;
   }
 

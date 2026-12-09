@@ -4,12 +4,11 @@
 // WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { Context, type Fiber } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   PgAutomationStore,
   createAutomationPlugin,
@@ -20,6 +19,7 @@ import {
 } from '@keeco/automation';
 import { NativeAutomationExecution } from '@keeco/execution-plane';
 import type { AgentRunService, RunRecord } from '@keeco/agent-runtime';
+import { migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -99,7 +99,7 @@ describePg('automation pause/delete cancels in-flight admitted occurrences (B08/
     if (!config.database) throw new Error('Test database required');
     schema = `automationp13_${randomBytes(8).toString('hex')}`;
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     now = new Date('2026-09-22T00:00:00Z');
     store = new PgAutomationStore(pool, () => now);
   });

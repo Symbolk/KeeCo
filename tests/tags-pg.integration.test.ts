@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import {
@@ -29,7 +32,7 @@ async function openTagsDatabase() {
   const admin = createPool(database, () => {});
   const pools: Pool[] = [];
   try {
-    await migrate(admin, resolve('migrations'), schema);
+    await migrateTestSchema(admin, schema);
   } catch (error) {
     await dropTestSchema(admin, schema);
     await admin.end();

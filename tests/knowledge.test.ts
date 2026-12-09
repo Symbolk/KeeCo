@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   InMemoryKnowledgeRepository,
   KnowledgeService,
@@ -13,6 +13,7 @@ import {
   type KnowledgeRepository,
   type KnowledgeRetrievalHit
 } from '@keeco/knowledge';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P16 batch 3 contract: knowledge-base CRUD with the disjoint tenant/self
@@ -271,12 +272,12 @@ describePg('knowledge repository (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     return { repository: new PgKnowledgeRepository(pool) };
   }
 
@@ -289,12 +290,12 @@ describePg('knowledge repository (PostgreSQL)', () => {
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
       try {
-        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await dropTestSchema(pool, schema);
       } finally {
         await pool.end();
       }
     });
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     const repository = new PgKnowledgeRepository(pool);
     const tenant = newTenant();
     const base = await repository.create(tenant, {

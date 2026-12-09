@@ -4,9 +4,10 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgAkoStore, AkoService } from '@keeco/skills';
 import { PgSkillStore, SkillService, sha256Digest } from '@keeco/skills';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const schema = `ako_test_${randomBytes(6).toString('hex')}`;
@@ -19,7 +20,7 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Integration database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     await pool.query(`INSERT INTO identity_tenants (id, name, status) VALUES ($1, $2, $3)`, [
       actor.tenantId,
       'AKO test',
@@ -29,7 +30,7 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
 
   afterAll(async () => {
     if (!pool) return;
-    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await dropTestSchema(pool, schema);
     await pool.end();
   }, 30_000);
 

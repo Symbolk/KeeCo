@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   ChannelError,
   ConfirmedDeliveryRejection,
@@ -26,6 +26,7 @@ import {
   type RunLaunchRequest,
   type RunOutcome
 } from '@keeco/channels';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 /**
  * P15 batch 2 contract: channel outbound outbox + fenced run-completion
@@ -439,8 +440,8 @@ describePg('channel stores (PostgreSQL)', () => {
     const schema = `channel_${RUN}_${testSeq}`;
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
-    cleanup.push(() => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`));
-    await migrate(pool, resolve('migrations'), schema);
+    cleanup.push(() => dropTestSchema(pool, schema));
+    await migrateTestSchema(pool, schema);
     return { outbound: new PgOutboundStore(pool), routes: new PgRunCompletionRouteStore(pool) };
   }
 

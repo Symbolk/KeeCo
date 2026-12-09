@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { SqliteDatabase, createPool, migrate } from '@keeco/storage';
+import { SqliteDatabase, createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -16,7 +16,11 @@ import {
   type WorkflowExecutionStore,
   type CreateWorkflowExecution
 } from '@keeco/execution-plane';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 // Queue persistence and CAS fixtures only. No model substitute and no claimed workflow execution success.
 for (const driver of ['sqlite', 'postgres'] as const) {
@@ -44,7 +48,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool!, schema);
           await pool!.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         store = new PgWorkflowExecutionStore(pool);
         second = new PgWorkflowExecutionStore(pool);
       }
@@ -237,7 +241,7 @@ for (const driver of ['sqlite', 'postgres'] as const) {
           await dropTestSchema(pool!, schema);
           await pool!.end();
         });
-        await migrate(pool, resolve('migrations'), schema);
+        await migrateTestSchema(pool, schema);
         store = new PgWorkflowExecutionStore(pool);
       }
       const tenantId = newEntityId();

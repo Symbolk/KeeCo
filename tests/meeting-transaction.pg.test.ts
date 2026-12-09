@@ -1,14 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate, pgTransaction } from '@keeco/storage';
+import { createPool, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionStore } from '@keeco/session';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
 import { createPgMeetingStore } from '@keeco/plugins/meeting';
-import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
+import {
+  boundedTestDatabase,
+  dropTestSchema,
+  migrateTestSchema
+} from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -34,7 +37,7 @@ async function world(maxConnections: number) {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrateTestSchema(pool, schema);
   const registered = await accounts.register({
     email: 'meeting-transaction@example.test',
     password: 'Meeting-Transaction-Isolated-2026',

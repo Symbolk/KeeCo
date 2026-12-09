@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { Context } from '@keeco/cordis';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -13,6 +13,7 @@ import { PgDocumentStore } from '@keeco/document';
 import { composeExecutionWorker, createSessionAgentResolver } from '@keeco/execution-plane';
 import { expect, it } from 'vitest';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'worker Session lanes expose the same installed-agent pins and document reader as API admission',
@@ -25,7 +26,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     const context = new Context();
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
-      await migrate(pool, 'migrations', schema);
+      await migrateTestSchema(pool, schema);
       const store = new PgAgentPlatformStore(pool);
       const lifecycle = new AgentLifecycleService(store);
       const authoring = new AgentAuthoringService(store);
@@ -106,7 +107,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
     } finally {
       await worker?.close();
       await context.fiber.dispose();
-      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   }

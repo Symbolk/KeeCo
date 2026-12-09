@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
+import { createPool } from '@keeco/storage';
 import { PgFileCatalog, registerFileRoutes } from '../apps/api/src/files.js';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const configPath = resolve('.local/test-database.yaml');
 const actor = { tenantId: 'tenant-a', userId: 'user-a' };
 const suite = existsSync(configPath) ? describe : describe.skip;
@@ -18,7 +19,7 @@ suite('independent file catalog over existing document and attachment identities
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Test database is not configured');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     for (const [tenant, user, id, name, key] of [
       ['tenant-a', 'user-a', 'bytes-one', 'notes.txt', 'document-host:user-a:attachment-one'],
       ['tenant-a', 'user-b', 'bytes-other', 'private.txt', 'document-host:user-b:attachment-other'],
@@ -67,7 +68,7 @@ suite('independent file catalog over existing document and attachment identities
   afterAll(async () => {
     await server?.close();
     if (pool) {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });
@@ -246,12 +247,12 @@ suite('file operations are transactional and actor scoped', () => {
     const config = await loadConfig(configPath);
     if (!config.database) throw new Error('Dedicated test database required');
     pool = createPool({ ...config.database, schema }, () => {});
-    await migrate(pool, resolve('migrations'), schema);
+    await migrateTestSchema(pool, schema);
     catalog = new PgFileCatalog(pool, testDocumentContent(pool));
   }, 60000);
   afterAll(async () => {
     if (pool) {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
     }
   });

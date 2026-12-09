@@ -9,6 +9,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { PgSkillStore, SkillService } from '@keeco/skills';
 import { PgTagStore } from '@keeco/tags';
 import { localizedAssetField } from '@keeco/contracts';
+import { dropTestSchema, migrateTestSchema } from './helpers/bounded-test-database.js';
 const configPath = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(configPath))(
   'migrates real-format asset rows with a recovery copy and retains translations in partial SQL edits',
@@ -32,7 +33,7 @@ it.skipIf(!existsSync(configPath))(
         'INSERT INTO skills(id,tenant_id,key,name,description,created_by) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6)',
         [id, owner, 'read-files', JSON.stringify(oldName), JSON.stringify(oldDescription), actor]
       );
-      await migrate(pool, resolve('migrations'), schema);
+      await migrateTestSchema(pool, schema);
       const service = new SkillService(new PgSkillStore(pool));
       const migrated = await service.getSkill(owner, { id });
       expect(migrated).toMatchObject({
@@ -93,7 +94,7 @@ it.skipIf(!existsSync(configPath))(
       expect(patched.label).toBe('files');
       expect(localizedAssetField(patched, 'label', 'ja')).toBe('File tag');
     } finally {
-      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await dropTestSchema(pool, schema);
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }

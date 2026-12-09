@@ -254,10 +254,12 @@ export class KnowledgeSubscriptionPlans {
    * changes could delete the voice another just chose, or leave a proof for a voice
    * that is gone. Separate from the source lock: the two guard different rows.
    */
+  private coordinateVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
+    return this.db.coordinate('knowledge-subscription-speech:' + actor.ownerId, task);
+  }
+
   private admittedVoiceChange<T>(actor: LocalActor, task: () => Promise<T>): Promise<T> {
-    return this.admitted(actor, () =>
-      this.db.coordinate('knowledge-subscription-speech:' + actor.ownerId, task)
-    );
+    return this.admitted(actor, () => this.coordinateVoiceChange(actor, task));
   }
 
   private async customSources(ownerId: string) {
@@ -962,24 +964,26 @@ export class KnowledgeSubscriptionPlans {
    * Forgets every saved voice of a speech model the person removed from the
    * catalog. Voices are keyed by the catalog model id, which is never reused, so
    * the records could not match a model added later; leaving them would only
-   * keep a dangling narration choice. Runs without the voice lock: the model is
-   * already gone, so there is no choice left to protect.
+   * keep a dangling narration choice. Runs under the voice lock: a voice save
+   * that is still in flight must finish first, or it would write the rows back.
    */
   async forgetSpeechModel(actor: LocalActor, modelId: string): Promise<void> {
-    await this.db.transaction([
-      {
-        sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
-        params: [actor.ownerId, modelId]
-      },
-      {
-        sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
-        params: [actor.ownerId, modelId]
-      },
-      {
-        sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
-        params: [actor.ownerId, modelId]
-      }
-    ]);
+    await this.coordinateVoiceChange(actor, () =>
+      this.db.transaction([
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_voice_options WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: 'DELETE FROM knowledge_subscription_speech_verified WHERE owner_id=? AND model_id=?',
+          params: [actor.ownerId, modelId]
+        },
+        {
+          sql: "DELETE FROM knowledge_subscription_speech_prefs WHERE owner_id=? AND provider='gateway-tts' AND model_id=?",
+          params: [actor.ownerId, modelId]
+        }
+      ])
+    );
   }
 }
 

@@ -15,6 +15,12 @@ export interface WordCellView {
   mergedInto?: { row: number; column: number };
   background?: string;
   verticalAlign?: 'top' | 'middle' | 'bottom';
+  hideMark?: boolean;
+  fitText?: boolean;
+  /** Preferred cell width in points from tcPr/tcW (dxa); absent uses the grid. */
+  widthPt?: number;
+  /** True when the cell keeps its text on one line (tcPr noWrap). */
+  noWrap?: boolean;
   cellMarginPt?: number;
   textDirection?: 'lrTb' | 'tbRl' | 'btLr';
   /** True when the cell has its own direct borders on every edge. */
@@ -30,6 +36,8 @@ export interface WordTableView {
   widthPt?: number;
   parentTable?: string;
   layoutWarnings?: string[];
+  /** Table-level fill from w:tblPr/w:shd, #RRGGBB without the hash. */
+  background?: string;
   /** True when columns size to their content (tblLayout=autofit). */
   autofit?: boolean;
   /** Table alignment within the page margin (w:tblPr/w:jc). */
@@ -76,6 +84,9 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
   const widthPt = width ? Number(attr(width, 'w', WORD)) / 20 : 0;
   if (width && attr(width, 'type', WORD) === 'dxa' && widthPt > 0 && widthPt < 10000)
     view.widthPt = widthPt;
+  const tableFill = props && child(props, 'shd');
+  const tableFillColor = tableFill && attr(tableFill, 'fill', WORD);
+  if (tableFillColor && /^[a-f0-9]{6}$/i.test(tableFillColor)) view.background = tableFillColor;
   const layout = props && child(props, 'tblLayout');
   if (layout) view.autofit = attr(layout, 'type', WORD) === 'autofit';
   const align = value(props && child(props, 'jc'));
@@ -129,6 +140,18 @@ export function wordTableGeometry(table: XmlElement, blockId: string, parentTabl
       const align = value(props && child(props, 'vAlign'));
       if (['top', 'center', 'bottom'].includes(align))
         cell.verticalAlign = align === 'center' ? 'middle' : (align as 'top' | 'bottom');
+      const hideMark = props && child(props, 'hideMark');
+      if (hideMark && !['0', 'false', 'off', 'none'].includes(value(hideMark)))
+        cell.hideMark = true;
+      const fitText = props && child(props, 'tcFitText');
+      if (fitText && !['0', 'false', 'off', 'none'].includes(value(fitText))) cell.fitText = true;
+      const cellWidth = props && child(props, 'tcW');
+      if (cellWidth && attr(cellWidth, 'type', WORD) === 'dxa') {
+        const widthPt = Number(attr(cellWidth, 'w', WORD)) / 20;
+        if (Number.isFinite(widthPt) && widthPt > 0 && widthPt < 10000) cell.widthPt = widthPt;
+      }
+      const noWrap = props && child(props, 'noWrap');
+      if (noWrap && !['0', 'false', 'off', 'none'].includes(value(noWrap))) cell.noWrap = true;
       const margins = props && child(props, 'tcMar');
       const topMargin = margins ? child(margins, 'top') : undefined;
       const marginTwips = topMargin ? Number(attr(topMargin, 'w', WORD)) : NaN;

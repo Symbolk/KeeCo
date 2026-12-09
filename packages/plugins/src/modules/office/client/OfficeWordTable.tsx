@@ -120,6 +120,8 @@ export function OfficeWordTable({
                   style={{
                     background: cell.background ? `#${cell.background}` : undefined,
                     verticalAlign: cell.verticalAlign,
+                    width: cell.widthPt ? `${cell.widthPt}pt` : undefined,
+                    whiteSpace: cell.noWrap ? 'nowrap' : undefined,
                     padding: cell.cellMarginPt !== undefined ? `${cell.cellMarginPt}pt` : undefined,
                     writingMode:
                       cell.textDirection === 'tbRl'

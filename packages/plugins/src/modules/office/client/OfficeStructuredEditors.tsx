@@ -858,6 +858,10 @@ export function OfficeTextEditor({
     | {
         background?: string;
         verticalAlign?: 'top' | 'middle' | 'bottom';
+        hideMark?: boolean;
+        fitText?: boolean;
+        widthPt?: number;
+        noWrap?: boolean;
         cellMarginPt?: number;
         textDirection?: 'lrTb' | 'tbRl' | 'btLr';
         border?: 'box';
@@ -1877,6 +1881,10 @@ export function OfficeTextEditor({
   const setCellStyle = (change: {
     background?: string;
     verticalAlign?: 'top' | 'center' | 'bottom';
+    hideMark?: boolean;
+    fitText?: boolean;
+    widthPt?: number;
+    noWrap?: boolean;
     cellMarginPt?: number;
     textDirection?: 'lrTb' | 'tbRl' | 'btLr';
     border?: 'box' | 'none';
@@ -1885,6 +1893,12 @@ export function OfficeTextEditor({
     if (formatLocked || selectedBlock?.type !== 'cell') return;
     session.stage(`cell-style:${selectedBlock.blockId}:${Object.keys(change).join(',')}`, [
       { type: 'setTableCellStyle', blockId: selectedBlock.blockId, ...change }
+    ]);
+  };
+  const setTableShading = (background: string) => {
+    if (formatLocked || selectedBlock?.type !== 'cell') return;
+    session.stage(`table-shading:${selectedBlock.blockId}`, [
+      { type: 'setTableShading', blockId: selectedBlock.blockId, background }
     ]);
   };
   const setTableAutofit = (autofit: boolean) => {
@@ -3451,6 +3465,48 @@ export function OfficeTextEditor({
             />
             <TextButton
               type="text"
+              size="small"
+              aria-label={interfaceCopy('隐藏单元格末尾标记')}
+              aria-pressed={selectedCellStyle?.hideMark === true}
+              title={interfaceCopy('隐藏单元格末尾标记')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ hideMark: !selectedCellStyle?.hideMark })}
+            >
+              <Pilcrow size={14} />
+            </TextButton>
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('适应文本')}
+              aria-pressed={selectedCellStyle?.fitText === true}
+              title={interfaceCopy('收缩单元格文本以适合列宽')}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ fitText: !selectedCellStyle?.fitText })}
+            >
+              <Minimize2 size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label={interfaceCopy('单元格不换行')}
+              title={interfaceCopy('单元格不换行 · {{v0}}', { v0: formatScope })}
+              aria-pressed={Boolean(selectedCellStyle?.noWrap)}
+              disabled={formatLocked}
+              onClick={() => setCellStyle({ noWrap: !selectedCellStyle?.noWrap })}
+              type="text"
+            >
+              <span className="office-word-flow-glyph" aria-hidden>
+                单
+              </span>
+            </TextButton>
+            <OfficeWordColorTool
+              kind="table"
+              value={selectedTable?.background ? `#${selectedTable.background}` : undefined}
+              disabled={formatLocked}
+              onChange={(color) => setTableShading(color)}
+            />
+            <TextButton
+              type="text"
               aria-label={interfaceCopy('自动调整表格')}
               title={interfaceCopy('按内容自动调整列宽；再次点击固定列宽')}
               disabled={formatLocked}
@@ -3530,6 +3586,29 @@ export function OfficeTextEditor({
                 { value: '18', label: <>{interfaceCopy('缩进 18 磅')}</> },
                 { value: '36', label: <>{interfaceCopy('缩进 36 磅')}</> },
                 { value: '72', label: <>{interfaceCopy('缩进 72 磅')}</> }
+              ]}
+            />
+            <AntSelect
+              size={toolbarView.expanded ? 'small' : undefined}
+              variant={toolbarView.expanded ? 'borderless' : undefined}
+              aria-label={interfaceCopy('单元格宽度')}
+              disabled={formatLocked}
+              value={
+                selectedCellStyle?.widthPt === undefined
+                  ? ''
+                  : String(Math.round(selectedCellStyle.widthPt))
+              }
+              onChange={(selectedValue) =>
+                setCellStyle({
+                  widthPt: selectedValue === '' ? undefined : Number(selectedValue)
+                })
+              }
+              options={[
+                { value: '', label: <>{interfaceCopy('自动')}</> },
+                ...[36, 72, 108, 144, 216].map((width) => ({
+                  value: String(width),
+                  label: <>{interfaceCopy('{{v0}} 磅', { v0: width })}</>
+                }))
               ]}
             />
             <AntSelect
@@ -3947,6 +4026,11 @@ export function OfficeTextEditor({
   const columnBreakTool = (
     <TextButton
       type="text"
+      title={
+        pageBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : interfaceCopy('让后续文字从下一栏开始 · 需先把所在节设为多栏')
+      }
       disabled={pageBreakUnavailable}
       onMouseDown={(event) => event.preventDefault()}
       onClick={insertColumnBreak}
@@ -4064,6 +4148,9 @@ export function OfficeTextEditor({
         ),
         columnBreakTool,
         sectionBreakTool,
+        breakUnavailableReason: pageBreakUnavailable
+          ? interfaceCopy('请将光标放在可编辑的正文段落中')
+          : undefined,
         dividerTool,
         tocTool,
         pageNumberTool,
@@ -4299,6 +4386,9 @@ export function OfficeTextEditor({
         }
         columnBreakTool={columnBreakTool}
         sectionBreakTool={sectionBreakTool}
+        breakUnavailableReason={
+          pageBreakUnavailable ? interfaceCopy('请将光标放在可编辑的正文段落中') : undefined
+        }
         linkTools={
           <TextButton
             type="text"

@@ -34,14 +34,13 @@ function makeProvider(
     tenantId,
     ownerUserId,
     providerKey,
-    providerType: 'openai',
     name: providerKey,
     baseUrl: 'https://api.example.com/v1',
     credentialRef: 'secret:test',
-    supportedProtocols: ['openai.chat'],
-    defaultProtocol: 'openai.chat',
-    protocolBaseUrls: {},
-    status: 'enabled'
+    rpmLimit: null,
+    tpmLimit: null,
+    spendLimitMicros: null,
+    status: 'active'
   };
 }
 

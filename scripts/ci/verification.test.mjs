@@ -825,12 +825,20 @@ test('workflow matrices and final needs cover the registered suites', () => {
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ !cancelled() }}');
   assert.deepEqual(workflow.concurrency, {
-    group: "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}",
+    group:
+      "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}",
     'cancel-in-progress': true
   });
   const cancellation = parse(
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
   );
+  assert.deepEqual(cancellation.on, { pull_request: { types: ['closed'] } });
+  assert.deepEqual(cancellation.permissions, {});
+  assert.deepEqual(cancellation.concurrency, {
+    group: `\${{ github.event.pull_request.merged && format('${workflow.name}-pull_request-{0}', github.event.number) || format('unmerged-close-{0}', github.run_id) }}`,
+    'cancel-in-progress': true
+  });
+  assert.equal(cancellation.jobs.merged.if, 'github.event.pull_request.merged');
   assert.deepEqual(cancellation.jobs.merged['runs-on'], jobs.verify['runs-on']);
   const firstGateStep = jobs.verify.steps[0];
   assert.equal(firstGateStep.name, 'Reject failed or cancelled prerequisites before checkout');
